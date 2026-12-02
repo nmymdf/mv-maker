@@ -156,6 +156,65 @@ class Actions:
         self.select([c.id])
         self.after_edit(audio=False)
 
+    # ================================================================ 錄音旁白
+    def toggle_record(self):
+        if getattr(self, "_rec", None):
+            self._stop_record()
+            return
+        try:
+            from PySide6.QtMultimedia import QMediaCaptureSession, QAudioInput, QMediaRecorder, QMediaFormat, QMediaDevices
+        except Exception as ex:
+            self.say(f"這台電腦不能錄音：{ex}", "error")
+            return
+        if not QMediaDevices.audioInputs():
+            self.say("找不到麥克風，請先接上麥克風或耳機麥克風", "error")
+            return
+        path = os.path.join(proxy.cache_dir(), f"旁白_{time.strftime('%Y%m%d_%H%M%S')}.m4a")
+        sess = QMediaCaptureSession(self)
+        inp = QAudioInput(QMediaDevices.defaultAudioInput(), self)
+        sess.setAudioInput(inp)
+        rec = QMediaRecorder(self)
+        fmt = QMediaFormat()
+        fmt.setFileFormat(QMediaFormat.FileFormat.Mpeg4Audio)
+        fmt.setAudioCodec(QMediaFormat.AudioCodec.AAC)
+        rec.setMediaFormat(fmt)
+        rec.setQuality(QMediaRecorder.Quality.HighQuality)
+        rec.setOutputLocation(QUrl.fromLocalFile(path))
+        sess.setRecorder(rec)
+        rec.errorOccurred.connect(lambda e, msg: self.say(f"錄音錯誤：{msg}", "error"))
+        self._rec = (sess, inp, rec, path, self.playhead)
+        rec.record()
+        self.library.set_recording(True)
+        self.say("● 錄音中…對著麥克風說話，影片會一起播放。再按一次「停止錄音」結束。", "warn")
+        if self.p.duration() > self.playhead + 0.1:
+            self.play()
+
+    def _stop_record(self):
+        sess, inp, rec, path, t0 = self._rec
+        self._rec = None
+        rec.stop()
+        self.pause()
+        self.library.set_recording(False)
+
+        def add():
+            if not os.path.exists(path) or os.path.getsize(path) < 2000:
+                self.say("沒有錄到聲音", "warn")
+                return
+            d = probe(path)["duration"] or 1.0
+            self.checkpoint()
+            tr = next((t for t in self.p.tracks if t.kind == "audio" and t.name == "旁白"), None)
+            if not tr or not self.p.free_at(tr.id, t0, d):
+                tr = self.p.find_free_track("audio", t0, d)
+            c = Clip("audio", tr.id, t0, d, path, name="錄音旁白", src_len=d)
+            self.p.clips.append(c)
+            self.p.media.append(path)
+            self.library.refresh_media()
+            self.select([c.id])
+            self.after_edit()
+            self.say(f"已加入 {d:.1f} 秒的錄音旁白（背景音樂會自動降低）", "ok")
+
+        QTimer.singleShot(800, add)
+
     # ================================================================ 字幕
     def import_subtitles(self):
         path, _ = QFileDialog.getOpenFileName(self, "匯入字幕", self._start_dir(), "字幕 (*.srt *.lrc *.txt)")
@@ -557,6 +616,7 @@ class Actions:
         m.addAction("輸出…　Ctrl+E", lambda: self.show_right("export"))
         m.addAction("截圖目前畫面", self.snapshot)
         m.addSeparator()
+        m.addAction("使用說明", self.show_help)
         m.addAction("鍵盤快速鍵說明", self.show_keys)
         m.exec(self.b_file.mapToGlobal(QPoint(0, self.b_file.height())))
 
@@ -663,6 +723,22 @@ class Actions:
             "← / →　上一格 / 下一格　　Shift+← / →　前後 1 秒", "Home / End　開頭 / 結尾",
             "I / O　入點 / 出點　　M　加標記", "Ctrl+滾輪　時間軸放大縮小　　Ctrl+0　全部",
             "Ctrl+S　儲存　　Ctrl+E　輸出"]))
+
+    def show_help(self):
+        QMessageBox.information(self, "使用說明", "\n".join([
+            "【剪一支影片】",
+            "1. 左邊「素材」按「＋ 匯入素材」，把影片、照片、音樂加進來。",
+            "2. 雙擊素材（或拖到下面的軌道）就會放到時間軸。",
+            "3. 時間軸上拖曳片段可以移動；拉片段的左右邊可以修剪長短。",
+            "4. 紅線是播放位置，按「✂ 剪開」在紅線處剪開，選取後按 Delete 刪除。",
+            "5. 點片段，右邊可以調位置、大小、速度、音量、濾鏡、轉場…",
+            "6. 在預覽畫面上可以直接拖曳片段、拉角落放大縮小、拉上面的金色圓點旋轉。",
+            "7. 左邊「文字」點一個樣式加字幕；「轉場」「濾鏡」「特效」先選片段再點。",
+            "8. 按右上角「⬇ 輸出」，選格式後按「開始輸出…」。",
+            "",
+            "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
+            "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
+            "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。"]))
 
     def confirm(self, text) -> bool:
         mb = QMessageBox(self)

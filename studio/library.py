@@ -240,6 +240,10 @@ class Library(QWidget):
         self.audio_list = MediaList(icon_mode=False)
         self.audio_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
         v.addWidget(self.audio_list, 1)
+        self.b_rec = btn("● 錄音旁白", self.app.toggle_record, "gold",
+                         "用麥克風錄旁白：影片會從播放位置開始播，邊看邊說，再按一次停止")
+        self.b_rec.setMinimumHeight(44)
+        v.addWidget(self.b_rec)
         v.addWidget(heading("文字轉語音旁白"))
         self.tts_text = QPlainTextEdit()
         self.tts_text.setPlaceholderText("輸入要唸的文字，例如：歡迎收看我們一家的旅遊影片")
@@ -372,6 +376,10 @@ class Library(QWidget):
         self.motion_list.itemClicked.connect(lambda it: self.app.set_on_selected("motion", it.data(Qt.UserRole)))
         v.addWidget(self.motion_list, 1)
         return w
+
+    def set_recording(self, on):
+        self.b_rec.setText("■ 停止錄音" if on else "● 錄音旁白")
+        self.b_rec.setStyleSheet("background:#C0392B;color:white;font-weight:bold;" if on else "")
 
     def refresh_previews(self):
         """濾鏡 / 特效縮圖用目前選取片段的畫面。"""

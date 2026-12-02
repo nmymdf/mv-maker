@@ -29,6 +29,11 @@ VOICES = {
     "合唱": "chorus=0.5:0.9:50|60:0.4|0.32:0.25|0.4:2|2.3",
     "水底": "lowpass=f=600,aecho=0.8:0.6:30:0.3",
     "卡拉OK去人聲": "pan=stereo|c0=c0-c1|c1=c1-c0",
+    "人聲清晰": "highpass=f=90,equalizer=f=3000:t=q:w=1:g=4,equalizer=f=250:t=q:w=1:g=-3",
+    "低音加強": "bass=g=8:f=110",
+    "高音明亮": "treble=g=5:f=6000",
+    "音樂廳": "aecho=0.8:0.85:60|120|180:0.25|0.18|0.12,bass=g=2",
+    "立體環繞": "extrastereo=m=2.0",
 }
 
 

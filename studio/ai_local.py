@@ -244,7 +244,11 @@ def transcribe(path: str, language: str | None = "zh", size="small", prompt: str
     if log:
         log("正在聽寫…")
     init = prompt or ("以下是繁體中文的句子。" if language in ("zh", None) else None)
-    segs, info = m.transcribe(path, language=language, word_timestamps=words, vad_filter=True,
+    # 自己用 ffmpeg 解碼成 16kHz 單聲道（不依賴 PyAV，版本問題比較少）
+    audio = load_pcm(path, 16000, True)
+    if audio.size < 1600:
+        return []
+    segs, info = m.transcribe(audio, language=language, word_timestamps=words, vad_filter=True,
                               initial_prompt=init, beam_size=5, condition_on_previous_text=False)
     out = []
     for s in segs:

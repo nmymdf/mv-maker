@@ -46,9 +46,11 @@ TRANSITIONS = ["無", "淡入淡出", "黑場過渡", "白場過渡", "閃白", 
 
 BLENDS = ["一般", "濾色", "疊加", "正片疊底", "變亮", "變暗", "柔光", "加亮", "差異"]
 
+MASKS = ["無", "圓形", "橢圓", "圓角矩形", "矩形", "愛心", "星形", "菱形", "上下漸層", "左右漸層", "電影寬螢幕"]
+
 MOTIONS = ["無", "慢慢放大", "慢慢縮小", "左移", "右移", "上移", "下移", "左上放大", "右下放大", "搖晃", "呼吸"]
 
-TEXT_ANIMS_IN = ["無", "淡入", "打字機", "彈出", "左滑入", "右滑入", "上滑入", "下滑入", "放大出現", "縮小出現",
+TEXT_ANIMS_IN = ["無", "淡入", "卡拉OK填色", "打字機", "彈出", "左滑入", "右滑入", "上滑入", "下滑入", "放大出現", "縮小出現",
                  "模糊淡入", "逐字出現", "旋轉進入"]
 TEXT_ANIMS_OUT = ["無", "淡出", "彈出", "左滑出", "右滑出", "上滑出", "下滑出", "放大消失", "縮小消失", "模糊淡出"]
 
@@ -514,3 +516,68 @@ def transition(name: str, A, B, p: float, W: int, H: int):
             r = out
         return r, al
     return mix(np.full((H, W), e, np.float32))
+
+
+# ---------------------------------------------------------------- 遮罩
+def mask_alpha(h: int, w: int, shape: str, size: float, feather: float, invert: bool) -> np.ndarray:
+    return _mask_cached(h, w, shape, round(size, 3), round(feather, 3), invert)
+
+
+@lru_cache(maxsize=32)
+def _mask_cached(h, w, shape, size, feather, invert):
+    m = np.zeros((h, w), np.uint8)
+    cx, cy = w / 2, h / 2
+    r = min(w, h) / 2 * size
+    if shape == "圓形":
+        cv2.circle(m, (int(cx), int(cy)), int(r), 255, -1, cv2.LINE_AA)
+    elif shape == "橢圓":
+        cv2.ellipse(m, (int(cx), int(cy)), (int(w / 2 * size), int(h / 2 * size)), 0, 0, 360, 255, -1, cv2.LINE_AA)
+    elif shape in ("矩形", "圓角矩形"):
+        x0, y0 = int(cx - w / 2 * size), int(cy - h / 2 * size)
+        x1, y1 = int(cx + w / 2 * size), int(cy + h / 2 * size)
+        if shape == "矩形":
+            cv2.rectangle(m, (x0, y0), (x1, y1), 255, -1)
+        else:
+            rr = int(min(w, h) * 0.08)
+            cv2.rectangle(m, (x0 + rr, y0), (x1 - rr, y1), 255, -1)
+            cv2.rectangle(m, (x0, y0 + rr), (x1, y1 - rr), 255, -1)
+            for (px, py) in ((x0 + rr, y0 + rr), (x1 - rr, y0 + rr), (x0 + rr, y1 - rr), (x1 - rr, y1 - rr)):
+                cv2.circle(m, (px, py), rr, 255, -1, cv2.LINE_AA)
+    elif shape == "愛心":
+        t = np.linspace(0, 2 * np.pi, 200)
+        x = 16 * np.sin(t) ** 3
+        y = -(13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t))
+        k = r / 17
+        pts = np.stack([cx + x * k, cy + y * k + r * 0.1], 1).astype(np.int32)
+        cv2.fillPoly(m, [pts], 255, cv2.LINE_AA)
+    elif shape == "星形":
+        pts = []
+        for i in range(10):
+            a = -np.pi / 2 + i * np.pi / 5
+            rr = r if i % 2 == 0 else r * 0.45
+            pts.append((cx + rr * np.cos(a), cy + rr * np.sin(a)))
+        cv2.fillPoly(m, [np.array(pts, np.int32)], 255, cv2.LINE_AA)
+    elif shape == "菱形":
+        pts = np.array([(cx, cy - h / 2 * size), (cx + w / 2 * size, cy), (cx, cy + h / 2 * size), (cx - w / 2 * size, cy)],
+                       np.int32)
+        cv2.fillPoly(m, [pts], 255, cv2.LINE_AA)
+    elif shape == "上下漸層":
+        g = np.clip((np.linspace(0, 1, h) - (1 - size)) / max(0.05, feather + 0.05), 0, 1)
+        m = np.repeat((g * 255).astype(np.uint8)[:, None], w, axis=1)
+        return 255 - m if invert else m
+    elif shape == "左右漸層":
+        g = np.clip((np.linspace(0, 1, w) - (1 - size)) / max(0.05, feather + 0.05), 0, 1)
+        m = np.repeat((g * 255).astype(np.uint8)[None, :], h, axis=0)
+        return 255 - m if invert else m
+    elif shape == "電影寬螢幕":
+        bar = int(h * (1 - min(1.0, size)) / 2)
+        m[:] = 255
+        m[:bar] = 0
+        m[h - bar:] = 0
+        return 255 - m if invert else m
+    else:
+        m[:] = 255
+    if feather > 0.005:
+        k = max(1.0, feather * min(w, h) * 0.25)
+        m = cv2.GaussianBlur(m, (0, 0), k)
+    return 255 - m if invert else m

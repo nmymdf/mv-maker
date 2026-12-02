@@ -101,6 +101,10 @@ class Clip:
     bg_remove: bool = False
     stabilized: str = ""              # 防手震後的檔案
     mosaic: bool = False
+    mask: str = "無"                  # 遮罩形狀
+    mask_size: float = 0.8            # 遮罩大小（0~1.5）
+    mask_feather: float = 0.15        # 邊緣羽化
+    mask_invert: bool = False
     # 轉場（進場）
     trans: str = "無"
     trans_dur: float = 0.6

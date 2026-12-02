@@ -85,13 +85,17 @@ def reverse_ready(c: Clip) -> bool:
     return bool(proxy.existing(proxy.reverse_key(c)))
 
 
+HWACCEL = os.name == "nt"        # 大影片（2K 以上）用顯示卡解碼；不支援時 ffmpeg 會自動改用 CPU
+
+
 class VideoSource:
     """用 ffmpeg 依序讀影片畫面（已經套用速度）。"""
 
     def __init__(self, path, src_start, speed, fps, w, h, lt0):
         self.w, self.h, self.fps, self.lt0 = w, h, fps, lt0
         vf = f"setpts=(PTS-STARTPTS)/{max(0.01, speed):.4f},fps={fps},scale={w}:{h}:flags=bilinear"
-        self.proc = popen([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{max(0.0, src_start):.3f}",
+        hw = ["-hwaccel", "auto"] if HWACCEL and probe(path)["width"] * probe(path)["height"] > 2_500_000 else []
+        self.proc = popen([tool("ffmpeg"), "-v", "error", "-nostdin"] + hw + ["-ss", f"{max(0.0, src_start):.3f}",
                            "-i", path, "-an", "-sn", "-vf", vf, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4)
         self.idx = -1
@@ -181,6 +185,15 @@ class Engine:
         if c.kind == "text":
             tf, opacity, chars, extra_blur = self._text_anim(c, lt, tf, opacity)
             src = render_text(c, self.short, chars)
+            if c.text_in == "卡拉OK填色":
+                import dataclasses
+                hi_col = "#FFFFFF" if c.color.upper() in ("#E8B84A", "#FFE14D") else "#E8B84A"
+                hi = render_text(dataclasses.replace(c, color=hi_col, glow=c.glow), self.short)
+                if hi.shape == src.shape:
+                    prog = max(0.0, min(1.0, lt / max(0.3, c.dur * 0.92)))
+                    cut = int(src.shape[1] * prog)
+                    src = src.copy()
+                    src[:, :cut] = hi[:, :cut]
             base = 1.0
         elif c.kind == "color":
             src = np.empty((32, 32, 3), np.uint8)
@@ -224,6 +237,10 @@ class Engine:
                 a2 = self._segment(rgb)
                 if a2 is not None:
                     alpha = a2 if alpha is None else np.minimum(alpha, a2)
+            if c.mask and c.mask != "無":
+                h0, w0 = rgb.shape[:2]
+                mk = fx.mask_alpha(h0, w0, c.mask, c.mask_size, c.mask_feather, c.mask_invert)
+                alpha = mk if alpha is None else np.minimum(alpha, mk)
             if c.mosaic:
                 h, w = rgb.shape[:2]
                 k = max(6, w // 40)
@@ -251,9 +268,19 @@ class Engine:
         opaque = alpha is None
         identity = (abs(M[0, 0] - 1) < 1e-4 and abs(M[1, 1] - 1) < 1e-4 and abs(M[0, 1]) < 1e-6
                     and abs(M[0, 2]) < 0.5 and abs(M[1, 2]) < 0.5 and (w, h) == (W, H))
+        # 不透明、沒旋轉、而且蓋滿整個畫面：邊緣用延伸，不要產生半透明的暗邊
+        covers = False
+        if opaque and abs(rot % 360) < 1e-6:
+            x0, y0 = M[0, 2], M[1, 2]
+            x1, y1 = x0 + w * M[0, 0], y0 + h * M[1, 1]
+            covers = x0 <= 1.5 and y0 <= 1.5 and x1 >= W - 1.5 and y1 >= H - 1.5
         if identity:
             out_rgb = rgb
             out_a = alpha
+        elif covers:
+            interp = cv2.INTER_AREA if s < 0.6 else cv2.INTER_LINEAR
+            out_rgb = cv2.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_REPLICATE)
+            out_a = None
         else:
             interp = cv2.INTER_AREA if s < 0.6 else cv2.INTER_LINEAR
             out_rgb = cv2.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_CONSTANT)
@@ -352,7 +379,10 @@ class Engine:
         blur = 0.0
         d_in = min(0.6, c.dur / 3)
         d_out = min(0.5, c.dur / 3)
-        if c.text_in in ("打字機", "逐字出現"):
+        if c.text_in == "卡拉OK填色":
+            if lt < 0.25:
+                opacity *= lt / 0.25
+        elif c.text_in in ("打字機", "逐字出現"):
             span = min(max(0.6, len(c.text) * 0.08), c.dur * 0.6)
             if lt < span:
                 chars = max(0, int(len(c.text) * lt / span))

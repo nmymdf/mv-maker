@@ -54,7 +54,9 @@ R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILT
            ("grain", "顆粒", "number", N(0, 100, 0, 100))]
 R_EFFECT = [("§", "特效與去背"), ("effect", "特效", "combo", fx.EFFECTS), ("chroma", "綠幕去背", "bool"),
             ("chroma_color", "去背顏色", "color"), ("chroma_tol", "去背容許度", "number", N(0, 100, 0, 100)),
-            ("bg_remove", "人像去背（AI）", "bool"), ("mosaic", "馬賽克", "bool")]
+            ("bg_remove", "人像去背（AI）", "bool"), ("mosaic", "馬賽克", "bool"),
+            ("§", "遮罩"), ("mask", "遮罩形狀", "combo", fx.MASKS), ("mask_size", "遮罩大小", "number", N(5, 150, 0, 100, "%")),
+            ("mask_feather", "邊緣羽化", "number", N(0, 100, 0, 100)), ("mask_invert", "反轉遮罩", "bool")]
 R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style", "花字樣式", "combo", ["（不套用）"] + list(TEXT_STYLES)),
           ("font", "字型", "font"), ("font_size", "字大小", "number", N(8, 400, 0)), ("color", "文字顏色", "color"),
           ("stroke_color", "外框顏色", "color"), ("stroke_w", "外框粗細", "number", N(0, 30, 0, 100)),
@@ -104,7 +106,7 @@ def rows_for(kind: str) -> list:
     if kind == "text":
         return R_BASIC + R_TEXT + R_TRANSFORM[:6] + [R_MOTION[0], R_MOTION[3], R_MOTION[4]]
     if kind == "color":
-        return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_EFFECT[:2]
+        return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_EFFECT[:2] + R_EFFECT[-5:]
     if kind == "project":
         return R_PROJECT
     if kind == "track_audio":
