@@ -572,7 +572,7 @@ class AIActions:
             self.refresh_all()
             self.timeline.zoom_fit()
             self.say(f"MV 完成！{k} 個畫面、{len([x for x in times if x is not None])} 句字幕，節拍 {bpm:.0f} BPM。"
-                     "按播放預覽，滿意就按右上角「輸出」。", "ok")
+                     "按播放預覽，滿意就按右上角「輸出影片」。", "ok")
 
         self.jobs.run("一鍵做 MV", job, on_done=done)
 

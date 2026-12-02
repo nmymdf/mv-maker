@@ -450,7 +450,7 @@ class Library(QWidget):
                  lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai",
                  "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙")
         b2 = btn("② 匯入 AI 回覆", a.claude_import, "ai", "Claude 回給你的 AI回覆.json")
-        b3 = btn("⚡ 直接送給 Claude（要 API 金鑰）",
+        b3 = btn("③ 直接送給 Claude（要 API 金鑰）",
                  lambda: a.claude_api(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai")
         for b in (b1, b2, b3):
             b.setMinimumHeight(48)

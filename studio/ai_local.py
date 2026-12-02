@@ -282,7 +282,7 @@ def transcribe(path: str, language: str | None = "zh", size="small", prompt: str
     return out
 
 
-_HALLU = re.compile(r"(字幕(製作|由|提供|志願者)?|作詞|作曲|編曲|請不吝點贊|點贊|訂閱|打賞|感謝(您的)?(收看|觀看)|謝謝(大家|您)?(收看|觀看)|明鏡與點點)+[。！!，,\s]*$")
+_HALLU = re.compile(r"(字幕(製作人?|由|提供|志願者)?|作詞|作曲|編曲|請不吝點贊|點贊|訂閱|打賞|感謝(您的)?(收看|觀看)|謝謝(大家|您)?(收看|觀看)|明鏡與點點)+[。！!，,\s]*$")
 
 
 def _clean_hallucination(text: str) -> str:

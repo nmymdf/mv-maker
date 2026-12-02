@@ -216,7 +216,7 @@ class PropTable(ExcelTable):
         if kind == "font":
             return font_label(v)
         if kind == "multiline":
-            return (v or "").replace("\n", " ⏎ ")
+            return (v or "").replace("\n", " / ")
         if row[0] == "api_key" and v:
             return v[:7] + "…" + v[-4:] if len(v) > 14 else "已填"
         if row[0] == "text_style" and not v:

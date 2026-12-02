@@ -178,7 +178,7 @@ class MainWindow(AIActions, Actions, QMainWindow):
         th.addWidget(self.b_more_ratio)
         th.addSpacing(10)
         th.addWidget(tbtn("設定", lambda: self.show_right("settings"), obj=""))
-        self.b_export = tbtn("⬇ 輸出", lambda: self.show_right("export"), obj="gold")
+        self.b_export = tbtn("輸出影片", lambda: self.show_right("export"), "輸出成 MP4 等影片檔（只剪音樂模式是音樂檔）", obj="gold")
         th.addWidget(self.b_export)
         author = QLabel(f"作者：ArchieKUO　v{VERSION}")
         author.setObjectName("author")
