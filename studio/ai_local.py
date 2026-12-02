@@ -28,6 +28,8 @@ MODELS = {
     "mdx": ("https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
             "UVR-MDX-NET-Inst_HQ_3.onnx", 66_000_000),
     "u2netp": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx", "u2netp.onnx", 4_500_000),
+    "rvm": ("https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx",
+            "rvm_mobilenetv3_fp32.onnx", 14_000_000),
     "u2net_human": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
                     "u2net_human_seg.onnx", 170_000_000),
 }
@@ -37,6 +39,25 @@ def models_dir() -> str:
     d = os.path.join(os.path.dirname(proxy.cache_dir()), "models")
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def data_file(name: str) -> str:
+    """App 附帶的 data 資料夾裡的檔案。"""
+    from mvmaker.media import _app_dir
+    for d in (os.path.join(_app_dir(), "data"), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return ""
+
+
+def has_model(name: str) -> bool:
+    url, fn, approx = MODELS[name]
+    for d in (os.environ.get("AV_MODELS", ""), models_dir()):
+        p = os.path.join(d, fn) if d else ""
+        if p and os.path.exists(p) and os.path.getsize(p) > approx * 0.5:
+            return True
+    return False
 
 
 def model_path(name: str, progress=None) -> str:
@@ -189,6 +210,256 @@ class PersonSegmenter:
         m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR)
         m = np.clip((m - 0.3) / 0.4, 0, 1)
         return (m * 255).astype(np.uint8)
+
+
+class VideoMatter:
+    """影片人像去背（RobustVideoMatting，記得前幾格，邊緣穩定不閃）。"""
+    _sess = None
+
+    def __init__(self):
+        if VideoMatter._sess is None:
+            VideoMatter._sess = _ort_session(model_path("rvm"))
+        self.sess = VideoMatter._sess
+        self.reset()
+
+    def reset(self):
+        z = np.zeros((1, 1, 1, 1), np.float32)
+        self.rec = [z, z, z, z]
+        self.last_t = None
+
+    def mask(self, rgb: np.ndarray, t: float | None = None) -> np.ndarray:
+        if t is not None and self.last_t is not None and (t < self.last_t or t - self.last_t > 0.6):
+            self.reset()
+        self.last_t = t
+        h, w = rgb.shape[:2]
+        sc = min(1.0, 720 / max(h, w))
+        sw, sh = max(32, int(w * sc) // 2 * 2), max(32, int(h * sc) // 2 * 2)
+        x = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        x = x.transpose(2, 0, 1)[None]
+        ds = np.array([min(1.0, 384 / max(sw, sh)) if max(sw, sh) > 384 else 1.0], np.float32)
+        outs = self.sess.run(None, {"src": x, "r1i": self.rec[0], "r2i": self.rec[1], "r3i": self.rec[2],
+                                    "r4i": self.rec[3], "downsample_ratio": ds})
+        pha = outs[1][0, 0]
+        self.rec = list(outs[2:6])
+        m = cv2.resize(pha, (w, h), interpolation=cv2.INTER_LINEAR)
+        return (np.clip(m, 0, 1) * 255).astype(np.uint8)
+
+
+# ================================================================ 畫質增強（Real-ESRGAN）
+class Upscaler:
+    _sess = None
+
+    def __init__(self):
+        if Upscaler._sess is None:
+            p = data_file("realesr-general-x4v3.onnx")
+            if not p:
+                raise RuntimeError("找不到畫質增強模型")
+            Upscaler._sess = _ort_session(p)
+        self.sess = Upscaler._sess
+        self.inp = self.sess.get_inputs()[0].name
+
+    def run(self, rgb: np.ndarray, tile: int = 256, pad: int = 12) -> np.ndarray:
+        h, w = rgb.shape[:2]
+        x = rgb.astype(np.float32) / 255.0
+        out = np.zeros((h * 4, w * 4, 3), np.float32)
+        for y0 in range(0, h, tile):
+            for x0 in range(0, w, tile):
+                y1, x1 = min(h, y0 + tile), min(w, x0 + tile)
+                py0, px0 = max(0, y0 - pad), max(0, x0 - pad)
+                py1, px1 = min(h, y1 + pad), min(w, x1 + pad)
+                t = x[py0:py1, px0:px1].transpose(2, 0, 1)[None]
+                r = self.sess.run(None, {self.inp: t})[0][0].transpose(1, 2, 0)
+                oy, ox = (y0 - py0) * 4, (x0 - px0) * 4
+                out[y0 * 4:y1 * 4, x0 * 4:x1 * 4] = r[oy:oy + (y1 - y0) * 4, ox:ox + (x1 - x0) * 4]
+        return (np.clip(out, 0, 1) * 255).astype(np.uint8)
+
+    def upscale(self, rgb, target_long=1920):
+        """放大到長邊 target_long（模型放大 4 倍，再縮到目標大小）。"""
+        h, w = rgb.shape[:2]
+        if max(h, w) >= target_long:
+            return rgb
+        # 先縮到模型 4 倍後剛好比目標大一點
+        pre = max(1, int(math.ceil(target_long / 4)))
+        sc = pre / max(h, w)
+        small = cv2.resize(rgb, (max(8, int(w * sc)), max(8, int(h * sc))), interpolation=cv2.INTER_AREA) if sc < 1 else rgb
+        big = self.run(small)
+        f = target_long / max(big.shape[:2])
+        return cv2.resize(big, (int(big.shape[1] * f) // 2 * 2, int(big.shape[0] * f) // 2 * 2),
+                          interpolation=cv2.INTER_AREA)
+
+
+def enhance_photo(path: str, target_long=2560) -> str:
+    from .engine import load_picture
+    key = ("enh", path, os.path.getmtime(path), target_long)
+    out = proxy.key_path(key, ".png")
+    if os.path.exists(out):
+        return out
+    img = load_picture(path, 4000)
+    rgb = img[:, :, :3]
+    big = Upscaler().upscale(np.ascontiguousarray(rgb), target_long)
+    if img.shape[2] == 4:
+        a = cv2.resize(img[:, :, 3], (big.shape[1], big.shape[0]))
+        cv2.imwrite(out, cv2.cvtColor(np.dstack([big, a]), cv2.COLOR_RGBA2BGRA))
+    else:
+        cv2.imwrite(out, cv2.cvtColor(big, cv2.COLOR_RGB2BGR))
+    return out
+
+
+def enhance_video(path: str, t0: float, dur: float, target_long=1920, progress=None, cancelled=lambda: False) -> str:
+    """影片畫質增強：一格一格放大（很慢，只處理用到的那一段，保留原時間軸）。"""
+    info = probe(path)
+    key = ("enhv", path, os.path.getmtime(path), round(t0, 2), round(dur, 2), target_long)
+    out = proxy.key_path(key, ".mp4")
+    if proxy.existing(key):
+        return out
+    from .engine import src_fps
+    fps = src_fps(path)
+    w, h = info["width"], info["height"]
+    up = Upscaler()
+    sc = min(1.0, (target_long / 4) / max(w, h))
+    iw, ih = max(8, int(w * sc) // 2 * 2), max(8, int(h * sc) // 2 * 2)
+    f = target_long / (max(iw, ih) * 4)
+    ow, oh = int(iw * 4 * f) // 2 * 2, int(ih * 4 * f) // 2 * 2
+    # 輸出時從 0 開始，再把空白的前段補回去 → 簡化：輸出整段 [0, t0+dur]，前段用原畫面放大
+    rd = popen([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", path, "-t", f"{t0 + dur:.3f}", "-an",
+                "-vf", f"scale={iw}:{ih}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    tmp = out + ".part.mp4"
+    wr = popen([tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{ow}x{oh}",
+                "-r", f"{fps:.5f}", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+                "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
+    n = iw * ih * 3
+    total = max(1, int((t0 + dur) * fps))
+    i = 0
+    try:
+        while True:
+            if cancelled():
+                raise RuntimeError("已取消")
+            buf = rd.stdout.read(n)
+            if len(buf) < n:
+                break
+            fr = np.frombuffer(buf, np.uint8).reshape(ih, iw, 3)
+            if i / fps >= t0 - 0.05:
+                big = cv2.resize(up.run(fr), (ow, oh), interpolation=cv2.INTER_AREA)
+            else:
+                big = cv2.resize(fr, (ow, oh), interpolation=cv2.INTER_CUBIC)
+            wr.stdin.write(big.tobytes())
+            i += 1
+            if progress:
+                progress(min(0.99, i / total))
+    finally:
+        try:
+            wr.stdin.close()
+        except Exception:
+            pass
+        wr.wait()
+        rd.kill()
+    if wr.returncode != 0:
+        raise RuntimeError("畫質增強失敗")
+    os.replace(tmp, out)
+    return out
+
+
+# ================================================================ 動態追蹤
+def motion_track(path: str, t0: float, dur: float, box: tuple, fps_s: float = 10.0, progress=None,
+                 cancelled=lambda: False) -> list[tuple[float, float, float]]:
+    """追蹤畫面上一個框框（0~1 座標 x,y,w,h）→ [(片段內秒數, 中心x, 中心y)]（0~1）。"""
+    info = probe(path)
+    W, H = info["width"], info["height"]
+    sc = min(1.0, 640 / max(W, H))
+    w, h = max(16, int(W * sc) // 2 * 2), max(16, int(H * sc) // 2 * 2)
+    rd = popen([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", path, "-an",
+                "-vf", f"fps={fps_s},scale={w}:{h}", "-pix_fmt", "gray", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    n = w * h
+    bx, by, bw, bh = box
+    tw, th = max(8, int(bw * w)), max(8, int(bh * h))
+    cx, cy = bx * w + tw / 2, by * h + th / 2
+    tmpl = None
+    out = []
+    i = 0
+    total = max(1, int(dur * fps_s))
+    try:
+        while True:
+            if cancelled():
+                raise RuntimeError("已取消")
+            buf = rd.stdout.read(n)
+            if len(buf) < n:
+                break
+            g = np.frombuffer(buf, np.uint8).reshape(h, w)
+            if tmpl is None:
+                x0, y0 = int(cx - tw / 2), int(cy - th / 2)
+                tmpl = g[max(0, y0):y0 + th, max(0, x0):x0 + tw].copy()
+            else:
+                rx, ry = int(max(tw, w * 0.15)), int(max(th, h * 0.15))
+                x0, y0 = max(0, int(cx - tw / 2 - rx)), max(0, int(cy - th / 2 - ry))
+                x1, y1 = min(w, int(cx + tw / 2 + rx)), min(h, int(cy + th / 2 + ry))
+                area = g[y0:y1, x0:x1]
+                if area.shape[0] > tmpl.shape[0] and area.shape[1] > tmpl.shape[1]:
+                    r = cv2.matchTemplate(area, tmpl, cv2.TM_CCOEFF_NORMED)
+                    _, mv, _, ml = cv2.minMaxLoc(r)
+                    if mv > 0.35:
+                        cx, cy = x0 + ml[0] + tmpl.shape[1] / 2, y0 + ml[1] + tmpl.shape[0] / 2
+                        # 慢慢更新樣板（適應光線改變）
+                        nt = g[int(cy - tmpl.shape[0] / 2):int(cy - tmpl.shape[0] / 2) + tmpl.shape[0],
+                               int(cx - tmpl.shape[1] / 2):int(cx - tmpl.shape[1] / 2) + tmpl.shape[1]]
+                        if nt.shape == tmpl.shape:
+                            tmpl = cv2.addWeighted(tmpl, 0.85, nt, 0.15, 0)
+            out.append((i / fps_s, cx / w, cy / h))
+            i += 1
+            if progress:
+                progress(min(0.99, i / total))
+    finally:
+        rd.kill()
+    return out
+
+
+# ================================================================ 精華剪輯（長片變短片）
+def highlight_reel(path: str, target: float, t0: float = 0.0, dur: float | None = None, progress=None,
+                   cancelled=lambda: False) -> list[tuple[float, float]]:
+    """從長影片挑出最精彩的段落，總長約 target 秒 → [(來源開始, 來源結束)]（依時間順序）。"""
+    from mvmaker.autopick import analyze_video
+    info = probe(path)
+    total = dur or max(0.1, info["duration"] - t0)
+    if total <= target + 0.5:
+        return [(t0, t0 + total)]
+    scored, cuts, _ = analyze_video(path, cancelled=cancelled, progress=(lambda f: progress(f * 0.8)) if progress else None)
+    scenes = set(int(x) for x in cuts)
+    try:
+        pcm = load_pcm(path, 8000, True)
+        sec = 8000
+        loud = np.array([float(np.sqrt(np.mean(pcm[int(i * sec):int((i + 1) * sec)] ** 2) + 1e-9))
+                         for i in range(int(len(pcm) / sec))])
+        if loud.size:
+            loud = loud / (loud.max() + 1e-9)
+    except Exception:
+        loud = np.zeros(0)
+    samples = [{"t": t, "score": sc / 5.0} for t, sc in scored]
+    seg = 3.0 if target < 60 else 5.0
+    cands = []
+    t = t0
+    while t + seg <= t0 + total:
+        sc = 0.0
+        if samples:
+            vals = [s["score"] for s in samples if t <= s["t"] < t + seg]
+            sc += float(np.mean(vals)) if vals else 0.0
+        if loud.size:
+            sc += 0.6 * float(loud[int(t):int(t + seg)].mean()) if int(t + seg) <= loud.size else 0.0
+        if any(int(t) <= x < int(t + seg) for x in scenes):
+            sc += 0.15
+        cands.append((sc, t))
+        t += seg
+    if not cands:
+        return [(t0, t0 + min(total, target))]
+    cands.sort(reverse=True)
+    need = max(1, int(round(target / seg)))
+    picked = []
+    for sc, t in cands:
+        if all(abs(t - p) >= seg for p in picked):
+            picked.append(t)
+        if len(picked) >= need:
+            break
+    picked.sort()
+    # 首尾都要：開頭與結尾各保留一段
+    return [(p, p + seg) for p in picked]
 
 
 def cutout_photo(path: str) -> str:

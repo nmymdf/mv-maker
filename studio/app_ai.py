@@ -104,9 +104,9 @@ class AIActions:
             from mvmaker.media import run, tool
             wav = proxy.key_path(("seg", cc.path, cc.src_in, cc.dur, cc.speed), ".wav")
             if not os.path.exists(wav):
-                run([tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{cc.src_in:.3f}", "-t", f"{cc.dur * cc.speed:.3f}",
+                run([tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{cc.src_in:.3f}", "-t", f"{cc.src_span():.3f}",
                      "-i", cc.path, "-vn", "-ac", "1", "-ar", "16000", wav], capture_output=True)
-            return transcribe(wav, None, model, words=False, progress=progress, cancelled=cancelled, log=log)
+            return transcribe(wav, None, model, words=True, progress=progress, cancelled=cancelled, log=log)
 
         def done(segs):
             self.checkpoint()
@@ -123,6 +123,7 @@ class AIActions:
                           y=0.38, font_size=56, text_in="淡入", text_out="淡出")
                 for k, v in TEXT_STYLES["經典白字"].items():
                     setattr(cl, k, v)
+                cl.words = [[round(t / cc.speed, 3), k] for t, k in _word_marks(s, cl.text)]
                 if not self.p.free_at(tr.id, cl.start, cl.dur):
                     cl.track = self.p.find_free_track("text", cl.start, cl.dur).id
                 self.p.clips.append(cl)
@@ -178,7 +179,7 @@ class AIActions:
             from .ai_local import detect_silence
             out = {}
             for i, c in enumerate(items):
-                out[c.id] = detect_silence(c.path, c.src_in, c.dur * c.speed)
+                out[c.id] = detect_silence(c.path, c.src_in, c.src_span())
                 progress((i + 1) / len(items))
             return out
 
@@ -218,7 +219,7 @@ class AIActions:
 
         def job(progress, cancelled, log):
             from .ai_local import detect_beats
-            return detect_beats(cc.path, cc.src_in, cc.dur * cc.speed)
+            return detect_beats(cc.path, cc.src_in, cc.src_span())
 
         def done(res):
             bpm, beats = res
@@ -265,7 +266,7 @@ class AIActions:
             out = {}
             for i, c in enumerate(items):
                 frames = [load_picture(c.path, 600)[:, :, :3]] if c.kind == "photo" else \
-                    sample_frames(c.path, c.src_in, c.dur * c.speed, 4)
+                    sample_frames(c.path, c.src_in, c.src_span(), 4)
                 out[c.id] = auto_color(frames)
                 progress((i + 1) / len(items))
             return out
@@ -318,7 +319,7 @@ class AIActions:
             from .engine import media_dims
             out = {}
             for i, c in enumerate(items):
-                tr = face_track(c.path, c.src_in, c.dur * c.speed, 2.0)
+                tr = face_track(c.path, c.src_in, c.src_span(), 2.0)
                 vw, vh = media_dims(c)
                 s = max(W / vw, H / vh) * c.scale
                 dw = vw * s
@@ -355,7 +356,7 @@ class AIActions:
             from .ai_local import detect_scenes
             out = {}
             for i, c in enumerate(items):
-                out[c.id] = detect_scenes(c.path, c.src_in, c.dur * c.speed)
+                out[c.id] = detect_scenes(c.path, c.src_in, c.src_span())
                 progress((i + 1) / len(items))
             return out
 
@@ -415,6 +416,227 @@ class AIActions:
             self.say(f"挑出 {len(new)} 段精彩片段", "ok")
 
         self.jobs.run("智慧挑片段", job, on_done=done)
+
+    # ---------------------------------------------------------------- v0.3：精華短片（長片 → 短片）
+    def ai_highlight_reel(self, target=None, vertical=None):
+        cs = [c for c in self.selected_clips() if c.kind == "video"] or \
+             [c for c in self.p.clips if c.kind == "video"]
+        if not self._need(cs, "先把長影片放到時間軸（或選取它）"):
+            return
+        if target is None:
+            from PySide6.QtWidgets import QInputDialog
+            opts = ["15 秒", "30 秒", "60 秒", "90 秒", "3 分鐘"]
+            sel, ok = QInputDialog.getItem(self, "精華短片", "要剪成多長？", opts, 1, False)
+            if not ok:
+                return
+            target = {"15 秒": 15, "30 秒": 30, "60 秒": 60, "90 秒": 90, "3 分鐘": 180}[sel]
+        items = [copy.deepcopy(c) for c in cs]
+        total_src = sum(c.src_span() for c in items)
+
+        def job(progress, cancelled, log):
+            from .ai_local import highlight_reel
+            out = []
+            for i, c in enumerate(items):
+                log(f"找精彩片段：{os.path.basename(c.path)}")
+                share = target * c.src_span() / max(0.1, total_src)
+                segs = highlight_reel(c.path, max(3.0, share), c.src_in, c.src_span(),
+                                      progress=lambda f, i=i: progress((i + f) / len(items)), cancelled=cancelled)
+                out.append((c, segs))
+            return out
+
+        def done(res):
+            self.checkpoint()
+            ids = {c.id for c, _ in res}
+            tr = res[0][0].track
+            self.p.clips = [c for c in self.p.clips if c.id not in ids]
+            t = 0.0
+            new = []
+            for c, segs in res:
+                for a, b in segs:
+                    n = Clip("video", tr, round(t, 3), round(b - a, 3), c.path, name=c.name, src_in=a,
+                             src_len=c.src_len, trans="淡入淡出" if new else "無", trans_dur=0.4)
+                    self.p.clips.append(n)
+                    new.append(n.id)
+                    t += b - a
+            self.select(new)
+            self.after_edit()
+            self.say(f"剪成 {len(new)} 段、約 {int(t)} 秒的精華短片。要直式可以按上面 9:16，再用「人臉追蹤裁切」。", "ok")
+
+        self.jobs.run("精華短片", job, on_done=done)
+
+    # ---------------------------------------------------------------- 畫質增強
+    def ai_enhance(self):
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]
+        if not self._need(cs, "先選要增強畫質的照片或影片"):
+            return
+        items = [copy.deepcopy(c) for c in cs]
+        if any(c.kind == "video" for c in items):
+            tot = sum(c.src_span() for c in items if c.kind == "video")
+            if QMessageBox.question(self, "畫質增強", f"影片要一格一格放大，{int(tot)} 秒的影片大約要算 "
+                                    f"{max(1, int(tot * 2))} 分鐘以上。要開始嗎？") != QMessageBox.Yes:
+                return
+
+        def job(progress, cancelled, log):
+            from .ai_local import enhance_photo, enhance_video
+            out = {}
+            for i, c in enumerate(items):
+                log(f"畫質增強：{os.path.basename(c.path)}（{i + 1}/{len(items)}）")
+                if c.kind == "photo":
+                    out[c.id] = enhance_photo(c.path)
+                else:
+                    out[c.id] = enhance_video(c.path, c.src_in, c.src_span(), 1920,
+                                              progress=lambda f, i=i: progress((i + f) / len(items)), cancelled=cancelled)
+                progress((i + 1) / len(items))
+            return out
+
+        def done(res):
+            self.checkpoint()
+            for cid, path in res.items():
+                c = self.p.clip(cid)
+                if c:
+                    c.enhanced = path
+            self.after_edit(audio=False)
+            self.say(f"{len(res)} 個片段畫質增強完成", "ok")
+
+        self.jobs.run("畫質增強", job, on_done=done)
+
+    # ---------------------------------------------------------------- 平滑慢動作（光流補影格）
+    def ai_smooth_slow(self, cs=None):
+        cs = cs or [c for c in self.selected_clips() if c.kind == "video"]
+        cs = [c for c in cs if c.speed < 0.99 and not c.speed_curve]
+        if not self._need(cs, "先選速度慢於 1 倍的影片（右邊「速度」改成 0.5 之類）"):
+            return
+        items = [copy.deepcopy(c) for c in cs]
+
+        def job(progress, cancelled, log):
+            for i, c in enumerate(items):
+                log(f"補影格：{os.path.basename(c.path)}（{i + 1}/{len(items)}）")
+                proxy.make_slow(c, int(self.p.fps or 30))
+                progress((i + 1) / len(items))
+            return [c.id for c in items]
+
+        def done(ids):
+            self.checkpoint()
+            for cid in ids:
+                c = self.p.clip(cid)
+                if c:
+                    c.smooth_slow = True
+            self.after_edit(audio=False)
+            self.say("平滑慢動作完成", "ok")
+
+        self.jobs.run("平滑慢動作", job, on_done=done)
+
+    # ---------------------------------------------------------------- 動態追蹤（文字 / 貼圖跟著東西動）
+    def ai_motion_track(self):
+        sel = self.selected_clips()
+        over = [c for c in sel if c.kind in ("text", "photo", "color")]
+        vids = [c for c in sel if c.kind == "video"]
+        if not vids:
+            t = self.playhead
+            vids = [c for c in self.p.clips if c.kind == "video" and c.start <= t < c.end]
+        if not self._need(over and vids, "同時選「要跟著動的文字或貼圖」和「影片」（按住 Ctrl 點選），"
+                                         "並把文字先放在要追蹤的東西上面"):
+            return
+        o, v = over[0], vids[0]
+        W, H = self.p.size(720)
+        from .engine import media_dims
+        vw, vh = media_dims(v)
+        s = max(W / vw, H / vh) * v.scale
+        # 追蹤框：疊加物目前位置附近（換算成影片畫面座標）
+        cx = 0.5 + (o.x - v.x) * W / (vw * s)
+        cy = 0.5 + (o.y - v.y) * H / (vh * s)
+        box = (max(0, cx - 0.06), max(0, cy - 0.08), 0.12, 0.16)
+        vc, oc = copy.deepcopy(v), copy.deepcopy(o)
+
+        def job(progress, cancelled):
+            from .ai_local import motion_track
+            t0 = vc.src_in + max(0.0, oc.start - vc.start) * vc.speed
+            span = min(oc.dur, vc.end - oc.start) * vc.speed
+            return motion_track(vc.path, t0, span, box, 10.0, progress, cancelled)
+
+        def done(tr):
+            if not tr:
+                self.say("追蹤不到，換一個比較明顯的東西試試", "warn")
+                return
+            self.checkpoint()
+            ox0, oy0 = tr[0][1], tr[0][2]
+            kfs = []
+            for t, x, y in tr[::2]:
+                kfs.append({"t": round(t / vc.speed, 2), "x": round(o.x + (x - ox0) * vw * s / W, 4),
+                            "y": round(o.y + (y - oy0) * vh * s / H, 4), "scale": o.scale, "rotation": o.rotation,
+                            "opacity": o.opacity, "ease": "線性"})
+            o.keyframes = kfs
+            self.after_edit(audio=False)
+            self.say(f"追蹤完成（{len(kfs)} 個關鍵影格），文字會跟著東西移動", "ok")
+
+        self.jobs.run("動態追蹤", job, on_done=done)
+
+    # ---------------------------------------------------------------- 色彩比對
+    def ai_color_match(self):
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]
+        if not self._need(cs, "先選要調色的片段"):
+            return
+        self._match_targets = [c.id for c in cs]
+        self.say("現在在時間軸上點「參考片段」（要學它的顏色）", "warn")
+        self._pick_ref = True
+
+    def finish_color_match(self, ref: Clip):
+        self._pick_ref = False
+        ids = getattr(self, "_match_targets", [])
+        items = [copy.deepcopy(c) for cid in ids if (c := self.p.clip(cid)) and c.id != ref.id]
+        if not items or ref.kind not in ("video", "photo"):
+            self.say("參考片段要是影片或照片", "warn")
+            return
+        rc = copy.deepcopy(ref)
+
+        def frames(c):
+            from .ai_local import sample_frames
+            from .engine import load_picture
+            return [load_picture(c.path, 600)[:, :, :3]] if c.kind == "photo" else sample_frames(c.path, c.src_in, c.src_span(), 4)
+
+        def job(progress):
+            from .color import make_match
+            rf = frames(rc)
+            out = {}
+            for i, c in enumerate(items):
+                out[c.id] = make_match(frames(c), rf)
+                progress((i + 1) / len(items))
+            return out
+
+        def done(res):
+            self.checkpoint()
+            for cid, m in res.items():
+                c = self.p.clip(cid)
+                if c:
+                    c.match = m
+            self.after_edit(audio=False)
+            self.say(f"{len(res)} 個片段已經配成參考片段的顏色", "ok")
+
+        self.jobs.run("色彩比對", job, on_done=done)
+
+    # ---------------------------------------------------------------- 預覽代理檔
+    def make_proxies(self, paths=None, quiet=False):
+        from .proxy import needs_preview_proxy, make_preview_proxy, existing, preview_key
+        paths = paths or list(dict.fromkeys(c.path for c in self.p.clips if c.kind == "video"))
+        todo = [p for p in paths if not existing(preview_key(p)) and needs_preview_proxy(p)]
+        if not todo:
+            if not quiet:
+                self.say("沒有需要做代理檔的大影片（4K 才需要）", "ok")
+            return
+
+        def job(progress, cancelled, log):
+            for i, p in enumerate(todo):
+                log(f"做預覽代理檔：{os.path.basename(p)}（{i + 1}/{len(todo)}）")
+                make_preview_proxy(p)
+                progress((i + 1) / len(todo))
+            return len(todo)
+
+        def done(n):
+            self._eng_key = None
+            self.render_timer.start()
+            self.say(f"{n} 個大影片做好預覽代理檔，預覽會比較順（輸出還是用原檔）", "ok")
+
+        self.jobs.run("預覽代理檔", job, on_done=done)
 
     # ---------------------------------------------------------------- 文字轉語音
     def ai_tts(self, text, voice):
@@ -675,3 +897,20 @@ def _chorus_spans(lines, times, dur):
         else:
             out.append((t, nxt))
     return out
+
+
+def _word_marks(seg: dict, text: str) -> list:
+    """Whisper 每個字的時間 → [(片段內秒數, 已唱到第幾個字)]，給「逐字跳色」用。"""
+    ws = seg.get("words") or []
+    if not ws:
+        return []
+    flat = text.replace("\n", "")
+    marks = []
+    k = 0
+    for w in ws:
+        n = len("".join(ch for ch in w["word"] if not ch.isspace()))
+        if n <= 0:
+            continue
+        k = min(len(flat), k + n)
+        marks.append([round(max(0.0, w["start"] - seg["start"]), 3), k])
+    return marks

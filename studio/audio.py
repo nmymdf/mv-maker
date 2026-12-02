@@ -66,9 +66,48 @@ def audible_clips(p: Project) -> list[Clip]:
     return out
 
 
+def _rnnoise_model() -> str:
+    try:
+        from .ai_local import data_file
+        p = data_file("sh.rnnn")
+    except Exception:
+        return ""
+    if not p:
+        return ""
+    return p.replace("\\", "/").replace(":", "\\:")
+
+
+def envelope_value(points, t: float) -> float:
+    pts = sorted(points)
+    if not pts:
+        return 1.0
+    if t <= pts[0][0]:
+        return pts[0][1]
+    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+        if t <= t1:
+            k = (t - t0) / max(1e-6, t1 - t0)
+            return v0 + (v1 - v0) * k
+    return pts[-1][1]
+
+
+def envelope_expr(points, dur: float) -> str:
+    """音量線 → ffmpeg 的 volume 運算式（逐段直線）。"""
+    pts = sorted((max(0.0, min(dur, a)), max(0.0, min(4.0, b))) for a, b in points)
+    if not pts:
+        return "1"
+    expr = f"{pts[-1][1]:.4f}"
+    for (t0, v0), (t1, v1) in reversed(list(zip(pts, pts[1:]))):
+        if t1 - t0 < 1e-4:
+            continue
+        seg = f"({v0:.4f}+({v1 - v0:.4f})*(t-{t0:.4f})/{t1 - t0:.4f})"
+        expr = f"if(lt(t,{t1:.4f}),{seg},{expr})"
+    expr = f"if(lt(t,{pts[0][0]:.4f}),{pts[0][1]:.4f},{expr})"
+    return expr
+
+
 def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
     """回傳 (輸入參數, 濾鏡清單)"""
-    span = c.dur * c.speed
+    span = c.src_span()
     src = c.path
     if c.reverse:
         rp = proxy.existing(proxy.reverse_key(c))
@@ -82,6 +121,9 @@ def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
     if c.reverse and not proxy.existing(proxy.reverse_key(c)):
         f.append("areverse")
     tempo = c.speed
+    if c.speed_curve:
+        # 速度曲線：聲音用平均速度（長度剛好對齊）
+        tempo = max(0.1, span / max(0.05, c.dur))
     pitch = c.pitch
     voice = VOICES.get(c.voice, "")
     extra = []
@@ -95,7 +137,13 @@ def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
         f += [f"asetrate={int(SR * r)}", f"aresample={SR}"]
         tempo /= r
     f += atempo_chain(tempo)
-    if c.denoise:
+    if c.denoise_ai:
+        rn = _rnnoise_model()
+        if rn:
+            f.append(f"arnndn=m='{rn}'")
+        else:
+            f.append("afftdn=nf=-30")
+    elif c.denoise:
         f.append("afftdn=nf=-25")
     f += extra
     f.append(f"atrim=0:{c.dur:.3f}")
@@ -103,6 +151,8 @@ def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
     vol = c.volume * track_vol
     if abs(vol - 1) > 1e-3:
         f.append(f"volume={vol:.3f}")
+    if c.vol_points:
+        f.append(f"volume='{envelope_expr(c.vol_points, c.dur)}':eval=frame")
     if c.fade_in > 0.01:
         f.append(f"afade=t=in:st=0:d={min(c.fade_in, c.dur):.3f}")
     if c.fade_out > 0.01:

@@ -48,6 +48,11 @@ TASKS = {
     "寫片頭片尾": "依照內容想一個好聽的片頭標題和片尾字幕，用 add_text 加上去，片頭 3~4 秒、片尾 4 秒。",
     "寫 YouTube 標題說明": "依照內容寫 YouTube 的標題（3 個選擇）、說明文字和 10 個標籤，放在 message 裡，不用改時間軸。",
     "翻譯字幕成英文": "把字幕軌的每一句翻成英文，用 subtitles 指令，每句改成「中文\\n英文」兩行。",
+    "翻譯字幕成日文": "把字幕軌的每一句翻成日文，用 subtitles 指令，每句改成「中文\\n日文」兩行。",
+    "翻譯字幕成韓文": "把字幕軌的每一句翻成韓文，用 subtitles 指令，每句改成「中文\\n韓文」兩行。",
+    "只要英文字幕": "把字幕軌的每一句翻成自然的英文，用 subtitles 指令，只留英文。",
+    "字幕改錯字、加標點": "檢查字幕軌每一句的錯字、同音字（語音辨識常見的錯），補上適當的標點，用 subtitles 指令改正。",
+    "選配樂風格建議": "依照畫面內容建議適合的配樂風格、速度（BPM）與情緒，寫在 message 裡，不用改時間軸。",
     "用說的剪片": "",
 }
 
@@ -82,7 +87,7 @@ def contact_sheets(p: Project, max_clips=60) -> list[tuple[str, bytes]]:
         if c.kind == "photo":
             imgs = [fit_cover(load_picture(c.path, 600)[:, :, :3], 240, 135)]
         else:
-            span = c.dur * c.speed
+            span = c.src_span()
             for k in range(4):
                 f = video_frame(c.path, c.src_in + (k + 0.5) / 4 * span, 360)
                 if f is not None:

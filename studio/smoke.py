@@ -209,6 +209,132 @@ def run_smoke(app, w):
         if not ok:
             report.append("FAIL claude ops")
 
+    # ---------------------------------------------------------------- v0.3
+    def s_color_tab():
+        w.set_mode("video")
+        w.show_right("props")
+        v = next(c for c in w.p.clips if c.kind == "video")
+        v.curves = {"rgb": [[0, 0], [0.3, 0.22], [0.7, 0.82], [1, 1]], "b": [[0, 0.05], [1, 0.95]]}
+        v.wheels = {"暗部": [0.3, 0.2, 0], "亮部": [-0.2, -0.3, 0.1]}
+        v.hsl = {"紅": [0.2, 0.3, 0]}
+        w.select([v.id])
+        w.set_prop_tab(1)
+        w.set_playhead(1.0)
+
+    def s_speed_tab():
+        v = next(c for c in w.p.clips if c.kind == "video")
+        from . import speed
+        speed.apply_preset(v, "英雄時刻")
+        w.after_edit()
+        w.select([v.id])
+        w.set_prop_tab(2)
+
+    def s_back_props():
+        w.set_prop_tab(0)
+
+    def s_v3_test():
+        from . import speed, color
+        from .templates import apply_template
+        from .engine import Engine
+        res = []
+        p = w.p
+        v = next(c for c in p.clips if c.kind == "video")
+        res.append(f"curve dur={v.dur:.2f} span={v.src_span():.2f}")
+        # 調整圖層、貼圖、LUT、天空、美顏、逐字跳色、動畫
+        w.set_playhead(1.0)
+        w.add_adjustment_layer()
+        adj = next(c for c in p.clips if c.kind == "adjust")
+        adj.filter, adj.saturation = "黑白", -0.5
+        w.add_sticker("愛心")
+        st = next(c for c in p.clips if c.name == "愛心")
+        ph = next(c for c in p.clips if c.kind == "photo" and c.name == "p2.jpg")
+        ph.lut, ph.lut_amount, ph.beauty_smooth, ph.sky = "日落", 0.8, 0.5, "藍天白雲"
+        ph.anim_in = "放大出現"
+        tx = next(c for c in p.clips if c.kind == "text")
+        tx.text_in = "逐字跳色"
+        mus = next(c for c in p.clips if c.kind == "audio")
+        mus.vol_points = [[0, 1.0], [3, 0.3], [6, 1.0]]
+        eng = Engine(p, 640, 360, 30, False)
+        for t in (0.5, 1.5, 4.2, 5.5, 9.0):
+            fr = eng.frame(t)
+            assert fr.shape == (360, 640, 3)
+        eng.close()
+        res.append("frames ok")
+        # 群組、磁吸
+        w.select([st.id, tx.id])
+        w.group_selected()
+        w.select([st.id])
+        res.append(f"group={len(w.sel) == 2}")
+        main = p.main_track().id
+        mains = p.track_clips(main)
+        mains[1].start += 3.0
+        w.toggle_magnetic()
+        gaps = [round(b.start - a.end, 3) for a, b in zip(p.track_clips(main), p.track_clips(main)[1:])]
+        res.append(f"magnetic gaps={gaps}")
+        w.toggle_magnetic()
+        # 分割畫面
+        w.select([c.id for c in p.clips if c.kind in ("video", "photo")][:4])
+        n0 = len(p.clips)
+        w.split_screen("四格")
+        res.append(f"split ok={len(p.clips) == n0}")
+        w.undo()
+        # 範本
+        apply_template(p, "溫馨家庭", "測試片頭")
+        res.append(f"template texts={sum(1 for c in p.clips if c.kind == 'text')}")
+        w.after_edit()
+        report.append("v3 " + " ".join(res))
+        if "False" in " ".join(res) or any(g != 0 for g in gaps):
+            report.append("FAIL v3")
+
+    def s_v3_ai():
+        if not os.environ.get("AV_AI_TEST"):
+            return
+        import cv2
+        import numpy as np
+        from . import ai_local, audio, color
+        img = cv2.cvtColor(cv2.imread(os.path.join(demo, "p1.jpg")), cv2.COLOR_BGR2RGB)
+        try:
+            t = time.time()
+            up = ai_local.Upscaler()
+            small = cv2.resize(img, (200, 120))
+            big = up.upscale(small, 800)
+            report.append(f"upscale ok {big.shape} {time.time() - t:.1f}s")
+        except Exception:
+            report.append("upscale FAIL " + traceback.format_exc()[-400:])
+        try:
+            vm = ai_local.VideoMatter()
+            m = vm.mask(img, 0.0)
+            m = vm.mask(img, 0.04)
+            report.append(f"rvm ok {m.shape} {int(m.mean())}")
+        except Exception:
+            report.append("rvm FAIL " + traceback.format_exc()[-400:])
+        try:
+            tr = ai_local.motion_track(os.path.join(demo, "clip1.mp4"), 1, 3, (0.4, 0.4, 0.2, 0.2))
+            report.append(f"track ok {len(tr)}")
+        except Exception:
+            report.append("track FAIL " + traceback.format_exc()[-400:])
+        try:
+            hr = ai_local.highlight_reel(os.path.join(demo, "clip1.mp4"), 6)
+            report.append(f"reel ok {hr}")
+        except Exception:
+            report.append("reel FAIL " + traceback.format_exc()[-400:])
+        try:
+            m = color.make_match([img], [color.apply_lut(img, "日落")])
+            out = color.apply_match(img, m)
+            report.append(f"match ok {out.shape}")
+        except Exception:
+            report.append("match FAIL " + traceback.format_exc()[-400:])
+        try:
+            report.append(f"rnnoise model={bool(audio._rnnoise_model())}")
+            from .proxy import make_slow
+            from .model import Clip
+            c = Clip("video", "", 0, 4, os.path.join(demo, "clip1.mp4"), src_in=1, speed=0.5, src_len=15)
+            t = time.time()
+            make_slow(c, 30)
+            report.append(f"smooth slow ok {time.time() - t:.1f}s")
+        except Exception:
+            report.append("slow FAIL " + traceback.format_exc()[-400:])
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -220,6 +346,10 @@ def run_smoke(app, w):
             (7000, s_export), (7400, shot("09_export")), (7600, s_settings), (8000, shot("10_settings")),
             (8200, s_audio), (8800, shot("11_audio_mode")), (9000, s_ratio("9:16")), (9800, shot("12_portrait")),
             (10000, s_ratio("1:1")), (10800, shot("13_square")), (11000, s_ratio("16:9")),
-            (11400, s_edit_test), (12000, s_claude_test), (12400, s_export_test), (12600, s_ai_test), (12800, finish)]
+            (11400, s_edit_test), (12000, s_claude_test),
+            (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
+            (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (16000, shot("18_v3_timeline")),
+            (16200, s_export_test), (16400, s_ai_test), (16600, s_v3_ai), (16800, finish)]
     for ms, fn in plan:
         QTimer.singleShot(ms, step(fn))

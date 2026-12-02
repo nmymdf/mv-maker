@@ -100,7 +100,7 @@ class Library(QWidget):
         self.pages = {}
         tabs = [("素材", self._page_media), ("音樂", self._page_audio), ("文字", self._page_text),
                 ("轉場", self._page_trans), ("濾鏡", self._page_filter), ("特效", self._page_effect),
-                ("一鍵\nAI", self._page_ai)]
+                ("貼圖", self._page_sticker), ("範本", self._page_template), ("一鍵\nAI", self._page_ai)]
         for i, (name, fn) in enumerate(tabs):
             b = QPushButton(name.replace("\n", ""))
             b.setObjectName("rail")
@@ -139,6 +139,8 @@ class Library(QWidget):
         self.stack.setCurrentIndex(i)
         if i in (4, 5):
             QTimer.singleShot(0, self.refresh_previews)
+        if i == self.pages.get("貼圖"):
+            QTimer.singleShot(0, self._load_sticker_icons)
 
     def show_page(self, name):
         i = self.pages.get(name, 0)
@@ -177,6 +179,88 @@ class Library(QWidget):
         tip.setObjectName("muted")
         tip.setWordWrap(True)
         v.addWidget(tip)
+        v.addWidget(heading("錄製與其他"))
+        r1 = QHBoxLayout()
+        self.b_screen = btn("● 錄螢幕", self.app.toggle_screen_record, tip="錄下電腦畫面（再按一次停止），錄好自動匯入")
+        self.b_cam = btn("● 錄鏡頭", self.app.toggle_cam_record, tip="用電腦的攝影機錄影（再按一次停止）")
+        r1.addWidget(self.b_screen, 1)
+        r1.addWidget(self.b_cam, 1)
+        v.addLayout(r1)
+        r2 = QHBoxLayout()
+        r2.addWidget(btn("＋ 調整圖層", self.app.add_adjustment_layer,
+                         tip="一條透明的圖層：放在影片上面，下面所有畫面一起調色、套特效"), 1)
+        r2.addWidget(btn("分割畫面 ▾", self.app.split_screen_menu, tip="兩格、三格、四格同時播放"), 1)
+        v.addLayout(r2)
+        return w
+
+    def set_screen_recording(self, which, on):
+        b = self.b_screen if which == "screen" else self.b_cam
+        name = "錄螢幕" if which == "screen" else "錄鏡頭"
+        b.setText(("■ 停止" + name) if on else ("● " + name))
+        b.setStyleSheet("background:#C0392B;color:white;font-weight:bold;" if on else "")
+
+    # ------------------------------------------------------------ 貼圖
+    def _page_sticker(self):
+        from .stickers import STICKERS, sticker_path
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(heading("貼圖"))
+        tip = QLabel("點一下加在播放位置，在預覽畫面上可以拖曳、放大縮小。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        self.sticker_list = QListWidget()
+        self.sticker_list.setViewMode(QListWidget.IconMode)
+        self.sticker_list.setIconSize(QSize(64, 64))
+        self.sticker_list.setGridSize(QSize(96, 112))
+        self.sticker_list.setResizeMode(QListWidget.Adjust)
+        self.sticker_list.setMovement(QListWidget.Static)
+        for name in STICKERS:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            self.sticker_list.addItem(it)
+        self._stickers_loaded = False
+        self.sticker_list.itemClicked.connect(lambda it: self.app.add_sticker(it.data(Qt.UserRole)))
+        v.addWidget(self.sticker_list, 1)
+        v.addWidget(btn("＋ 用自己的圖", self.app.add_own_sticker, tip="PNG 透明背景的圖片最好看"))
+        return w
+
+    def _load_sticker_icons(self):
+        if self._stickers_loaded:
+            return
+        from .stickers import sticker_path
+        for i in range(self.sticker_list.count()):
+            it = self.sticker_list.item(i)
+            it.setIcon(QIcon(QPixmap(sticker_path(it.data(Qt.UserRole)))))
+        self._stickers_loaded = True
+        self.sticker_list.doItemsLayout()
+        self.sticker_list.scrollToTop()
+        self.sticker_list.viewport().update()
+
+    # ------------------------------------------------------------ 範本
+    def _page_template(self):
+        from .templates import TEMPLATES
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 6, 0)
+        v.setSpacing(8)
+        v.addWidget(heading("範本"))
+        tip = QLabel("一鍵換整支影片的風格：濾鏡、色彩、轉場、動態、字幕樣式，並加上片頭片尾。"
+                     "先把照片影片排好再點。不喜歡按「復原」。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        for name, tp in TEMPLATES.items():
+            b = QPushButton(f"{name}\n{tp['desc']}")
+            b.setObjectName("tpl")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setMinimumHeight(64)
+            b.setToolTip(tp["desc"])
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.clicked.connect(lambda _=False, n=name: self.app.apply_template(n))
+            v.addWidget(b)
+        v.addStretch(1)
         return w
 
     def _media_menu(self, pos):
@@ -425,6 +509,7 @@ class Library(QWidget):
         group("聲音", [
             ("人聲 / 伴奏分離", "把選取的歌曲分成人聲和伴奏兩軌", a.ai_separate),
             ("降噪（去除雜音）", "選取的片段開啟降噪", lambda: a.set_on_selected("denoise", True)),
+            ("AI 人聲降噪", "說話的影片去掉背景噪音，只留人聲（RNNoise）", lambda: a.set_on_selected("denoise_ai", True)),
             ("刪除沒聲音的段落", "自動剪掉選取片段裡安靜的地方", a.ai_silence),
             ("跟著節拍剪", "偵測音樂節拍，照片影片的切換點對齊拍子", a.ai_beats),
         ])
@@ -435,6 +520,14 @@ class Library(QWidget):
             ("人像去背", "選取的照片 / 影片把人物去背", lambda: a.set_on_selected("bg_remove", True)),
             ("場景偵測切段", "長影片在換場景的地方自動剪開", a.ai_scenes),
             ("智慧挑片段（本機）", "從長影片挑出清楚、有人、穩定的好片段", a.ai_highlights),
+            ("精華短片（長片剪成短片）", "長影片自動剪成 15 秒～3 分鐘的精華，可以再改成直式", a.ai_highlight_reel),
+            ("畫質增強（AI 放大）", "模糊、小張的照片或影片變清楚（影片很慢）", a.ai_enhance),
+            ("平滑慢動作（補影格）", "慢動作不卡頓：用光流補出中間的畫面", a.ai_smooth_slow),
+            ("動態追蹤", "文字或貼圖跟著畫面裡的東西移動", a.ai_motion_track),
+            ("色彩比對", "讓選取的片段變成跟參考片段一樣的顏色", a.ai_color_match),
+            ("美顏", "選取片段磨皮、美白（右邊可以調強度）", lambda: a.set_many({"beauty_smooth": 0.5, "beauty_white": 0.3})),
+            ("天空替換", "把天空換成藍天白雲（右邊可以換其他天空）", lambda: a.set_on_selected("sky", "藍天白雲")),
+            ("預覽代理檔（4K 順暢）", "大影片先做小檔給預覽用，輸出時還是用原檔", a.make_proxies),
         ])
         v.addWidget(heading("Claude（看懂內容）"))
         self.claude_task = QComboBox()

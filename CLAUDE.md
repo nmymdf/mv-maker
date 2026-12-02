@@ -44,4 +44,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 ## 目前狀態(每次改版更新)
 - v0.1.0:第一版。選歌、匯入歌詞、邊聽邊標記、素材表(開始/結束/秒數/星號/原音)、自動挑片段、風格設定、預覽播放、輸出橫直式 MP4、專案自動存檔(存在歌曲旁邊 `歌名.MV專案.json`)。
 - v0.1.1:txt 歌詞沒有時間 → 匯入時依字數先平均排上時間(灰色斜體 = 估計,標記或手改後變正式);播放器改成 `mvmaker/player.py`:Qt 播放器 2.5 秒沒動就自動改用 ffplay(環境變數 `MV_FFPLAY=1` 可強制);狀態列放大,警告黃底、錯誤紅底。
-- v0.2.0(2026-12-02 交付):改成「影音工坊」多軌剪輯軟體(見上)。exe 名稱 AVStudio.exe,zip 名稱 AVStudio_v版本.zip(約 276MB)。等爸爸試用回饋。
+- v0.2.0(2026-12-02 交付):改成「影音工坊」多軌剪輯軟體(見上)。exe 名稱 AVStudio.exe,zip 名稱 AVStudio_v版本.zip(約 276MB)。
+- v0.3.0:速度曲線(`speed.py`,9 種預設 + 拖曳編輯)、音量線(時間軸「音量線」模式)、進階調色(`color.py`:曲線、HSL、色輪、LUT 10 種內建 + .cube、色彩比對、美顏、天空替換;右邊「調色」分頁 `colorpanel.py`)、
+  調整圖層(kind="adjust")、進出場動畫(影片照片貼圖)、關鍵影格緩動、逐字跳色字幕、磁吸主軌(插入)、群組、分割畫面、全螢幕預覽、4K 預覽代理檔、
+  AI:畫質增強(data/realesr-general-x4v3.onnx)、影片去背 RVM、AI 人聲降噪(data/sh.rnnn arnndn)、平滑慢動作(minterpolate)、動態追蹤、精華短片、更多 Claude 翻譯任務;
+  貼圖 30 種(`stickers.py`)、範本 8 種(`templates.py`)、錄螢幕(gdigrab)、錄鏡頭。主視窗新動作在 `app_more.py`。

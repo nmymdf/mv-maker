@@ -1,0 +1,362 @@
+"""v0.3 的主視窗動作：貼圖、範本、調整圖層、分割畫面、錄螢幕、錄鏡頭、群組、全螢幕預覽、磁吸主軌。"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QPixmap, QImage, QKeySequence, QShortcut
+from PySide6.QtWidgets import QFileDialog, QMenu, QMessageBox, QInputDialog, QLabel, QWidget, QVBoxLayout
+
+from mvmaker.media import probe, tool, popen
+
+from . import proxy
+from .model import Clip, new_id
+
+SPLIT_LAYOUTS = {
+    "左右兩格": [(-0.25, 0, 0.5, 1.0), (0.25, 0, 0.5, 1.0)],
+    "上下兩格": [(0, -0.25, 1.0, 0.5), (0, 0.25, 1.0, 0.5)],
+    "三格（左大右二）": [(-0.25, 0, 0.5, 1.0), (0.25, -0.25, 0.5, 0.5), (0.25, 0.25, 0.5, 0.5)],
+    "三格（直排）": [(-1 / 3, 0, 1 / 3, 1.0), (0, 0, 1 / 3, 1.0), (1 / 3, 0, 1 / 3, 1.0)],
+    "四格": [(-0.25, -0.25, 0.5, 0.5), (0.25, -0.25, 0.5, 0.5), (-0.25, 0.25, 0.5, 0.5), (0.25, 0.25, 0.5, 0.5)],
+    "子母畫面（右下小窗）": [(0, 0, 1.0, 1.0), (0.3, 0.28, 0.32, 0.32)],
+}
+
+
+class MoreActions:
+    # ---------------------------------------------------------------- 共用
+    def set_many(self, values: dict):
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]
+        if not cs:
+            self.say("先在時間軸上點選片段", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            for k, v in values.items():
+                setattr(c, k, v)
+        self.after_edit(audio=False)
+        self.say(f"{len(cs)} 個片段已套用（右邊可以調強度）", "ok")
+
+    def set_curve(self, name):
+        from . import speed
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "audio")]
+        if not cs:
+            return
+        self.checkpoint()
+        for c in cs:
+            speed.apply_preset(c, name)
+        self.after_edit()
+        self.say(f"速度曲線：{name}（右邊「速度曲線」分頁可以拖曳調整）")
+
+    def _top_free_video(self, start, dur):
+        """疊加物放的軌道：最上面空著的影片軌（不用主軌）。"""
+        vids = [t for t in self.p.tracks if t.kind == "video" and not t.locked]
+        main = self.p.main_track().id
+        for t in vids:
+            if t.id != main and self.p.free_at(t.id, start, dur):
+                return t
+        return self.p.add_track("video")
+
+    # ---------------------------------------------------------------- 貼圖
+    def add_sticker(self, name, path=None):
+        from .stickers import sticker_path
+        path = path or sticker_path(name)
+        self.checkpoint()
+        t = self.playhead
+        tr = self._top_free_video(t, 3.0)
+        c = Clip("photo", tr.id, round(t, 3), 3.0, path, name=name, scale=0.28, fit="完整顯示",
+                 anim_in="彈出", anim_out="淡出")
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+        self.say(f"已加入貼圖「{name}」。在預覽畫面上可以拖曳位置、拉角落放大縮小。")
+
+    def add_own_sticker(self):
+        path, _ = QFileDialog.getOpenFileName(self, "選擇圖片", self._start_dir(), "圖片 (*.png *.webp *.gif *.jpg *.jpeg)")
+        if path:
+            self.add_sticker(os.path.splitext(os.path.basename(path))[0], path)
+
+    # ---------------------------------------------------------------- 範本
+    def apply_template(self, name):
+        from .templates import apply_template
+        if not any(c.kind in ("video", "photo") for c in self.p.clips):
+            self.say("先把照片、影片放到時間軸，再套用範本", "warn")
+            return
+        title, ok = QInputDialog.getText(self, f"範本：{name}", "片頭標題（可以空白）：", text=self.p.name or "")
+        if not ok:
+            return
+        self.checkpoint()
+        n = apply_template(self.p, name, title.strip())
+        self.after_edit()
+        self.say(f"已套用「{name}」範本到 {n} 個片段，並加上片頭片尾。不喜歡可以按復原。", "ok")
+
+    # ---------------------------------------------------------------- 調整圖層
+    def add_adjustment_layer(self):
+        self.checkpoint()
+        t = self.playhead
+        dur = 5.0
+        tr = self._top_free_video(t, dur)
+        c = Clip("adjust", tr.id, round(t, 3), dur, name="調整圖層", filter="電影感", filter_amount=0.8)
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+        self.say("已加入調整圖層：拉長短決定範圍，右邊可以換濾鏡、調色、加特效，下面的畫面都會一起變。")
+
+    # ---------------------------------------------------------------- 分割畫面
+    def split_screen_menu(self):
+        m = QMenu(self)
+        for name in SPLIT_LAYOUTS:
+            m.addAction(name, lambda n=name: self.split_screen(n))
+        m.exec(self.cursor().pos())
+
+    def split_screen(self, name):
+        lay = SPLIT_LAYOUTS[name]
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]
+        if len(cs) < 2:
+            self.say(f"先按住 Ctrl 選 {len(lay)} 個影片或照片（同一時間播放的），再選分割畫面", "warn")
+            return
+        cs = cs[:len(lay)]
+        self.checkpoint()
+        t0 = min(c.start for c in cs)
+        dur = min(c.dur for c in cs)
+        from .engine import media_dims
+        W, H = self.p.size(1080)
+        vids = [t for t in self.p.tracks if t.kind == "video"]
+        need = len(cs) - len(vids)
+        for _ in range(max(0, need)):
+            self.p.add_track("video")
+        vids = [t for t in self.p.tracks if t.kind == "video"]
+        main_first = list(reversed(vids))
+        for i, (c, (x, y, w, h)) in enumerate(zip(cs, lay)):
+            c.start = round(t0, 3)
+            c.dur = round(dur, 3)
+            c.track = main_first[i].id
+            vw, vh = media_dims(c)
+            # 填滿格子：先算「填滿整個畫面」的縮放，再換成格子大小
+            cover_full = max(W / vw, H / vh)
+            cover_cell = max(W * w / vw, H * h / vh)
+            c.fit = "填滿"
+            c.scale = round(cover_cell / cover_full, 4)
+            c.x, c.y = round(x, 4), round(y, 4)
+            # 超出格子的部分裁掉
+            dw, dh = vw * cover_cell, vh * cover_cell
+            cx = max(0.0, (dw - W * w) / 2 / dw)
+            cy = max(0.0, (dh - H * h) / 2 / dh)
+            c.crop_l = c.crop_r = round(cx, 4)
+            c.crop_t = c.crop_b = round(cy, 4)
+            c.keyframes = []
+            c.motion = "無"
+        # 確認沒有重疊；有的話放到新的軌道
+        for c in cs:
+            if not self.p.free_at(c.track, c.start, c.dur, {c.id}):
+                c.track = self.p.add_track("video").id
+        self.select([c.id for c in cs])
+        self.after_edit()
+        self.say(f"分割畫面：{name}。每一格都可以點選後再調位置、大小。", "ok")
+
+    # ---------------------------------------------------------------- 錄螢幕（ffmpeg gdigrab）
+    def toggle_screen_record(self):
+        if getattr(self, "_screen_rec", None):
+            proc, path = self._screen_rec
+            self._screen_rec = None
+            try:
+                proc.stdin.write(b"q")
+                proc.stdin.flush()
+                proc.wait(timeout=8)
+            except Exception:
+                proc.kill()
+            self.library.set_screen_recording("screen", False)
+            self.showNormal()
+            QTimer.singleShot(500, lambda: self._add_recording(path, "錄螢幕"))
+            return
+        if sys.platform != "win32":
+            self.say("錄螢幕只支援 Windows", "warn")
+            return
+        if QMessageBox.question(self, "錄螢幕", "按「是」開始錄整個螢幕（包含電腦聲音以外的畫面）。\n"
+                                "錄好後回到影音工坊，按「■ 停止錄螢幕」。\n\n影音工坊會先縮到工作列。") != QMessageBox.Yes:
+            return
+        path = os.path.join(proxy.cache_dir(), f"錄螢幕_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
+        args = [tool("ffmpeg"), "-y", "-v", "error", "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1",
+                "-i", "desktop"]
+        mic = self._dshow_audio()
+        if mic:
+            args += ["-f", "dshow", "-i", f"audio={mic}"]
+        args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p",
+                 "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+        if mic:
+            args += ["-c:a", "aac", "-b:a", "160k"]
+        args.append(path)
+        proc = popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._screen_rec = (proc, path)
+        self.library.set_screen_recording("screen", True)
+        self.say("● 錄螢幕中…回到影音工坊按「■ 停止錄螢幕」結束", "warn")
+        QTimer.singleShot(600, self.showMinimized)
+
+    def _dshow_audio(self) -> str:
+        """找麥克風名稱（給 ffmpeg dshow 用）"""
+        try:
+            from mvmaker.media import run
+            r = run([tool("ffmpeg"), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                    capture_output=True)
+            txt = r.stderr.decode("utf-8", "ignore")
+            for line in txt.splitlines():
+                if "(audio)" in line and '"' in line:
+                    return line.split('"')[1]
+        except Exception:
+            pass
+        return ""
+
+    # ---------------------------------------------------------------- 錄鏡頭（Qt 攝影機）
+    def toggle_cam_record(self):
+        if getattr(self, "_cam_rec", None):
+            sess, cam, inp, rec, path, win = self._cam_rec
+            self._cam_rec = None
+            rec.stop()
+            cam.stop()
+            win.close()
+            self.library.set_screen_recording("cam", False)
+            QTimer.singleShot(1200, lambda: self._add_recording(path, "錄鏡頭"))
+            return
+        try:
+            from PySide6.QtMultimedia import (QMediaCaptureSession, QCamera, QAudioInput, QMediaRecorder,
+                                              QMediaFormat, QMediaDevices)
+            from PySide6.QtMultimediaWidgets import QVideoWidget
+        except Exception as ex:
+            self.say(f"這台電腦不能錄影：{ex}", "error")
+            return
+        if not QMediaDevices.videoInputs():
+            self.say("找不到攝影機", "error")
+            return
+        path = os.path.join(proxy.cache_dir(), f"錄鏡頭_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
+        sess = QMediaCaptureSession(self)
+        cam = QCamera(QMediaDevices.defaultVideoInput(), self)
+        sess.setCamera(cam)
+        inp = None
+        if QMediaDevices.audioInputs():
+            inp = QAudioInput(QMediaDevices.defaultAudioInput(), self)
+            sess.setAudioInput(inp)
+        win = QWidget(self, Qt.Window)
+        win.setWindowTitle("錄鏡頭（按主視窗的「■ 停止錄鏡頭」結束）")
+        wl = QVBoxLayout(win)
+        vw = QVideoWidget()
+        wl.addWidget(vw)
+        win.resize(640, 400)
+        sess.setVideoOutput(vw)
+        rec = QMediaRecorder(self)
+        fmt = QMediaFormat()
+        fmt.setFileFormat(QMediaFormat.FileFormat.MPEG4)
+        fmt.setVideoCodec(QMediaFormat.VideoCodec.H264)
+        fmt.setAudioCodec(QMediaFormat.AudioCodec.AAC)
+        rec.setMediaFormat(fmt)
+        rec.setQuality(QMediaRecorder.Quality.HighQuality)
+        rec.setOutputLocation(QUrl.fromLocalFile(path))
+        sess.setRecorder(rec)
+        rec.errorOccurred.connect(lambda e, msg: self.say(f"錄影錯誤：{msg}", "error"))
+        cam.start()
+        win.show()
+        rec.record()
+        self._cam_rec = (sess, cam, inp, rec, path, win)
+        self.library.set_screen_recording("cam", True)
+        self.say("● 錄鏡頭中…按「■ 停止錄鏡頭」結束", "warn")
+
+    def _add_recording(self, path, name):
+        if not os.path.exists(path) or os.path.getsize(path) < 5000:
+            self.say("沒有錄到東西", "warn")
+            return
+        if path not in self.p.media:
+            self.p.media.append(path)
+        self.library.refresh_media()
+        self.add_media_at([path], self.playhead, None)
+        self.say(f"{name}完成，已經加到時間軸", "ok")
+
+    # ---------------------------------------------------------------- 群組
+    def group_selected(self):
+        cs = self.selected_clips()
+        if len(cs) < 2:
+            self.say("按住 Ctrl 選兩個以上的片段，再組成群組", "warn")
+            return
+        self.checkpoint()
+        g = new_id()
+        for c in cs:
+            c.group = g
+        self.after_edit(audio=False)
+        self.say(f"{len(cs)} 個片段組成群組：點其中一個就會一起選取、一起移動", "ok")
+
+    def ungroup_selected(self):
+        cs = self.selected_clips()
+        if not any(c.group for c in cs):
+            return
+        self.checkpoint()
+        for c in cs:
+            c.group = ""
+        self.after_edit(audio=False)
+        self.say("已取消群組")
+
+    def expand_groups(self, ids):
+        groups = {c.group for cid in ids if (c := self.p.clip(cid)) and c.group}
+        if not groups:
+            return ids
+        return list(dict.fromkeys(list(ids) + [c.id for c in self.p.clips if c.group in groups]))
+
+    # ---------------------------------------------------------------- 音量線
+    def toggle_vol_mode(self):
+        self.vol_mode = not self.vol_mode
+        self.b_vol.setChecked(self.vol_mode)
+        self.timeline.viewport().update()
+        if self.vol_mode:
+            self.say("音量線：在聲音片段上點一下加點，拖曳上下改音量，右鍵刪點。再按一次「音量線」回到一般剪輯。")
+
+    def clear_vol_points(self):
+        cs = [c for c in self.selected_clips() if c.vol_points]
+        if not cs:
+            return
+        self.checkpoint()
+        for c in cs:
+            c.vol_points = []
+        self.after_edit()
+
+    # ---------------------------------------------------------------- 磁吸主軌
+    def toggle_magnetic(self):
+        self.magnetic = not getattr(self, "magnetic", False)
+        if hasattr(self, "b_magnet"):
+            self.b_magnet.setChecked(self.magnetic)
+        if self.magnetic:
+            self.checkpoint()
+            self.p.pack_track(self.p.main_track().id)
+            self.after_edit()
+            self.say("磁吸主軌：最下面的影片軌會自動接在一起，拖曳就是插入", "ok")
+        else:
+            self.say("磁吸主軌關閉：片段可以放在任何位置")
+
+    # ---------------------------------------------------------------- 全螢幕預覽
+    def fullscreen_preview(self):
+        if getattr(self, "_fs", None):
+            self._fs.close()
+            return
+        win = QLabel()
+        win.setAlignment(Qt.AlignCenter)
+        win.setStyleSheet("background:black;")
+        win.setWindowTitle("全螢幕預覽（Esc 離開，空白鍵播放 / 暫停）")
+        self._fs = win
+
+        def upd():
+            if not self._fs:
+                return
+            img = self.canvas.img
+            if img is not None:
+                pm = QPixmap.fromImage(img).scaled(win.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                win.setPixmap(pm)
+
+        timer = QTimer(win)
+        timer.timeout.connect(upd)
+        timer.start(33)
+        QShortcut(QKeySequence(Qt.Key_Escape), win, activated=win.close)
+        QShortcut(QKeySequence(Qt.Key_Space), win, activated=self.toggle_play)
+
+        def closed(_=None):
+            self._fs = None
+        win.destroyed.connect(closed)
+        win.setAttribute(Qt.WA_DeleteOnClose)
+        win.showFullScreen()

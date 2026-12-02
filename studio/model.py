@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -133,17 +133,41 @@ class Clip:
     # 標記
     color_label: str = ""
     linked: str = ""                  # 分離音訊時，連結的片段 id
+    group: str = ""                   # 群組編號（同一組一起選、一起移動）
+    # ---- v0.3
+    speed_curve: list = field(default_factory=list)   # [[位置0~1, 速度倍數], …]；空 = 固定速度
+    curve_name: str = "無"
+    vol_points: list = field(default_factory=list)    # 音量曲線 [[片段內秒數, 音量0~2], …]
+    anim_in: str = "無"               # 影片 / 照片 / 貼圖的進場動畫
+    anim_out: str = "無"
+    curves: dict = field(default_factory=dict)        # 調色曲線 {"rgb":[[x,y],…], "r":…, "g":…, "b":…}（0~1）
+    hsl: dict = field(default_factory=dict)           # {"紅":[色相,飽和,明度], …}（-1~1）
+    wheels: dict = field(default_factory=dict)        # {"暗部":[x,y,亮度], "中間調":…, "亮部":…}
+    lut: str = ""                     # LUT 名稱或 .cube 檔
+    lut_amount: float = 1.0
+    match: dict = field(default_factory=dict)         # 色彩比對參數
+    beauty_smooth: float = 0.0        # 磨皮 0~1
+    beauty_white: float = 0.0         # 美白 0~1
+    sky: str = ""                     # 天空替換（圖片路徑或內建名稱）
+    smooth_slow: bool = False         # 光流慢動作
+    enhanced: str = ""                # AI 畫質增強後的檔案
+    denoise_ai: bool = False          # AI 強力降噪
+    words: list = field(default_factory=list)         # 逐字時間 [[片段內秒數, 第幾個字], …]
+    hl_color: str = "#E8B84A"         # 卡拉OK / 逐字跳色的顏色
 
     @property
     def end(self) -> float:
         return self.start + self.dur
 
     def src_span(self) -> float:
-        """這段在原始檔裡用掉幾秒（考慮速度）"""
+        """這段在原始檔裡用掉幾秒（考慮速度與速度曲線）"""
+        if self.speed_curve:
+            from .speed import curve_avg
+            return self.dur * self.speed * curve_avg(self.speed_curve)
         return self.dur * self.speed
 
     def is_visual(self) -> bool:
-        return self.kind in ("video", "photo", "text", "color")
+        return self.kind in ("video", "photo", "text", "color", "adjust")
 
     def has_audio(self) -> bool:
         return self.kind in ("video", "audio")
@@ -263,6 +287,29 @@ class Project:
             self.tracks.append(t)
         return t
 
+    def main_track(self) -> Track:
+        """主軌：最下面那條影片軌（磁吸主軌）。"""
+        return self.first_track("video")
+
+    def pack_track(self, tid: str, order_ids: list | None = None):
+        """磁吸：把這一軌的片段從 0 秒開始一個接一個排好，中間沒有空隙。"""
+        cs = self.track_clips(tid)
+        if order_ids:
+            pos = {cid: i for i, cid in enumerate(order_ids)}
+            cs.sort(key=lambda c: pos.get(c.id, 1e9))
+        t = 0.0
+        moved = {}
+        for c in cs:
+            if abs(c.start - t) > 1e-4:
+                moved[c.id] = t - c.start
+            c.start = round(t, 3)
+            t = c.end
+        # 連結的音訊跟著移動
+        for c in self.clips:
+            if c.linked and c.linked in moved and c.track != tid:
+                c.start = round(max(0.0, c.start + moved[c.linked]), 3)
+        return moved
+
     def find_free_track(self, kind: str, start: float, dur: float, prefer: str | None = None) -> Track:
         cand = [t for t in self.tracks if t.kind == kind]
         if prefer:
@@ -351,12 +398,27 @@ def split_clip(p: Project, c: Clip, t: float) -> Clip | None:
     left_dur = t - c.start
     right.start = t
     right.dur = c.end - t
+    total = c.dur
     if c.kind in ("video", "audio") and not c.freeze:
-        if c.reverse:
+        if c.speed_curve:
+            from .speed import src_offset, split_curve
+            off = src_offset(c, left_dur)
+            if c.reverse:
+                right.src_in = c.src_in
+                c.src_in = c.src_in + (c.src_span() - off)
+            else:
+                right.src_in = c.src_in + off
+            c.speed_curve, right.speed_curve = split_curve(c.speed_curve, left_dur / total)
+        elif c.reverse:
             right.src_in = c.src_in
             c.src_in = c.src_in + right.dur * c.speed
         else:
             right.src_in = c.src_in + left_dur * c.speed
+    if c.vol_points:
+        c.vol_points, right.vol_points = ([p for p in c.vol_points if p[0] <= left_dur],
+                                          [[p[0] - left_dur, p[1]] for p in c.vol_points if p[0] > left_dur])
+    if c.words:
+        c.words, right.words = ([w for w in c.words if w[0] < left_dur], [])
     c.dur = left_dur
     right.trans = "無"
     right.fade_in = 0.0
@@ -388,9 +450,26 @@ def ripple_delete(p: Project, ids: set[str]):
     p.clips = [c for c in p.clips if c.id not in ids]
 
 
+KF_KEYS = ("x", "y", "scale", "rotation", "opacity", "blur", "brightness", "saturation", "filter_amount")
+EASES = ["慢進慢出", "線性", "慢進", "慢出", "彈跳"]
+
+
+def _ease(f, kind):
+    if kind == "線性":
+        return f
+    if kind == "慢進":
+        return f * f
+    if kind == "慢出":
+        return 1 - (1 - f) * (1 - f)
+    if kind == "彈跳":
+        import math
+        return 1 - math.cos(f * math.pi * 2.5) * math.exp(-f * 5) if f < 1 else 1.0
+    return f * f * (3 - 2 * f)
+
+
 def interp_keyframes(c: Clip, lt: float) -> dict:
-    """關鍵影格：線性內插（沒有就用片段本身的值）"""
-    base = {"x": c.x, "y": c.y, "scale": c.scale, "rotation": c.rotation, "opacity": c.opacity}
+    """關鍵影格：依緩動方式內插（沒有就用片段本身的值）"""
+    base = {k: getattr(c, k) for k in KF_KEYS}
     kfs = sorted(c.keyframes, key=lambda k: k["t"]) if c.keyframes else []
     if not kfs:
         return base
@@ -401,6 +480,6 @@ def interp_keyframes(c: Clip, lt: float) -> dict:
     for a, b in zip(kfs, kfs[1:]):
         if a["t"] <= lt <= b["t"]:
             f = (lt - a["t"]) / max(1e-6, b["t"] - a["t"])
-            f = f * f * (3 - 2 * f)        # 柔和
+            f = _ease(f, a.get("ease", "慢進慢出"))
             return {k: a.get(k, base[k]) + (b.get(k, base[k]) - a.get(k, base[k])) * f for k in base}
     return base

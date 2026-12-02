@@ -67,17 +67,58 @@ def media_dims(c: Clip) -> tuple[int, int]:
     return 1920, 1080
 
 
-def source_path(c: Clip) -> str:
-    """防手震或倒轉處理過的檔案優先。"""
+USE_PROXY = True       # 預覽用代理檔（設定可關）
+
+
+def source_path(c: Clip, preview: bool = False) -> str:
+    """防手震、畫質增強、代理檔處理過的檔案優先（不含時間改變的檔案）。"""
     from . import proxy
     if c.kind == "video":
         if c.reverse:
             rp = proxy.existing(proxy.reverse_key(c))
             if rp:
                 return rp
+        if c.enhanced and os.path.exists(c.enhanced):
+            return c.enhanced
         if c.stabilized and os.path.exists(c.stabilized):
             return c.stabilized
+        if preview and USE_PROXY:
+            pp = proxy.existing(proxy.preview_key(c.path))
+            if pp:
+                return pp
+    if c.kind == "photo" and c.enhanced and os.path.exists(c.enhanced):
+        return c.enhanced
     return c.path
+
+
+def video_route(c: Clip, preview: bool = False):
+    """回傳 (檔案, 起點秒數, 速度, 已經處理過時間?)"""
+    from . import proxy
+    if c.reverse:
+        rp = proxy.existing(proxy.reverse_key(c))
+        if rp:
+            return rp, 0.0, c.speed, True
+    if c.smooth_slow and c.speed < 0.99 and not c.speed_curve:
+        sp = proxy.existing(proxy.slow_key(c))
+        if sp:
+            return sp, 0.0, 1.0, True
+    return source_path(c, preview), c.src_in, c.speed, False
+
+
+@lru_cache(maxsize=256)
+def src_fps(path: str) -> float:
+    from mvmaker.media import run
+    r = run([tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate",
+             "-of", "default=nw=1:nk=1", path], capture_output=True)
+    for line in r.stdout.decode("ascii", "ignore").split():
+        try:
+            a, b = line.split("/")
+            v = float(a) / float(b)
+            if 1 < v < 240:
+                return v
+        except (ValueError, ZeroDivisionError):
+            continue
+    return 30.0
 
 
 def reverse_ready(c: Clip) -> bool:
@@ -126,6 +167,49 @@ class VideoSource:
             pass
 
 
+class CurveSource:
+    """速度曲線：依原始影格一張張讀，照曲線挑要顯示的那一張。"""
+
+    def __init__(self, c: Clip, path, w, h, lt0, fps):
+        from .speed import src_offset
+        self.c, self.w, self.h = c, w, h
+        self.sfps = src_fps(path)
+        self.base = c.src_in + src_offset(c, lt0)
+        self.lt0 = lt0
+        self.proc = popen([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{max(0.0, self.base):.3f}", "-i", path,
+                           "-an", "-sn", "-vf", f"scale={w}:{h}:flags=bilinear", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4)
+        self.idx = -1
+        self.last = np.zeros((h, w, 3), np.uint8)
+        self.n = w * h * 3
+        self.eof = False
+        self._pos = lt0
+
+    def pos(self):
+        return self._pos
+
+    def get(self, lt):
+        from .speed import src_offset
+        want = self.c.src_in + src_offset(self.c, lt) - self.base
+        while (self.idx + 0.5) / self.sfps < want and not self.eof:
+            buf = self.proc.stdout.read(self.n)
+            if len(buf) < self.n:
+                self.eof = True
+                break
+            self.last = np.frombuffer(buf, np.uint8).reshape(self.h, self.w, 3)
+            self.idx += 1
+        self._pos = lt
+        return self.last
+
+    def close(self):
+        try:
+            self.proc.stdout.close()
+            self.proc.kill()
+            self.proc.wait(timeout=2)
+        except Exception:
+            pass
+
+
 # ---------------------------------------------------------------- 引擎
 class Engine:
     def __init__(self, project: Project, W: int, H: int, fps: int = 30, preview: bool = False):
@@ -149,6 +233,13 @@ class Engine:
             for c in p.track_clips(tr.id):
                 if not (c.start <= t < c.end):
                     continue
+                if c.kind == "adjust":
+                    try:
+                        self._adjust(canvas, c, t)
+                    except Exception:
+                        import traceback
+                        traceback.print_exc()
+                    continue
                 try:
                     lay = self.clip_layer(c, t)
                     if lay is None:
@@ -171,6 +262,30 @@ class Engine:
                 self.sources.pop(cid)[1].close()
         return canvas
 
+    def _adjust(self, canvas, c: Clip, t: float):
+        """調整圖層：把下面所有畫面一起調色 / 套特效。"""
+        from . import color
+        lt = t - c.start
+        tf = interp_keyframes(c, min(lt, c.dur))
+        cc = c
+        if c.keyframes:
+            import dataclasses
+            cc = dataclasses.replace(c, brightness=tf["brightness"], saturation=tf["saturation"], blur=tf["blur"],
+                                     filter_amount=tf["filter_amount"])
+        out = fx.apply_color(canvas.copy(), fx.clip_color_params(cc), t)
+        if color.has_grade(c):
+            out = color.apply_grade(out, c, fine=not self.preview)
+        if c.effect and c.effect != "無":
+            out = fx.apply_effect(out, c.effect, lt, c.dur)
+        a = tf["opacity"]
+        _, op, _, _ = self._anim(c, lt, dict(tf), 1.0, c.anim_in, c.anim_out)
+        a *= op
+        if c.mask and c.mask != "無":
+            m = fx.mask_alpha(canvas.shape[0], canvas.shape[1], c.mask, c.mask_size, c.mask_feather, c.mask_invert)
+            fx.composite(canvas, out, (m.astype(np.float32) * a).astype(np.uint8), "一般", 1.0)
+        else:
+            fx.composite(canvas, out, None, "一般", a)
+
     # ---------------------------------------------------- 單一片段
     def clip_layer(self, c: Clip, t: float):
         """回傳 (rgb, alpha) 已放到畫布位置；alpha=None 表示整張不透明。"""
@@ -184,10 +299,13 @@ class Engine:
         # ---- 來源圖
         if c.kind == "text":
             tf, opacity, chars, extra_blur = self._text_anim(c, lt, tf, opacity)
-            src = render_text(c, self.short, chars)
+            if c.text_in == "逐字跳色":
+                src = render_text(c, self.short, None, hl=self._word_progress(c, lt))
+            else:
+                src = render_text(c, self.short, chars)
             if c.text_in == "卡拉OK填色":
                 import dataclasses
-                hi_col = "#FFFFFF" if c.color.upper() in ("#E8B84A", "#FFE14D") else "#E8B84A"
+                hi_col = c.hl_color if c.hl_color.upper() != c.color.upper() else "#FFFFFF"
                 hi = render_text(dataclasses.replace(c, color=hi_col, glow=c.glow), self.short)
                 if hi.shape == src.shape:
                     prog = max(0.0, min(1.0, lt / max(0.3, c.dur * 0.92)))
@@ -203,6 +321,9 @@ class Engine:
             src, base = self._picture(c, lt)
         if src is None:
             return None
+        if c.kind in ("video", "photo", "color") and (c.anim_in != "無" or c.anim_out != "無"):
+            tf, opacity, _, b2 = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
+            extra_blur = max(extra_blur, b2)
 
         # ---- 裁切 / 翻轉
         if c.kind in ("video", "photo") and (c.crop_l or c.crop_t or c.crop_r or c.crop_b):
@@ -226,15 +347,25 @@ class Engine:
 
         # ---- 調色 / 特效 / 去背（文字不調色）
         if c.kind in ("video", "photo", "color"):
-            prm = fx.clip_color_params(c)
+            cc = c
+            if c.keyframes:
+                import dataclasses
+                cc = dataclasses.replace(c, brightness=tf["brightness"], saturation=tf["saturation"], blur=tf["blur"],
+                                         filter_amount=tf["filter_amount"])
+            prm = fx.clip_color_params(cc)
             rgb = fx.apply_color(rgb, prm, t)
+            from . import color as _color
+            if c.sky:
+                rgb = _color.apply_sky(rgb, c.sky, lt)
+            if _color.has_grade(c):
+                rgb = _color.apply_grade(rgb, c, fine=not self.preview)
             if c.effect and c.effect != "無":
                 rgb = fx.apply_effect(rgb, c.effect, lt, c.dur)
             if c.chroma:
                 a2 = fx.chroma_alpha(rgb, c.chroma_color, c.chroma_tol)
                 alpha = a2 if alpha is None else np.minimum(alpha, a2)
             if c.bg_remove:
-                a2 = self._segment(rgb)
+                a2 = self._segment(rgb, c if c.kind == "video" else None, lt)
                 if a2 is not None:
                     alpha = a2 if alpha is None else np.minimum(alpha, a2)
             if c.mask and c.mask != "無":
@@ -315,7 +446,7 @@ class Engine:
         if self.preview:
             dw, dh = min(dw, W * 2), min(dh, H * 2)
         if c.kind == "photo":
-            img = load_picture(c.path, max(dw, dh))
+            img = load_picture(source_path(c), max(dw, dh))
             ih, iw = img.shape[:2]
             return img, (vw * base_fit) / iw
         # 影片
@@ -323,13 +454,9 @@ class Engine:
             img = frozen_frame(source_path(c), round(c.src_in, 2), max(dw, dh))
             ih, iw = img.shape[:2]
             return img, (vw * base_fit) / iw
-        path = source_path(c)
-        if c.reverse and path != c.path:
-            # 倒轉檔是整段反過來的：從尾巴往前
-            start = 0.0
-        else:
-            start = c.src_in
-        sig = (path, round(start, 3), round(c.speed, 4), dw, dh)
+        path, start, speed, pretimed = video_route(c, self.preview)
+        curve = bool(c.speed_curve) and not pretimed
+        sig = (path, round(start, 3), round(speed, 4), dw, dh, repr(c.speed_curve) if curve else "")
         ent = self.sources.get(c.id)
         src = None
         if ent and ent[0] == sig:
@@ -341,7 +468,10 @@ class Engine:
             ent[1].close()
         if src is None:
             lt0 = max(0.0, lt)
-            src = VideoSource(path, start + lt0 * c.speed, c.speed, self.fps, dw, dh, lt0)
+            if curve:
+                src = CurveSource(c, path, dw, dh, lt0, self.fps)
+            else:
+                src = VideoSource(path, start + lt0 * speed, speed, self.fps, dw, dh, lt0)
             self.sources[c.id] = (sig, src)
         self.used.add(c.id)
         return src.get(lt), (vw * base_fit) / dw
@@ -373,13 +503,45 @@ class Engine:
             return 1 + a * 0.3 * (1 + math.sin(lt * 2.5)) / 2, 0, 0, 0
         return 1.0, 0.0, 0.0, 0.0
 
+    def _word_progress(self, c: Clip, lt: float) -> int:
+        """逐字跳色：現在唱到第幾個字。"""
+        n = len(c.text.replace("\n", ""))
+        if c.words:
+            k = 0
+            for t0, idx in c.words:
+                if lt >= t0:
+                    k = idx
+            return k
+        return int(n * min(1.0, lt / max(0.3, c.dur * 0.9))) + (1 if lt > 0.05 else 0)
+
+    def _anim(self, c, lt, tf, opacity, a_in, a_out):
+        """影片、照片、貼圖的進出場動畫（和文字共用效果）。"""
+        tf = dict(tf)
+        blur = 0.0
+        d_in = min(0.6, c.dur / 3)
+        d_out = min(0.5, c.dur / 3)
+        if a_in and a_in != "無" and lt < d_in:
+            e = fx.ease(lt / d_in)
+            opacity *= e
+            tf = _apply_text_move(tf, a_in, 1 - e)
+            if a_in == "模糊淡入":
+                blur = (1 - e) * 12
+        out_t = c.dur - lt
+        if a_out and a_out != "無" and out_t < d_out:
+            e = fx.ease(out_t / d_out)
+            opacity *= e
+            tf = _apply_text_move(tf, a_out.replace("出", "入").replace("消失", "出現"), 1 - e, out=True)
+            if a_out == "模糊淡出":
+                blur = (1 - e) * 12
+        return tf, opacity, None, blur
+
     def _text_anim(self, c: Clip, lt: float, tf: dict, opacity: float):
         tf = dict(tf)
         chars = None
         blur = 0.0
         d_in = min(0.6, c.dur / 3)
         d_out = min(0.5, c.dur / 3)
-        if c.text_in == "卡拉OK填色":
+        if c.text_in in ("卡拉OK填色", "逐字跳色"):
             if lt < 0.25:
                 opacity *= lt / 0.25
         elif c.text_in in ("打字機", "逐字出現"):
@@ -401,7 +563,19 @@ class Engine:
                 blur = (1 - e) * 12
         return tf, opacity, chars, blur
 
-    def _segment(self, rgb):
+    def _segment(self, rgb, clip=None, lt=0.0):
+        if clip is not None:
+            try:
+                from .ai_local import VideoMatter, has_model
+                if has_model("rvm"):
+                    if not hasattr(self, "_matters"):
+                        self._matters = {}
+                    vm = self._matters.get(clip.id)
+                    if vm is None:
+                        vm = self._matters[clip.id] = VideoMatter()
+                    return vm.mask(rgb, lt)
+            except Exception:
+                pass
         if self.segmenter is None:
             try:
                 from .ai_local import PersonSegmenter
@@ -446,6 +620,10 @@ def _apply_text_move(tf, name, k, out=False):
     return tf
 
 
+def _unused():
+    pass
+
+
 def thumbnail_strip(c: Clip, w: int, h: int, n: int) -> list[np.ndarray]:
     """時間軸上的縮圖。"""
     out = []
@@ -456,7 +634,7 @@ def thumbnail_strip(c: Clip, w: int, h: int, n: int) -> list[np.ndarray]:
     elif c.kind == "video":
         from mvmaker.media import fit_cover
         for i in range(n):
-            t = c.src_in + (i + 0.5) / n * c.dur * c.speed
+            t = c.src_in + (i + 0.5) / n * c.src_span()
             f = video_frame(source_path(c) if not c.reverse else c.path, t, 320)
             out.append(fit_cover(f, w, h) if f is not None else np.zeros((h, w, 3), np.uint8))
     return out
@@ -475,6 +653,8 @@ def clip_geometry(eng: "Engine", c: Clip, t: float):
     elif c.kind == "color":
         w = h = 32
         base = max(W, H) / 32
+    elif c.kind == "adjust":
+        return (W / 2, H / 2, W, H, 0.0)
     else:
         vw, vh = media_dims(c)
         if c.fit == "完整顯示":

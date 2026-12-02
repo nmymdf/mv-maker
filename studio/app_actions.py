@@ -403,7 +403,7 @@ class Actions:
             return
         self.checkpoint()
         for c in cs:
-            span = c.dur * c.speed
+            span = c.src_span()
             c.speed = v
             c.dur = round(span / v, 3)
         self.after_edit()
@@ -415,7 +415,9 @@ class Actions:
             cs = [c for c in cs if c.is_visual()]
         elif key in ("filter", "effect", "motion", "bg_remove"):
             cs = [c for c in cs if c.kind in ("video", "photo", "color")]
-        elif key == "denoise":
+        elif key in ("sky", "beauty_smooth", "beauty_white"):
+            cs = [c for c in cs if c.kind in ("video", "photo")]
+        elif key in ("denoise", "denoise_ai"):
             cs = [c for c in cs if c.has_audio()]
         if not cs:
             self.say("先在時間軸上點選片段", "warn")
@@ -423,7 +425,7 @@ class Actions:
         self.checkpoint()
         for c in cs:
             setattr(c, key, value)
-        self.after_edit(audio=key == "denoise")
+        self.after_edit(audio=key in ("denoise", "denoise_ai"))
         self.say(f"{len(cs)} 個片段套用：{value if not isinstance(value, bool) else '開啟'}")
 
     def apply_to_all(self, key):
@@ -594,6 +596,15 @@ class Actions:
                 cc = copy.deepcopy(c)
                 self.jobs.run("倒轉影片", proxy.make_reverse, cc,
                               on_done=lambda _r: (setattr(self, "audio_sig", ""), self.render_timer.start()))
+            if c.kind == "video" and c.smooth_slow and c.speed < 0.99 and not c.speed_curve \
+                    and not proxy.existing(proxy.slow_key(c)):
+                key = proxy.slow_key(c)
+                if key in getattr(self, "_rev_pending", set()):
+                    continue
+                self._rev_pending = getattr(self, "_rev_pending", set()) | {key}
+                cc = copy.deepcopy(c)
+                self.jobs.run("平滑慢動作（補影格）", proxy.make_slow, cc, int(self.p.fps or 30),
+                              on_done=lambda _r: (setattr(self, "_eng_key", None), self.render_timer.start()))
 
     # ================================================================ 選單
     def _file_menu(self):
@@ -612,7 +623,11 @@ class Actions:
         m.addAction("匯入字幕 / 歌詞…", self.import_subtitles)
         m.addAction("匯入 MV 製作工具的專案…", self.import_mvmaker)
         m.addSeparator()
+        m.addAction("錄螢幕", self.toggle_screen_record)
+        m.addAction("錄鏡頭", self.toggle_cam_record)
+        m.addSeparator()
         m.addAction("加入色塊", self.add_color)
+        m.addAction("加入調整圖層", self.add_adjustment_layer)
         m.addAction("輸出…　Ctrl+E", lambda: self.show_right("export"))
         m.addAction("截圖目前畫面", self.snapshot)
         m.addSeparator()
@@ -691,11 +706,20 @@ class Actions:
                 for v in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0):
                     sp.addAction(f"{v:g} 倍", lambda v=v: self.set_speed(v))
                 m.addAction("倒轉播放（開 / 關）", self.toggle_reverse)
+                cv = m.addMenu("速度曲線")
+                from . import speed as _sp
+                for name in _sp.PRESETS:
+                    cv.addAction(name, lambda n=name: self.set_curve(n))
             if c.kind == "video":
                 m.addAction("分離音訊", self.detach_audio)
                 m.addAction("定格畫面（播放位置）", self.freeze_frame)
                 m.addAction("防手震", self.ai_stabilize)
                 m.addAction("自動調色", self.ai_autocolor)
+                m.addAction("平滑慢動作", self.ai_smooth_slow)
+            if c.kind in ("video", "photo"):
+                m.addAction("畫質增強（AI）", self.ai_enhance)
+                m.addAction("色彩比對…", self.ai_color_match)
+                m.addAction("調色…", lambda: self.set_prop_tab(1))
             if c.is_visual():
                 tr = m.addMenu("轉場")
                 for name in fx.TRANSITIONS:
@@ -706,8 +730,15 @@ class Actions:
                 m.addAction("加關鍵影格", self.add_keyframe)
             if c.has_audio():
                 m.addAction("降噪", lambda: self.set_on_selected("denoise", True))
+                m.addAction("AI 人聲降噪", lambda: self.set_on_selected("denoise_ai", True))
+                if c.vol_points:
+                    m.addAction("清除音量線", self.clear_vol_points)
                 m.addAction("人聲 / 伴奏分離", self.ai_separate)
             m.addSeparator()
+            if len(self.sel) > 1:
+                m.addAction("組成群組（一起移動）", self.group_selected)
+            if c.group:
+                m.addAction("取消群組", self.ungroup_selected)
             if c.path:
                 m.addAction("開啟檔案位置", lambda: self.open_location(c.path))
         else:
@@ -998,7 +1029,7 @@ class Actions:
 
 # ---------------------------------------------------------------- 小工具
 def kind_of_clip(c: Clip) -> str:
-    return "video" if c.kind in ("video", "photo", "color") else c.kind
+    return "video" if c.kind in ("video", "photo", "color", "adjust") else c.kind
 
 
 def QCursorPos():

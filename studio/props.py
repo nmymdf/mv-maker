@@ -12,6 +12,9 @@ from . import fx, theme
 from .audio import VOICES
 from .model import RATIOS, RESOLUTIONS, FPS_CHOICES
 from .text import TEXT_STYLES, available_fonts, font_label
+from . import speed as SPEED
+from . import color as COLOR
+from .model import EASES
 
 COLORS = {"白色": "#FFFFFF", "黑色": "#000000", "金色": "#E8B84A", "紅色": "#E53935", "黃色": "#FFE14D",
           "橘色": "#FF8A00", "綠色": "#2FBF71", "藍色": "#2F80ED", "淡藍": "#9ED8FF", "紫色": "#8E44AD",
@@ -27,12 +30,15 @@ def N(lo, hi, dec=2, scale=1.0, unit=""):
 
 # (key, 名稱, 種類, 規格)
 R_BASIC = [("§", "基本"), ("name", "名稱", "text"), ("start", "開始時間", "time"), ("dur", "長度", "time")]
-R_SPEED = [("§", "速度"), ("speed", "速度（倍）", "number", N(0.1, 10, 2)), ("reverse", "倒轉播放", "bool"),
+LUT_IMPORT = "匯入 LUT 檔（.cube）…"
+SKY_IMPORT = "用自己的天空照片…"
+R_SPEED = [("§", "速度"), ("speed", "速度（倍）", "number", N(0.1, 10, 2)), ("curve_name", "速度曲線", "combo", list(SPEED.PRESETS)),
+           ("smooth_slow", "平滑慢動作（AI 補影格）", "bool"), ("reverse", "倒轉播放", "bool"),
            ("freeze", "定格畫面", "bool"), ("src_in", "從原始檔第幾秒", "time")]
 R_AUDIO = [("§", "聲音"), ("volume", "音量", "number", N(0, 300, 0, 100, "%")), ("mute", "靜音", "bool"),
            ("fade_in", "淡入（秒）", "number", N(0, 30, 1)), ("fade_out", "淡出（秒）", "number", N(0, 30, 1)),
            ("pitch", "變調（半音）", "number", N(-12, 12, 1)), ("voice", "變聲", "combo", list(VOICES)),
-           ("denoise", "降噪", "bool")]
+           ("denoise", "降噪", "bool"), ("denoise_ai", "AI 人聲降噪", "bool")]
 R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 200, 1, 100, "%")),
                ("y", "上下位置", "number", N(-200, 200, 1, 100, "%")),
                ("scale", "大小", "number", N(1, 1000, 0, 100, "%")), ("rotation", "旋轉（度）", "number", N(-3600, 3600, 1)),
@@ -64,7 +70,15 @@ R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style"
           ("box_opacity", "底框不透明", "number", N(0, 100, 0, 100, "%")), ("bold", "粗體", "bool"), ("italic", "斜體", "bool"),
           ("align", "對齊", "combo", ALIGNS), ("line_space", "行距", "number", N(0.8, 3, 2)),
           ("letter_space", "字距", "number", N(-20, 100, 0, 100)), ("text_in", "進場動畫", "combo", fx.TEXT_ANIMS_IN),
-          ("text_out", "出場動畫", "combo", fx.TEXT_ANIMS_OUT)]
+          ("text_out", "出場動畫", "combo", fx.TEXT_ANIMS_OUT), ("hl_color", "跳色顏色", "color")]
+R_ANIM = [("§", "進出場動畫"), ("anim_in", "進場動畫", "combo", fx.CLIP_ANIMS_IN),
+          ("anim_out", "出場動畫", "combo", fx.CLIP_ANIMS_OUT), ("kf_ease", "關鍵影格緩動", "combo", EASES)]
+R_GRADE = [("§", "進階調色（曲線、HSL、色輪在「調色」分頁）"),
+           ("lut", "LUT 色彩風格", "combo", ["無"] + COLOR.BUILTIN_LUTS + [LUT_IMPORT]),
+           ("lut_amount", "LUT 強度", "number", N(0, 100, 0, 100, "%")),
+           ("beauty_smooth", "美顏磨皮", "number", N(0, 100, 0, 100)),
+           ("beauty_white", "美顏美白", "number", N(0, 100, 0, 100)),
+           ("sky", "天空替換", "combo", ["無"] + COLOR.SKIES + [SKY_IMPORT])]
 R_COLORCLIP = [("§", "色塊"), ("fill_color", "顏色", "color")]
 R_PROJECT = [("§", "專案"), ("name", "專案名稱", "text"), ("ratio", "畫面比例", "combo", list(RATIOS)),
              ("resolution", "解析度", "combo", list(RESOLUTIONS)), ("fps", "每秒張數", "combo", [str(f) for f in FPS_CHOICES]),
@@ -92,21 +106,26 @@ def _settings_rows():
             ("§", "存檔"), ("autosave", "自動存檔", "bool")]
 
 
-AUDIO_KEYS = {"volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "speed", "reverse", "start", "dur",
+AUDIO_KEYS = {"volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "denoise_ai", "speed", "curve_name",
+              "reverse", "start", "dur",
               "src_in", "freeze", "muted", "solo", "duck", "master_volume"}
 
 
 def rows_for(kind: str) -> list:
     if kind == "video":
-        return R_BASIC + R_SPEED + R_AUDIO + R_TRANSFORM + R_MOTION + R_COLOR + R_EFFECT
+        return R_BASIC + R_SPEED + R_AUDIO + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_EFFECT
     if kind == "photo":
-        return R_BASIC + R_TRANSFORM + R_MOTION + R_COLOR + R_EFFECT
+        return R_BASIC + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_EFFECT
+    if kind == "adjust":
+        return (R_BASIC + [("§", "調整圖層（下面所有畫面一起套用）"), ("opacity", "強度", "number", N(0, 100, 0, 100, "%")),
+                           ("anim_in", "進場動畫", "combo", ["無", "淡入"]), ("anim_out", "出場動畫", "combo", ["無", "淡出"])]
+                + R_COLOR + R_GRADE[:5] + [R_EFFECT[0], R_EFFECT[1]] + R_EFFECT[7:])
     if kind == "audio":
         return R_BASIC + [r for r in R_SPEED if r[0] != "freeze"] + R_AUDIO
     if kind == "text":
-        return R_BASIC + R_TEXT + R_TRANSFORM[:6] + [R_MOTION[0], R_MOTION[3], R_MOTION[4]]
+        return R_BASIC + R_TEXT + R_TRANSFORM[:6] + [R_MOTION[0], R_MOTION[3], R_MOTION[4], R_ANIM[0], R_ANIM[3]]
     if kind == "color":
-        return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_EFFECT[:2] + R_EFFECT[-5:]
+        return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_ANIM + R_EFFECT[:2] + R_EFFECT[-5:]
     if kind == "project":
         return R_PROJECT
     if kind == "track_audio":
@@ -190,7 +209,18 @@ class PropTable(ExcelTable):
 
     def _get(self, key):
         t = self.targets[0] if self.targets else None
-        return getattr(t, key, None) if t is not None else None
+        if t is None:
+            return None
+        if key == "kf_ease":
+            kfs = getattr(t, "keyframes", None) or []
+            return kfs[-1].get("ease", "慢進慢出") if kfs else "慢進慢出"
+        if key == "lut":
+            v = getattr(t, "lut", "")
+            return (v if v in COLOR.BUILTIN_LUTS else "📄 " + v.replace("\\", "/").split("/")[-1]) if v else "無"
+        if key == "sky":
+            v = getattr(t, "sky", "")
+            return (v if v in COLOR.SKIES else v.replace("\\", "/").split("/")[-1]) if v else "無"
+        return getattr(t, key, None)
 
     def raw_text(self, r, ci):
         return str(self._get(self.rows[r][0]) or "")
@@ -288,6 +318,38 @@ class PropTable(ExcelTable):
             v = dict(available_fonts()).get(text)
             if not v:
                 return False
+        elif k == "curve_name":
+            if text not in SPEED.PRESETS:
+                return False
+            self.app.checkpoint()
+            for t in self.targets:
+                if getattr(t, "kind", "") in ("video", "audio"):
+                    SPEED.apply_preset(t, text)
+            QTimer.singleShot(0, lambda: self.app.after_edit(audio=True, refresh_props=True))
+            return True
+        elif k == "kf_ease":
+            if text not in EASES:
+                return False
+            self.app.checkpoint()
+            for t in self.targets:
+                for kf in getattr(t, "keyframes", []) or []:
+                    kf["ease"] = text
+            QTimer.singleShot(0, lambda: self.app.after_edit())
+            return True
+        elif k in ("lut", "sky"):
+            if text in (LUT_IMPORT, SKY_IMPORT):
+                QTimer.singleShot(0, lambda: self._pick_file(k))
+                return True
+            v = "" if text == "無" else text
+            if v and v not in COLOR.BUILTIN_LUTS + COLOR.SKIES:
+                return False
+            self.app.checkpoint()
+            for t in self.targets:
+                setattr(t, k, v)
+                if k == "lut" and v and t.lut_amount <= 0:
+                    t.lut_amount = 1.0
+            QTimer.singleShot(0, lambda: self.app.after_edit(refresh_props=True))
+            return True
         elif k == "text_style":
             self.app.checkpoint()
             st = TEXT_STYLES.get(text)
@@ -321,7 +383,7 @@ class PropTable(ExcelTable):
                 v = min(v, (t.src_len - t.src_in) / max(0.01, t.speed))
             if k == "speed" and getattr(t, "kind", "") in ("video", "audio"):
                 # 改速度：長度跟著變（原始片段長度不變）
-                span = t.dur * t.speed
+                span = t.src_span()
                 t.dur = round(span / v, 3)
             try:
                 setattr(t, k, type(cur)(v) if cur is not None and not isinstance(cur, bool) else v)
@@ -329,6 +391,27 @@ class PropTable(ExcelTable):
                 setattr(t, k, v)
         QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur")))
         return True
+
+    def _pick_file(self, key):
+        from PySide6.QtWidgets import QFileDialog
+        if key == "lut":
+            fn, _ = QFileDialog.getOpenFileName(self, "選擇 LUT 檔", "", "LUT 檔 (*.cube)")
+            if fn:
+                try:
+                    COLOR.parse_cube(fn)
+                except Exception:
+                    self.app.say("看不懂這個 LUT 檔", "error")
+                    return
+        else:
+            fn, _ = QFileDialog.getOpenFileName(self, "選擇天空照片", "", "照片 (*.jpg *.jpeg *.png *.webp *.heic)")
+        if not fn:
+            return
+        self.app.checkpoint()
+        for t in self.targets:
+            setattr(t, key, fn)
+            if key == "lut" and t.lut_amount <= 0:
+                t.lut_amount = 1.0
+        self.app.after_edit(refresh_props=True)
 
     def _pick_color(self, key):
         cur = self._get(key) or "#FFFFFF"

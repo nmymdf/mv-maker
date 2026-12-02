@@ -15,7 +15,8 @@ LIGHT = dict(bg="#ECEDF0", panel="#F7F7F9", panel2="#FFFFFF", panel3="#E6E8EC", 
              text="#1A1B1E", text2="#555A63", text3="#7E838C", accent="#2563EB", gold="#B8860B",
              track="#F2F3F5", track_alt="#E9EBEE", ruler="#E2E4E8")
 
-CLIP_COLORS = {"video": "#2F5F9E", "photo": "#8A6A3D", "audio": "#1F6B4F", "text": "#6B46A8", "color": "#55606E"}
+CLIP_COLORS = {"video": "#2F5F9E", "photo": "#8A6A3D", "audio": "#1F6B4F", "text": "#6B46A8", "color": "#55606E",
+               "adjust": "#8C3B5A"}
 
 C = dict(DARK)
 
@@ -80,6 +81,7 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QLabel#appTitle {{ font-size: 17pt; font-weight: bold; }}
     QLabel#author {{ color: {c['gold']}; font-style: italic; font-size: 13pt; }}
     QLabel#h2 {{ font-size: 14pt; font-weight: bold; }}
+    QLabel#h3 {{ font-size: 13pt; font-weight: bold; color: {c['gold']}; padding-top: 4px; }}
     QLabel#muted {{ color: {c['text2']}; }}
     QLabel#time {{ font-size: 15pt; font-family: Consolas, 'Courier New', monospace; }}
     QLabel#status {{ font-size: 13pt; padding: 3px 10px; border-radius: 8px; }}
@@ -96,6 +98,8 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#gold:hover {{ background: #F3C862; }}
     QPushButton#ai {{ text-align: left; padding: 10px 14px; background: {c['panel2']}; }}
     QPushButton#ai:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
+    QPushButton#tpl {{ text-align: left; padding: 8px 14px; background: {c['panel2']}; border-left: 4px solid {c['gold']}; }}
+    QPushButton#tpl:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
     QPushButton#rail {{ border: none; background: transparent; color: {c['text2']}; padding: 3px 2px;
                         font-size: 11pt; min-height: 36px; }}
     QPushButton#rail:checked {{ color: {c['gold']}; background: {c['panel3']}; font-weight: bold; }}

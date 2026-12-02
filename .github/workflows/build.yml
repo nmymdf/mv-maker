@@ -65,7 +65,7 @@ jobs:
             --add-data "ffmpeg;ffmpeg" --add-data "icon.ico;." --add-data "data;data" \
             --collect-submodules studio --collect-submodules mvmaker \
             --collect-data faster_whisper --collect-binaries ctranslate2 --collect-data opencc \
-            --hidden-import edge_tts main.py
+            --hidden-import edge_tts --hidden-import PySide6.QtMultimediaWidgets main.py
           I=dist/AVStudio/_internal
           rm -f $I/PySide6/opengl32sw.dll
           for f in $I/ffmpeg/*.dll; do rm -f "$I/$(basename "$f")"; done

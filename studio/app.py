@@ -77,6 +77,7 @@ def tbtn(text, slot=None, tip=None, obj="tool", checkable=False):
 
 from .app_actions import Actions
 from .app_ai import AIActions
+from .app_more import MoreActions
 
 
 class CurrentStack(QStackedWidget):
@@ -91,7 +92,7 @@ class CurrentStack(QStackedWidget):
         return w.minimumSizeHint() if w else super().minimumSizeHint()
 
 
-class MainWindow(AIActions, Actions, QMainWindow):
+class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
@@ -107,6 +108,8 @@ class MainWindow(AIActions, Actions, QMainWindow):
         self.playing = False
         self.in_out = None
         self.snapping = True
+        self.magnetic = False
+        self.vol_mode = False
         self.ripple = False
         self.track_scale = UI_SCALE.get(self.cfg.ui_scale, 1.0)
         self.clipboard: list[dict] = []
@@ -278,9 +281,32 @@ class MainWindow(AIActions, Actions, QMainWindow):
         self.kf_wrap = QWidget()
         self.kf_wrap.setLayout(self.kf_bar)
         rl.addWidget(self.kf_wrap)
+        # 分頁：屬性 / 調色 / 速度曲線
+        self.tab_wrap = QWidget()
+        tl = QHBoxLayout(self.tab_wrap)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(6)
+        self.tab_group = QButtonGroup(self)
+        self.tab_btns = []
+        for i, name in enumerate(["屬性", "調色", "速度曲線"]):
+            b = tbtn(name, obj="seg", checkable=True)
+            self.tab_group.addButton(b, i)
+            self.tab_btns.append(b)
+            tl.addWidget(b, 1)
+        self.tab_btns[0].setChecked(True)
+        self.tab_group.idClicked.connect(self.set_prop_tab)
+        rl.addWidget(self.tab_wrap)
+        from .colorpanel import ColorPanel, SpeedPanel
+        self.prop_stack = CurrentStack()
         self.props = PropTable(self)
         self.props.setMinimumHeight(120)
-        rl.addWidget(self.props, 1)
+        self.prop_stack.addWidget(self.props)
+        self.color_panel = ColorPanel(self)
+        self.prop_stack.addWidget(self.color_panel)
+        self.speed_panel = SpeedPanel(self)
+        self.prop_stack.addWidget(self.speed_panel)
+        self.prop_tab = 0
+        rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
         self.right_hint.setObjectName("muted")
         self.right_hint.setWordWrap(True)
@@ -314,6 +340,11 @@ class MainWindow(AIActions, Actions, QMainWindow):
         self.b_snap = tbtn("吸附", lambda: self._toggle("snapping"), "拖曳時自動貼齊", checkable=True)
         self.b_snap.setChecked(True)
         tb.addWidget(self.b_snap)
+        self.b_vol = tbtn("音量線", self.toggle_vol_mode, "在聲音片段上點一下加點、拖曳調整音量、右鍵刪點",
+                          checkable=True)
+        tb.addWidget(self.b_vol)
+        self.b_magnet = tbtn("磁吸主軌", self.toggle_magnetic, "最下面的影片軌自動接在一起，拖曳變成插入", checkable=True)
+        tb.addWidget(self.b_magnet)
         tb.addWidget(tbtn("＋ 軌道 ▾", self._track_menu))
         tb.addSpacing(10)
         tb.addWidget(tbtn("－ 縮小", lambda: self.timeline.set_zoom(self.timeline.pps / 1.5), "縮小時間軸（Ctrl+滾輪）"))
@@ -382,6 +413,7 @@ class MainWindow(AIActions, Actions, QMainWindow):
             self.b_grid = tbtn("格線", lambda: self._grid(), "顯示三分線和安全框", checkable=True)
             h.addWidget(self.b_grid)
             h.addWidget(tbtn("截圖", self.snapshot, "把目前畫面存成圖片"))
+            h.addWidget(tbtn("全螢幕", self.fullscreen_preview, "全螢幕播放（F11，Esc 離開）"))
         else:
             self.time_label2 = QLabel("")
             self.time_label2.setObjectName("time")
@@ -446,6 +478,9 @@ class MainWindow(AIActions, Actions, QMainWindow):
         sc("Ctrl+=", lambda: self.timeline.set_zoom(self.timeline.pps * 1.5))
         sc("Ctrl+-", lambda: self.timeline.set_zoom(self.timeline.pps / 1.5))
         sc("Ctrl+0", lambda: self.timeline.zoom_fit())
+        sc("F11", self.fullscreen_preview)
+        sc("Ctrl+G", self.group_selected)
+        sc("Ctrl+Shift+G", self.ungroup_selected)
 
     def _init_player(self):
         if os.environ.get("AV_SMOKE") and not os.environ.get("AV_AUDIO_TEST"):
@@ -476,6 +511,8 @@ class MainWindow(AIActions, Actions, QMainWindow):
     def after_edit(self, audio=True, refresh_props=True):
         """每次修改完：重畫、存檔、（需要時）重新準備聲音。"""
         self.sel = [cid for cid in self.sel if self.p.clip(cid)]
+        if self.magnetic and self.p.mode == "video":
+            self.p.pack_track(self.p.main_track().id)
         if audio:
             self.audio_sig = ""
         self._check_reverse()
@@ -515,6 +552,12 @@ class MainWindow(AIActions, Actions, QMainWindow):
 
     # ================================================================ 選取 / 屬性
     def select(self, ids):
+        if getattr(self, "_pick_ref", False) and len(ids) == 1:
+            ref = self.p.clip(ids[0])
+            if ref and ref.id not in getattr(self, "_match_targets", []):
+                self.finish_color_match(ref)
+                ids = list(self._match_targets)
+        ids = self.expand_groups(ids)
         self.sel = list(dict.fromkeys(ids))
         self.sel_track = ""
         self.timeline.viewport().update()
@@ -540,13 +583,37 @@ class MainWindow(AIActions, Actions, QMainWindow):
         self.show_right("props")
         self.props.setFocus()
 
+    def set_prop_tab(self, i):
+        self.prop_tab = i
+        for k, b in enumerate(self.tab_btns):
+            b.setChecked(k == i)
+        self.prop_stack.setCurrentIndex(i)
+        c = self.primary_clip()
+        if i == 1:
+            self.color_panel.load(c)
+        elif i == 2:
+            self.speed_panel.load(c)
+
+    def _update_tabs(self, c):
+        can_color = bool(c and c.kind in ("video", "photo", "adjust")) and self.right_mode == "props"
+        can_speed = bool(c and c.kind in ("video", "audio")) and self.right_mode == "props"
+        self.tab_btns[1].setVisible(can_color)
+        self.tab_btns[2].setVisible(can_speed)
+        self.tab_wrap.setVisible(can_color or can_speed)
+        tab = self.prop_tab
+        if (tab == 1 and not can_color) or (tab == 2 and not can_speed):
+            tab = 0
+        self.set_prop_tab(tab)
+
     def refresh_props(self):
         c = self.primary_clip()
         self.kf_wrap.setVisible(bool(c and c.is_visual()))
+        self._update_tabs(c)
         if c:
             same = [x for cid in self.sel if (x := self.p.clip(cid)) and x.kind == c.kind]
             self.props.set_targets(c.kind, same)
-            name = {"video": "影片", "photo": "照片", "audio": "聲音", "text": "文字", "color": "色塊"}[c.kind]
+            name = {"video": "影片", "photo": "照片", "audio": "聲音", "text": "文字", "color": "色塊",
+                    "adjust": "調整圖層"}[c.kind]
             self.right_title.setText(f"屬性：{name}" + (f"（{len(same)} 個）" if len(same) > 1 else ""))
             hint = f"關鍵影格 {len(c.keyframes)} 個。" if c.keyframes else ""
             self.right_hint.setText(hint + "數字欄位可以直接打數字，按 Enter 確定。")
@@ -568,6 +635,7 @@ class MainWindow(AIActions, Actions, QMainWindow):
             self.refresh_props()
         elif mode == "export":
             self.kf_wrap.hide()
+            self._update_tabs(None)
             self.right_title.setText("輸出")
             self.props.set_targets("export_audio" if self.p.mode == "audio" else "export", [self.exp])
             self.exp.resolution = self.p.resolution
@@ -579,6 +647,7 @@ class MainWindow(AIActions, Actions, QMainWindow):
                                     f"長度 {fmt_time(self.p.duration())}。")
         elif mode == "settings":
             self.kf_wrap.hide()
+            self._update_tabs(None)
             self.right_title.setText("設定")
             self.props.set_targets("settings", [self.cfg])
             self.right_hint.setText("Claude API 金鑰到 console.anthropic.com 申請（另外計費）。"

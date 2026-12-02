@@ -32,7 +32,7 @@ def reverse_key(c) -> tuple:
         m = os.path.getmtime(c.path)
     except OSError:
         m = 0
-    return ("rev", c.path, m, round(c.src_in, 2), round(c.dur * c.speed, 2))
+    return ("rev", c.path, m, round(c.src_in, 2), round(c.src_span(), 2), repr(c.speed_curve))
 
 
 def make_reverse(c, cancelled=lambda: False) -> str:
@@ -41,7 +41,7 @@ def make_reverse(c, cancelled=lambda: False) -> str:
     if existing(key):
         return out
     tmp = out + ".part.mp4"
-    span = c.dur * c.speed
+    span = c.src_span()
     r = run([tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{c.src_in:.3f}", "-t", f"{span:.3f}", "-i", c.path,
              "-vf", "reverse", "-af", "areverse", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
              "-c:a", "aac", tmp], capture_output=True)
@@ -114,4 +114,62 @@ def frame_png(path: str, t: float) -> str:
         return out
     run([tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", out],
         capture_output=True)
+    return out
+
+
+# ---------------------------------------------------------------- 預覽代理檔（4K 等大檔，預覽順暢）
+def needs_preview_proxy(path: str) -> bool:
+    try:
+        info = probe(path)
+        return (info.get("width", 0) * info.get("height", 0)) > 2_600_000
+    except Exception:
+        return False
+
+
+def preview_key(path: str) -> tuple:
+    try:
+        m = os.path.getmtime(path)
+    except OSError:
+        m = 0
+    return ("prx", path, m)
+
+
+def make_preview_proxy(path: str, progress=None, cancelled=lambda: False) -> str:
+    key = preview_key(path)
+    out = key_path(key, ".mp4")
+    if existing(key):
+        return out
+    tmp = out + ".part.mp4"
+    r = run([tool("ffmpeg"), "-y", "-v", "error", "-i", path, "-vf", "scale=-2:720", "-c:v", "libx264",
+             "-preset", "ultrafast", "-crf", "23", "-g", "15", "-an", tmp], capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("代理檔失敗")
+    os.replace(tmp, out)
+    return out
+
+
+# ---------------------------------------------------------------- 光流慢動作（補影格）
+def slow_key(c) -> tuple:
+    try:
+        m = os.path.getmtime(c.path)
+    except OSError:
+        m = 0
+    return ("slow", c.path, m, round(c.src_in, 2), round(c.src_span(), 2), round(c.speed, 3))
+
+
+def make_slow(c, fps: int = 30, progress=None, cancelled=lambda: False) -> str:
+    """用 minterpolate 光流補出中間影格，做出平滑慢動作（已經是最後速度）。"""
+    key = slow_key(c)
+    out = key_path(key, ".mp4")
+    if existing(key):
+        return out
+    tmp = out + ".part.mp4"
+    span = c.src_span()
+    vf = (f"setpts=PTS/{c.speed:.4f},minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+          f"scale='min(1920,iw)':-2")
+    r = run([tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{c.src_in:.3f}", "-t", f"{span:.3f}", "-i", c.path,
+             "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp], capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("平滑慢動作失敗：" + r.stderr.decode("utf-8", "ignore")[-300:])
+    os.replace(tmp, out)
     return out

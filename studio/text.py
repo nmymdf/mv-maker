@@ -84,19 +84,20 @@ def _font(path: str, size: int):
         return ImageFont.load_default(size)
 
 
-def render_text(c, canvas_short: int, chars: int | None = None) -> np.ndarray:
-    """回傳 RGBA 陣列（畫布像素大小）。chars = 只畫前幾個字（打字機效果）。"""
+def render_text(c, canvas_short: int, chars: int | None = None, hl: int | None = None) -> np.ndarray:
+    """回傳 RGBA 陣列（畫布像素大小）。chars = 只畫前幾個字（打字機效果）；hl = 前幾個字換成跳色。"""
     text = c.text if chars is None else c.text[:chars]
     key = (text, c.font, c.font_size, c.color, c.stroke_color, round(c.stroke_w, 3), c.shadow, c.box,
            c.box_color, round(c.box_opacity, 2), c.bold, c.italic, c.align, round(c.line_space, 2),
-           round(c.letter_space, 2), canvas_short, c.glow or None)
+           round(c.letter_space, 2), canvas_short, c.glow or None,
+           (hl, getattr(c, "hl_color", "#E8B84A")) if hl is not None else None)
     return _render_cached(key)
 
 
 @lru_cache(maxsize=300)
 def _render_cached(key) -> np.ndarray:
     (text, font, font_size, color, stroke_color, stroke_w, shadow, box, box_color, box_opacity, bold,
-     italic, align, line_space, letter_space, canvas_short, glow) = key
+     italic, align, line_space, letter_space, canvas_short, glow, hlk) = key
     size = max(8, int(font_size * canvas_short / 1080))
     path = font or default_font(bold)
     f = _font(path, size)
@@ -137,7 +138,10 @@ def _render_cached(key) -> np.ndarray:
     else:
         fill = hex_rgb(color)
 
-    def draw_lines(dr, fill_rgba, stroke_rgba, stroke, ox=0, oy=0):
+    hl_n, hl_rgb = (hlk[0], hex_rgb(hlk[1])) if hlk else (None, None)
+
+    def draw_lines(dr, fill_rgba, stroke_rgba, stroke, ox=0, oy=0, per_char=False):
+        k = 0
         for i, l in enumerate(lines):
             if align == "靠左":
                 x = pad
@@ -146,6 +150,14 @@ def _render_cached(key) -> np.ndarray:
             else:
                 x = (W - widths[i]) / 2
             y = pad + i * lh
+            if per_char:
+                xx = x
+                for ch in l:
+                    col = (hl_rgb + (255,)) if k < hl_n else fill_rgba
+                    dr.text((xx + ox, y + oy), ch, font=f, fill=col, stroke_width=stroke, stroke_fill=col)
+                    xx += f.getlength(ch) + ls
+                    k += 1
+                continue
             if not ls:
                 dr.text((x + ox, y + oy), l, font=f, fill=fill_rgba, stroke_width=stroke, stroke_fill=stroke_rgba)
             else:
@@ -176,8 +188,8 @@ def _render_cached(key) -> np.ndarray:
     if sw:
         draw_lines(dr, (sr, sg, sb, 255), (sr, sg, sb, 255), sw)
     fillimg = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw_lines(ImageDraw.Draw(fillimg), fill + (255,), fill + (255,), sw_fake)
-    if grad:
+    draw_lines(ImageDraw.Draw(fillimg), fill + (255,), fill + (255,), sw_fake, per_char=hl_n is not None)
+    if grad and hl_n is None:
         g = np.linspace(0, 1, H, dtype=np.float32)[:, None]
         c1, c2 = np.array(grad[0], np.float32), np.array(grad[1], np.float32)
         col = (c1 * (1 - g[:, :, None]) + c2 * g[:, :, None]) * np.ones((1, W, 1), np.float32)

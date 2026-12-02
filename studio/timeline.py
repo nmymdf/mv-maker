@@ -18,7 +18,7 @@ HEADER_W = 176
 RULER_H = 36
 EDGE = 8
 SNAP_PX = 10
-VISUAL_KINDS = {"video", "photo", "color"}
+VISUAL_KINDS = {"video", "photo", "color", "adjust"}
 
 
 def kind_track(kind: str) -> str:
@@ -417,6 +417,25 @@ class Timeline(QAbstractScrollArea):
                 p.drawLine(QPointF(r.left(), r.bottom()), QPointF(r.left() + c.fade_in * self.pps, r.top() + 14))
             if c.fade_out > 0:
                 p.drawLine(QPointF(r.right() - c.fade_out * self.pps, r.top() + 14), QPointF(r.right(), r.bottom()))
+        # 音量線
+        if c.has_audio() and (c.vol_points or getattr(self.app, "vol_mode", False)) and ih > 16:
+            pts = sorted(c.vol_points) if c.vol_points else [[0.0, 1.0], [c.dur, 1.0]]
+            top, bot = r.top() + 18, r.bottom() - 3
+
+            def vy(g):
+                return bot - min(2.0, g) / 2.0 * (bot - top)
+            path = QPainterPath()
+            path.moveTo(QPointF(r.left(), vy(pts[0][1])))
+            for t_, g in pts:
+                path.lineTo(QPointF(r.left() + t_ * self.pps, vy(g)))
+            path.lineTo(QPointF(r.right(), vy(pts[-1][1])))
+            p.setPen(QPen(QColor(255, 214, 90), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+            if c.vol_points:
+                p.setBrush(QColor(255, 214, 90))
+                for t_, g in pts:
+                    p.drawEllipse(QPointF(r.left() + t_ * self.pps, vy(g)), 4.5, 4.5)
         # 轉場
         if c.trans and c.trans != "無":
             tw = min(r.width(), c.trans_dur * self.pps)
@@ -441,6 +460,20 @@ class Timeline(QAbstractScrollArea):
             badges.append(c.motion)
         if c.keyframes:
             badges.append("◆")
+        if c.speed_curve:
+            badges.append("曲線:" + c.curve_name)
+        if c.lut:
+            badges.append("LUT")
+        if c.curves or c.hsl or c.wheels or c.match:
+            badges.append("調色")
+        if c.enhanced:
+            badges.append("增強")
+        if c.smooth_slow:
+            badges.append("補影格")
+        if c.group:
+            badges.append("群組")
+        if c.denoise_ai:
+            badges.append("AI降噪")
         p.setFont(self.font_clip)
         band = QRectF(r.left(), r.top(), r.width(), 18)
         p.fillRect(band, QColor(0, 0, 0, 110))
@@ -504,6 +537,9 @@ class Timeline(QAbstractScrollArea):
                 self.app.select_track(t.id)
             return
         c, where = self.clip_at(pos)
+        if c and getattr(self.app, "vol_mode", False) and c.has_audio() and where == "move":
+            if self._vol_press(c, pos, e.button()):
+                return
         if c:
             tr = self.p.track(c.track)
             if e.modifiers() & Qt.ControlModifier:
@@ -524,9 +560,61 @@ class Timeline(QAbstractScrollArea):
                 self.app.select([])
             self.drag = {"mode": "rubber", "x0": pos.x(), "y0": pos.y()}
 
+    def _vol_geom(self, c):
+        for t, y0, h in self.rows():
+            if t.id == c.track:
+                r = self.clip_rect(c, y0, h)
+                return r, r.top() + 18, r.bottom() - 3
+        return None, 0, 1
+
+    def _vol_press(self, c, pos, button) -> bool:
+        r, top, bot = self._vol_geom(c)
+        if r is None:
+            return False
+        lt = max(0.0, min(c.dur, (pos.x() - r.left()) / self.pps))
+        g = max(0.0, min(2.0, (bot - pos.y()) / max(1, bot - top) * 2.0))
+        pts = [list(x) for x in sorted(c.vol_points)] if c.vol_points else [[0.0, 1.0], [round(c.dur, 3), 1.0]]
+        hit = -1
+        for i, (t_, gg) in enumerate(pts):
+            px, py = r.left() + t_ * self.pps, bot - min(2.0, gg) / 2.0 * (bot - top)
+            if (px - pos.x()) ** 2 + (py - pos.y()) ** 2 < 10 ** 2:
+                hit = i
+        self.app.checkpoint()
+        if button == Qt.RightButton:
+            if hit >= 0 and len(pts) > 2:
+                pts.pop(hit)
+                c.vol_points = pts
+                self.app.after_edit(audio=True, refresh_props=False)
+            else:
+                self.app.cancel_checkpoint()
+            return True
+        if hit < 0:
+            pts.append([round(lt, 3), round(g, 3)])
+            pts.sort()
+            hit = next(i for i, x in enumerate(pts) if abs(x[0] - lt) < 1e-3 and abs(x[1] - g) < 1e-3)
+        c.vol_points = pts
+        self.app.select([c.id]) if c.id not in self.app.sel else None
+        self.drag = {"mode": "vol", "clip": c.id, "idx": hit, "started": True}
+        self.viewport().update()
+        return True
+
     def mouseMoveEvent(self, e):
         pos = e.position().toPoint()
         d = self.drag
+        if d and d["mode"] == "vol":
+            c = self.p.clip(d["clip"])
+            r, top, bot = self._vol_geom(c)
+            if c and r is not None:
+                pts = c.vol_points
+                i = d["idx"]
+                lo = pts[i - 1][0] + 0.02 if i > 0 else 0.0
+                hi = pts[i + 1][0] - 0.02 if i < len(pts) - 1 else c.dur
+                lt = max(lo, min(hi, (pos.x() - r.left()) / self.pps))
+                g = max(0.0, min(2.0, (bot - pos.y()) / max(1, bot - top) * 2.0))
+                pts[i] = [round(lt, 3), round(g, 3)]
+                self.app.say(f"音量 {g * 100:.0f}%（{lt:.1f} 秒）")
+                self.viewport().update()
+            return
         if not d:
             c, where = self.clip_at(pos)
             hid = c.id if c else None
@@ -570,6 +658,9 @@ class Timeline(QAbstractScrollArea):
         self.snap_x = None
         if not d:
             return
+        if d["mode"] == "vol":
+            self.app.after_edit(audio=True, refresh_props=False)
+            return
         if d["mode"] == "rubber":
             if self.rubber and (self.rubber.width() > 4 or self.rubber.height() > 4):
                 ids = []
@@ -582,6 +673,20 @@ class Timeline(QAbstractScrollArea):
             self.viewport().update()
             return
         if d["mode"] in ("move", "left", "right") and d.get("started"):
+            main = self.p.main_track().id
+            if getattr(self.app, "magnetic", False) and d["mode"] == "move" and \
+                    all((c := self.p.clip(cid)) and c.track == main for cid in d["orig"]):
+                # 磁吸主軌：拖到哪裡就插在哪裡，其他片段自動往後 / 往前補
+                lead = self.p.clip(d["clip"])
+                others = [c for c in self.p.track_clips(main) if c.id not in d["orig"]]
+                moving = sorted([self.p.clip(cid) for cid in d["orig"]], key=lambda c: c.start)
+                mid = lead.start + lead.dur / 2
+                k = sum(1 for o in others if o.start + o.dur / 2 < mid)
+                order = [o.id for o in others[:k]] + [c.id for c in moving] + [o.id for o in others[k:]]
+                self.p.pack_track(main, order)
+                self.app.after_edit(audio=True)
+                self.update_scroll()
+                return
             if d["mode"] == "move" and not self._valid_positions(set(d["orig"])):
                 for cid, (s, du, si, tr) in d["orig"].items():
                     c = self.p.clip(cid)
