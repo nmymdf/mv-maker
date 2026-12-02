@@ -163,8 +163,8 @@ class MainWindow(AIActions, Actions, QMainWindow):
             th.addWidget(b)
         self.mode_group.idClicked.connect(lambda i: self.set_mode("video" if i == 0 else "audio"))
         th.addSpacing(10)
-        th.addWidget(tbtn("↶", self.undo, "復原（Ctrl+Z）", obj=""))
-        th.addWidget(tbtn("↷", self.redo, "重做（Ctrl+Y）", obj=""))
+        th.addWidget(tbtn("↶", self.undo, "復原（Ctrl+Z）", obj="big"))
+        th.addWidget(tbtn("↷", self.redo, "重做（Ctrl+Y）", obj="big"))
         th.addStretch(1)
         self.ratio_group = QButtonGroup(self)
         self.ratio_btns = {}
@@ -316,8 +316,8 @@ class MainWindow(AIActions, Actions, QMainWindow):
         tb.addWidget(self.b_snap)
         tb.addWidget(tbtn("＋ 軌道 ▾", self._track_menu))
         tb.addSpacing(10)
-        tb.addWidget(tbtn("－", lambda: self.timeline.set_zoom(self.timeline.pps / 1.5), "縮小時間軸（Ctrl+滾輪）"))
-        tb.addWidget(tbtn("＋", lambda: self.timeline.set_zoom(self.timeline.pps * 1.5), "放大時間軸（Ctrl+滾輪）"))
+        tb.addWidget(tbtn("－ 縮小", lambda: self.timeline.set_zoom(self.timeline.pps / 1.5), "縮小時間軸（Ctrl+滾輪）"))
+        tb.addWidget(tbtn("＋ 放大", lambda: self.timeline.set_zoom(self.timeline.pps * 1.5), "放大時間軸（Ctrl+滾輪）"))
         tb.addWidget(tbtn("全部", lambda: self.timeline.zoom_fit(), "整個時間軸放進畫面"))
         tv.addLayout(tb)
         self.timeline = Timeline(self)
@@ -362,8 +362,9 @@ class MainWindow(AIActions, Actions, QMainWindow):
             self.time_label.setObjectName("time")
             h.addWidget(self.time_label)
         h.addStretch(1)
-        h.addWidget(tbtn("⏮", lambda: self.set_playhead(0), "回到開頭（Home）", obj=""))
-        h.addWidget(tbtn("◀", lambda: self.step(-1), "上一格（←）", obj=""))
+        for b in (tbtn("⇤", lambda: self.set_playhead(0), "回到開頭（Home）", obj="big"),
+                  tbtn("◀", lambda: self.step(-1), "上一格（←）", obj="big")):
+            h.addWidget(b)
         b = QPushButton("▶")
         b.setObjectName("play")
         b.setCursor(Qt.PointingHandCursor)
@@ -374,8 +375,8 @@ class MainWindow(AIActions, Actions, QMainWindow):
         else:
             self.b_play = b
         h.addWidget(b)
-        h.addWidget(tbtn("▶", lambda: self.step(1), "下一格（→）", obj=""))
-        h.addWidget(tbtn("⏭", lambda: self.set_playhead(self.p.duration()), "到最後（End）", obj=""))
+        h.addWidget(tbtn("▶", lambda: self.step(1), "下一格（→）", obj="big"))
+        h.addWidget(tbtn("⇥", lambda: self.set_playhead(self.p.duration()), "到最後（End）", obj="big"))
         h.addStretch(1)
         if not mini:
             self.b_grid = tbtn("格線", lambda: self._grid(), "顯示三分線和安全框", checkable=True)

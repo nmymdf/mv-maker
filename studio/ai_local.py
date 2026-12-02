@@ -260,12 +260,34 @@ def transcribe(path: str, language: str | None = "zh", size="small", prompt: str
             text = to_traditional(text)
             for w in ws:
                 w["word"] = to_traditional(w["word"])
+        clean = _clean_hallucination(text)
+        if clean != text:
+            # 把多出來的字從 words 尾巴拿掉
+            keep = len(_norm_chars(clean))
+            acc, kept = 0, []
+            for w in ws:
+                n = len(_norm_chars(w["word"]))
+                if acc >= keep:
+                    break
+                kept.append(w)
+                acc += n
+            ws, text = kept, clean
+        if not text:
+            continue
         out.append({"start": s.start, "end": s.end, "text": text, "words": ws})
         if progress:
             progress(min(0.99, s.end / dur))
     if progress:
         progress(1.0)
     return out
+
+
+_HALLU = re.compile(r"(字幕(製作|由|提供|志願者)?|作詞|作曲|編曲|請不吝點贊|點贊|訂閱|打賞|感謝(您的)?(收看|觀看)|謝謝(大家|您)?(收看|觀看)|明鏡與點點)+[。！!，,\s]*$")
+
+
+def _clean_hallucination(text: str) -> str:
+    """Whisper 在沒聲音的地方常亂冒出「字幕製作」「作詞」之類的字，去掉。"""
+    return _HALLU.sub("", text).strip()
 
 
 _KEEP = re.compile(r"[\w]", re.UNICODE)

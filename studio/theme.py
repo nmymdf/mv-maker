@@ -102,6 +102,7 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#tool {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
     QPushButton#tool:hover {{ border-color: {c['border']}; background: {c['panel3']}; }}
     QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}
+    QPushButton#big {{ font-size: 16pt; font-weight: bold; padding: 2px 8px; min-width: 28px; }}
     QPushButton#seg {{ border-radius: 0; padding: 6px 10px; }}
     QPushButton#play {{ border-radius: 26px; min-width: 52px; max-width: 52px; min-height: 52px; max-height: 52px;
                         background: {c['text']}; color: {c['bg']}; font-size: 18pt; border: none; }}
