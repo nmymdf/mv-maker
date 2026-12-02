@@ -386,7 +386,8 @@ class Library(QWidget):
         img = self.app.sample_frame()
         if img is None:
             img = _sample_image()
-        small = cv2.resize(img, (140, 79), interpolation=cv2.INTER_AREA)
+        from mvmaker.media import fit_cover
+        small = fit_cover(np.ascontiguousarray(img[:, :, :3]), 116, 65)
         for i in range(self.filter_list.count()):
             it = self.filter_list.item(i)
             c = Clip("photo", "", 0, 1, filter=it.data(Qt.UserRole))
@@ -401,6 +402,8 @@ class Library(QWidget):
     def _page_ai(self):
         outer = QScrollArea()
         outer.setWidgetResizable(True)
+        outer.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.setFrameShape(QFrame.NoFrame)
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 6, 0)
