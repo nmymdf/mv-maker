@@ -1,16 +1,27 @@
-# MV 製作工具 — 給 Claude 的專案說明
+# 影音工坊（原 MV 製作工具）— 給 Claude 的專案說明
 
 **先讀 https://github.com/nmymdf/READFIRST(README.md 與其他檔案):家族 App 的分工與規則。**
 這份只寫這個 App 自己的事。
 
 ## 這是什麼
-Windows 程式:選一首歌(Suno 做的)、匯入歌詞(LRC)、選照片和影片,自動排成 MV 並輸出 MP4(橫式 16:9 或直式 9:16)。可以自動從長影片挑好看的片段,也可以自己在表格裡改。給爸爸自己用。
+Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時間軸、轉場、濾鏡、特效、文字花字、關鍵影格、變速倒轉定格、
+子母畫面、綠幕/人像去背、只剪音樂模式、本機 AI(人聲分離、語音辨識字幕、歌詞自動對時間、節拍、自動調色、防手震、
+人臉追蹤裁切、靜音/場景偵測、文字轉語音)、Claude(AI 交換包 + API)、一鍵做 MV。比例 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9。
+入口 `main.py` → `studio.app.main`。舊的 MV 製作工具程式碼在 `mvmaker/`(引擎函式仍被共用)。給爸爸自己用。
 
 ## 分工
 - Windows:爸爸與他的 Claude,本 repo `main` 分支。
 - **iPhone 版:不需要**。
 
-## 技術
+## 技術(影音工坊 studio/)
+- `model.py` 專案/軌道/片段/復原;`engine.py` 合成引擎(預覽與輸出共用);`fx.py` 濾鏡特效轉場混合;`text.py` 花字;
+  `audio.py` 混音(ffmpeg filter graph,含自動降低背景音樂);`export.py` 多核心分段輸出;`proxy.py` 倒轉/防手震暫存檔;
+  `ai_local.py` 本機 AI(模型第一次用時從 GitHub / HuggingFace 下載到 %LOCALAPPDATA%\影音工坊\models);
+  `ai_claude.py` 交換包/API/剪輯指令;`timeline.py` 時間軸;`preview.py` 預覽;`props.py` 屬性表(Excel 式);
+  `library.py` 左邊面板;`audiomode.py` 只剪音樂;`app.py`+`app_actions.py`+`app_ai.py` 主視窗;`smoke.py` 自動測試。
+- 本機測試:`QT_QPA_PLATFORM=offscreen AV_SMOKE=1 AV_DEMO=範例資料夾 AV_EXPORT_TEST=1 AV_AI_TEST=1 python main.py`
+
+## 舊版技術(mvmaker/)
 - Python 3.12 + PySide6(介面)、OpenCV / Pillow / numpy(畫面合成)、ffmpeg(讀影片、編碼輸出)。
 - `mvmaker/core.py`:資料、時間格式、歌詞檔、時間軸規劃(`build_plan`),`VERSION` 在這裡。
 - `mvmaker/media.py`:照片動態、影片讀取、字幕、`Composer`(依時間產生畫面)、`export`。
@@ -33,4 +44,4 @@ Windows 程式:選一首歌(Suno 做的)、匯入歌詞(LRC)、選照片和影�
 ## 目前狀態(每次改版更新)
 - v0.1.0:第一版。選歌、匯入歌詞、邊聽邊標記、素材表(開始/結束/秒數/星號/原音)、自動挑片段、風格設定、預覽播放、輸出橫直式 MP4、專案自動存檔(存在歌曲旁邊 `歌名.MV專案.json`)。
 - v0.1.1:txt 歌詞沒有時間 → 匯入時依字數先平均排上時間(灰色斜體 = 估計,標記或手改後變正式);播放器改成 `mvmaker/player.py`:Qt 播放器 2.5 秒沒動就自動改用 ffplay(環境變數 `MV_FFPLAY=1` 可強制);狀態列放大,警告黃底、錯誤紅底。
-- 還沒做:風格範本(第二階段)、拖曳排序時間軸(第三階段)、換圖跟著節拍、濾鏡(第四階段)。
+- v0.2.0:改成「影音工坊」多軌剪輯軟體(見上)。exe 名稱 AVStudio.exe,zip 名稱 AVStudio_v版本.zip。

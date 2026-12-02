@@ -33,3 +33,17 @@ with open(os.path.join(d, "lyr.lrc"), "w", encoding="utf-8") as f:
             "[00:07.50]放下手中的忙碌，讓風輕輕吹過每一個疲憊的角落和遙遠的山谷\n"
             "[00:12.00]回到此刻\n[00:15.00]聽心如初\n[00:18.50]\n")
 print("demo ready", sorted(os.listdir(d)))
+
+# 語音測試檔（Whisper 用）：有網路時用 Edge 語音產生
+try:
+    import asyncio
+    import edge_tts
+
+    async def _go():
+        await edge_tts.Communicate("今天天氣很好。我們一起去公園散步。", "zh-TW-HsiaoChenNeural").save(os.path.join(d, "speech.mp3"))
+
+    asyncio.run(_go())
+    run("-i", os.path.join(d, "speech.mp3"), "-ar", "16000", "-ac", "1", os.path.join(d, "speech.wav"))
+    print("speech ready")
+except Exception as ex:
+    print("speech skipped:", ex)

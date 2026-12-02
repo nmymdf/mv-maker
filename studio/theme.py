@@ -1,0 +1,144 @@
+"""深色金色主題（也有淺色）。"""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import Qt, QPoint
+from PySide6.QtGui import QColor, QPalette, QPixmap, QPainter, QPen
+
+GOLD = "#E8B84A"
+
+DARK = dict(bg="#131417", panel="#1A1C21", panel2="#22252C", panel3="#2A2E36", border="#2E323B",
+            text="#EDEDED", text2="#A9ACB4", text3="#7C8089", accent="#3B82F6", gold=GOLD,
+            track="#17191D", track_alt="#1B1E23", ruler="#1F2228")
+LIGHT = dict(bg="#ECEDF0", panel="#F7F7F9", panel2="#FFFFFF", panel3="#E6E8EC", border="#D2D5DB",
+             text="#1A1B1E", text2="#555A63", text3="#7E838C", accent="#2563EB", gold="#B8860B",
+             track="#F2F3F5", track_alt="#E9EBEE", ruler="#E2E4E8")
+
+CLIP_COLORS = {"video": "#2F5F9E", "photo": "#8A6A3D", "audio": "#1F6B4F", "text": "#6B46A8", "color": "#55606E"}
+
+C = dict(DARK)
+
+
+def set_mode(dark: bool):
+    C.clear()
+    C.update(DARK if dark else LIGHT)
+
+
+def _check_images(d: str, dark: bool):
+    out = []
+    for checked in (False, True):
+        path = os.path.join(d, f"av_chk_{'d' if dark else 'l'}_{int(checked)}.png").replace("\\", "/")
+        pm = QPixmap(48, 48)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        if checked:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["accent"]))
+            p.drawRoundedRect(3, 3, 42, 42, 9, 9)
+            pen = QPen(QColor("white"), 6)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            p.drawPolyline([QPoint(13, 25), QPoint(21, 33), QPoint(36, 15)])
+        else:
+            p.setPen(QPen(QColor(C["text3"]), 4))
+            p.setBrush(QColor(C["panel2"]))
+            p.drawRoundedRect(4, 4, 40, 40, 8, 8)
+        p.end()
+        pm.save(path)
+        out.append(path)
+    return out
+
+
+def palette() -> QPalette:
+    pal = QPalette()
+    m = {QPalette.Window: C["bg"], QPalette.Base: C["panel2"], QPalette.AlternateBase: C["panel3"],
+         QPalette.WindowText: C["text"], QPalette.Text: C["text"], QPalette.ButtonText: C["text"],
+         QPalette.Button: C["panel3"], QPalette.Mid: C["border"], QPalette.PlaceholderText: C["text3"],
+         QPalette.ToolTipBase: C["panel3"], QPalette.ToolTipText: C["text"], QPalette.Highlight: C["accent"],
+         QPalette.HighlightedText: "#FFFFFF", QPalette.BrightText: "#FFFFFF", QPalette.Link: C["accent"]}
+    for r, col in m.items():
+        pal.setColor(r, QColor(col))
+    for r in (QPalette.ButtonText, QPalette.Text, QPalette.WindowText):
+        pal.setColor(QPalette.Disabled, r, QColor(C["text3"]))
+    return pal
+
+
+def stylesheet(tmpdir: str, dark: bool) -> str:
+    unchk, chk = _check_images(tmpdir, dark)
+    c = C
+    return f"""
+    QWidget {{ font-size: 13pt; color: {c['text']}; }}
+    QMainWindow, QWidget#root {{ background: {c['bg']}; }}
+    QFrame#topbar {{ background: {c['panel']}; border-bottom: 1px solid {c['border']}; }}
+    QFrame#panel {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#rail {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#tlbar {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#jobbar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
+    QLabel#appTitle {{ font-size: 17pt; font-weight: bold; }}
+    QLabel#author {{ color: {c['gold']}; font-style: italic; font-size: 13pt; }}
+    QLabel#h2 {{ font-size: 14pt; font-weight: bold; }}
+    QLabel#muted {{ color: {c['text2']}; }}
+    QLabel#time {{ font-size: 15pt; font-family: Consolas, 'Courier New', monospace; }}
+    QLabel#status {{ font-size: 13pt; padding: 3px 10px; border-radius: 8px; }}
+    QLabel#status[kind="error"] {{ color: #FFFFFF; background: #C0392B; font-weight: bold; }}
+    QLabel#status[kind="warn"] {{ color: #2A1D00; background: {c['gold']}; font-weight: bold; }}
+    QLabel#status[kind="ok"] {{ color: #FFFFFF; background: #2E7D4F; font-weight: bold; }}
+    QPushButton {{ padding: 6px 14px; border-radius: 8px; border: 1px solid {c['border']}; background: {c['panel3']};
+                   min-height: 32px; }}
+    QPushButton:hover {{ border-color: {c['gold']}; }}
+    QPushButton:pressed {{ background: {c['panel2']}; }}
+    QPushButton:disabled {{ color: {c['text3']}; }}
+    QPushButton:checked {{ background: {c['accent']}; color: white; border-color: {c['accent']}; font-weight: bold; }}
+    QPushButton#gold {{ background: {c['gold']}; color: #2A1D00; border: none; font-weight: bold; }}
+    QPushButton#gold:hover {{ background: #F3C862; }}
+    QPushButton#ai {{ text-align: left; padding: 10px 14px; background: {c['panel2']}; }}
+    QPushButton#ai:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
+    QPushButton#rail {{ border: none; background: transparent; color: {c['text2']}; padding: 3px 2px;
+                        font-size: 11pt; min-height: 36px; }}
+    QPushButton#rail:checked {{ color: {c['gold']}; background: {c['panel3']}; font-weight: bold; }}
+    QPushButton#tool {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
+    QPushButton#tool:hover {{ border-color: {c['border']}; background: {c['panel3']}; }}
+    QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}
+    QPushButton#seg {{ border-radius: 0; padding: 6px 10px; }}
+    QPushButton#play {{ border-radius: 26px; min-width: 52px; max-width: 52px; min-height: 52px; max-height: 52px;
+                        background: {c['text']}; color: {c['bg']}; font-size: 18pt; border: none; }}
+    QToolTip {{ background: {c['panel3']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 6px; }}
+    QMenu {{ background: {c['panel2']}; border: 1px solid {c['border']}; padding: 6px; }}
+    QMenu::item {{ padding: 8px 24px; border-radius: 6px; }}
+    QMenu::item:selected {{ background: {c['accent']}; color: white; }}
+    QMenu::separator {{ height: 1px; background: {c['border']}; margin: 4px 8px; }}
+    QTableWidget {{ background: {c['panel2']}; gridline-color: {c['border']}; border: 1px solid {c['border']};
+                    border-radius: 6px; }}
+    QTableWidget::item {{ padding: 2px 8px; }}
+    QTableWidget::item:selected {{ background: rgba(59,130,246,0.32); color: {c['text']}; }}
+    QTableWidget::indicator {{ width: 24px; height: 24px; }}
+    QTableWidget::indicator:unchecked {{ image: url({unchk}); }}
+    QTableWidget::indicator:checked {{ image: url({chk}); }}
+    QHeaderView::section {{ background: {c['panel3']}; padding: 6px 8px; border: none;
+                            border-bottom: 1px solid {c['border']}; border-right: 1px solid {c['border']}; font-weight: bold; }}
+    QLineEdit, QPlainTextEdit, QComboBox {{ background: {c['panel2']}; border: 1px solid {c['border']};
+                                            border-radius: 6px; padding: 4px 8px; selection-background-color: {c['accent']}; }}
+    QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {c['gold']}; }}
+    QComboBox QAbstractItemView {{ background: {c['panel2']}; selection-background-color: {c['accent']}; }}
+    QScrollBar:vertical {{ background: transparent; width: 14px; margin: 2px; }}
+    QScrollBar::handle:vertical {{ background: {c['panel3']}; border-radius: 5px; min-height: 30px; }}
+    QScrollBar:horizontal {{ background: transparent; height: 14px; margin: 2px; }}
+    QScrollBar::handle:horizontal {{ background: {c['panel3']}; border-radius: 5px; min-width: 30px; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+    QScrollBar::handle:hover {{ background: {c['text3']}; }}
+    QSplitter::handle {{ background: transparent; }}
+    QProgressBar {{ border: 1px solid {c['border']}; border-radius: 6px; text-align: center; background: {c['panel2']}; }}
+    QProgressBar::chunk {{ background: {c['gold']}; border-radius: 5px; }}
+    QSlider::groove:horizontal {{ height: 6px; background: {c['panel3']}; border-radius: 3px; }}
+    QSlider::sub-page:horizontal {{ background: {c['gold']}; border-radius: 3px; }}
+    QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -7px 0; border-radius: 9px; background: {c['text']}; }}
+    QListWidget {{ background: transparent; border: none; }}
+    QListWidget::item {{ border-radius: 8px; padding: 4px; color: {c['text']}; }}
+    QListWidget::item:selected {{ background: {c['panel3']}; border: 1px solid {c['gold']}; color: {c['text']}; }}
+    QListWidget::item:hover {{ background: {c['panel3']}; }}
+    QScrollArea {{ background: transparent; border: none; }}
+    QScrollArea > QWidget > QWidget {{ background: transparent; }}
+    """

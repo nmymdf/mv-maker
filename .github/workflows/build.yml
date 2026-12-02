@@ -8,12 +8,13 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyside6 "opencv-python-headless<5" numpy pillow pillow-heif pyinstaller
+      - run: pip install pyside6 "opencv-python-headless<5" numpy pillow pillow-heif pyinstaller faster-whisper onnxruntime edge-tts opencc-python-reimplemented
       - name: Get ffmpeg
         shell: bash
         run: |
@@ -21,8 +22,8 @@ jobs:
           unzip -q ff.zip -d ffx
           mkdir -p ffmpeg
           cp ffx/*/bin/ffmpeg.exe ffx/*/bin/ffprobe.exe ffx/*/bin/ffplay.exe ffx/*/bin/*.dll ffmpeg/
-          ls -la ffmpeg
           ffmpeg/ffmpeg.exe -version | head -1
+          ffmpeg/ffmpeg.exe -hide_banner -filters | grep -c vidstab || true
       - name: Set screen size
         continue-on-error: true
         shell: pwsh
@@ -31,83 +32,67 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: python tools/make_demo.py demo ffmpeg/ffmpeg.exe
-      - name: Smoke test (python, light, with export)
+      - name: Smoke test (python, dark, export + AI)
         env:
-          MV_SMOKE: "1"
-          MV_DEMO: demo
-          MV_SHOTS: shots
-          MV_THEME: light
-          MV_EXPORT_TEST: "1"
+          AV_SMOKE: "1"
+          AV_DEMO: demo
+          AV_SHOTS: shots
+          AV_THEME: dark
+          AV_EXPORT_TEST: "1"
+          AV_AI_TEST: "1"
           PYTHONIOENCODING: utf-8
         run: python main.py
-      - name: Smoke test (python, dark, small screen)
+      - name: Smoke test (python, light, small screen)
         env:
-          MV_SMOKE: "1"
-          MV_DEMO: demo
-          MV_SHOTS: shots
-          MV_THEME: dark
-          MV_SIZE: 1280x720
+          AV_SMOKE: "1"
+          AV_DEMO: demo
+          AV_SHOTS: shots
+          AV_THEME: light
+          AV_SIZE: 1366x768
           PYTHONIOENCODING: utf-8
         run: python main.py
-      - name: Audio player test (report only)
-        continue-on-error: true
-        env:
-          PYTHONIOENCODING: utf-8
-        run: python tools/audio_test.py demo/song.mp3
-      - name: Check python export report
+      - name: Check reports
         shell: bash
         run: |
-          cat shots/export_report.txt
-          python -c "import cv2;print('opencv',cv2.__version__,'face',hasattr(cv2,'CascadeClassifier'))"
-          ! grep -q FAIL shots/export_report.txt
+          for f in shots/report_*.txt; do echo "== $f"; cat "$f"; echo; done
+          ! grep -h FAIL shots/report_*.txt
       - name: Build
         shell: bash
         run: |
-          VER=$(grep -oP '^VERSION = "\K[^"]+' mvmaker/core.py)
+          VER=$(grep -oP '^VERSION = "\K[^"]+' studio/model.py)
           echo "VER=$VER" >> $GITHUB_ENV
-          pyinstaller --noconfirm --windowed --name MVMaker --icon icon.ico \
-            --add-data "ffmpeg;ffmpeg" \
-            --add-data "icon.ico;." --add-data "data;data" \
-            --collect-submodules mvmaker main.py
-          I=dist/MVMaker/_internal
+          pyinstaller --noconfirm --windowed --name AVStudio --icon icon.ico \
+            --add-data "ffmpeg;ffmpeg" --add-data "icon.ico;." --add-data "data;data" \
+            --collect-submodules studio --collect-submodules mvmaker \
+            --collect-data faster_whisper --collect-binaries ctranslate2 --collect-data opencc \
+            --hidden-import edge_tts main.py
+          I=dist/AVStudio/_internal
           rm -f $I/PySide6/opengl32sw.dll
-          # ffmpeg 的 dll 只要留在 ffmpeg 資料夾，外層重複的刪掉
           for f in $I/ffmpeg/*.dll; do rm -f "$I/$(basename "$f")"; done
-          # 用不到的：OpenCV 自己的影片模組、Qt 的 QML / Quick / PDF
           rm -f $I/cv2/opencv_videoio_ffmpeg*.dll
           rm -f $I/PySide6/Qt6Quick*.dll $I/PySide6/Qt6Qml*.dll $I/PySide6/Qt6Pdf*.dll $I/PySide6/Qt6VirtualKeyboard*.dll
           rm -rf $I/PySide6/qml $I/PySide6/plugins/virtualkeyboard
-          ls $I
-          du -sh dist/MVMaker
-          du -sh dist/MVMaker/_internal/* | sort -h | tail -15 || true
+          du -sh dist/AVStudio
       - name: Smoke test (built exe)
         shell: pwsh
         run: |
-          $env:MV_SMOKE = "1"; $env:MV_DEMO = "demo"; $env:MV_SHOTS = "shots_exe"; $env:MV_THEME = "light"; $env:MV_EXPORT_TEST = "1"
-          Start-Process -FilePath "dist/MVMaker/MVMaker.exe" -Wait
-          Get-Content shots_exe/export_report.txt
-          if (Select-String -Path shots_exe/export_report.txt -Pattern "FAIL") { exit 1 }
+          $env:AV_SMOKE = "1"; $env:AV_DEMO = "demo"; $env:AV_SHOTS = "shots_exe"; $env:AV_THEME = "dark"; $env:AV_EXPORT_TEST = "1"; $env:AV_AI_TEST = "1"
+          Start-Process -FilePath "dist/AVStudio/AVStudio.exe" -Wait
+          Get-Content shots_exe/report_*.txt
+          if (Select-String -Path shots_exe/report_*.txt -Pattern "FAIL") { exit 1 }
       - name: Zip
         shell: pwsh
         run: |
-          Remove-Item -Recurse -Force dist/MVMaker/_internal/shots* -ErrorAction SilentlyContinue
-          Compress-Archive -Path dist/MVMaker -DestinationPath "MVMaker_v$env:VER.zip"
-          Get-Item "MVMaker_v$env:VER.zip" | Select-Object Name, Length
-      - uses: actions/upload-artifact@v4
-        with:
-          name: exe
-          path: MVMaker_v*.zip
+          Compress-Archive -Path dist/AVStudio -DestinationPath "AVStudio_v$env:VER.zip"
+          Get-Item "AVStudio_v$env:VER.zip" | Select-Object Name, Length
       - name: Publish to exe branch
         shell: bash
         run: |
           mkdir out && cp -r shots out/ && cp -r shots_exe out/
-          rm -f out/shots*/*.mp4
-          Z=$(ls MVMaker_v*.zip)
-          ls -la $Z
-          # GitHub 單檔上限 100MB：太大就切成幾段，下載後再合併
+          rm -f out/shots*/*.mp4 out/shots*/*.mp3 out/shots*/*.zip
+          Z=$(ls AVStudio_v*.zip)
           if [ $(stat -c%s "$Z") -gt 95000000 ]; then split -b 90m -d "$Z" "out/$Z.part"; else cp "$Z" out/; fi
-          (cd out && sha256sum MVMaker_v* > SHA256.txt; cat SHA256.txt)
-          sha256sum "$Z" >> out/SHA256.txt
+          sha256sum "$Z" > out/SHA256.txt
           cd out
           git init -q
           git config user.name "github-actions"

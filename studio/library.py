@@ -1,0 +1,523 @@
+"""左邊的功能面板：素材、音樂、文字、轉場、濾鏡、特效、AI。"""
+from __future__ import annotations
+
+import os
+
+import cv2
+import numpy as np
+from PySide6.QtCore import Qt, QSize, QMimeData, QByteArray, Signal, QTimer
+from PySide6.QtGui import QIcon, QPixmap, QDrag, QColor, QPainter, QFont
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QListWidget, QListWidgetItem,
+                               QStackedWidget, QFrame, QScrollArea, QButtonGroup, QComboBox, QLineEdit,
+                               QPlainTextEdit, QMenu, QAbstractItemView, QGridLayout, QSizePolicy)
+
+from mvmaker.core import IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, fmt_time
+from . import fx, theme
+from .jobs import AsyncCache, np_qimage
+from .text import TEXT_STYLES, render_text
+from .model import Clip
+
+
+def media_kind(path: str) -> str | None:
+    e = os.path.splitext(path)[1].lower()
+    if e in VIDEO_EXT:
+        return "video"
+    if e in IMAGE_EXT:
+        return "photo"
+    if e in AUDIO_EXT:
+        return "audio"
+    return None
+
+
+def btn(text, slot=None, obj=None, tip=None):
+    b = QPushButton(text)
+    if obj:
+        b.setObjectName(obj)
+    if slot:
+        b.clicked.connect(slot)
+    if tip:
+        b.setToolTip(tip)
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+
+def heading(text):
+    l = QLabel(text)
+    l.setObjectName("h2")
+    return l
+
+
+class MediaList(QListWidget):
+    """可以拖到時間軸的素材清單。"""
+
+    def __init__(self, icon_mode=True):
+        super().__init__()
+        self.setDragEnabled(True)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        if icon_mode:
+            self.setViewMode(QListWidget.IconMode)
+            self.setIconSize(QSize(118, 66))
+            self.setGridSize(QSize(130, 108))
+            self.setResizeMode(QListWidget.Adjust)
+            self.setMovement(QListWidget.Static)
+            self.setWordWrap(True)
+        else:
+            self.setIconSize(QSize(48, 48))
+        self.setSpacing(4)
+        self.setMinimumHeight(120)
+
+    def startDrag(self, actions):
+        items = self.selectedItems()
+        if not items:
+            return
+        md = QMimeData()
+        md.setData("application/x-av-media", QByteArray("\n".join(i.data(Qt.UserRole) for i in items).encode("utf-8")))
+        dr = QDrag(self)
+        dr.setMimeData(md)
+        ic = items[0].icon()
+        if not ic.isNull():
+            dr.setPixmap(ic.pixmap(120, 68))
+        dr.exec(Qt.CopyAction)
+
+
+class Library(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self.thumbs = AsyncCache(2)
+        self.thumbs.updated.connect(self._thumb_ready)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+
+        rail = QFrame()
+        rail.setObjectName("rail")
+        rv = QVBoxLayout(rail)
+        rv.setContentsMargins(4, 6, 4, 6)
+        rv.setSpacing(2)
+        self.stack = QStackedWidget()
+        self.group = QButtonGroup(self)
+        self.pages = {}
+        tabs = [("素材", self._page_media), ("音樂", self._page_audio), ("文字", self._page_text),
+                ("轉場", self._page_trans), ("濾鏡", self._page_filter), ("特效", self._page_effect),
+                ("一鍵\nAI", self._page_ai)]
+        for i, (name, fn) in enumerate(tabs):
+            b = QPushButton(name.replace("\n", ""))
+            b.setObjectName("rail")
+            b.setCheckable(True)
+            b.setFixedWidth(62)
+            b.setCursor(Qt.PointingHandCursor)
+            self.group.addButton(b, i)
+            rv.addWidget(b)
+            page = fn()
+            page.setMinimumHeight(0)
+            wrap = QFrame()
+            wrap.setObjectName("panel")
+            wl = QVBoxLayout(wrap)
+            wl.setContentsMargins(12, 10, 12, 10)
+            if not isinstance(page, QScrollArea):
+                sc = QScrollArea()
+                sc.setWidgetResizable(True)
+                sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                sc.setFrameShape(QFrame.NoFrame)
+                sc.setWidget(page)
+                sc.setMinimumHeight(0)
+                page = sc
+            wl.addWidget(page)
+            wrap.setMinimumHeight(0)
+            self.stack.addWidget(wrap)
+            self.pages[name] = i
+        rv.addStretch(1)
+        rail.setMinimumHeight(0)
+        self.stack.setMinimumHeight(0)
+        self.group.idClicked.connect(self._switch)
+        self.group.button(0).setChecked(True)
+        lay.addWidget(rail)
+        lay.addWidget(self.stack, 1)
+
+    def _switch(self, i):
+        self.stack.setCurrentIndex(i)
+        if i in (4, 5):
+            QTimer.singleShot(0, self.refresh_previews)
+
+    def show_page(self, name):
+        i = self.pages.get(name, 0)
+        self.group.button(i).setChecked(True)
+        self._switch(i)
+
+    # ------------------------------------------------------------ 素材
+    def _page_media(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        h = QHBoxLayout()
+        h.addWidget(btn("＋ 匯入素材", self.app.import_media, "gold", "匯入影片、照片、音樂"), 1)
+        h.addWidget(btn("資料夾", self.app.import_folder, tip="整個資料夾一起匯入"))
+        v.addLayout(h)
+        seg = QHBoxLayout()
+        seg.setSpacing(0)
+        self.filter_group = QButtonGroup(self)
+        for i, name in enumerate(["全部", "影片", "照片", "音樂"]):
+            b = QPushButton(name)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            self.filter_group.addButton(b, i)
+            seg.addWidget(b)
+        self.filter_group.button(0).setChecked(True)
+        self.filter_group.idClicked.connect(lambda _: self.refresh_media())
+        seg.addStretch(1)
+        v.addLayout(seg)
+        self.media_list = MediaList()
+        self.media_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
+        self.media_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.media_list.customContextMenuRequested.connect(self._media_menu)
+        v.addWidget(self.media_list, 1)
+        tip = QLabel("雙擊加到時間軸，或直接拖到想放的軌道。也可以從檔案總管把檔案拖進來。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        return w
+
+    def _media_menu(self, pos):
+        it = self.media_list.itemAt(pos)
+        if not it:
+            return
+        paths = [i.data(Qt.UserRole) for i in self.media_list.selectedItems()] or [it.data(Qt.UserRole)]
+        m = QMenu(self)
+        m.addAction("加到時間軸（目前位置）", lambda: self.app.add_media_at(paths, None, None))
+        m.addAction("依序加到時間軸最後面", lambda: self.app.append_media(paths))
+        m.addSeparator()
+        m.addAction("從素材庫移除", lambda: self.app.remove_media(paths))
+        m.addAction("開啟檔案位置", lambda: self.app.open_location(paths[0]))
+        m.exec(self.media_list.mapToGlobal(pos))
+
+    def refresh_media(self):
+        f = self.filter_group.checkedId()
+        want = {0: None, 1: "video", 2: "photo", 3: "audio"}[f]
+        self.media_list.clear()
+        self.audio_list.clear()
+        for path in self.app.p.media:
+            k = media_kind(path)
+            if not k or not os.path.exists(path):
+                continue
+            name = os.path.basename(path)
+            if k == "audio":
+                it2 = QListWidgetItem(name)
+                it2.setData(Qt.UserRole, path)
+                from mvmaker.media import probe
+                it2.setToolTip(path)
+                self.audio_list.addItem(it2)
+            if want and k != want:
+                continue
+            it = QListWidgetItem(name if len(name) < 22 else name[:20] + "…")
+            it.setData(Qt.UserRole, path)
+            it.setToolTip(path)
+            icon = self.thumbs.get(("m", path), lambda p=path, k=k: _media_thumb(p, k))
+            if icon is not None:
+                it.setIcon(QIcon(QPixmap.fromImage(icon)))
+            self.media_list.addItem(it)
+
+    def _thumb_ready(self, key):
+        if key[0] != "m":
+            return
+        img = self.thumbs.data.get(key)
+        if img is None:
+            return
+        for i in range(self.media_list.count()):
+            it = self.media_list.item(i)
+            if it.data(Qt.UserRole) == key[1]:
+                it.setIcon(QIcon(QPixmap.fromImage(img)))
+
+    # ------------------------------------------------------------ 音樂
+    def _page_audio(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        h = QHBoxLayout()
+        h.addWidget(btn("＋ 匯入音樂", self.app.import_media, "gold"), 1)
+        v.addLayout(h)
+        self.audio_list = MediaList(icon_mode=False)
+        self.audio_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
+        v.addWidget(self.audio_list, 1)
+        v.addWidget(heading("文字轉語音旁白"))
+        self.tts_text = QPlainTextEdit()
+        self.tts_text.setPlaceholderText("輸入要唸的文字，例如：歡迎收看我們一家的旅遊影片")
+        self.tts_text.setFixedHeight(90)
+        v.addWidget(self.tts_text)
+        h2 = QHBoxLayout()
+        from .ai_local import TTS_VOICES
+        self.tts_voice = QComboBox()
+        self.tts_voice.addItems(list(TTS_VOICES))
+        self.tts_voice.wheelEvent = lambda e: e.ignore()
+        h2.addWidget(self.tts_voice, 1)
+        h2.addWidget(btn("產生旁白", lambda: self.app.ai_tts(self.tts_text.toPlainText(), self.tts_voice.currentText()), "gold"))
+        v.addLayout(h2)
+        tip = QLabel("台灣口音語音需要網路；沒有網路時會用 Windows 內建語音。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        return w
+
+    # ------------------------------------------------------------ 文字
+    def _page_text(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        h = QHBoxLayout()
+        h.addWidget(heading("文字與字幕"))
+        h.addStretch(1)
+        v.addLayout(h)
+        h2 = QHBoxLayout()
+        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、LRC 歌詞檔或 TXT"))
+        h2.addWidget(btn("匯出字幕 SRT", self.app.export_srt))
+        v.addLayout(h2)
+        self.text_list = QListWidget()
+        self.text_list.setViewMode(QListWidget.IconMode)
+        self.text_list.setIconSize(QSize(118, 56))
+        self.text_list.setGridSize(QSize(130, 94))
+        self.text_list.setResizeMode(QListWidget.Adjust)
+        self.text_list.setMovement(QListWidget.Static)
+        for name in TEXT_STYLES:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            it.setIcon(QIcon(QPixmap.fromImage(_style_icon(name))))
+            self.text_list.addItem(it)
+        self.text_list.itemClicked.connect(lambda it: self.app.add_text(it.data(Qt.UserRole)))
+        v.addWidget(QLabel("點一個樣式，就在目前位置加上文字："))
+        v.addWidget(self.text_list, 1)
+        return w
+
+    # ------------------------------------------------------------ 轉場
+    def _page_trans(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        h = QHBoxLayout()
+        h.addWidget(heading("轉場"))
+        h.addStretch(1)
+        h.addWidget(btn("套用全部", lambda: self.app.apply_to_all("trans"), tip="把選取片段的轉場套用到全部片段"))
+        v.addLayout(h)
+        tip = QLabel("先選片段，再點轉場（加在片段開頭）。")
+        tip.setObjectName("muted")
+        v.addWidget(tip)
+        self.trans_list = QListWidget()
+        self.trans_list.setViewMode(QListWidget.IconMode)
+        self.trans_list.setIconSize(QSize(112, 63))
+        self.trans_list.setGridSize(QSize(128, 100))
+        self.trans_list.setResizeMode(QListWidget.Adjust)
+        self.trans_list.setMovement(QListWidget.Static)
+        for name in fx.TRANSITIONS:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            it.setIcon(QIcon(QPixmap.fromImage(_trans_icon(name))))
+            self.trans_list.addItem(it)
+        self.trans_list.itemClicked.connect(lambda it: self.app.set_on_selected("trans", it.data(Qt.UserRole)))
+        v.addWidget(self.trans_list, 1)
+        return w
+
+    # ------------------------------------------------------------ 濾鏡
+    def _page_filter(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        h = QHBoxLayout()
+        h.addWidget(heading("濾鏡"))
+        h.addStretch(1)
+        h.addWidget(btn("套用全部", lambda: self.app.apply_to_all("filter"), tip="把選取片段的濾鏡套用到全部片段"))
+        v.addLayout(h)
+        self.filter_list = QListWidget()
+        self.filter_list.setViewMode(QListWidget.IconMode)
+        self.filter_list.setIconSize(QSize(116, 65))
+        self.filter_list.setGridSize(QSize(130, 100))
+        self.filter_list.setResizeMode(QListWidget.Adjust)
+        self.filter_list.setMovement(QListWidget.Static)
+        for name in fx.FILTERS:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            self.filter_list.addItem(it)
+        self.filter_list.itemClicked.connect(lambda it: self.app.set_on_selected("filter", it.data(Qt.UserRole)))
+        v.addWidget(self.filter_list, 1)
+        return w
+
+    # ------------------------------------------------------------ 特效
+    def _page_effect(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(heading("特效"))
+        self.effect_list = QListWidget()
+        self.effect_list.setViewMode(QListWidget.IconMode)
+        self.effect_list.setIconSize(QSize(116, 65))
+        self.effect_list.setGridSize(QSize(130, 100))
+        self.effect_list.setResizeMode(QListWidget.Adjust)
+        self.effect_list.setMovement(QListWidget.Static)
+        for name in fx.EFFECTS:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            self.effect_list.addItem(it)
+        self.effect_list.itemClicked.connect(lambda it: self.app.set_on_selected("effect", it.data(Qt.UserRole)))
+        v.addWidget(self.effect_list, 3)
+        v.addWidget(heading("動態（放大縮小、移動）"))
+        self.motion_list = QListWidget()
+        self.motion_list.setViewMode(QListWidget.IconMode)
+        self.motion_list.setGridSize(QSize(120, 46))
+        self.motion_list.setResizeMode(QListWidget.Adjust)
+        self.motion_list.setMovement(QListWidget.Static)
+        for name in fx.MOTIONS:
+            it = QListWidgetItem(name)
+            it.setData(Qt.UserRole, name)
+            it.setTextAlignment(Qt.AlignCenter)
+            self.motion_list.addItem(it)
+        self.motion_list.itemClicked.connect(lambda it: self.app.set_on_selected("motion", it.data(Qt.UserRole)))
+        v.addWidget(self.motion_list, 1)
+        return w
+
+    def refresh_previews(self):
+        """濾鏡 / 特效縮圖用目前選取片段的畫面。"""
+        img = self.app.sample_frame()
+        if img is None:
+            img = _sample_image()
+        small = cv2.resize(img, (140, 79), interpolation=cv2.INTER_AREA)
+        for i in range(self.filter_list.count()):
+            it = self.filter_list.item(i)
+            c = Clip("photo", "", 0, 1, filter=it.data(Qt.UserRole))
+            out = fx.apply_color(small.copy(), fx.clip_color_params(c))
+            it.setIcon(QIcon(QPixmap.fromImage(np_qimage(np.ascontiguousarray(out)))))
+        for i in range(self.effect_list.count()):
+            it = self.effect_list.item(i)
+            out = fx.apply_effect(small.copy(), it.data(Qt.UserRole), 0.5, 3.0)
+            it.setIcon(QIcon(QPixmap.fromImage(np_qimage(np.ascontiguousarray(out)))))
+
+    # ------------------------------------------------------------ AI
+    def _page_ai(self):
+        outer = QScrollArea()
+        outer.setWidgetResizable(True)
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 6, 0)
+        v.setSpacing(8)
+        a = self.app
+
+        def group(title, items):
+            v.addWidget(heading(title))
+            for text, tip, fn in items:
+                b = btn(text, fn, "ai", tip)
+                b.setMinimumHeight(48)
+                v.addWidget(b)
+
+        group("一鍵完成", [
+            ("✦ 一鍵做 MV", "選歌、歌詞、照片影片，自動排好整支 MV（字幕、轉場、跟著節拍）", a.ai_mv),
+            ("✦ 歌詞自動對時間", "把字幕軌的歌詞（或匯入的 txt）自動對準歌聲", a.ai_lyrics),
+            ("✦ 語音自動產生字幕", "聽影片或旁白說的話，自動打成字幕", a.ai_subtitles),
+        ])
+        group("聲音", [
+            ("人聲 / 伴奏分離", "把選取的歌曲分成人聲和伴奏兩軌", a.ai_separate),
+            ("降噪（去除雜音）", "選取的片段開啟降噪", lambda: a.set_on_selected("denoise", True)),
+            ("刪除沒聲音的段落", "自動剪掉選取片段裡安靜的地方", a.ai_silence),
+            ("跟著節拍剪", "偵測音樂節拍，照片影片的切換點對齊拍子", a.ai_beats),
+        ])
+        group("畫面", [
+            ("自動調色", "自動調整選取片段的亮度、對比、色溫", a.ai_autocolor),
+            ("防手震", "穩定選取的影片（需要一點時間）", a.ai_stabilize),
+            ("人臉追蹤裁切（直式）", "直式影片自動跟著人臉移動畫面", a.ai_reframe),
+            ("人像去背", "選取的照片 / 影片把人物去背", lambda: a.set_on_selected("bg_remove", True)),
+            ("場景偵測切段", "長影片在換場景的地方自動剪開", a.ai_scenes),
+            ("智慧挑片段（本機）", "從長影片挑出清楚、有人、穩定的好片段", a.ai_highlights),
+        ])
+        v.addWidget(heading("Claude（看懂內容）"))
+        self.claude_task = QComboBox()
+        from .ai_claude import TASKS
+        self.claude_task.addItems(list(TASKS))
+        self.claude_task.wheelEvent = lambda e: e.ignore()
+        v.addWidget(self.claude_task)
+        self.claude_req = QPlainTextEdit()
+        self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「Lucy 一家回台」")
+        self.claude_req.setFixedHeight(80)
+        v.addWidget(self.claude_req)
+        b1 = btn("① 匯出 AI 交換包（用 Pro 方案，不另外收費）",
+                 lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai",
+                 "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙")
+        b2 = btn("② 匯入 AI 回覆", a.claude_import, "ai", "Claude 回給你的 AI回覆.json")
+        b3 = btn("⚡ 直接送給 Claude（要 API 金鑰）",
+                 lambda: a.claude_api(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai")
+        for b in (b1, b2, b3):
+            b.setMinimumHeight(48)
+            v.addWidget(b)
+        v.addStretch(1)
+        outer.setWidget(w)
+        return outer
+
+
+# ---------------------------------------------------------------- 圖示
+def _media_thumb(path, kind):
+    from mvmaker.media import fit_cover, video_frame, probe
+    if kind == "photo":
+        from .engine import load_picture
+        img = load_picture(path, 400)[:, :, :3]
+    elif kind == "video":
+        img = video_frame(path, min(1.0, (probe(path)["duration"] or 2) / 3), 320)
+        if img is None:
+            return None
+    else:
+        from .audio import peaks
+        pk = peaks(path)
+        img = np.full((84, 150, 3), (31, 107, 79), np.uint8)
+        if len(pk) > 2:
+            xs = np.linspace(0, len(pk) - 1, 150).astype(int)
+            for x, i in enumerate(xs):
+                h = int(pk[i] * 34)
+                img[42 - h:42 + h, x] = (150, 240, 200)
+    out = fit_cover(img, 150, 84)
+    if kind in ("video", "audio"):
+        d = probe(path)["duration"]
+        txt = fmt_time(d)[:-2] if d else ""
+        cv2.rectangle(out, (150 - 52, 84 - 20), (150, 84), (0, 0, 0), -1)
+        cv2.putText(out, txt, (150 - 49, 84 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1, cv2.LINE_AA)
+    return np_qimage(np.ascontiguousarray(out))
+
+
+def _sample_image():
+    h, w = 158, 280
+    y = np.linspace(0, 1, h)[:, None]
+    sky = (np.array([90, 150, 220]) * (1 - y) + np.array([250, 190, 120]) * y)
+    img = np.repeat(sky[:, None, :], w, axis=1)
+    img = img.reshape(h, w, 3)
+    img[int(h * 0.62):] = (60, 120, 70)
+    cv2.circle(img, (int(w * 0.72), int(h * 0.35)), 22, (255, 230, 150), -1)
+    pts = np.array([[0, int(h * 0.62)], [w * 0.3, h * 0.3], [w * 0.55, h * 0.62]], np.int32)
+    cv2.fillPoly(img, [pts], (70, 90, 110))
+    return np.ascontiguousarray(img.astype(np.uint8))
+
+
+def _trans_icon(name):
+    W, H = 120, 68
+    a = np.zeros((H, W, 3), np.uint8)
+    a[:] = (47, 95, 158)
+    cv2.putText(a, "A", (46, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2, cv2.LINE_AA)
+    b = np.zeros((H, W, 3), np.uint8)
+    b[:] = (232, 184, 74)
+    cv2.putText(b, "B", (46, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (40, 30, 0), 2, cv2.LINE_AA)
+    if name == "無":
+        out = b
+    else:
+        out, _ = fx.transition(name, (a, None), (b, None), 0.45, W, H)
+    return np_qimage(np.ascontiguousarray(out))
+
+
+def _style_icon(name):
+    c = Clip("text", "", 0, 1, text="文字樣式", font_size=150)
+    for k, v in TEXT_STYLES[name].items():
+        setattr(c, k, v)
+    arr = render_text(c, 360)
+    W, H = 150, 70
+    bg = np.zeros((H, W, 4), np.uint8)
+    bg[:] = (55, 60, 70, 255)
+    h, w = arr.shape[:2]
+    s = min((W - 8) / w, (H - 8) / h)
+    sm = cv2.resize(arr, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    y, x = (H - sm.shape[0]) // 2, (W - sm.shape[1]) // 2
+    a = sm[:, :, 3:4].astype(np.float32) / 255
+    roi = bg[y:y + sm.shape[0], x:x + sm.shape[1], :3].astype(np.float32)
+    bg[y:y + sm.shape[0], x:x + sm.shape[1], :3] = (roi * (1 - a) + sm[:, :, :3] * a).astype(np.uint8)
+    return np_qimage(np.ascontiguousarray(bg))

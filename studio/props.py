@@ -1,0 +1,340 @@
+"""右邊的屬性面板：依選取的東西（片段 / 軌道 / 專案）列出可調整的項目，用 Excel 式表格輸入。"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPixmap, QIcon, QBrush, QFont
+from PySide6.QtWidgets import QColorDialog
+
+from mvmaker.core import parse_time
+from mvmaker.ui_table import ExcelTable, Col
+
+from . import fx, theme
+from .audio import VOICES
+from .model import RATIOS, RESOLUTIONS, FPS_CHOICES
+from .text import TEXT_STYLES, available_fonts, font_label
+
+COLORS = {"白色": "#FFFFFF", "黑色": "#000000", "金色": "#E8B84A", "紅色": "#E53935", "黃色": "#FFE14D",
+          "橘色": "#FF8A00", "綠色": "#2FBF71", "藍色": "#2F80ED", "淡藍": "#9ED8FF", "紫色": "#8E44AD",
+          "粉紅": "#FF77A8", "咖啡": "#7B5134", "灰色": "#888888", "綠幕綠": "#00FF00", "藍幕藍": "#0047BB"}
+CUSTOM = "自訂顏色…"
+FITS = ["填滿", "完整顯示", "原尺寸"]
+ALIGNS = ["置中", "靠左", "靠右"]
+
+
+def N(lo, hi, dec=2, scale=1.0, unit=""):
+    return {"lo": lo, "hi": hi, "dec": dec, "scale": scale, "unit": unit}
+
+
+# (key, 名稱, 種類, 規格)
+R_BASIC = [("§", "基本"), ("name", "名稱", "text"), ("start", "開始時間", "time"), ("dur", "長度", "time")]
+R_SPEED = [("§", "速度"), ("speed", "速度（倍）", "number", N(0.1, 10, 2)), ("reverse", "倒轉播放", "bool"),
+           ("freeze", "定格畫面", "bool"), ("src_in", "從原始檔第幾秒", "time")]
+R_AUDIO = [("§", "聲音"), ("volume", "音量", "number", N(0, 300, 0, 100, "%")), ("mute", "靜音", "bool"),
+           ("fade_in", "淡入（秒）", "number", N(0, 30, 1)), ("fade_out", "淡出（秒）", "number", N(0, 30, 1)),
+           ("pitch", "變調（半音）", "number", N(-12, 12, 1)), ("voice", "變聲", "combo", list(VOICES)),
+           ("denoise", "降噪", "bool")]
+R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 200, 1, 100, "%")),
+               ("y", "上下位置", "number", N(-200, 200, 1, 100, "%")),
+               ("scale", "大小", "number", N(1, 1000, 0, 100, "%")), ("rotation", "旋轉（度）", "number", N(-3600, 3600, 1)),
+               ("opacity", "不透明度", "number", N(0, 100, 0, 100, "%")), ("fit", "畫面填法", "combo", FITS),
+               ("flip_h", "左右翻轉", "bool"), ("flip_v", "上下翻轉", "bool"),
+               ("crop_l", "裁切左", "number", N(0, 90, 0, 100, "%")), ("crop_r", "裁切右", "number", N(0, 90, 0, 100, "%")),
+               ("crop_t", "裁切上", "number", N(0, 90, 0, 100, "%")), ("crop_b", "裁切下", "number", N(0, 90, 0, 100, "%")),
+               ("blend", "混合模式", "combo", fx.BLENDS)]
+R_MOTION = [("§", "動態與轉場"), ("motion", "動態效果", "combo", fx.MOTIONS),
+            ("motion_amount", "動態幅度", "number", N(0, 100, 0, 100, "%")),
+            ("trans", "進場轉場", "combo", fx.TRANSITIONS), ("trans_dur", "轉場長度（秒）", "number", N(0.1, 5, 1))]
+R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILTERS)),
+           ("filter_amount", "濾鏡強度", "number", N(0, 150, 0, 100, "%")),
+           ("brightness", "亮度", "number", N(-100, 100, 0, 100)), ("contrast", "對比", "number", N(-100, 100, 0, 100)),
+           ("saturation", "飽和度", "number", N(-100, 100, 0, 100)), ("temperature", "色溫", "number", N(-100, 100, 0, 100)),
+           ("tint", "色調", "number", N(-100, 100, 0, 100)), ("highlights", "亮部", "number", N(-100, 100, 0, 100)),
+           ("shadows", "暗部", "number", N(-100, 100, 0, 100)), ("sharpen", "銳利", "number", N(0, 100, 0, 100)),
+           ("blur", "模糊", "number", N(0, 100, 0, 100)), ("vignette", "暗角", "number", N(0, 100, 0, 100)),
+           ("grain", "顆粒", "number", N(0, 100, 0, 100))]
+R_EFFECT = [("§", "特效與去背"), ("effect", "特效", "combo", fx.EFFECTS), ("chroma", "綠幕去背", "bool"),
+            ("chroma_color", "去背顏色", "color"), ("chroma_tol", "去背容許度", "number", N(0, 100, 0, 100)),
+            ("bg_remove", "人像去背（AI）", "bool"), ("mosaic", "馬賽克", "bool")]
+R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style", "花字樣式", "combo", ["（不套用）"] + list(TEXT_STYLES)),
+          ("font", "字型", "font"), ("font_size", "字大小", "number", N(8, 400, 0)), ("color", "文字顏色", "color"),
+          ("stroke_color", "外框顏色", "color"), ("stroke_w", "外框粗細", "number", N(0, 30, 0, 100)),
+          ("shadow", "陰影", "bool"), ("glow", "光暈顏色", "color"), ("box", "底框", "bool"), ("box_color", "底框顏色", "color"),
+          ("box_opacity", "底框不透明", "number", N(0, 100, 0, 100, "%")), ("bold", "粗體", "bool"), ("italic", "斜體", "bool"),
+          ("align", "對齊", "combo", ALIGNS), ("line_space", "行距", "number", N(0.8, 3, 2)),
+          ("letter_space", "字距", "number", N(-20, 100, 0, 100)), ("text_in", "進場動畫", "combo", fx.TEXT_ANIMS_IN),
+          ("text_out", "出場動畫", "combo", fx.TEXT_ANIMS_OUT)]
+R_COLORCLIP = [("§", "色塊"), ("fill_color", "顏色", "color")]
+R_PROJECT = [("§", "專案"), ("name", "專案名稱", "text"), ("ratio", "畫面比例", "combo", list(RATIOS)),
+             ("resolution", "解析度", "combo", list(RESOLUTIONS)), ("fps", "每秒張數", "combo", [str(f) for f in FPS_CHOICES]),
+             ("bg_color", "背景顏色", "color"), ("master_volume", "總音量", "number", N(0, 300, 0, 100, "%"))]
+R_TRACK = [("§", "軌道"), ("name", "軌道名稱", "text"), ("hidden", "隱藏", "bool"), ("muted", "靜音", "bool"),
+           ("locked", "鎖定", "bool"), ("solo", "只聽這軌", "bool"), ("volume", "軌道音量", "number", N(0, 300, 0, 100, "%")),
+           ("duck", "有人聲時自動降低音量", "bool")]
+
+def _export_rows():
+    from .export import VIDEO_FORMATS, QUALITY, HW
+    from .audio import AUDIO_FORMATS
+    return ([("§", "輸出影片"), ("fmt", "格式", "combo", list(VIDEO_FORMATS)), ("resolution", "解析度", "combo", list(RESOLUTIONS)),
+             ("fps", "每秒張數", "combo", [str(f) for f in FPS_CHOICES]), ("quality", "畫質", "combo", list(QUALITY)),
+             ("hw", "顯示卡加速", "combo", list(HW)), ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])],
+            [("§", "輸出音樂"), ("afmt", "格式", "combo", list(AUDIO_FORMATS)),
+             ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])])
+
+
+def _settings_rows():
+    from .ai_local import WHISPER_MODELS
+    return [("§", "外觀"), ("theme", "主題", "combo", ["深色", "淺色"]), ("ui_scale", "時間軸高度", "combo", ["小", "標準", "大", "特大"]),
+            ("preview_q", "預覽畫質", "combo", ["流暢", "標準", "清晰"]),
+            ("§", "AI"), ("whisper", "語音辨識模型", "combo", list(WHISPER_MODELS)),
+            ("api_key", "Claude API 金鑰", "text"), ("model", "Claude 模型", "text"),
+            ("§", "存檔"), ("autosave", "自動存檔", "bool")]
+
+
+AUDIO_KEYS = {"volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "speed", "reverse", "start", "dur",
+              "src_in", "freeze", "muted", "solo", "duck", "master_volume"}
+
+
+def rows_for(kind: str) -> list:
+    if kind == "video":
+        return R_BASIC + R_SPEED + R_AUDIO + R_TRANSFORM + R_MOTION + R_COLOR + R_EFFECT
+    if kind == "photo":
+        return R_BASIC + R_TRANSFORM + R_MOTION + R_COLOR + R_EFFECT
+    if kind == "audio":
+        return R_BASIC + [r for r in R_SPEED if r[0] != "freeze"] + R_AUDIO
+    if kind == "text":
+        return R_BASIC + R_TEXT + R_TRANSFORM[:6] + [R_MOTION[0], R_MOTION[3], R_MOTION[4]]
+    if kind == "color":
+        return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_EFFECT[:2]
+    if kind == "project":
+        return R_PROJECT
+    if kind == "track_audio":
+        return R_TRACK
+    if kind == "track":
+        return [r for r in R_TRACK if r[0] not in ("duck", "solo", "volume", "muted")]
+    if kind == "export":
+        return _export_rows()[0]
+    if kind == "export_audio":
+        return _export_rows()[1]
+    if kind == "settings":
+        return _settings_rows()
+    return []
+
+
+NO_HISTORY = {"export", "export_audio", "settings"}
+
+
+def color_name(h: str) -> str:
+    for n, v in COLORS.items():
+        if v.lower() == (h or "").lower():
+            return n
+    if str(h).startswith("grad:"):
+        return "漸層"
+    return h or "（沒有）"
+
+
+class PropTable(ExcelTable):
+    def __init__(self, app):
+        super().__init__([Col("label", "項目", "label", 150), Col("value", "設定", "text", stretch=True)], row_height=42)
+        self.app = app
+        self.kind = ""
+        self.targets: list = []
+        self.rows: list = []
+        self.horizontalHeader().setVisible(False)
+        self.setShowGrid(False)
+        self._cols_cache = {}
+
+    def set_targets(self, kind: str, targets: list):
+        self.kind, self.targets = kind, targets
+        self.rows = rows_for(kind)
+        self.errors.clear()
+        self.clearSpans()
+        self.refresh()
+        for i, r in enumerate(self.rows):
+            if r[0] == "§":
+                self.setSpan(i, 0, 1, 2)
+        self.scrollToTop()
+
+    # ---- 表格介面
+    def row_count(self):
+        return len(self.rows)
+
+    def col_at(self, r, ci):
+        if ci == 0 or r >= len(self.rows):
+            return self.cols[ci]
+        row = self.rows[r]
+        if row[0] == "§":
+            return self.cols[0]
+        kind = row[2]
+        key = (kind, r)
+        if key not in self._cols_cache:
+            k = {"number": "number", "combo": "combo", "bool": "bool", "color": "combo", "font": "combo",
+                 "text": "text", "multiline": "multiline", "time": "time"}[kind]
+            self._cols_cache[key] = Col("value", "設定", k, stretch=True)
+        return self._cols_cache[key]
+
+    def editable(self, r, col):
+        if r >= len(self.rows) or col.key == "label":
+            return False
+        row = self.rows[r]
+        return row[0] != "§" and row[2] not in ("bool",)
+
+    def options_for(self, r, col):
+        row = self.rows[r]
+        if row[2] == "color":
+            return list(COLORS) + [CUSTOM]
+        if row[2] == "font":
+            return [n for n, _ in available_fonts()]
+        return list(row[3]) if len(row) > 3 else []
+
+    def _get(self, key):
+        t = self.targets[0] if self.targets else None
+        return getattr(t, key, None) if t is not None else None
+
+    def raw_text(self, r, ci):
+        return str(self._get(self.rows[r][0]) or "")
+
+    def cell_text(self, r, key):
+        row = self.rows[r]
+        if key == "label":
+            return row[1]
+        if row[0] == "§":
+            return ""
+        v = self._get(row[0])
+        kind = row[2]
+        if kind == "time":
+            from mvmaker.core import fmt_time
+            return fmt_time(v or 0)
+        if kind == "number":
+            spec = row[3]
+            dv = (v or 0) * spec["scale"]
+            s = f"{dv:,.{spec['dec']}f}"
+            return s + spec["unit"]
+        if kind == "color":
+            return color_name(v)
+        if kind == "font":
+            return font_label(v)
+        if kind == "multiline":
+            return (v or "").replace("\n", " ⏎ ")
+        if row[0] == "api_key" and v:
+            return v[:7] + "…" + v[-4:] if len(v) > 14 else "已填"
+        if row[0] == "text_style" and not v:
+            return "（不套用）"
+        return "" if v is None else str(v)
+
+    def cell_check(self, r, key):
+        row = self.rows[r]
+        if key == "value" and row[0] != "§" and row[2] == "bool":
+            return bool(self._get(row[0]))
+        return None
+
+    def set_check(self, r, key, v):
+        row = self.rows[r]
+        if self.kind in NO_HISTORY:
+            for t in self.targets:
+                setattr(t, row[0], bool(v))
+            self.app.settings_changed(row[0])
+            return
+        self.app.checkpoint()
+        for t in self.targets:
+            if hasattr(t, row[0]):
+                setattr(t, row[0], bool(v))
+        self.app.after_edit(audio=row[0] in AUDIO_KEYS, refresh_props=False)
+
+    def decorate(self, r, items):
+        row = self.rows[r]
+        if row[0] == "§":
+            it = items["label"]
+            f = it.font()
+            f.setBold(True)
+            it.setFont(f)
+            it.setForeground(QBrush(QColor(theme.C["gold"])))
+            it.setBackground(QBrush(QColor(theme.C["panel3"])))
+            return
+        items["label"].setForeground(QBrush(QColor(theme.C["text2"])))
+        if row[2] == "color":
+            v = self._get(row[0]) or ""
+            pm = QPixmap(18, 18)
+            pm.fill(QColor(v if v.startswith("#") else "#000000"))
+            items["value"].setIcon(QIcon(pm))
+
+    def set_value(self, r, key, text):
+        row = self.rows[r]
+        k, kind = row[0], row[2]
+        if kind == "time":
+            v = parse_time(text)
+            if v is None or v < 0:
+                return False
+            if k == "dur" and v < 0.05:
+                return False
+        elif kind == "number":
+            spec = row[3]
+            try:
+                dv = float(text.replace(spec["unit"], "").replace(",", "").strip())
+            except ValueError:
+                return False
+            if not spec["lo"] <= dv <= spec["hi"]:
+                return False
+            v = dv / spec["scale"]
+        elif kind == "color":
+            if text == CUSTOM:
+                QTimer.singleShot(0, lambda: self._pick_color(k))
+                return True
+            v = COLORS.get(text, text if text.startswith("#") else None)
+            if v is None:
+                return False
+        elif kind == "font":
+            v = dict(available_fonts()).get(text)
+            if not v:
+                return False
+        elif k == "text_style":
+            self.app.checkpoint()
+            st = TEXT_STYLES.get(text)
+            for t in self.targets:
+                if st:
+                    for kk, vv in st.items():
+                        if hasattr(t, kk):
+                            setattr(t, kk, vv)
+                    if "glow" not in st:
+                        t.glow = ""
+                    t.text_style = text
+                else:
+                    t.text_style = ""
+            QTimer.singleShot(0, lambda: self.app.after_edit(refresh_props=True))
+            return True
+        elif k in ("fps",):
+            v = int(text)
+        else:
+            v = text
+        if self.kind in NO_HISTORY:
+            for t in self.targets:
+                setattr(t, k, v)
+            QTimer.singleShot(0, lambda: self.app.settings_changed(k))
+            return True
+        self.app.checkpoint()
+        for t in self.targets:
+            if not hasattr(t, k):
+                continue
+            cur = getattr(t, k)
+            if k == "dur" and getattr(t, "kind", "") in ("video", "audio") and t.src_len and not t.freeze:
+                v = min(v, (t.src_len - t.src_in) / max(0.01, t.speed))
+            if k == "speed" and getattr(t, "kind", "") in ("video", "audio"):
+                # 改速度：長度跟著變（原始片段長度不變）
+                span = t.dur * t.speed
+                t.dur = round(span / v, 3)
+            try:
+                setattr(t, k, type(cur)(v) if cur is not None and not isinstance(cur, bool) else v)
+            except (TypeError, ValueError):
+                setattr(t, k, v)
+        QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur")))
+        return True
+
+    def _pick_color(self, key):
+        cur = self._get(key) or "#FFFFFF"
+        col = QColorDialog.getColor(QColor(cur if cur.startswith("#") else "#FFFFFF"), self, "選擇顏色")
+        if col.isValid():
+            self.app.checkpoint()
+            for t in self.targets:
+                if hasattr(t, key):
+                    setattr(t, key, col.name().upper())
+            self.app.after_edit()
+        self.refresh()

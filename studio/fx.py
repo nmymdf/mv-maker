@@ -1,0 +1,516 @@
+"""濾鏡、調色、特效、轉場、混合模式。全部用 numpy / OpenCV 做。
+
+圖層格式：rgb (H,W,3) uint8 + alpha (H,W) uint8 或 None（不透明）。
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+
+import cv2
+import numpy as np
+
+# ---------------------------------------------------------------- 濾鏡預設
+# 每個濾鏡 = 一組調色參數 + 可選的特殊處理
+FILTERS: dict[str, dict] = {
+    "無": {},
+    "鮮豔": {"saturation": 0.35, "contrast": 0.12},
+    "柔和": {"contrast": -0.15, "saturation": -0.1, "brightness": 0.04},
+    "暖陽": {"temperature": 0.35, "saturation": 0.1, "brightness": 0.03},
+    "冷調": {"temperature": -0.35, "saturation": -0.05},
+    "電影感": {"special": "teal_orange", "contrast": 0.15, "saturation": -0.05},
+    "日系清新": {"brightness": 0.08, "contrast": -0.12, "saturation": -0.15, "temperature": -0.1, "shadows": 0.25},
+    "復古": {"special": "sepia", "contrast": 0.05},
+    "懷舊褪色": {"special": "fade", "saturation": -0.3, "temperature": 0.15},
+    "黑白": {"special": "gray"},
+    "高對比黑白": {"special": "gray", "contrast": 0.45},
+    "高對比": {"contrast": 0.35, "saturation": 0.1},
+    "黃昏": {"temperature": 0.5, "tint": 0.12, "contrast": 0.1, "highlights": -0.1},
+    "夜景": {"temperature": -0.25, "contrast": 0.2, "brightness": -0.06, "saturation": 0.15},
+    "粉彩": {"tint": 0.2, "brightness": 0.06, "contrast": -0.2, "saturation": -0.15},
+    "LOMO": {"saturation": 0.3, "contrast": 0.25, "vignette": 0.7},
+    "森林": {"tint": -0.18, "saturation": 0.15, "contrast": 0.08},
+    "美食": {"temperature": 0.18, "saturation": 0.3, "brightness": 0.04, "sharpen": 0.3},
+    "人像美顏": {"special": "smooth", "brightness": 0.05, "temperature": 0.08},
+    "底片": {"special": "film", "contrast": 0.08},
+    "賽博龐克": {"special": "cyber", "contrast": 0.2, "saturation": 0.3},
+}
+
+EFFECTS = ["無", "老電影", "故障", "VHS 錄影帶", "夢幻光暈", "素描", "卡通", "油畫", "霓虹邊緣", "負片",
+           "像素化", "鏡像對稱", "震動", "閃白開場", "心跳縮放", "雪花", "下雨", "熱成像", "四宮格", "邊框模糊"]
+
+TRANSITIONS = ["無", "淡入淡出", "黑場過渡", "白場過渡", "閃白", "左滑入", "右滑入", "上滑入", "下滑入",
+               "向左推", "向右推", "向上推", "向下推", "左擦除", "右擦除", "圓形展開", "圓形收合", "菱形展開",
+               "放大進入", "縮小進入", "旋轉進入", "模糊過渡", "百葉窗", "像素溶解", "顆粒溶解", "對角擦除",
+               "水平開門", "垂直開門", "故障過渡", "縮放模糊"]
+
+BLENDS = ["一般", "濾色", "疊加", "正片疊底", "變亮", "變暗", "柔光", "加亮", "差異"]
+
+MOTIONS = ["無", "慢慢放大", "慢慢縮小", "左移", "右移", "上移", "下移", "左上放大", "右下放大", "搖晃", "呼吸"]
+
+TEXT_ANIMS_IN = ["無", "淡入", "打字機", "彈出", "左滑入", "右滑入", "上滑入", "下滑入", "放大出現", "縮小出現",
+                 "模糊淡入", "逐字出現", "旋轉進入"]
+TEXT_ANIMS_OUT = ["無", "淡出", "彈出", "左滑出", "右滑出", "上滑出", "下滑出", "放大消失", "縮小消失", "模糊淡出"]
+
+
+def hex_rgb(h: str) -> tuple[int, int, int]:
+    h = (h or "#000000").lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    try:
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return 0, 0, 0
+
+
+# ---------------------------------------------------------------- 調色
+def clip_color_params(c) -> dict:
+    """片段最後的調色參數 = 濾鏡預設 × 強度 + 手動調整"""
+    pre = FILTERS.get(c.filter, {})
+    a = max(0.0, min(1.5, c.filter_amount))
+    out = {}
+    for k in ("brightness", "contrast", "saturation", "temperature", "tint", "highlights", "shadows",
+              "sharpen", "blur", "vignette", "grain"):
+        out[k] = pre.get(k, 0.0) * a + getattr(c, k, 0.0)
+    out["special"] = pre.get("special")
+    out["special_amount"] = a
+    return out
+
+
+def needs_color(prm: dict) -> bool:
+    return bool(prm.get("special")) or any(abs(prm[k]) > 1e-3 for k in prm if k not in ("special", "special_amount"))
+
+
+@lru_cache(maxsize=256)
+def _lut(brightness, contrast, highlights, shadows, temperature, tint):
+    x = np.arange(256, dtype=np.float32) / 255.0
+    # 亮部 / 暗部
+    if shadows:
+        x = x + shadows * 0.5 * (1 - x) ** 2 * x * 4 * 0.5
+    if highlights:
+        x = x + highlights * 0.5 * x ** 2 * (1 - x) * 4 * 0.5
+    x = x + brightness * 0.4
+    if contrast:
+        k = math.tan((min(0.95, max(-0.95, contrast)) + 1) * math.pi / 4)
+        x = (x - 0.5) * k + 0.5
+    r = x + temperature * 0.12 + tint * 0.04
+    g = x - tint * 0.10
+    b = x - temperature * 0.12 + tint * 0.04
+    lut = np.stack([r, g, b], axis=1)
+    return np.clip(lut * 255.0, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=16)
+def _vignette_mask(h, w):
+    y, x = np.ogrid[-1:1:complex(0, h), -1:1:complex(0, w)]
+    d = np.sqrt(x * x + y * y) / math.sqrt(2)
+    return np.clip(1 - d ** 2.2, 0, 1).astype(np.float32)
+
+
+def apply_color(img: np.ndarray, prm: dict, t: float = 0.0) -> np.ndarray:
+    if not needs_color(prm):
+        return img
+    sp = prm.get("special")
+    out = img
+    if sp:
+        out = _special(out, sp, prm.get("special_amount", 1.0))
+    if any(abs(prm[k]) > 1e-3 for k in ("brightness", "contrast", "highlights", "shadows", "temperature", "tint")):
+        lut = _lut(round(prm["brightness"], 3), round(prm["contrast"], 3), round(prm["highlights"], 3),
+                   round(prm["shadows"], 3), round(prm["temperature"], 3), round(prm["tint"], 3))
+        out = np.dstack([cv2.LUT(out[:, :, i], lut[:, i]) for i in range(3)])
+    s = prm["saturation"]
+    if abs(s) > 1e-3:
+        gray = cv2.cvtColor(out, cv2.COLOR_RGB2GRAY)
+        gray3 = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
+        out = cv2.addWeighted(out, 1 + s, gray3, -s, 0)
+    if prm["blur"] > 0.01:
+        k = prm["blur"] * max(out.shape[:2]) * 0.02
+        out = cv2.GaussianBlur(out, (0, 0), max(0.5, k))
+    if prm["sharpen"] > 0.01:
+        bl = cv2.GaussianBlur(out, (0, 0), 1.6)
+        out = cv2.addWeighted(out, 1 + prm["sharpen"] * 1.5, bl, -prm["sharpen"] * 1.5, 0)
+    if prm["vignette"] > 0.01:
+        m = _vignette_mask(*out.shape[:2])
+        m = 1 - prm["vignette"] * (1 - m)
+        out = (out.astype(np.float32) * m[:, :, None]).astype(np.uint8)
+    if prm["grain"] > 0.01:
+        noise = np.random.default_rng(int(t * 1000)).normal(0, 25 * prm["grain"], out.shape[:2]).astype(np.float32)
+        out = np.clip(out.astype(np.float32) + noise[:, :, None], 0, 255).astype(np.uint8)
+    return out
+
+
+def _special(img, sp, a):
+    if sp == "gray":
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        g3 = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
+        return cv2.addWeighted(g3, min(1, a), img, 1 - min(1, a), 0)
+    if sp == "sepia":
+        k = np.array([[0.393, 0.769, 0.189], [0.349, 0.686, 0.168], [0.272, 0.534, 0.131]], np.float32)
+        s = np.clip(img.astype(np.float32) @ k.T, 0, 255).astype(np.uint8)
+        return cv2.addWeighted(s, min(1, a), img, 1 - min(1, a), 0)
+    if sp == "fade":
+        f = img.astype(np.float32) * 0.82 + 30
+        return np.clip(f, 0, 255).astype(np.uint8)
+    if sp == "teal_orange":
+        f = img.astype(np.float32)
+        lum = f.mean(axis=2, keepdims=True) / 255.0
+        teal = np.array([0, 25, 35], np.float32)
+        orange = np.array([35, 12, -15], np.float32)
+        f = f + (teal * (1 - lum) + orange * lum) * a
+        return np.clip(f, 0, 255).astype(np.uint8)
+    if sp == "smooth":
+        sm = cv2.bilateralFilter(img, 9, 40, 9)
+        return cv2.addWeighted(sm, 0.7 * min(1, a), img, 1 - 0.7 * min(1, a), 0)
+    if sp == "film":
+        f = img.astype(np.float32)
+        f[:, :, 1] *= 1.02
+        f[:, :, 2] = f[:, :, 2] * 0.92 + 14
+        f = f * 0.9 + 12
+        return np.clip(f, 0, 255).astype(np.uint8)
+    if sp == "cyber":
+        f = img.astype(np.float32)
+        lum = f.mean(axis=2) / 255.0
+        f[:, :, 0] += 40 * lum * a
+        f[:, :, 2] += 60 * (1 - lum) * a
+        f[:, :, 1] *= 0.85
+        return np.clip(f, 0, 255).astype(np.uint8)
+    return img
+
+
+# ---------------------------------------------------------------- 特效
+def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarray:
+    if not name or name == "無":
+        return img
+    h, w = img.shape[:2]
+    rng = np.random.default_rng(int(lt * 30) + 7)
+    if name == "老電影":
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        g = g * (0.92 + 0.08 * rng.random())
+        s = np.stack([g * 1.07, g * 0.95, g * 0.78], axis=2)
+        s += rng.normal(0, 14, (h, w, 1))
+        for _ in range(rng.integers(0, 3)):
+            x = int(rng.integers(0, w))
+            s[:, x:x + max(1, w // 500)] = 220
+        s = s * _vignette_mask(h, w)[:, :, None] ** 0.6
+        return np.clip(s, 0, 255).astype(np.uint8)
+    if name == "故障":
+        out = img.copy()
+        sh = int(w * 0.012 * (1 + math.sin(lt * 23)))
+        out[:, :, 0] = np.roll(img[:, :, 0], sh, axis=1)
+        out[:, :, 2] = np.roll(img[:, :, 2], -sh, axis=1)
+        if rng.random() < 0.5:
+            for _ in range(3):
+                y = int(rng.integers(0, h))
+                hh = int(rng.integers(2, max(3, h // 20)))
+                out[y:y + hh] = np.roll(out[y:y + hh], int(rng.integers(-w // 15, w // 15)), axis=1)
+        return out
+    if name == "VHS 錄影帶":
+        out = img.astype(np.float32)
+        out[:, :, 0] = np.roll(out[:, :, 0], max(1, w // 300), axis=1)
+        out[::2] *= 0.85
+        out += rng.normal(0, 8, (h, w, 1))
+        y = int((lt * 0.3 % 1) * h)
+        out[y:y + h // 40] += 30
+        out[:, :, 2] *= 1.05
+        return np.clip(out, 0, 255).astype(np.uint8)
+    if name == "夢幻光暈":
+        bl = cv2.GaussianBlur(img, (0, 0), max(2, w / 80))
+        return cv2.addWeighted(img, 0.75, cv2.max(img, bl), 0.45, 0)
+    if name == "素描":
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        inv = 255 - g
+        bl = cv2.GaussianBlur(inv, (0, 0), max(2, w / 160))
+        sk = cv2.divide(g, 255 - bl, scale=256)
+        return cv2.cvtColor(sk, cv2.COLOR_GRAY2RGB)
+    if name == "卡通":
+        small = cv2.resize(img, (w // 2, h // 2))
+        for _ in range(2):
+            small = cv2.bilateralFilter(small, 9, 60, 9)
+        col = cv2.resize(small, (w, h))
+        g = cv2.medianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), 5)
+        edge = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 9, 4)
+        col = (col // 32) * 32 + 16
+        return cv2.bitwise_and(col, col, mask=edge)
+    if name == "油畫":
+        small = cv2.resize(img, (w // 3, h // 3))
+        st = cv2.edgePreservingFilter(small, flags=1, sigma_s=50, sigma_r=0.45)
+        return cv2.resize(st, (w, h), interpolation=cv2.INTER_LINEAR)
+    if name == "霓虹邊緣":
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        e = cv2.Canny(g, 60, 140)
+        e = cv2.dilate(e, None)
+        glow = cv2.GaussianBlur(e, (0, 0), 3)
+        hue = int(lt * 40) % 180
+        col = cv2.cvtColor(np.uint8([[[hue, 255, 255]]]), cv2.COLOR_HSV2RGB)[0, 0]
+        out = (img.astype(np.float32) * 0.25)
+        out += (np.maximum(e, glow)[:, :, None].astype(np.float32) / 255.0) * col
+        return np.clip(out, 0, 255).astype(np.uint8)
+    if name == "負片":
+        return 255 - img
+    if name == "像素化":
+        k = max(4, w // 60)
+        sm = cv2.resize(img, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
+        return cv2.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
+    if name == "鏡像對稱":
+        out = img.copy()
+        rw = w - w // 2
+        out[:, w // 2:] = img[:, :rw][:, ::-1]
+        return out
+    if name == "震動":
+        dx, dy = int(math.sin(lt * 47) * w * 0.012), int(math.cos(lt * 39) * h * 0.012)
+        M = np.float32([[1.03, 0, dx - w * 0.015], [0, 1.03, dy - h * 0.015]])
+        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
+    if name == "閃白開場":
+        if lt < 0.4:
+            a = 1 - lt / 0.4
+            return cv2.addWeighted(img, 1 - a, np.full_like(img, 255), a, 0)
+        return img
+    if name == "心跳縮放":
+        p = (lt % 0.8) / 0.8
+        z = 1 + 0.06 * math.exp(-p * 6)
+        M = cv2.getRotationMatrix2D((w / 2, h / 2), 0, z)
+        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
+    if name in ("雪花", "下雨"):
+        out = img.copy()
+        r2 = np.random.default_rng(3)
+        n = 220 if name == "雪花" else 320
+        xs = r2.random(n) * w
+        ys0 = r2.random(n) * h
+        sp = (0.15 + r2.random(n) * 0.25) * (1 if name == "雪花" else 4)
+        ys = (ys0 + lt * sp * h) % h
+        if name == "雪花":
+            xs = (xs + np.sin(lt * 2 + ys0) * w * 0.01) % w
+            for x, y, s in zip(xs, ys, sp):
+                cv2.circle(out, (int(x), int(y)), max(1, int(w / 500 * (1 + s * 4))), (255, 255, 255), -1, cv2.LINE_AA)
+        else:
+            ln = h / 30
+            for x, y in zip(xs, ys):
+                cv2.line(out, (int(x), int(y)), (int(x - ln * 0.2), int(y + ln)), (200, 210, 230), 1, cv2.LINE_AA)
+            out = cv2.addWeighted(out, 0.9, img, 0.1, -8)
+        return out
+    if name == "熱成像":
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        return cv2.cvtColor(cv2.applyColorMap(g, cv2.COLORMAP_JET), cv2.COLOR_BGR2RGB)
+    if name == "四宮格":
+        sm = cv2.resize(img, (w // 2, h // 2))
+        out = np.empty_like(img)
+        out[:h // 2, :w // 2] = sm
+        out[:h // 2, w // 2:w // 2 * 2] = sm
+        out[h // 2:h // 2 * 2, :w // 2] = sm
+        out[h // 2:h // 2 * 2, w // 2:w // 2 * 2] = sm
+        return out
+    if name == "邊框模糊":
+        bl = cv2.GaussianBlur(cv2.resize(img, (w // 8, h // 8)), (0, 0), 3)
+        bl = cv2.resize(bl, (w, h))
+        sm = cv2.resize(img, (int(w * 0.8), int(h * 0.8)))
+        y, x = (h - sm.shape[0]) // 2, (w - sm.shape[1]) // 2
+        bl[y:y + sm.shape[0], x:x + sm.shape[1]] = sm
+        return bl
+    return img
+
+
+# ---------------------------------------------------------------- 去背
+def chroma_alpha(img: np.ndarray, color_hex: str, tol: float) -> np.ndarray:
+    r, g, b = hex_rgb(color_hex)
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    key = cv2.cvtColor(np.uint8([[[r, g, b]]]), cv2.COLOR_RGB2HSV)[0, 0].astype(int)
+    dh = int(10 + tol * 40)
+    lo = np.array([max(0, key[0] - dh), int(40 + (1 - tol) * 60), 40])
+    hi = np.array([min(179, key[0] + dh), 255, 255])
+    mask = cv2.inRange(hsv, lo, hi)
+    mask = cv2.GaussianBlur(mask, (0, 0), 1.2)
+    return 255 - mask
+
+
+# ---------------------------------------------------------------- 混合
+def composite(canvas: np.ndarray, rgb: np.ndarray, alpha: np.ndarray | None, mode: str = "一般",
+              opacity: float = 1.0):
+    """把圖層疊到畫布上（就地修改 canvas）。"""
+    if opacity <= 0.001:
+        return
+    if mode == "一般" and alpha is None and opacity >= 0.999:
+        canvas[:] = rgb
+        return
+    if alpha is None:
+        a = np.full(canvas.shape[:2], opacity, np.float32)
+    else:
+        a = alpha.astype(np.float32) * (opacity / 255.0)
+    # 只算有內容的範圍
+    if alpha is not None:
+        nz = cv2.findNonZero((alpha > 0).astype(np.uint8))
+        if nz is None:
+            return
+        x, y, w, h = cv2.boundingRect(nz)
+        sl = (slice(y, y + h), slice(x, x + w))
+    else:
+        sl = (slice(None), slice(None))
+    base = canvas[sl].astype(np.float32)
+    top = rgb[sl].astype(np.float32)
+    aa = a[sl][:, :, None]
+    if mode != "一般":
+        top = _blend(base, top, mode)
+    canvas[sl] = (base * (1 - aa) + top * aa).astype(np.uint8)
+
+
+def _blend(b, t, mode):
+    if mode == "濾色":
+        return 255 - (255 - b) * (255 - t) / 255
+    if mode == "正片疊底":
+        return b * t / 255
+    if mode == "疊加":
+        return np.where(b < 128, 2 * b * t / 255, 255 - 2 * (255 - b) * (255 - t) / 255)
+    if mode == "柔光":
+        bb, tt = b / 255, t / 255
+        return 255 * ((1 - 2 * tt) * bb * bb + 2 * tt * bb)
+    if mode == "變亮":
+        return np.maximum(b, t)
+    if mode == "變暗":
+        return np.minimum(b, t)
+    if mode == "加亮":
+        return np.minimum(255, b + t)
+    if mode == "差異":
+        return np.abs(b - t)
+    return t
+
+
+# ---------------------------------------------------------------- 轉場
+def ease(p: float) -> float:
+    p = max(0.0, min(1.0, p))
+    return p * p * (3 - 2 * p)
+
+
+def transition(name: str, A, B, p: float, W: int, H: int):
+    """A = 前一段（rgb, alpha）或 None；B = 這一段。回傳合成後的 (rgb, alpha)。"""
+    rgbB, aB = B
+    aB = aB if aB is not None else np.full((H, W), 255, np.uint8)
+    if A is None:
+        rgbA = np.zeros((H, W, 3), np.uint8)
+        aA = np.zeros((H, W), np.uint8)
+    else:
+        rgbA, aA = A
+        aA = aA if aA is not None else np.full((H, W), 255, np.uint8)
+    e = ease(p)
+
+    def mix(m):          # m: (H,W) float 0~1，B 的比例
+        m3 = m[:, :, None]
+        rgb = (rgbA.astype(np.float32) * (1 - m3) + rgbB.astype(np.float32) * m3).astype(np.uint8)
+        al = (aA.astype(np.float32) * (1 - m) + aB.astype(np.float32) * m).astype(np.uint8)
+        return rgb, al
+
+    def shift(rgb, al, dx, dy):
+        M = np.float32([[1, 0, dx], [0, 1, dy]])
+        return (cv2.warpAffine(rgb, M, (W, H)), cv2.warpAffine(al, M, (W, H)))
+
+    def over(top, bottom):
+        (rt, at), (rb, ab) = top, bottom
+        a = at.astype(np.float32)[:, :, None] / 255
+        rgb = (rb.astype(np.float32) * (1 - a) + rt.astype(np.float32) * a).astype(np.uint8)
+        al = np.maximum(at, ab)
+        return rgb, al
+
+    if name in ("淡入淡出", "無"):
+        return mix(np.full((H, W), e, np.float32))
+    if name in ("黑場過渡", "白場過渡"):
+        col = 0 if name == "黑場過渡" else 255
+        if p < 0.5:
+            k = ease(p * 2)
+            rgb = cv2.addWeighted(rgbA, 1 - k, np.full_like(rgbA, col), k, 0)
+            return rgb, np.maximum(aA, (aB * k).astype(np.uint8)) if A is not None else (np.full((H, W), int(255 * k), np.uint8))
+        k = ease((p - 0.5) * 2)
+        rgb = cv2.addWeighted(np.full_like(rgbB, col), 1 - k, rgbB, k, 0)
+        return rgb, np.full((H, W), 255, np.uint8) if A is not None else aB
+    if name == "閃白":
+        r, al = mix(np.full((H, W), e, np.float32))
+        flash = max(0.0, 1 - abs(p - 0.5) * 4)
+        r = cv2.addWeighted(r, 1 - flash, np.full_like(r, 255), flash, 0)
+        return r, al
+    if name in ("左滑入", "右滑入", "上滑入", "下滑入"):
+        d = {"左滑入": (-W, 0), "右滑入": (W, 0), "上滑入": (0, -H), "下滑入": (0, H)}[name]
+        b = shift(rgbB, aB, d[0] * (1 - e), d[1] * (1 - e))
+        return over(b, (rgbA, aA))
+    if name in ("向左推", "向右推", "向上推", "向下推"):
+        d = {"向左推": (-W, 0), "向右推": (W, 0), "向上推": (0, -H), "向下推": (0, H)}[name]
+        a = shift(rgbA, aA, d[0] * e, d[1] * e)
+        b = shift(rgbB, aB, -d[0] * (1 - e), -d[1] * (1 - e))
+        return over(b, a)
+    if name in ("左擦除", "右擦除", "對角擦除"):
+        xx = np.linspace(0, 1, W, dtype=np.float32)[None, :]
+        yy = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+        if name == "左擦除":
+            f = 1 - xx + 0 * yy
+        elif name == "右擦除":
+            f = xx + 0 * yy
+        else:
+            f = (xx + yy) / 2
+        soft = 0.06
+        m = np.clip((e * (1 + soft) - f) / soft, 0, 1)
+        return mix(m)
+    if name in ("圓形展開", "圓形收合", "菱形展開"):
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        cx, cy = W / 2, H / 2
+        if name == "菱形展開":
+            d = (np.abs(xx - cx) / W + np.abs(yy - cy) / H)
+            maxd = 1.0
+        else:
+            d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+            maxd = math.hypot(cx, cy)
+        r = (e if name != "圓形收合" else 1 - e) * maxd * 1.02
+        edge = maxd * 0.03
+        m = np.clip((r - d) / edge, 0, 1)
+        if name == "圓形收合":
+            m = 1 - m
+        return mix(m)
+    if name in ("放大進入", "縮小進入", "旋轉進入"):
+        if name == "放大進入":
+            z, ang = 0.3 + 0.7 * e, 0
+        elif name == "縮小進入":
+            z, ang = 1.8 - 0.8 * e, 0
+        else:
+            z, ang = 0.2 + 0.8 * e, (1 - e) * 180
+        M = cv2.getRotationMatrix2D((W / 2, H / 2), ang, z)
+        rb = cv2.warpAffine(rgbB, M, (W, H))
+        ab = (cv2.warpAffine(aB, M, (W, H)).astype(np.float32) * e).astype(np.uint8)
+        return over((rb, ab), (rgbA, aA))
+    if name in ("模糊過渡", "縮放模糊"):
+        k = max(0.1, (1 - abs(p - 0.5) * 2) * W / 40)
+        r, al = mix(np.full((H, W), e, np.float32))
+        if name == "縮放模糊":
+            z = 1 + (1 - abs(p - 0.5) * 2) * 0.15
+            M = cv2.getRotationMatrix2D((W / 2, H / 2), 0, z)
+            r = cv2.warpAffine(r, M, (W, H), borderMode=cv2.BORDER_REFLECT)
+        return cv2.GaussianBlur(r, (0, 0), k), al
+    if name == "百葉窗":
+        n = 10
+        yy = (np.arange(H, dtype=np.float32) % (H / n)) / (H / n)
+        m = np.clip((e * 1.05 - yy) / 0.05, 0, 1)[:, None] * np.ones((1, W), np.float32)
+        return mix(m)
+    if name == "水平開門":
+        xx = np.abs(np.linspace(-1, 1, W, dtype=np.float32))[None, :] * np.ones((H, 1), np.float32)
+        return mix(np.clip((e * 1.05 - xx) / 0.05, 0, 1))
+    if name == "垂直開門":
+        yy = np.abs(np.linspace(-1, 1, H, dtype=np.float32))[:, None] * np.ones((1, W), np.float32)
+        return mix(np.clip((e * 1.05 - yy) / 0.05, 0, 1))
+    if name in ("像素溶解", "顆粒溶解"):
+        if name == "像素溶解":
+            bs = max(4, W // 48)
+            small = np.random.default_rng(11).random((H // bs + 1, W // bs + 1)).astype(np.float32)
+            noise = cv2.resize(small, (W, H), interpolation=cv2.INTER_NEAREST)
+        else:
+            noise = np.random.default_rng(12).random((H, W)).astype(np.float32)
+        return mix((noise < e).astype(np.float32))
+    if name == "故障過渡":
+        r, al = mix(np.full((H, W), float(p > 0.5), np.float32))
+        amt = 1 - abs(p - 0.5) * 2
+        if amt > 0:
+            out = r.copy()
+            sh = int(W * 0.05 * amt)
+            out[:, :, 0] = np.roll(r[:, :, 0], sh, axis=1)
+            out[:, :, 2] = np.roll(r[:, :, 2], -sh, axis=1)
+            rng = np.random.default_rng(int(p * 50))
+            for _ in range(int(6 * amt)):
+                y = int(rng.integers(0, H))
+                hh = int(rng.integers(2, max(3, H // 15)))
+                out[y:y + hh] = np.roll(out[y:y + hh], int(rng.integers(-W // 8, W // 8)), axis=1)
+            r = out
+        return r, al
+    return mix(np.full((H, W), e, np.float32))

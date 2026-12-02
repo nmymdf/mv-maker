@@ -10,9 +10,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QEvent, Signal, QTimer
-from PySide6.QtGui import QColor, QBrush, QKeyEvent
+from PySide6.QtGui import QColor, QBrush, QKeyEvent, QIcon
 from PySide6.QtWidgets import (QTableWidget, QTableWidgetItem, QStyledItemDelegate, QLineEdit,
-                               QComboBox, QAbstractItemView, QHeaderView, QAbstractItemDelegate)
+                               QComboBox, QAbstractItemView, QHeaderView, QAbstractItemDelegate, QPlainTextEdit)
 
 ERR_BG = QColor(230, 70, 70, 110)
 ERR_FG = QColor(200, 30, 30)
@@ -42,6 +42,13 @@ class NoWheelLine(QLineEdit):
         e.ignore()
 
 
+class NoWheelPlain(QPlainTextEdit):
+    """多行文字：Enter 確定，Shift+Enter 換行。"""
+
+    def wheelEvent(self, e):
+        e.ignore()
+
+
 class Col:
     """欄位定義。kind: text / time / seconds / combo / check / bool / star / thumb / label"""
 
@@ -53,7 +60,7 @@ class Col:
 
     @property
     def numeric(self):
-        return self.kind in ("time", "seconds", "int") or self.right
+        return self.kind in ("time", "seconds", "int", "number") or self.right
 
 
 class ExcelDelegate(QStyledItemDelegate):
@@ -62,7 +69,11 @@ class ExcelDelegate(QStyledItemDelegate):
         self.t = table
 
     def createEditor(self, parent, option, index):
-        col = self.t.cols[index.column()]
+        col = self.t.col_at(index.row(), index.column())
+        if col.kind == "multiline":
+            ed = NoWheelPlain(parent)
+            ed.installEventFilter(self)
+            return ed
         if col.kind == "combo":
             ed = NoWheelCombo(parent)
             opts = self.t.options_for(index.row(), col)
@@ -81,6 +92,10 @@ class ExcelDelegate(QStyledItemDelegate):
 
     def setEditorData(self, ed, index):
         txt = index.data(Qt.EditRole) or ""
+        if isinstance(ed, QPlainTextEdit):
+            ed.setPlainText(self.t.raw_text(index.row(), index.column()) if hasattr(self.t, "raw_text") else txt)
+            ed.selectAll()
+            return
         if isinstance(ed, QComboBox):
             i = ed.findText(txt)
             ed.setCurrentIndex(max(0, i))
@@ -89,11 +104,17 @@ class ExcelDelegate(QStyledItemDelegate):
             ed.selectAll()
 
     def setModelData(self, ed, model, index):
-        text = ed.currentText() if isinstance(ed, QComboBox) else ed.text()
+        if isinstance(ed, QPlainTextEdit):
+            text = ed.toPlainText()
+        else:
+            text = ed.currentText() if isinstance(ed, QComboBox) else ed.text()
         self.t.commit_text(index.row(), index.column(), text)
 
     def updateEditorGeometry(self, ed, option, index):
-        ed.setGeometry(option.rect)
+        r = option.rect
+        if isinstance(ed, QPlainTextEdit):
+            r = r.adjusted(0, 0, 0, max(0, 110 - r.height()))
+        ed.setGeometry(r)
 
     def eventFilter(self, ed, ev):
         if ev.type() == QEvent.KeyPress:
@@ -186,10 +207,14 @@ class ExcelTable(QTableWidget):
         return True
 
     def editable(self, r: int, col: Col) -> bool:
-        return col.kind in ("text", "time", "seconds", "combo", "int")
+        return col.kind in ("text", "time", "seconds", "combo", "int", "number", "multiline")
 
     def options_for(self, r: int, col: Col) -> list[str]:
         return col.options
+
+    def col_at(self, r: int, ci: int) -> Col:
+        """某一格用的欄位定義（子類別可依列換成不同種類）"""
+        return self.cols[ci]
 
     def decorate(self, r: int, items: dict):
         """子類別可改字色、圖示。"""
@@ -202,7 +227,8 @@ class ExcelTable(QTableWidget):
         self.setRowCount(total)
         for r in range(total):
             items = {}
-            for ci, c in enumerate(self.cols):
+            for ci, c0 in enumerate(self.cols):
+                c = self.col_at(r, ci) if r < n else c0
                 it = self.item(r, ci)
                 if it is None:
                     it = QTableWidgetItem()
@@ -221,6 +247,7 @@ class ExcelTable(QTableWidget):
                     txt = err if err is not None else ("" if blank and c.kind not in ("text", "time", "seconds") else
                                                        self.cell_text(r, c.key) if not blank else "")
                     it.setText(txt)
+                    it.setIcon(QIcon())
                     if self.editable(r, c) and not (blank and c.kind not in ("text", "time")):
                         flags |= Qt.ItemIsEditable
                     it.setBackground(QBrush(ERR_BG) if err is not None else
@@ -254,7 +281,7 @@ class ExcelTable(QTableWidget):
             self.scrollToItem(self.item(r, 0), QAbstractItemView.EnsureVisible)
 
     def commit_text(self, r: int, ci: int, text: str):
-        c = self.cols[ci]
+        c = self.col_at(r, ci)
         ok = self.set_value(r, c.key, text.strip() if c.kind != "text" else text)
         if ok:
             self.errors.pop((r, ci), None)
@@ -269,7 +296,7 @@ class ExcelTable(QTableWidget):
     def _item_changed(self, it: QTableWidgetItem):
         if self._loading:
             return
-        c = self.cols[it.column()]
+        c = self.col_at(it.row(), it.column())
         if c.kind in ("check", "bool") and it.flags() & Qt.ItemIsUserCheckable:
             r = it.row()
             if r < self.row_count():
@@ -313,7 +340,7 @@ class ExcelTable(QTableWidget):
                 return
         if k == Qt.Key_Delete and self.state() != QAbstractItemView.EditingState:
             it = self.currentItem()
-            c = self.cols[self.currentColumn()] if self.currentColumn() >= 0 else None
+            c = self.col_at(self.currentRow(), self.currentColumn()) if self.currentColumn() >= 0 else None
             if it and c and it.flags() & Qt.ItemIsEditable and c.kind != "combo" and self.currentRow() < self.row_count():
                 self.commit_text(self.currentRow(), self.currentColumn(), "")
                 return

@@ -1,0 +1,972 @@
+"""主視窗的各種動作：素材、剪輯、AI、專案、輸出。（MainWindow 繼承這個）"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import traceback
+from dataclasses import asdict
+
+from PySide6.QtCore import Qt, QTimer, QUrl, QPoint
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QMenu, QApplication
+
+from mvmaker.core import parse_lyrics_text, fmt_time, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT
+from mvmaker.media import probe
+
+from . import proxy, fx
+from .library import media_kind
+from .model import (Project, Clip, Track, Marker, RATIOS, RESOLUTIONS, split_clip, ripple_delete,
+                    interp_keyframes, new_id, APP_NAME)
+from .text import TEXT_STYLES
+
+MEDIA_FILTER = "影音素材 (" + " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT | AUDIO_EXT)) + ")"
+PHOTO_SEC = 4.0
+
+
+class Actions:
+    # ================================================================ 素材
+    def _start_dir(self, key="media_dir"):
+        return self.qs.value(key, "") or os.path.expanduser("~")
+
+    def import_media(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "匯入素材", self._start_dir(), MEDIA_FILTER)
+        if files:
+            self.qs.setValue("media_dir", os.path.dirname(files[0]))
+            self.add_to_library(files)
+
+    def import_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "匯入整個資料夾", self._start_dir())
+        if not d:
+            return
+        self.qs.setValue("media_dir", d)
+        files = sorted([os.path.join(d, f) for f in os.listdir(d) if media_kind(f)],
+                       key=lambda p: (os.path.getmtime(p), p.lower()))
+        if not files:
+            self.say("這個資料夾裡沒有影片、照片或音樂", "warn")
+            return
+        self.add_to_library(files)
+
+    def add_to_library(self, files):
+        n = 0
+        for f in files:
+            if media_kind(f) and f not in self.p.media:
+                self.p.media.append(f)
+                n += 1
+        self.library.refresh_media()
+        self.save_timer.start()
+        self.say(f"素材庫加入 {n} 個檔案。雙擊或拖到時間軸就能使用。" if n else "這些檔案已經在素材庫裡了")
+
+    def remove_media(self, paths):
+        self.p.media = [m for m in self.p.media if m not in paths]
+        self.library.refresh_media()
+        self.save_timer.start()
+
+    def open_location(self, path):
+        if not path:
+            return
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+    def make_clip(self, path, start, track_id="") -> Clip | None:
+        k = media_kind(path)
+        if not k:
+            return None
+        if k == "photo":
+            c = Clip("photo", "", start, PHOTO_SEC, path, name=os.path.basename(path))
+        else:
+            info = probe(path)
+            d = info["duration"] or 5.0
+            c = Clip(k, "", start, d, path, name=os.path.basename(path), src_len=d)
+            if k == "video" and not info["width"]:
+                c.kind = "audio"
+        tkind = "video" if c.kind in ("video", "photo") else "audio"
+        tr = self.p.find_free_track(tkind, start, c.dur, track_id or None)
+        c.track = tr.id
+        return c
+
+    def add_media_at(self, paths, t=None, track_id=None):
+        paths = [p for p in paths if media_kind(p)]
+        if not paths:
+            return
+        self.checkpoint()
+        for p in paths:
+            if p not in self.p.media:
+                self.p.media.append(p)
+        t = self.playhead if t is None else t
+        new = []
+        # 指定的軌道種類不合就忽略
+        for p in paths:
+            c = self.make_clip(p, t, track_id or "")
+            if not c:
+                continue
+            tr = self.p.track(track_id) if track_id else None
+            if tr and tr.kind != kind_of_clip(c):
+                c.track = self.p.find_free_track(kind_of_clip(c), t, c.dur).id
+            self.p.clips.append(c)
+            new.append(c.id)
+            t = c.end
+        self.library.refresh_media()
+        self.select(new)
+        self.after_edit()
+        self.say(f"加入 {len(new)} 個片段")
+
+    def append_media(self, paths):
+        """依序接在主影片軌（或音訊軌）的最後面。"""
+        self.checkpoint()
+        new = []
+        for p in paths:
+            k = media_kind(p)
+            if not k:
+                continue
+            tk = "audio" if k == "audio" else "video"
+            tr = self.p.first_track(tk)
+            end = max((c.end for c in self.p.track_clips(tr.id)), default=0.0)
+            c = self.make_clip(p, end, tr.id)
+            c.track = tr.id
+            self.p.clips.append(c)
+            new.append(c.id)
+        self.select(new)
+        self.after_edit()
+
+    def add_text(self, style="經典白字", text="在這裡輸入文字", dur=4.0):
+        self.checkpoint()
+        tr = self.p.find_free_track("text", self.playhead, dur)
+        c = Clip("text", tr.id, self.playhead, dur, text=text)
+        st = TEXT_STYLES.get(style, {})
+        for k, v in st.items():
+            setattr(c, k, v)
+        c.text_style = style
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+        self.say("已加入文字。右邊「文字內容」可以改字（Shift+Enter 換行）")
+
+    def add_color(self):
+        self.checkpoint()
+        tr = self.p.find_free_track("video", self.playhead, 3.0)
+        c = Clip("color", tr.id, self.playhead, 3.0, fill_color="#000000", name="色塊")
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+
+    # ================================================================ 字幕
+    def import_subtitles(self):
+        path, _ = QFileDialog.getOpenFileName(self, "匯入字幕", self._start_dir(), "字幕 (*.srt *.lrc *.txt)")
+        if not path:
+            return
+        text = read_text(path)
+        lines = parse_srt(text) if path.lower().endswith(".srt") else None
+        self.checkpoint()
+        tr = self.p.subtitle_track()
+        if lines is None:
+            ll = parse_lyrics_text(text)
+            timed = [l for l in ll if l.time is not None]
+            if timed:
+                lines = []
+                for i, l in enumerate(ll):
+                    if l.time is None or not l.text.strip():
+                        continue
+                    nxt = next((x.time for x in ll[i + 1:] if x.time is not None), l.time + 5)
+                    lines.append((l.time, min(nxt, l.time + 10), l.text))
+            else:
+                # 沒有時間：先依字數平均排進目前長度（之後可以用 AI 對時間）
+                total = self.p.duration() or len(ll) * 4.0
+                texts = [l.text for l in ll if l.text.strip()]
+                w = [len(t) + 4 for t in texts]
+                tsum = sum(w) or 1
+                t = total * 0.06
+                lines = []
+                for txt, ww in zip(texts, w):
+                    d = (total * 0.9) * ww / tsum
+                    lines.append((t, t + d * 0.95, txt))
+                    t += d
+                self.say("字幕檔沒有時間，先平均排好。可以按「一鍵 AI → 歌詞自動對時間」對準歌聲。", "warn")
+        for s, e, txt in lines:
+            c = Clip("text", tr.id, s, max(0.3, e - s), text=txt, y=0.36, font_size=60, text_in="淡入", text_out="淡出")
+            for k, v in TEXT_STYLES["經典白字"].items():
+                setattr(c, k, v)
+            if not self.p.free_at(tr.id, c.start, c.dur):
+                c.track = self.p.find_free_track("text", c.start, c.dur).id
+            self.p.clips.append(c)
+        warn = self.status.property("kind") == "warn" and "沒有時間" in self.status.text()
+        self.after_edit(audio=False)
+        if not warn:
+            self.say(f"匯入 {len(lines)} 句字幕", "ok")
+
+    def export_srt(self):
+        tr = self.p.subtitle_track()
+        clips = [c for c in self.p.clips if c.kind == "text" and c.track == tr.id]
+        if not clips:
+            self.say("字幕軌沒有字幕", "warn")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "匯出字幕", os.path.join(self._start_dir("out_dir"), self.p.name + ".srt"),
+                                              "SRT 字幕 (*.srt)")
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8-sig") as f:
+            for i, c in enumerate(sorted(clips, key=lambda c: c.start), 1):
+                f.write(f"{i}\n{srt_time(c.start)} --> {srt_time(c.end)}\n{c.text}\n\n")
+        self.say(f"已匯出字幕：{os.path.basename(path)}", "ok")
+
+    # ================================================================ 剪輯
+    def selected_clips(self):
+        return [c for cid in self.sel if (c := self.p.clip(cid))]
+
+    def split_at_playhead(self):
+        t = self.playhead
+        targets = self.selected_clips() or [c for c in self.p.clips if c.start < t < c.end and
+                                             not (self.p.track(c.track) and self.p.track(c.track).locked)]
+        if self.p.mode == "audio" and not self.sel:
+            targets = [c for c in targets if c.has_audio()]
+        targets = [c for c in targets if c.start + 0.05 < t < c.end - 0.05]
+        if not targets:
+            self.say("播放位置上沒有可以剪開的片段", "warn")
+            return
+        self.checkpoint()
+        done = set()
+        new = []
+        for c in targets:
+            if c.id in done:
+                continue
+            r = split_clip(self.p, c, t)
+            done.add(c.id)
+            if c.linked:
+                done.add(c.linked)
+            if r:
+                new.append(r.id)
+        self.after_edit()
+        self.say(f"剪開 {len(new)} 個片段")
+
+    def delete_selected(self, ripple=False):
+        ids = set(self.sel)
+        if not ids:
+            self.say("先點選要刪除的片段", "warn")
+            return
+        self.checkpoint()
+        if ripple:
+            ripple_delete(self.p, ids)
+        else:
+            self.p.clips = [c for c in self.p.clips if c.id not in ids]
+        for c in self.p.clips:
+            if c.linked in ids:
+                c.linked = ""
+                if c.kind == "video":
+                    c.mute = False
+        self.sel = []
+        self.after_edit()
+
+    def copy(self):
+        cs = self.selected_clips()
+        if not cs:
+            return
+        t0 = min(c.start for c in cs)
+        self.clipboard = [dict(asdict(c), start=c.start - t0) for c in cs]
+        self.say(f"已複製 {len(cs)} 個片段，移動播放位置後按 Ctrl+V 貼上")
+
+    def paste(self):
+        if not self.clipboard:
+            return
+        self.checkpoint()
+        new = []
+        for d in self.clipboard:
+            c = Clip(**{k: copy.deepcopy(v) for k, v in d.items() if k in Clip.__dataclass_fields__})
+            c.id = new_id()
+            c.linked = ""
+            c.start = self.playhead + d["start"]
+            tk = kind_of_clip(c)
+            tr = self.p.track(c.track)
+            if not tr or not self.p.free_at(c.track, c.start, c.dur):
+                c.track = self.p.find_free_track(tk, c.start, c.dur, c.track if tr else None).id
+            self.p.clips.append(c)
+            new.append(c.id)
+        self.select(new)
+        self.after_edit()
+
+    def duplicate(self):
+        cs = self.selected_clips()
+        if not cs:
+            return
+        self.copy()
+        self.playhead = max(c.end for c in cs)
+        self.paste()
+
+    def detach_audio(self):
+        cs = [c for c in self.selected_clips() if c.kind == "video"]
+        if not cs:
+            self.say("先選一段影片", "warn")
+            return
+        self.checkpoint()
+        n = 0
+        for c in cs:
+            if not probe(c.path)["has_audio"] or c.linked:
+                continue
+            tr = self.p.find_free_track("audio", c.start, c.dur)
+            a = Clip("audio", tr.id, c.start, c.dur, c.path, name="（音訊）" + os.path.basename(c.path),
+                     src_in=c.src_in, src_len=c.src_len, speed=c.speed, volume=c.volume, reverse=c.reverse)
+            a.linked, c.linked = c.id, a.id
+            c.mute = True
+            self.p.clips.append(a)
+            n += 1
+        self.after_edit()
+        self.say(f"分離出 {n} 段音訊（移到音訊軌，可以單獨調整）" if n else "這段影片沒有聲音或已經分離過了")
+
+    def freeze_frame(self, secs=2.0):
+        t = self.playhead
+        c = next((c for c in self.selected_clips() if c.kind == "video" and c.start <= t < c.end), None) or \
+            next((c for c in self.p.clips if c.kind == "video" and c.start <= t < c.end), None)
+        if not c:
+            self.say("播放位置要在影片上才能定格", "warn")
+            return
+        self.checkpoint()
+        right = split_clip(self.p, c, t) if c.start + 0.05 < t < c.end - 0.05 else None
+        src_t = c.src_in + (t - c.start) * c.speed
+        for o in self.p.clips:
+            if o.track == c.track and o.start >= t - 1e-6 and o.id != c.id:
+                o.start += secs
+        fz = Clip("video", c.track, t, secs, c.path, name="定格", src_in=src_t, src_len=c.src_len, freeze=True,
+                  x=c.x, y=c.y, scale=c.scale, filter=c.filter, fit=c.fit)
+        self.p.clips.append(fz)
+        self.select([fz.id])
+        self.after_edit()
+        self.say(f"已加入 {secs:g} 秒定格畫面，後面的片段往後移")
+
+    def set_speed(self, v):
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "audio")]
+        if not cs:
+            self.say("先選影片或聲音片段", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            span = c.dur * c.speed
+            c.speed = v
+            c.dur = round(span / v, 3)
+        self.after_edit()
+        self.say(f"速度改成 {v:g} 倍")
+
+    def set_on_selected(self, key, value):
+        cs = self.selected_clips()
+        if key == "trans":
+            cs = [c for c in cs if c.is_visual()]
+        elif key in ("filter", "effect", "motion", "bg_remove"):
+            cs = [c for c in cs if c.kind in ("video", "photo", "color")]
+        elif key == "denoise":
+            cs = [c for c in cs if c.has_audio()]
+        if not cs:
+            self.say("先在時間軸上點選片段", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            setattr(c, key, value)
+        self.after_edit(audio=key == "denoise")
+        self.say(f"{len(cs)} 個片段套用：{value if not isinstance(value, bool) else '開啟'}")
+
+    def apply_to_all(self, key):
+        c = self.primary_clip()
+        val = getattr(c, key) if c else None
+        if not c or val in (None, "無"):
+            self.say("先選一個已經設定好的片段，再按「套用到全部」", "warn")
+            return
+        self.checkpoint()
+        n = 0
+        for o in self.p.clips:
+            if o.kind in ("video", "photo") and (key != "trans" or o.start > 0.01):
+                setattr(o, key, val)
+                n += 1
+        self.after_edit(audio=False)
+        self.say(f"{n} 個片段都套用「{val}」")
+
+    def add_keyframe(self):
+        c = self.primary_clip()
+        if not c or not c.is_visual():
+            return
+        lt = self.playhead - c.start
+        if not 0 <= lt <= c.dur:
+            self.say("播放位置要在這個片段上", "warn")
+            return
+        self.checkpoint()
+        cur = interp_keyframes(c, lt)
+        kf = [k for k in c.keyframes if abs(k["t"] - lt) > 0.05]
+        if not c.keyframes:
+            # 第一次：片段開頭也記一格，才會有變化
+            if lt > 0.05:
+                kf.append(dict(t=0.0, **{k: getattr(c, k) for k in ("x", "y", "scale", "rotation", "opacity")}))
+        kf.append(dict(t=round(lt, 3), **cur))
+        c.keyframes = sorted(kf, key=lambda k: k["t"])
+        self.after_edit(audio=False)
+        self.say(f"加入關鍵影格（共 {len(c.keyframes)} 個）。移動播放位置，在畫面上拖曳或改數值，再加下一個。")
+
+    def clear_keyframes(self):
+        c = self.primary_clip()
+        if c and c.keyframes:
+            self.checkpoint()
+            c.keyframes = []
+            self.after_edit(audio=False)
+
+    def reset_props(self):
+        cs = self.selected_clips()
+        if not cs:
+            return
+        self.checkpoint()
+        for c in cs:
+            for k, v in dict(x=0.0, y=0.0, scale=1.0, rotation=0.0, opacity=1.0, flip_h=False, flip_v=False,
+                             crop_l=0.0, crop_t=0.0, crop_r=0.0, crop_b=0.0, filter="無", brightness=0.0,
+                             contrast=0.0, saturation=0.0, temperature=0.0, tint=0.0, highlights=0.0, shadows=0.0,
+                             sharpen=0.0, blur=0.0, vignette=0.0, grain=0.0, effect="無", motion="無",
+                             keyframes=[]).items():
+                if c.kind == "text" and k in ("y",):
+                    continue
+                setattr(c, k, v)
+        self.after_edit(audio=False)
+
+    def add_marker(self):
+        self.checkpoint()
+        self.p.markers.append(Marker(round(self.playhead, 3), f"標記 {len(self.p.markers) + 1}"))
+        self.after_edit(audio=False)
+
+    def set_in_out(self, which):
+        t = self.playhead
+        a, b = self.in_out or (0.0, self.p.duration())
+        if which == 0:
+            a = t
+        else:
+            b = t
+        if b <= a:
+            b = min(self.p.duration(), a + 1)
+        self.in_out = (a, b)
+        self.timeline.viewport().update()
+        self.wave.update()
+        self.say(f"範圍：{fmt_time(a)} – {fmt_time(b)}（輸出時可以只輸出這段）")
+
+    def range_op(self, op):
+        """對選取範圍做事（只剪音樂模式；影片模式也可以用入點出點）。"""
+        if not self.in_out:
+            self.say("先在波形上拖曳選出範圍", "warn")
+            return
+        a, b = self.in_out
+        audio_only = self.p.mode == "audio"
+        clips = [c for c in self.p.clips if (c.has_audio() or not audio_only) and c.end > a and c.start < b]
+        if not clips:
+            return
+        self.checkpoint()
+        if op in ("delete", "keep", "silence"):
+            for t in (a, b):
+                for c in list(self.p.clips):
+                    if (c.has_audio() or not audio_only) and c.start + 0.02 < t < c.end - 0.02:
+                        split_clip(self.p, c, t)
+            inside = [c for c in self.p.clips if (c.has_audio() or not audio_only) and c.start >= a - 0.02 and c.end <= b + 0.02]
+            if op == "delete":
+                ids = {c.id for c in inside}
+                self.p.clips = [c for c in self.p.clips if c.id not in ids]
+                for c in self.p.clips:
+                    if (c.has_audio() or not audio_only) and c.start >= b - 0.02:
+                        c.start -= (b - a)
+                self.in_out = None
+                self.playhead = a
+            elif op == "keep":
+                ids = {c.id for c in self.p.clips if (c.has_audio() or not audio_only) and (c.end <= a + 0.02 or c.start >= b - 0.02)}
+                self.p.clips = [c for c in self.p.clips if c.id not in ids]
+                for c in self.p.clips:
+                    if c.has_audio() or not audio_only:
+                        c.start -= a
+                self.in_out = None
+                self.playhead = 0.0
+            else:
+                for c in inside:
+                    c.mute = True
+        elif op in ("fade_in", "fade_out"):
+            for c in clips:
+                if op == "fade_in":
+                    c.fade_in = round(min(c.dur, max(0.1, b - max(a, c.start))), 2)
+                else:
+                    c.fade_out = round(min(c.dur, max(0.1, min(b, c.end) - a)), 2)
+        self.after_edit()
+        self.say({"delete": "已刪除選取範圍", "keep": "只保留選取範圍", "silence": "選取範圍已靜音",
+                  "fade_in": "已加淡入", "fade_out": "已加淡出"}[op])
+
+    def append_song(self):
+        path, _ = QFileDialog.getOpenFileName(self, "接上另一首", self._start_dir(),
+                                              "音樂 (" + " ".join("*" + e for e in AUDIO_EXT) + ")")
+        if path:
+            self.append_media([path])
+
+    def set_ratio(self, r):
+        if r == self.p.ratio:
+            return
+        self.checkpoint()
+        self.p.ratio = r
+        self.refresh_all()
+        self.say(f"畫面比例改成 {r}")
+
+    def set_mode(self, mode, quiet=False):
+        if self.p.mode != mode:
+            self.p.mode = mode
+            self.save_timer.start()
+        audio = mode == "audio"
+        self.mode_group.button(1 if audio else 0).setChecked(True)
+        self.center_stack.setCurrentIndex(1 if audio else 0)
+        self.timeline.visible_kinds = {"audio"} if audio else None
+        self.timeline.update_scroll()
+        for b in self.ratio_btns.values():
+            b.setVisible(not audio)
+        self.b_more_ratio.setVisible(not audio)
+        if audio:
+            self.library.show_page("音樂")
+            if not quiet:
+                self.say("只剪音樂：在波形上拖曳選範圍，用下面的按鈕剪；完成按右上角「輸出」存成音樂檔")
+        if self.right_mode == "export":
+            self.show_right("export")
+        self.render_timer.start()
+
+    def _check_reverse(self):
+        from .engine import reverse_ready
+        for c in self.p.clips:
+            if c.kind == "video" and c.reverse and not reverse_ready(c):
+                key = proxy.reverse_key(c)
+                if key in getattr(self, "_rev_pending", set()):
+                    continue
+                self._rev_pending = getattr(self, "_rev_pending", set()) | {key}
+                cc = copy.deepcopy(c)
+                self.jobs.run("倒轉影片", proxy.make_reverse, cc,
+                              on_done=lambda _r: (setattr(self, "audio_sig", ""), self.render_timer.start()))
+
+    # ================================================================ 選單
+    def _file_menu(self):
+        m = QMenu(self)
+        m.addAction("新專案　Ctrl+N", self.new_project)
+        m.addAction("開啟專案…　Ctrl+O", self.open_project)
+        rec = m.addMenu("最近的專案")
+        for p in json.loads(self.qs.value("recent", "[]") or "[]")[:8]:
+            rec.addAction(p, lambda p=p: self.load_project(p))
+        m.addSeparator()
+        m.addAction("儲存　Ctrl+S", self.save)
+        m.addAction("另存新檔…", self.save_as)
+        m.addSeparator()
+        m.addAction("匯入素材…　Ctrl+I", self.import_media)
+        m.addAction("匯入資料夾…", self.import_folder)
+        m.addAction("匯入字幕 / 歌詞…", self.import_subtitles)
+        m.addAction("匯入 MV 製作工具的專案…", self.import_mvmaker)
+        m.addSeparator()
+        m.addAction("加入色塊", self.add_color)
+        m.addAction("輸出…　Ctrl+E", lambda: self.show_right("export"))
+        m.addAction("截圖目前畫面", self.snapshot)
+        m.addSeparator()
+        m.addAction("鍵盤快速鍵說明", self.show_keys)
+        m.exec(self.b_file.mapToGlobal(QPoint(0, self.b_file.height())))
+
+    def _ratio_menu(self):
+        m = QMenu(self)
+        for r in RATIOS:
+            a = m.addAction(r + ("　（目前）" if r == self.p.ratio else ""), lambda r=r: self.set_ratio(r))
+        m.exec(self.b_more_ratio.mapToGlobal(QPoint(0, self.b_more_ratio.height())))
+        self.refresh_all()
+
+    def _speed_menu(self):
+        m = QMenu(self)
+        for v in (0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0, 10.0):
+            m.addAction(f"{v:g} 倍" + ("（慢動作）" if v < 1 else "（快轉）" if v > 1 else "（正常）"),
+                        lambda v=v: self.set_speed(v))
+        m.addSeparator()
+        m.addAction("倒轉播放（開 / 關）", self.toggle_reverse)
+        m.exec(QCursorPos())
+
+    def toggle_reverse(self):
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "audio")]
+        if not cs:
+            self.say("先選影片或聲音片段", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            c.reverse = not c.reverse
+        self.after_edit()
+        self.say("倒轉播放：" + ("開啟（影片需要處理一下）" if cs[0].reverse else "關閉"))
+
+    def _track_menu(self):
+        m = QMenu(self)
+        m.addAction("加影片軌", lambda: self._add_track("video"))
+        m.addAction("加音訊軌", lambda: self._add_track("audio"))
+        m.addAction("加文字軌", lambda: self._add_track("text"))
+        m.addSeparator()
+        if self.sel_track:
+            m.addAction("刪除選取的軌道（連同片段）", self._del_track)
+        m.exec(QCursorPos())
+
+    def _add_track(self, kind):
+        self.checkpoint()
+        self.p.add_track(kind)
+        self.after_edit(audio=False)
+
+    def _del_track(self):
+        t = self.p.track(self.sel_track)
+        if not t:
+            return
+        n = len(self.p.track_clips(t.id))
+        if n and not self.confirm(f"「{t.name}」上有 {n} 個片段，確定要整軌刪除嗎？"):
+            return
+        self.checkpoint()
+        self.p.clips = [c for c in self.p.clips if c.track != t.id]
+        self.p.tracks = [x for x in self.p.tracks if x.id != t.id]
+        self.sel_track = ""
+        self.after_edit()
+
+    def _clip_menu(self, c, gpos, t, tid):
+        m = QMenu(self)
+        if c:
+            m.addAction("剪開（播放位置）", self.split_at_playhead)
+            m.addAction("刪除", lambda: self.delete_selected())
+            m.addAction("漣漪刪除（後面往前補）", lambda: self.delete_selected(True))
+            m.addSeparator()
+            m.addAction("複製", self.copy)
+            m.addAction("貼上", self.paste)
+            m.addAction("再複製一份", self.duplicate)
+            m.addSeparator()
+            if c.kind in ("video", "audio"):
+                sp = m.addMenu("變速")
+                for v in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0):
+                    sp.addAction(f"{v:g} 倍", lambda v=v: self.set_speed(v))
+                m.addAction("倒轉播放（開 / 關）", self.toggle_reverse)
+            if c.kind == "video":
+                m.addAction("分離音訊", self.detach_audio)
+                m.addAction("定格畫面（播放位置）", self.freeze_frame)
+                m.addAction("防手震", self.ai_stabilize)
+                m.addAction("自動調色", self.ai_autocolor)
+            if c.is_visual():
+                tr = m.addMenu("轉場")
+                for name in fx.TRANSITIONS:
+                    tr.addAction(name, lambda n=name: self.set_on_selected("trans", n))
+                mo = m.addMenu("動態（放大縮小）")
+                for name in fx.MOTIONS:
+                    mo.addAction(name, lambda n=name: self.set_on_selected("motion", n))
+                m.addAction("加關鍵影格", self.add_keyframe)
+            if c.has_audio():
+                m.addAction("降噪", lambda: self.set_on_selected("denoise", True))
+                m.addAction("人聲 / 伴奏分離", self.ai_separate)
+            m.addSeparator()
+            if c.path:
+                m.addAction("開啟檔案位置", lambda: self.open_location(c.path))
+        else:
+            m.addAction("貼上", self.paste)
+            m.addAction("在這裡加文字", lambda: (self.set_playhead(t), self.add_text()))
+            m.addAction("在這裡加標記", lambda: (self.set_playhead(t), self.add_marker()))
+        m.exec(gpos)
+
+    def show_keys(self):
+        QMessageBox.information(self, "快速鍵", "\n".join([
+            "空白鍵　播放 / 暫停", "S 或 Ctrl+B　在播放位置剪開", "Delete　刪除　　Shift+Delete　漣漪刪除",
+            "Ctrl+Z / Ctrl+Y　復原 / 重做", "Ctrl+C / Ctrl+V / Ctrl+D　複製 / 貼上 / 再複製一份",
+            "← / →　上一格 / 下一格　　Shift+← / →　前後 1 秒", "Home / End　開頭 / 結尾",
+            "I / O　入點 / 出點　　M　加標記", "Ctrl+滾輪　時間軸放大縮小　　Ctrl+0　全部",
+            "Ctrl+S　儲存　　Ctrl+E　輸出"]))
+
+    def confirm(self, text) -> bool:
+        mb = QMessageBox(self)
+        mb.setWindowTitle("確認")
+        mb.setText(text)
+        yes = mb.addButton("確定", QMessageBox.AcceptRole)
+        mb.addButton("取消", QMessageBox.RejectRole)
+        mb.exec()
+        return mb.clickedButton() == yes
+
+    # ================================================================ 復原
+    def undo(self):
+        p = self.hist.undo(self.p)
+        if p:
+            p.mode, p.path = self.p.mode, self.p.path      # 模式和存檔位置不算在復原裡
+            self.p = p
+            self.after_undo()
+            self.say("已復原")
+
+    def redo(self):
+        p = self.hist.redo(self.p)
+        if p:
+            p.mode, p.path = self.p.mode, self.p.path
+            self.p = p
+            self.after_undo()
+            self.say("已重做")
+
+    def after_undo(self):
+        self.sel = [cid for cid in self.sel if self.p.clip(cid)]
+        self.audio_sig = ""
+        self.refresh_all()
+        self.save_timer.start()
+
+    # ================================================================ 專案
+    def autosave_path(self):
+        return os.path.join(os.path.dirname(proxy.cache_dir()), "自動存檔.avproj")
+
+    def autosave(self):
+        try:
+            data = self.p.to_json()
+            with open(self.autosave_path(), "w", encoding="utf-8") as f:
+                f.write(data)
+            if self.p.path and self.cfg.autosave:
+                with open(self.p.path, "w", encoding="utf-8") as f:
+                    f.write(data)
+        except OSError:
+            pass
+
+    def restore_session(self):
+        path = self.autosave_path()
+        if os.path.exists(path) and not os.environ.get("AV_SMOKE"):
+            try:
+                self.p = Project.from_json(open(path, encoding="utf-8").read())
+                if self.p.path and os.path.exists(self.p.path):
+                    pass
+            except Exception:
+                self.p = Project.new()
+
+    def new_project(self):
+        if self.p.clips and not self.confirm("開新專案？目前的專案已自動存檔，可以從「最近的專案」或自動存檔找回。"):
+            return
+        self.pause()
+        self.checkpoint()
+        self.p = Project.new(self.p.ratio)
+        self.sel, self.in_out, self.playhead = [], None, 0.0
+        self.audio_sig = ""
+        self.refresh_all()
+
+    def open_project(self):
+        path, _ = QFileDialog.getOpenFileName(self, "開啟專案", self._start_dir("proj_dir"), "影音工坊專案 (*.avproj)")
+        if path:
+            self.load_project(path)
+
+    def load_project(self, path):
+        try:
+            p = Project.from_json(open(path, encoding="utf-8").read())
+        except Exception as ex:
+            self.say(f"開不了專案：{ex}", "error")
+            return
+        self.pause()
+        self.checkpoint()
+        p.path = path
+        self.p = p
+        self.sel, self.in_out, self.playhead = [], None, 0.0
+        self.audio_sig = ""
+        self._remember(path)
+        missing = [c.path for c in p.clips if c.path and not os.path.exists(c.path)]
+        self.refresh_all()
+        self.timeline.zoom_fit()
+        self.say(f"已開啟：{os.path.basename(path)}" + (f"（有 {len(missing)} 個檔案找不到）" if missing else ""),
+                 "warn" if missing else "ok")
+
+    def save(self):
+        if not self.p.path:
+            return self.save_as()
+        try:
+            with open(self.p.path, "w", encoding="utf-8") as f:
+                f.write(self.p.to_json())
+            self._remember(self.p.path)
+            self.say(f"已儲存：{os.path.basename(self.p.path)}", "ok")
+        except OSError as ex:
+            self.say(f"存檔失敗：{ex}", "error")
+
+    def save_as(self):
+        path, _ = QFileDialog.getSaveFileName(self, "另存專案", os.path.join(self._start_dir("proj_dir"), self.p.name + ".avproj"),
+                                              "影音工坊專案 (*.avproj)")
+        if not path:
+            return
+        if not path.endswith(".avproj"):
+            path += ".avproj"
+        self.qs.setValue("proj_dir", os.path.dirname(path))
+        self.p.path = path
+        if self.p.name == "未命名專案":
+            self.p.name = os.path.splitext(os.path.basename(path))[0]
+        self.save()
+        self.refresh_all()
+
+    def _remember(self, path):
+        rec = [p for p in json.loads(self.qs.value("recent", "[]") or "[]") if p != path]
+        self.qs.setValue("recent", json.dumps([path] + rec[:9], ensure_ascii=False))
+
+    def import_mvmaker(self):
+        path, _ = QFileDialog.getOpenFileName(self, "匯入 MV 製作工具專案", self._start_dir(), "MV 專案 (*.MV專案.json *.json)")
+        if not path:
+            return
+        from mvmaker.core import Project as MVP, build_plan, lyric_spans
+        try:
+            mp = MVP.from_json(open(path, encoding="utf-8").read())
+        except Exception as ex:
+            self.say(f"讀不到：{ex}", "error")
+            return
+        self.checkpoint()
+        p = Project.new("16:9" if mp.style.orientation == "16:9" else "9:16")
+        v1 = next(t for t in p.tracks if t.kind == "video" and t.name == "影片 1")
+        mu = next(t for t in p.tracks if t.kind == "audio")
+        tx = p.tracks[0]
+        if mp.song:
+            p.clips.append(Clip("audio", mu.id, 0, mp.song_duration, mp.song, name=os.path.basename(mp.song),
+                                src_len=mp.song_duration))
+        for seg in build_plan(mp):
+            c = seg.clip
+            k = c.kind
+            cl = Clip(k, v1.id, seg.t0, seg.dur, c.path, name=os.path.basename(c.path), src_in=seg.src_start,
+                      src_len=probe(c.path)["duration"] if k == "video" else 0, motion=seg.motion if k == "photo" else "無",
+                      trans="淡入淡出" if seg.t0 > 0 else "無", mute=not c.keep_audio)
+            p.clips.append(cl)
+        for s, e, text in lyric_spans(mp.lyrics, mp.song_duration):
+            cl = Clip("text", tx.id, s, e - s, text=text, y=0.36, font_size=mp.style.font_size)
+            p.clips.append(cl)
+        p.media = list(dict.fromkeys([c.path for c in p.clips if c.path]))
+        self.p = p
+        self.refresh_all()
+        self.timeline.zoom_fit()
+        self.say("已匯入 MV 製作工具的專案", "ok")
+
+    # ================================================================ 輸出
+    def do_export(self):
+        if self.jobs.busy():
+            self.say("還有工作在進行，請稍候", "warn")
+            return
+        if self.p.duration() <= 0:
+            self.say("時間軸是空的", "warn")
+            return
+        audio = self.p.mode == "audio"
+        from .export import VIDEO_FORMATS
+        from .audio import AUDIO_FORMATS
+        ext = AUDIO_FORMATS[self.exp.afmt][0] if audio else VIDEO_FORMATS[self.exp.fmt]["ext"]
+        base = self.p.name if self.p.name != "未命名專案" else "影音工坊"
+        tag = "" if audio else f"_{self.p.ratio.replace(':', 'x')}"
+        d = self._start_dir("out_dir")
+        sug = unique(os.path.join(d, f"{base}{tag}_v1{ext}"))
+        path, _ = QFileDialog.getSaveFileName(self, "輸出", sug, f"*{ext}")
+        if not path:
+            return
+        if not path.lower().endswith(ext):
+            path += ext
+        self.qs.setValue("out_dir", os.path.dirname(path))
+        a, b = (self.in_out if (self.exp.range != "全部" and self.in_out) else (0.0, self.p.duration()))
+        snap = self.p.copy()
+        self.pause()
+        t0 = time.time()
+        from . import export as ex
+
+        def done(res):
+            self.last_out = res
+            self.b_open.show()
+            self.say(f"輸出完成：{os.path.basename(res)}（{(time.time() - t0) / 60:.1f} 分鐘）", "ok")
+
+        if audio:
+            self.jobs.run("輸出音樂", ex.export_audio, snap, path, self.exp.afmt, a, b, on_done=done)
+        else:
+            self.jobs.run("輸出影片", ex.export_video, snap, path, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
+                          self.exp.quality, self.exp.hw, a, b, on_done=done)
+
+    def snapshot(self):
+        path, _ = QFileDialog.getSaveFileName(self, "存成圖片",
+                                              unique(os.path.join(self._start_dir("out_dir"), f"截圖_{int(self.playhead)}s.png")),
+                                              "圖片 (*.png *.jpg)")
+        if path:
+            from .export import snapshot
+            snapshot(self.p, self.playhead, path)
+            self.last_out = path
+            self.b_open.show()
+            self.say(f"已存圖片：{os.path.basename(path)}", "ok")
+
+    # ================================================================ 背景工作狀態
+    def _job_started(self, title):
+        self.progress.setValue(0)
+        self.say(f"{title}…")
+
+    def _job_busy(self, busy):
+        self.progress.setVisible(busy)
+        self.b_cancel.setVisible(busy)
+
+    def _job_finished(self, ok, msg):
+        if not ok:
+            self.say(msg, "warn" if "取消" in msg else "error")
+        elif not self.status.text().startswith("輸出完成") and not self.status.property("kind") == "ok":
+            self.say(msg, "ok")
+
+    def cancel_job(self):
+        if self.confirm("確定要取消目前的工作嗎？"):
+            self.jobs.cancel()
+
+    def closeEvent(self, e):
+        if self.jobs.busy() and not self.confirm("還有工作在進行，確定要關閉嗎？"):
+            e.ignore()
+            return
+        self.jobs.cancel()
+        self.autosave()
+        self.pause()
+        if self.player:
+            self.player.close()
+        if self._eng:
+            self._eng.close()
+        super().closeEvent(e)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        files = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        proj = [f for f in files if f.endswith(".avproj")]
+        if proj:
+            self.load_project(proj[0])
+            return
+        media = []
+        for f in files:
+            if os.path.isdir(f):
+                media += sorted(os.path.join(f, x) for x in os.listdir(f) if media_kind(x))
+            elif media_kind(f):
+                media.append(f)
+        if media:
+            self.add_to_library(media)
+
+
+# ---------------------------------------------------------------- 小工具
+def kind_of_clip(c: Clip) -> str:
+    return "video" if c.kind in ("video", "photo", "color") else c.kind
+
+
+def QCursorPos():
+    from PySide6.QtGui import QCursor
+    return QCursor.pos()
+
+
+def unique(path):
+    if not os.path.exists(path):
+        return path
+    base, ext = os.path.splitext(path)
+    base = re.sub(r"_v\d+$", "", base)
+    n = 2
+    while os.path.exists(f"{base}_v{n}{ext}"):
+        n += 1
+    return f"{base}_v{n}{ext}"
+
+
+def read_text(path):
+    raw = open(path, "rb").read()
+    for enc in ("utf-8-sig", "utf-16", "cp950", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "ignore")
+
+
+def srt_time(t):
+    h = int(t // 3600)
+    m = int(t % 3600 // 60)
+    s = t % 60
+    return f"{h:02d}:{m:02d}:{int(s):02d},{int(round((s - int(s)) * 1000)) % 1000:03d}"
+
+
+def parse_srt(text):
+    out = []
+    for block in re.split(r"\n\s*\n", text.replace("\r", "")):
+        m = re.search(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)", block)
+        if not m:
+            continue
+        g = [int(x) for x in m.groups()]
+        s = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
+        e = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
+        lines = block[m.end():].strip().split("\n")
+        out.append((s, e, "\n".join(l for l in lines if l.strip())))
+    return out
