@@ -398,8 +398,8 @@ def apply_sky(img, name, t=0.0):
     sky = np.roll(sky, -shift, axis=1)
     sk = fit_cover(sky, w, h).astype(np.float32)
     mm = m[..., None]
-    out = img.astype(np.float32) * (1 - mm) + sk * mm
-    # 前景稍微配合天空色調
-    tone = sk.mean(axis=(0, 1)) / max(1, sk.mean())
-    out = out * (1 - mm * 0) * ((1 - (1 - mm) * 0.12) + (1 - mm) * 0.12 * tone)
+    # 前景稍微配合天空色調（色調係數只有 3 個數字，很快）
+    tone = (sk.reshape(-1, 3)[::97].mean(0) / max(1.0, float(sk.reshape(-1, 3)[::97].mean()))).astype(np.float32)
+    fg = img.astype(np.float32) * (0.88 + 0.12 * tone)
+    out = fg + (sk - fg) * mm
     return np.clip(out, 0, 255).astype(np.uint8)

@@ -219,6 +219,7 @@ class Engine:
         self.used: set[str] = set()
         self.bg = fx.hex_rgb(project.bg_color)
         self.segmenter = None
+        self._grade_cache: dict = {}
 
     # ---------------------------------------------------- 畫面
     def frame(self, t: float) -> np.ndarray:
@@ -353,12 +354,25 @@ class Engine:
                 cc = dataclasses.replace(c, brightness=tf["brightness"], saturation=tf["saturation"], blur=tf["blur"],
                                          filter_amount=tf["filter_amount"])
             prm = fx.clip_color_params(cc)
-            rgb = fx.apply_color(rgb, prm, t)
             from . import color as _color
-            if c.sky:
-                rgb = _color.apply_sky(rgb, c.sky, lt)
-            if _color.has_grade(c):
-                rgb = _color.apply_grade(rgb, c, fine=not self.preview)
+            # 照片（畫面不會變）：調色結果算一次就記住，不用每一格重算
+            ckey = None
+            if c.kind == "photo" and not c.keyframes and not c.grain:
+                ckey = (c.id, rgb.shape, repr(prm), c.sky, repr(c.curves), repr(c.hsl), repr(c.wheels), c.lut,
+                        round(c.lut_amount, 3), repr(c.match), round(c.beauty_smooth, 3), round(c.beauty_white, 3),
+                        source_path(c), self.preview)
+                hit = self._grade_cache.get(c.id)
+                if hit and hit[0] == ckey:
+                    rgb = hit[1]
+                    ckey = "hit"
+            if ckey != "hit":
+                rgb = fx.apply_color(rgb, prm, t)
+                if c.sky:
+                    rgb = _color.apply_sky(rgb, c.sky, lt if c.kind == "video" else 0.0)
+                if _color.has_grade(c):
+                    rgb = _color.apply_grade(rgb, c, fine=not self.preview)
+                if ckey is not None:
+                    self._grade_cache[c.id] = (ckey, rgb)
             if c.effect and c.effect != "無":
                 rgb = fx.apply_effect(rgb, c.effect, lt, c.dur)
             if c.chroma:
