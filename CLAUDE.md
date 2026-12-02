@@ -37,11 +37,11 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - 改畫面前先給爸爸看示意圖。
 
 ## 打包與交付
-- push 到 `main` → GitHub Actions(`.github/workflows/build.yml`)在 Windows 上:測試(含實際輸出 MP4)→ PyInstaller 打包資料夾版 → 再用打包好的 exe 測一次 → 壓成 `MVMaker_v版本.zip` 放到 `exe` 分支(超過 95MB 會切成 `.part00`、`.part01`…,下載後用 `cat` 合併並對照 `SHA256.txt`)。
+- push 到 `main` → GitHub Actions(`.github/workflows/build.yml`)在 Windows 上:測試(含實際輸出 MP4)→ PyInstaller 打包資料夾版 → 再用打包好的 exe 測一次 → 壓成 `AVStudio_v版本.zip`(v0.1.x 是 `MVMaker_v版本.zip`)放到 `exe` 分支(超過 95MB 會切成 `.part00`、`.part01`…,下載後用 `cat` 合併並對照 `SHA256.txt`)。
 - 交付:把 zip 下載後直接傳到對話給爸爸,不要只給連結。檔名一定帶版本號。
-- 本機測試:`QT_QPA_PLATFORM=offscreen MV_SMOKE=1 MV_DEMO=範例資料夾 MV_EXPORT_TEST=1 python main.py`,範例素材用 `python tools/make_demo.py 資料夾`。
+- 範例素材用 `python tools/make_demo.py 資料夾`(會產生歌、影片、照片、歌詞、語音)。
 
 ## 目前狀態(每次改版更新)
 - v0.1.0:第一版。選歌、匯入歌詞、邊聽邊標記、素材表(開始/結束/秒數/星號/原音)、自動挑片段、風格設定、預覽播放、輸出橫直式 MP4、專案自動存檔(存在歌曲旁邊 `歌名.MV專案.json`)。
 - v0.1.1:txt 歌詞沒有時間 → 匯入時依字數先平均排上時間(灰色斜體 = 估計,標記或手改後變正式);播放器改成 `mvmaker/player.py`:Qt 播放器 2.5 秒沒動就自動改用 ffplay(環境變數 `MV_FFPLAY=1` 可強制);狀態列放大,警告黃底、錯誤紅底。
-- v0.2.0:改成「影音工坊」多軌剪輯軟體(見上)。exe 名稱 AVStudio.exe,zip 名稱 AVStudio_v版本.zip。
+- v0.2.0(2026-12-02 交付):改成「影音工坊」多軌剪輯軟體(見上)。exe 名稱 AVStudio.exe,zip 名稱 AVStudio_v版本.zip(約 276MB)。等爸爸試用回饋。
