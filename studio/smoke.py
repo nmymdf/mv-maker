@@ -464,5 +464,16 @@ def run_smoke(app, w):
             (23400, s_subs), (24000, shot("24_subs")), (24200, s_subs_ops), (24800, shot("25_subs_ops")),
             (25000, s_v4_test), (27000, shot("26_quick_film")),
             (27200, s_export_test), (27400, s_ai_test), (27600, s_v3_ai), (27800, finish)]
-    for ms, fn in plan:
-        QTimer.singleShot(ms, step(fn))
+    # 一步一步照順序做（前一步做完才排下一步，長時間的步驟不會讓後面的順序亂掉）
+    seq = list(plan)
+
+    def run_next(i=0, prev_ms=0):
+        if i >= len(seq):
+            return
+        ms, fn = seq[i]
+
+        def go():
+            step(fn)()
+            run_next(i + 1, ms)
+        QTimer.singleShot(max(0, ms - prev_ms), go)
+    run_next()
