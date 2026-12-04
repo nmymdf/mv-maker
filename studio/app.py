@@ -871,6 +871,11 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         if mode != "subs" and getattr(self, "_vs_saved", None):
             self.vsplit.setSizes(self._vs_saved)
             self._vs_saved = None
+            if getattr(self, "_hs_saved", None):
+                if getattr(self, "_lib_was", True):
+                    self.library.show()
+                self.hsplit.setSizes(self._hs_saved)
+                self._hs_saved = None
         self.right_mode = mode
         self.b_back.setVisible(mode != "props")
         self.b_do_export.setVisible(mode == "export")
@@ -903,6 +908,19 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
                 self._vs_saved = self.vsplit.sizes()
                 tot = sum(self._vs_saved)
                 self.vsplit.setSizes([int(tot * 0.72), tot - int(tot * 0.72)])
+                # 右邊也加寬，字幕文字才看得到
+                self.right.show()
+                self._hs_saved = self.hsplit.sizes()
+                self._lib_was = self.library.isVisible()
+                hs = self._hs_saved
+                W = sum(hs)
+                if W < 1700:
+                    # 螢幕不夠寬：編字幕時先把左邊素材區收起來
+                    self.library.hide()
+                    self.hsplit.setSizes([0, int(W * 0.55), W - int(W * 0.55)])
+                else:
+                    want = max(hs[2], int(W * 0.38))
+                    self.hsplit.setSizes([hs[0], W - hs[0] - want, want])
             self.kf_wrap.hide()
             self._update_tabs(None)
             self.prop_stack.setCurrentIndex(3)
