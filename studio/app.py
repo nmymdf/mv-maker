@@ -51,7 +51,7 @@ class ExportSettings:
     resolution: str = "1080p"
     fps: int = 30
     quality: str = "高"
-    hw: str = "不使用"
+    hw: str = "自動（有顯示卡就用）"
     range: str = "全部"
     afmt: str = "MP3"
 

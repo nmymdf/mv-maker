@@ -287,6 +287,14 @@ def run_smoke(app, w):
             report.append("FAIL v3")
 
     def s_v3_ai():
+        try:
+            from . import gpu
+            import onnxruntime as ort
+            report.append(f"gpu adapters={gpu.adapters()} err={gpu._STATE.get('adapters_error', '')} "
+                          f"ort={ort.get_available_providers()} use={gpu.ort_providers()[1]} nv={gpu.nvidia_count()}")
+            report.append("gpu info: " + w.gpu_info_text().replace(chr(10), " | "))
+        except Exception:
+            report.append("gpu FAIL " + traceback.format_exc()[-400:])
         if not os.environ.get("AV_AI_TEST"):
             return
         import cv2

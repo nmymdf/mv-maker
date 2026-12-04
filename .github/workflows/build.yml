@@ -14,7 +14,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyside6 "opencv-python-headless<5" numpy pillow pillow-heif pyinstaller faster-whisper onnxruntime edge-tts opencc-python-reimplemented
+      - run: pip install pyside6 "opencv-python-headless<5" numpy pillow pillow-heif pyinstaller faster-whisper "ctranslate2==4.9.1" onnxruntime edge-tts opencc-python-reimplemented
+      # 換成可以用顯示卡（DirectML，各牌子顯示卡都能用）的 onnxruntime
+      - run: |
+          pip uninstall -y onnxruntime
+          pip install --force-reinstall --no-deps onnxruntime-directml
+          python -c "import onnxruntime as o; print(o.__version__, o.get_available_providers())"
       - name: Get ffmpeg
         shell: bash
         run: |
@@ -64,7 +69,7 @@ jobs:
           pyinstaller --noconfirm --windowed --name AVStudio --icon icon.ico \
             --add-data "ffmpeg;ffmpeg" --add-data "icon.ico;." --add-data "data;data" \
             --collect-submodules studio --collect-submodules mvmaker \
-            --collect-data faster_whisper --collect-binaries ctranslate2 --collect-data opencc \
+            --collect-data faster_whisper --collect-binaries ctranslate2 --collect-binaries onnxruntime --collect-data opencc \
             --hidden-import edge_tts --hidden-import PySide6.QtMultimediaWidgets main.py
           I=dist/AVStudio/_internal
           rm -f $I/PySide6/opengl32sw.dll

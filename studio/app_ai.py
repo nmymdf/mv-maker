@@ -36,6 +36,8 @@ class AIActions:
 
     # ---------------------------------------------------------------- 歌詞自動對時間
     def ai_lyrics(self):
+        if self.offer_cuda(self.ai_lyrics):
+            return
         song = self._song_clip()
         if not self._need(song, "先把歌曲加到音樂軌"):
             return
@@ -89,6 +91,8 @@ class AIActions:
 
     # ---------------------------------------------------------------- 語音轉字幕
     def ai_subtitles(self):
+        if self.offer_cuda(self.ai_subtitles):
+            return
         c = self.primary_clip()
         if not (c and c.has_audio()):
             cand = [x for x in self.p.clips if x.kind == "video" and probe(x.path)["has_audio"] and not x.mute]

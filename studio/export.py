@@ -21,7 +21,36 @@ VIDEO_FORMATS = {
     "GIF 動圖": {"ext": ".gif", "v": [], "a": []},
 }
 QUALITY = {"最高": 16, "高": 19, "標準": 23, "較小檔案": 28}
-HW = {"不使用": None, "NVIDIA 顯示卡": "h264_nvenc", "Intel 內顯": "h264_qsv", "AMD 顯示卡": "h264_amf"}
+HW = {"自動（有顯示卡就用）": "auto", "不使用": None, "NVIDIA 顯示卡": "nvenc", "Intel 內顯": "qsv", "AMD 顯示卡": "amf"}
+HW_DEFAULT = "自動（有顯示卡就用）"
+_HW_OK: dict = {}
+
+
+def hw_encoder(hw: str, hevc: bool = False) -> str | None:
+    """選單上的選擇 → 實際可用的 ffmpeg 編碼器（不能用就回傳 None）"""
+    fam = HW.get(hw, HW.get(HW_DEFAULT))
+    if not fam or os.environ.get("AV_NO_GPU") == "1":
+        return None
+    fams = ["nvenc", "qsv", "amf"] if fam == "auto" else [fam]
+    for f in fams:
+        enc = f"{'hevc' if hevc else 'h264'}_{f}"
+        if enc not in _HW_OK:
+            _HW_OK[enc] = hw_available(enc)
+        if _HW_OK[enc]:
+            return enc
+    return None
+
+
+def venc_args(encoder: str | None, crf: int, hevc: bool = False) -> list:
+    if not encoder:
+        if hevc:
+            return ["-c:v", "libx265", "-preset", "fast", "-crf", str(crf + 2), "-x265-params", "log-level=error"]
+        return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
+    if "nvenc" in encoder:
+        return ["-c:v", encoder, "-preset", "p5", "-rc", "vbr", "-cq", str(crf), "-b:v", "0"]
+    if "qsv" in encoder:
+        return ["-c:v", encoder, "-global_quality", str(crf)]
+    return ["-c:v", encoder, "-rc", "cqp", "-qp_i", str(crf), "-qp_p", str(crf + 2)]
 
 
 class Cancelled(Exception):
@@ -35,36 +64,114 @@ def hw_available(enc: str) -> bool:
 
 
 # ---------------------------------------------------------------- 分段算畫面（子行程）
+class _Encoder:
+    """把畫面送給 ffmpeg。顯示卡編碼器開不起來（例如同時太多段）就自動改用 CPU 編碼，重送已經送出的畫面。"""
+
+    def __init__(self, W, H, fps, out, encoder, crf, hevc):
+        self.W, self.H, self.fps, self.out, self.crf, self.hevc = W, H, fps, out, crf, hevc
+        self.buf = []
+        self.checked = encoder is None
+        self.errf = tempfile.TemporaryFile()
+        self._open(encoder)
+
+    def _open(self, encoder):
+        self.encoder = encoder
+        cmd = [tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.W}x{self.H}",
+               "-r", str(self.fps), "-i", "-"] + venc_args(encoder, self.crf, self.hevc) + ["-pix_fmt", "yuv420p", self.out]
+        self.errf.seek(0)
+        self.errf.truncate()
+        self.proc = popen(cmd, stdin=subprocess.PIPE, stderr=self.errf)
+
+    def write(self, frame: bytes):
+        if self.checked:
+            self.proc.stdin.write(frame)
+            return
+        self.buf.append(frame)
+        try:
+            self.proc.stdin.write(frame)
+        except (BrokenPipeError, OSError):
+            self._fallback()
+            return
+        if len(self.buf) >= 4:
+            for _ in range(20):
+                if self.proc.poll() is not None:
+                    break
+                time.sleep(0.05)
+            if self.proc.poll() is not None:
+                self._fallback()
+                return
+            self.checked = True
+            self.buf = []
+
+    def _fallback(self):
+        try:
+            self.proc.kill()
+        except Exception:
+            pass
+        self.proc.wait()
+        self._open(None)
+        self.checked = True
+        for b in self.buf:
+            self.proc.stdin.write(b)
+        self.buf = []
+
+    def close(self):
+        if not self.checked and self.encoder:
+            # 片段太短，還沒確認過：確認一次
+            try:
+                self.proc.stdin.close()
+            except Exception:
+                pass
+            self.proc.wait()
+            if self.proc.returncode != 0:
+                self._open(None)
+                for b in self.buf:
+                    self.proc.stdin.write(b)
+            else:
+                return 0
+        try:
+            self.proc.stdin.close()
+        except Exception:
+            pass
+        self.proc.wait()
+        return self.proc.returncode
+
+    def error(self) -> str:
+        self.errf.seek(0)
+        return self.errf.read().decode("utf-8", "ignore")[-500:]
+
+    def kill(self):
+        try:
+            self.proc.kill()
+            self.proc.wait()
+        except Exception:
+            pass
+
+
 def _render_chunk(args):
-    proj_json, W, H, fps, f0, f1, out, crf, encoder, q = args
+    proj_json, W, H, fps, f0, f1, out, crf, encoder, q, hevc = args
     from .model import Project as P
     from .engine import Engine
     p = P.from_json(proj_json)
     eng = Engine(p, W, H, fps)
-    venc = ["-c:v", encoder or "libx264"]
-    if encoder:
-        venc += ["-b:v", "0", "-cq", str(crf)] if "nvenc" in encoder else ["-global_quality", str(crf)]
-    else:
-        venc += ["-preset", "veryfast", "-crf", str(crf)]
-    cmd = [tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-           "-r", str(fps), "-i", "-"] + venc + ["-pix_fmt", "yuv420p", out]
-    proc = popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
-            proc.stdin.write(eng.frame(i / fps).tobytes())
+            enc.write(eng.frame(i / fps).tobytes())
             if q is not None and (i - f0) % 10 == 9:
                 q.put(10)
-        proc.stdin.close()
-        proc.wait()
+        rc = enc.close()
+    except Exception:
+        enc.kill()
+        raise
     finally:
         eng.close()
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.read().decode("utf-8", "ignore")[-500:])
-    return out
+    if rc != 0:
+        raise RuntimeError(enc.error())
 
 
 def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用）", resolution: str | None = None,
-                 fps: int | None = None, quality: str = "高", hw: str = "不使用", start: float = 0.0,
+                 fps: int | None = None, quality: str = "高", hw: str = HW_DEFAULT, start: float = 0.0,
                  end: float | None = None, workers: int | None = None, progress=None, cancelled=lambda: False,
                  log=None) -> str:
     resolution = resolution or p.resolution
@@ -76,11 +183,17 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
     n = int(round((end - start) * fps))
     crf = QUALITY.get(quality, 19)
     spec = VIDEO_FORMATS.get(fmt, VIDEO_FORMATS["MP4（H.264，最通用）"])
-    encoder = HW.get(hw)
-    if encoder and not hw_available(encoder):
-        if log:
-            log("這台電腦不能用顯示卡加速，改用一般方式")
-        encoder = None
+    # 中間檔：H.264 / H.265 直接用分段結果（不再重新編碼）；WebM、GIF 先做高畫質中間檔再轉
+    hevc = "libx265" in spec["v"]
+    direct = spec["v"][1] in ("libx264", "libx265")
+    encoder = hw_encoder(hw, hevc and direct)
+    if not direct:
+        crf = min(crf, 14)
+    if log:
+        if encoder:
+            log(f"用顯示卡編碼（{encoder}）")
+        elif HW.get(hw):
+            log("編碼用 CPU（沒有可用的顯示卡編碼器，或顯示卡驅動程式太舊）")
 
     # 子專案：只取要輸出的範圍，時間平移到 0
     sub = p.copy()
@@ -103,13 +216,14 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
             ctx_q = _ListQueue()
             fut_res = None
             # 同一個行程直接算（方便除錯，也避免小片段開行程的負擔）
-            _render_one_inline(proj_json, W, H, fps, 0, n, parts[0], crf, encoder, progress, cancelled, n)
+            _render_one_inline(proj_json, W, H, fps, 0, n, parts[0], crf, encoder, progress, cancelled, n,
+                               hevc and direct)
         else:
             mgr = mp.Manager()
             q = mgr.Queue()
             with cf.ProcessPoolExecutor(max_workers=k, mp_context=mp.get_context("spawn")) as ex:
                 futs = [ex.submit(_render_chunk, (proj_json, W, H, fps, bounds[i], bounds[i + 1], parts[i], crf,
-                                                  encoder, q)) for i in range(k)]
+                                                  encoder, q, hevc and direct)) for i in range(k)]
                 while True:
                     while not q.empty():
                         done += q.get()
@@ -150,8 +264,10 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
                      f"fps=15,scale={gw}:-2:flags=lanczos[x];[x][1:v]paletteuse", out_path], capture_output=True)
         else:
             inputs, fc, lab = audio.build_graph(sub, 1, end - start, 0.0, end - start)
-            same_codec = spec["v"][:2] == ["-c:v", "libx264"] and not encoder
-            vcodec = ["-c:v", "copy"] if same_codec else spec["v"] + (["-crf", str(crf)] if "libx26" in str(spec["v"]) or "vp9" in str(spec["v"]) else [])
+            if direct:
+                vcodec = ["-c:v", "copy"] + (["-tag:v", "hvc1"] if hevc else [])
+            else:
+                vcodec = spec["v"] + ["-crf", str(QUALITY.get(quality, 19) + 12)]
             cmd = [tool("ffmpeg"), "-y", "-v", "error", "-nostdin", "-i", joined] + inputs + \
                   ["-filter_complex", fc, "-map", "0:v", "-map", f"[{lab}]"] + vcodec + spec["a"] + \
                   ["-t", f"{end - start:.3f}"]
@@ -188,33 +304,26 @@ class _ListQueue:
         pass
 
 
-def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress, cancelled, n):
+def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress, cancelled, n, hevc=False):
     from .engine import Engine
     p = Project.from_json(proj_json)
     eng = Engine(p, W, H, fps)
-    venc = ["-c:v", encoder or "libx264"]
-    venc += ["-preset", "veryfast", "-crf", str(crf)] if not encoder else (["-b:v", "0", "-cq", str(crf)] if "nvenc" in encoder else ["-global_quality", str(crf)])
-    errf = tempfile.TemporaryFile()
-    proc = popen([tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                  "-r", str(fps), "-i", "-"] + venc + ["-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE, stderr=errf)
+    enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
             if cancelled():
                 raise Cancelled()
-            proc.stdin.write(eng.frame(i / fps).tobytes())
+            enc.write(eng.frame(i / fps).tobytes())
             if progress and i % 10 == 0:
                 progress(min(0.97, (i - f0) / max(1, n)))
-        proc.stdin.close()
-        proc.wait()
+        rc = enc.close()
     except Exception:
-        proc.kill()
-        proc.wait()
+        enc.kill()
         raise
     finally:
         eng.close()
-    if proc.returncode != 0:
-        errf.seek(0)
-        raise RuntimeError(errf.read().decode("utf-8", "ignore")[-500:])
+    if rc != 0:
+        raise RuntimeError(enc.error())
 
 
 def _kill_children():

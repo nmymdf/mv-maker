@@ -26,6 +26,69 @@ SPLIT_LAYOUTS = {
 
 
 class MoreActions:
+    # ---------------------------------------------------------------- 顯示卡加速（語音辨識）
+    def offer_cuda(self, then) -> bool:
+        """有 NVIDIA 顯示卡但還沒下載加速檔：問一次。回傳 True 表示要先下載（下載完會自動繼續）。"""
+        from . import gpu
+        from PySide6.QtCore import QSettings
+        if os.environ.get("AV_SMOKE") or getattr(self, "_cuda_skip", False):
+            return False
+        try:
+            if gpu.cuda_ready() or gpu.cuda_failed() or gpu.nvidia_count() <= 0:
+                return False
+        except Exception:
+            return False
+        st = QSettings("ArchieKUO", "AVStudio")
+        if st.value("cuda_never", False, type=bool):
+            return False
+        ad = next((a for a in gpu.adapters() if a["vendor"] == "NVIDIA"), None)
+        box = QMessageBox(self)
+        box.setWindowTitle("語音辨識用顯示卡加速")
+        box.setText(f"偵測到 NVIDIA 顯示卡（{ad['name'] if ad else 'NVIDIA'}）。\n\n"
+                    f"語音辨識可以改用顯示卡，大約快 3 倍，但要先下載 NVIDIA 的加速檔（約 {gpu.CUDA_SIZE_MB // 100 / 10:.1f} GB），"
+                    "只要下載一次。\n\n下載完會自動繼續；如果顯示卡不能用，會自動改回 CPU。")
+        b_yes = box.addButton("下載並使用顯示卡", QMessageBox.AcceptRole)
+        b_cpu = box.addButton("這次先用 CPU", QMessageBox.RejectRole)
+        b_never = box.addButton("不要再問", QMessageBox.DestructiveRole)
+        box.setDefaultButton(b_yes)
+        box.exec()
+        if box.clickedButton() is b_never:
+            st.setValue("cuda_never", True)
+            return False
+        if box.clickedButton() is not b_yes:
+            self._cuda_skip = True
+            return False
+
+        def done(_r):
+            self.say("顯示卡加速檔下載完成", "ok")
+            then()
+
+        def fail(msg):
+            self._cuda_skip = True
+            self.say("下載沒有完成，這次先用 CPU", "warn")
+
+        self.jobs.run("下載顯示卡加速檔", gpu.download_cuda, on_done=done, on_fail=fail)
+        return True
+
+    def gpu_info_text(self) -> str:
+        from . import gpu
+        from .ai_local import LAST_DEVICE
+        from .export import hw_encoder, HW_DEFAULT
+        enc = hw_encoder(HW_DEFAULT)
+        lines = [f"顯示卡：{gpu.summary()}",
+                 f"AI 模型（去背、人聲分離、畫質增強）：{gpu.ort_providers()[1]}",
+                 f"影片編碼：{('顯示卡（' + enc + '）') if enc else 'CPU'}"]
+        if gpu.nvidia_count() > 0:
+            if gpu.cuda_failed():
+                lines.append("語音辨識：CPU（顯示卡試過不能用）")
+            elif gpu.cuda_ready():
+                lines.append("語音辨識：顯示卡")
+            else:
+                lines.append("語音辨識：CPU（第一次用時可以下載顯示卡加速檔）")
+        else:
+            lines.append("語音辨識：CPU")
+        return "\n".join(lines)
+
     # ---------------------------------------------------------------- 共用
     def set_many(self, values: dict):
         cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]

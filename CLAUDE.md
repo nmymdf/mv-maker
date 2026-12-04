@@ -49,3 +49,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   調整圖層(kind="adjust")、進出場動畫(影片照片貼圖)、關鍵影格緩動、逐字跳色字幕、磁吸主軌(插入)、群組、分割畫面、全螢幕預覽、4K 預覽代理檔、
   AI:畫質增強(data/realesr-general-x4v3.onnx)、影片去背 RVM、AI 人聲降噪(data/sh.rnnn arnndn)、平滑慢動作(minterpolate)、動態追蹤、精華短片、更多 Claude 翻譯任務;
   貼圖 30 種(`stickers.py`)、範本 8 種(`templates.py`)、錄螢幕(gdigrab)、錄鏡頭。主視窗新動作在 `app_more.py`。
+- v0.3.1:顯示卡加速(`gpu.py`,爸爸是 GTX 1050 Ti 4GB):AI 模型用 onnxruntime-directml(DXGI 找顯示卡,選 VRAM 最大的非 Intel;出錯自動改 CPU);
+  語音辨識用 CUDA:第一次用時問爸爸要不要下載約 1GB(只從 PyPI 的 nvidia-cublas-cu12 12.9.1.4 / nvidia-cudnn-cu12 9.10.2.21 抓需要的 DLL,
+  cuDNN 版本必須等於 ctranslate2 4.9.1 內附的 cudnn64_9.dll,所以 workflow 固定 ctranslate2==4.9.1),存到 %LOCALAPPDATA%\影音工坊\cuda;
+  輸出預設「自動」用 NVENC/QSV/AMF,分段直接用顯示卡編碼、最後不再重新編碼(以前選顯示卡最後還是用 CPU 重編);編碼器開不起來就改 CPU。
+  畫面合成仍是 CPU。說明視窗最下面有顯示卡狀態。CI 沒有顯示卡,GPU 路徑沒在 CI 測過。

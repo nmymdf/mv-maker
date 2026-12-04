@@ -85,11 +85,43 @@ def model_path(name: str, progress=None) -> str:
     return out
 
 
+LAST_DEVICE = {"onnx": "CPU", "whisper": "CPU"}
+
+
+class _Session:
+    """ONNX 推論：先用顯示卡（DirectML），執行時出錯就換成 CPU 再算一次。"""
+
+    def __init__(self, path):
+        from . import gpu
+        self.path = path
+        self.sess, self.device = gpu.ort_session(path)
+        LAST_DEVICE["onnx"] = self.device
+
+    def get_inputs(self):
+        return self.sess.get_inputs()
+
+    def get_providers(self):
+        return self.sess.get_providers()
+
+    def run(self, outs, feed):
+        try:
+            return self.sess.run(outs, feed)
+        except Exception as ex:
+            if self.device == "CPU":
+                raise
+            from . import gpu
+            gpu.mark_dml_failed(str(ex))
+            self.sess, self.device = gpu.ort_session(self.path)
+            LAST_DEVICE["onnx"] = self.device
+            return self.sess.run(outs, feed)
+
+
 def _ort_session(path):
-    import onnxruntime as ort
-    so = ort.SessionOptions()
-    so.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)
-    return ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
+    return _Session(path)
+
+
+def device_note() -> str:
+    return LAST_DEVICE["onnx"]
 
 
 # ================================================================ 人聲 / 伴奏分離
@@ -259,18 +291,19 @@ class Upscaler:
         self.inp = self.sess.get_inputs()[0].name
 
     def run(self, rgb: np.ndarray, tile: int = 256, pad: int = 12) -> np.ndarray:
+        """切成固定大小的方塊放大（每塊大小都一樣，顯示卡不用一直重新準備）。"""
         h, w = rgb.shape[:2]
+        tile = min(tile, max(h, w))
         x = rgb.astype(np.float32) / 255.0
+        big = tile + 2 * pad
+        xp = np.pad(x, ((pad, pad + tile), (pad, pad + tile), (0, 0)), mode="reflect" if min(h, w) > pad + tile else "edge")
         out = np.zeros((h * 4, w * 4, 3), np.float32)
         for y0 in range(0, h, tile):
             for x0 in range(0, w, tile):
                 y1, x1 = min(h, y0 + tile), min(w, x0 + tile)
-                py0, px0 = max(0, y0 - pad), max(0, x0 - pad)
-                py1, px1 = min(h, y1 + pad), min(w, x1 + pad)
-                t = x[py0:py1, px0:px1].transpose(2, 0, 1)[None]
-                r = self.sess.run(None, {self.inp: t})[0][0].transpose(1, 2, 0)
-                oy, ox = (y0 - py0) * 4, (x0 - px0) * 4
-                out[y0 * 4:y1 * 4, x0 * 4:x1 * 4] = r[oy:oy + (y1 - y0) * 4, ox:ox + (x1 - x0) * 4]
+                t = xp[y0:y0 + big, x0:x0 + big].transpose(2, 0, 1)[None]
+                r = self.sess.run(None, {self.inp: np.ascontiguousarray(t)})[0][0].transpose(1, 2, 0)
+                out[y0 * 4:y1 * 4, x0 * 4:x1 * 4] = r[pad * 4:pad * 4 + (y1 - y0) * 4, pad * 4:pad * 4 + (x1 - x0) * 4]
         return (np.clip(out, 0, 1) * 255).astype(np.uint8)
 
     def upscale(self, rgb, target_long=1920):
@@ -489,8 +522,22 @@ def whisper_model(size="small", log=None):
     os.makedirs(root, exist_ok=True)
     if log:
         log(f"載入語音辨識模型（{size}）…第一次使用會先下載，請稍候")
-    m = WhisperModel(size, device="cpu", compute_type="int8", download_root=root,
-                     cpu_threads=max(1, (os.cpu_count() or 2) - 1))
+    from . import gpu
+    dev, ct, note = gpu.whisper_device()
+    m = None
+    if dev == "cuda":
+        try:
+            m = WhisperModel(size, device="cuda", compute_type=ct, download_root=root)
+            LAST_DEVICE["whisper"] = note
+        except Exception as ex:
+            gpu.set_cuda_failed(str(ex))
+            m = None
+    if m is None:
+        m = WhisperModel(size, device="cpu", compute_type="int8", download_root=root,
+                         cpu_threads=max(1, (os.cpu_count() or 2) - 1))
+        LAST_DEVICE["whisper"] = "CPU"
+    if log:
+        log(f"語音辨識用{LAST_DEVICE['whisper']}")
     _WHISPER[size] = m
     return m
 
@@ -509,7 +556,21 @@ def to_traditional(text: str) -> str:
 
 def transcribe(path: str, language: str | None = "zh", size="small", prompt: str = "", words=True,
                progress=None, cancelled=lambda: False, log=None) -> list[dict]:
-    """回傳 [{start, end, text, words:[{start,end,word}]}]"""
+    """回傳 [{start, end, text, words:[{start,end,word}]}]。顯示卡出錯就自動改用 CPU 重來一次。"""
+    try:
+        return _transcribe(path, language, size, prompt, words, progress, cancelled, log)
+    except Exception as ex:
+        if LAST_DEVICE["whisper"] == "CPU" or "已取消" in str(ex):
+            raise
+        from . import gpu
+        gpu.set_cuda_failed(str(ex))
+        _WHISPER.pop(size, None)
+        if log:
+            log("顯示卡語音辨識出錯，改用 CPU 重新聽寫…")
+        return _transcribe(path, language, size, prompt, words, progress, cancelled, log)
+
+
+def _transcribe(path, language, size, prompt, words, progress, cancelled, log):
     m = whisper_model(size, log)
     dur = probe(path)["duration"] or 1
     if log:
