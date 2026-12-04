@@ -158,10 +158,25 @@ def _card(p, name, start, dur, text=None, title=""):
     return c
 
 
+def _drop_auto(p: Project):
+    """換範本前，拿掉上一個範本加的片頭片尾和元素（使用者改過文字的片頭保留文字給新片頭）。"""
+    old_title = ""
+    keep = []
+    for c in p.clips:
+        if c.auto == "範本":
+            if c.kind == "card" and c.start < 0.01 and not old_title:
+                old_title = (c.text or "").split("\n")[0]
+            continue
+        keep.append(c)
+    p.clips = keep
+    return old_title
+
+
 def apply_template(p: Project, name: str, title: str = "", overwrite_text=True) -> int:
     """套用到所有影片照片；加上字卡片頭、片尾、元素。回傳改動的片段數。"""
     from . import cards
     tp = TEMPLATES[name]
+    _drop_auto(p)
     vis = sorted([c for c in p.clips if c.kind in ("video", "photo")], key=lambda c: c.start)
     for i, c in enumerate(vis):
         _style_visual(c, tp, i)
@@ -171,16 +186,18 @@ def apply_template(p: Project, name: str, title: str = "", overwrite_text=True) 
                 _style_clip(c, tp)
                 c.text_in = tp["text_in"]
                 c.text_loop = tp["text_loop"]
-    end = max([c.end for c in p.clips] + [6.0])
+    end = max([c.end for c in vis] + [6.0])
     if tp["intro"]:
-        _card(p, tp["intro"], 0.0, min(cards.default_dur(tp["intro"]), max(3.0, end * 0.5)), title=title)
+        c = _card(p, tp["intro"], 0.0, min(cards.default_dur(tp["intro"]), max(3.0, end * 0.5)), title=title)
+        c.auto = "範本"
     if tp["outro"]:
         d = min(cards.default_dur(tp["outro"]), max(3.0, end * 0.5))
-        _card(p, tp["outro"], max(0.0, end - d), d)
+        c = _card(p, tp["outro"], max(0.0, end - d), d)
+        c.auto = "範本"
     if tp["elem"]:
         tr = find_free_track_for(p, "video", 0, end)
         p.clips.append(Clip("element", tr.id, 0.0, round(end, 2), elem=tp["elem"], name=tp["elem"],
-                            opacity=tp["elem_alpha"]))
+                            opacity=tp["elem_alpha"], auto="範本"))
     return len(vis)
 
 

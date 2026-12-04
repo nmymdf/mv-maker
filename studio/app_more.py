@@ -214,7 +214,7 @@ class MoreActions:
         from .templates import QUICK, build_quick
         from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
-        media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in IMAGE_EXT + VIDEO_EXT]
+        media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
         if not media:
             self.say("先在左邊「素材」匯入照片或影片（可以先選取要用的），再點一鍵成片", "warn")
             return
@@ -265,16 +265,35 @@ class MoreActions:
     # ---------------------------------------------------------------- 範本
     def apply_template(self, name):
         from .templates import apply_template
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         if not any(c.kind in ("video", "photo") for c in self.p.clips):
-            self.say("先把照片、影片放到時間軸，再套用範本", "warn")
-            return
-        title, ok = QInputDialog.getText(self, f"範本：{name}", "片頭標題（可以空白）：", text=self.p.name or "")
+            sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
+            media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+            if not media:
+                self.say("風格範本要先有照片或影片：請先在左邊「素材」匯入照片、影片", "warn")
+                QMessageBox.information(self, f"範本：{name}",
+                                        "時間軸上還沒有照片或影片。\n\n請先在左邊「素材」匯入照片、影片，"
+                                        "再點一次這個範本。\n\n（或用上面的「一鍵成片」，會自動排好整支影片）")
+                return
+            if not self.confirm(f"時間軸上還沒有照片或影片。\n\n要把素材裡的 {len(media)} 個照片影片"
+                                f"依序排到時間軸，再套用「{name}」嗎？"):
+                return
+            self.append_media(media)
+        # 上一個範本的片頭文字，換範本時沿用
+        prev = ""
+        for c in self.p.clips:
+            if c.auto == "範本" and c.kind == "card" and c.start < 0.01:
+                prev = (c.text or "").split("\n")[0]
+                break
+        title, ok = QInputDialog.getText(self, f"範本：{name}", "片頭標題（可以空白）：", text=prev or self.p.name or "")
         if not ok:
             return
         self.checkpoint()
         n = apply_template(self.p, name, title.strip())
         self.after_edit()
-        self.say(f"已套用「{name}」範本到 {n} 個片段，並加上片頭片尾。不喜歡可以按復原。", "ok")
+        self.set_playhead(0.0)
+        self.render_now()
+        self.say(f"已套用「{name}」範本到 {n} 個片段，並加上片頭片尾。按空白鍵播放看看；不喜歡可以按復原或直接點別的範本。", "ok")
 
     # ---------------------------------------------------------------- 調整圖層
     def add_adjustment_layer(self):

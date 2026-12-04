@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -158,6 +158,7 @@ class Clip:
     elem: str = ""                    # 元素名稱（kind=element）
     card: str = ""                    # 字卡名稱（kind=card）
     accent: str = ""                  # 元素 / 字卡的主色（空白 = 預設）
+    auto: str = ""                    # "範本" = 風格範本自動加上的片頭片尾/元素（換範本時會先拿掉）
 
     @property
     def end(self) -> float:

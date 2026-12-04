@@ -443,6 +443,48 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v4")
 
+    def s_ui_buttons():
+        """真的去按左邊「範本」頁的按鈕（不是直接呼叫函式），確認按了有反應。"""
+        import copy
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        from .templates import QUICK
+        res = []
+        saved = copy.deepcopy(w.p)
+        old_get, old_info, old_conf, old_run = QInputDialog.getText, QMessageBox.information, w.confirm, w.jobs.run
+        QInputDialog.getText = staticmethod(lambda *a, **k: ("按鈕測試", True))
+        QMessageBox.information = staticmethod(lambda *a, **k: None)
+        w.confirm = lambda t: True
+        w.jobs.run = lambda title, job, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
+        try:
+            btns = w.library.tpl_btns
+            for n in list(btns)[:3]:
+                btns[n].click()
+            ok1 = w.status.text().startswith("已套用")
+            n_cards = sum(1 for c in w.p.clips if c.auto == "範本" and c.kind == "card")
+            res.append(f"template_btn={ok1} cards={n_cards}")
+            # 空白時間軸：自動把素材排上去
+            from .model import Project
+            media = list(saved.media)
+            w.p = Project.new("16:9")
+            w.p.media = media
+            w.refresh_all()
+            btns["溫馨家庭"].click()
+            ok2 = w.status.text().startswith("已套用") and any(c.kind in ("video", "photo") for c in w.p.clips)
+            res.append(f"template_empty={ok2}")
+            bad = []
+            for qn in QUICK:
+                w.quick_film(qn)
+                if "做好了" not in w.status.text():
+                    bad.append(qn)
+            res.append(f"quick_btn_bad={bad}")
+            if not ok1 or not ok2 or n_cards > 2 or bad:
+                report.append("FAIL ui_buttons")
+        finally:
+            QInputDialog.getText, QMessageBox.information, w.confirm, w.jobs.run = old_get, old_info, old_conf, old_run
+            w.p = saved
+            w.refresh_all()
+        report.append("ui " + " ".join(res))
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -457,7 +499,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
