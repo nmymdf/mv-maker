@@ -317,6 +317,8 @@ class MoreActions:
                "text_loop": "text_loop"}
 
     def fx_apply_label(self, kind):
+        if kind == "media":
+            return "＋ 加到播放位置", "雙擊素材也可以加入，或直接拖到時間軸上想放的位置。"
         if kind in ("trans", "filter", "effect", "motion", "anim_in", "anim_out"):
             return "✓ 套用到選取的片段", "沒選片段時，套用到播放位置那一段。也可以把左邊的格子直接拖到片段上。"
         if kind in ("text_in", "text_out", "text_loop"):
@@ -395,6 +397,9 @@ class MoreActions:
             self.apply_template(name)
         elif kind == "quick":
             self.quick_film(name)
+        elif kind == "media":
+            self.add_media_at([name], t, track)
+            return
         if track and kind in ("sticker", "card", "element"):
             # 拖到指定的軌道：放得下就放那一軌
             c = self.primary_clip()

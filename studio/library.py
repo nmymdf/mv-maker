@@ -209,6 +209,8 @@ class Library(QWidget):
         v.addLayout(seg)
         self.media_list = MediaList()
         self.media_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
+        self.media_list.itemClicked.connect(lambda it: media_kind(it.data(Qt.UserRole)) in ("video", "photo")
+                                            and self.app.show_demo("media", it.data(Qt.UserRole)))
         self.media_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.media_list.customContextMenuRequested.connect(self._media_menu)
         v.addWidget(self.media_list, 1)

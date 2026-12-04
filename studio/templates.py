@@ -241,6 +241,30 @@ def _chapter_text(cn, n):
     return cards.sample_text(cn)
 
 
+def prune_empty_tracks(p: Project):
+    """拿掉沒有片段的多餘軌道（每一種至少留一條）。"""
+    used = {c.track for c in p.clips}
+    keep = []
+    for t in p.tracks:
+        if t.id in used:
+            keep.append(t)
+    for kind in ("text", "video", "audio"):
+        if not any(t.kind == kind for t in keep):
+            first = next((t for t in p.tracks if t.kind == kind), None)
+            if first:
+                keep.append(first)
+    order = {t.id: i for i, t in enumerate(p.tracks)}
+    p.tracks = sorted(keep, key=lambda t: order[t.id])
+    # 預設名稱重新編號（影片 1 在最下面）
+    import re
+    for kind, base in (("video", "影片"), ("text", "文字"), ("audio", "音訊")):
+        ts = [t for t in p.tracks if t.kind == kind and re.fullmatch(base + r" \d+", t.name)]
+        if kind in ("video", "text"):
+            ts = list(reversed(ts))
+        for i, t in enumerate(ts, 1):
+            t.name = f"{base} {i}"
+
+
 def build_quick(p: Project, name: str, media: list[str], music: str | None = None, title: str = "",
                 beats: list[float] | None = None, durations: dict | None = None, music_dur: float = 0.0) -> int:
     """把素材排成一支完整影片（會清掉原本的時間軸）。durations：影片檔 → 長度（秒）。回傳用到的素材數。"""
@@ -338,4 +362,5 @@ def build_quick(p: Project, name: str, media: list[str], music: str | None = Non
         md = min(end, music_dur) if music_dur else end
         p.clips.append(Clip("audio", at.id, 0.0, round(md, 3), music, name=os.path.basename(music), fade_in=0.5,
                             fade_out=min(2.5, md / 3), src_len=music_dur))
+    prune_empty_tracks(p)
     return len(clips)

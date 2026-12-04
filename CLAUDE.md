@@ -61,3 +61,13 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   `templates.py` 風格範本 30 + 一鍵成片 15(`build_quick`);`subs.py` 字幕檔 SRT/VTT/LRC/ASS/TXT 與批次處理、`subpanel.py` 右邊字幕表(Excel 式,字幕表打開時上方區域自動變高);
   左邊新頁 音效/字卡/元素,分類用「分類：全部 ▾」選單按鈕,`library.AnimGrid` 滑鼠移上去播放動畫。
 - v0.4.1:修正「範本」頁按鈕沒反應(一鍵成片與風格範本的副檔名判斷 set+set 錯誤);時間軸空白時套風格範本會問要不要把素材依序排上去;換範本會先拿掉上一個範本加的片頭片尾元素(Clip.auto="範本")不再越疊越多;smoke 新增 s_ui_buttons 真的去按範本頁按鈕。
+- v0.5.0(爸爸說「操作超鈍、不像 Filmora」後的大改):
+  預覽改背景執行緒 `render.py`(RenderWorker,只算最新要求;播放/拖曳用 0.6 倍低解析度,停 0.22 秒補清晰;專案用 p_rev 版本號才 deepcopy);
+  時間軸:←→ 有選片段就移動片段(Shift 1 秒,Ctrl 改移播放頭)、↑↓ 跳剪接點、點空白選取(app.sel_gap)按 Delete 接起來、
+  軌道標頭第 4 顆垃圾桶刪軌、最下面「＋ 加軌道」列、拖到最下面開新軌、右鍵標頭軌道選單、工具列改 Filmora 式(復原重做/分割/刪除/波紋/裁切/變速/倒轉/定格/分離音訊/標記 + 縮放滑桿,滑桿滾輪無效);
+  左邊全部改 `fxgrid.FxGrid`(會動的縮圖,背景 StripWorker 用 `demo.py` 真引擎算 10 張循環;點一下中間 DemoView 示範、雙擊套用、拖到片段上套用;素材點一下也預覽);
+  `demo.py` 三張程式畫的示範照片(cache/demo_v1);版面「版面 ▾」預設/大預覽/大時間軸/大素材區、隱藏左右、記住分隔線(QSettings layout_sizes);
+  字體大小 最小~特大(theme._scale_pt 連 px 留白一起縮,預設「小」0.86)、介面縮放 QT_SCALE_FACTOR(重開生效);
+  輸出:一鍵預設 PRESETS、位元率 BITRATES、聲音品質、MKV、只要聲音(AUDIO_ONLY)、480p;修正輸出解析度被改回專案值的 bug;
+  素材清單拖曳修好(setMovement(Static) 會關掉 dragEnabled,要在之後再開);複製效果/貼上效果(Ctrl+Alt+C/V);一鍵成片後清掉空軌並重新編號;
+  smoke 加看門狗(AV_STEP_LIMIT/AV_TOTAL_LIMIT)與進度檔、s_v5_ui 模擬真人操作。

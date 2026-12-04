@@ -23,6 +23,7 @@ MIME = "application/x-av-fx"
 THUMB = QSize(108, 61)
 NF = 10                       # 縮圖動畫幾張
 DEMO_W, DEMO_H, DEMO_NF = 640, 360, 48
+DEMO_FPS = 12                 # 示範用真實速度播放
 
 
 class StripWorker(QThread):
@@ -98,11 +99,16 @@ class StripWorker(QThread):
             try:
                 if job[0] == "demo":
                     _, did, kind, name = job
-                    for i in range(DEMO_NF):
+                    try:
+                        span = big.duration(kind, name)
+                    except Exception:
+                        span = 4.0
+                    nf = int(max(36, min(120, span * DEMO_FPS)))
+                    for i in range(nf):
                         if did != self._demo_id or self._stop:
                             break
-                        arr = big.frame(kind, name, DEMO_W, DEMO_H, (i + 0.5) / DEMO_NF)
-                        self.demo_frame.emit(did, kind, name, i, DEMO_NF, np_qimage(np.ascontiguousarray(arr)))
+                        arr = big.frame(kind, name, DEMO_W, DEMO_H, (i + 0.5) / nf)
+                        self.demo_frame.emit(did, kind, name, i, nf, np_qimage(np.ascontiguousarray(arr)))
                 else:
                     _, kind, name = job
                     W, H = int(THUMB.width() * 1.5), int(THUMB.height() * 1.5)
@@ -350,12 +356,14 @@ class DemoView(QFrame):
         self.frames = []
         self.idx = 0
         self.did = worker().demo(kind, name)
-        self.title.setText(f"示範：{KIND_NAMES.get(kind, kind)}「{name}」")
+        import os as _os
+        shown = _os.path.basename(name) if kind == "media" else name
+        self.title.setText(f"預覽：{shown}" if kind == "media" else f"示範：{KIND_NAMES.get(kind, kind)}「{shown}」")
         lab, tip = self.app.fx_apply_label(kind)
         self.b_apply.setText(lab)
         self.info.setText(tip)
         self.screen.set_image(None, "準備示範…")
-        self.timer.start(int(1000 / 16))
+        self.timer.start(int(1000 / DEMO_FPS))
 
     def _frame(self, did, kind, name, i, n, img):
         if did != self.did:

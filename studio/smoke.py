@@ -621,6 +621,24 @@ def run_smoke(app, w):
             if len(w.demo_view.frames) < 3:
                 bad.append("demo")
             w.close_demo()
+            mp4 = next(m for m in w.p.media if m.endswith(".mp4"))
+            w.show_demo("media", mp4)
+            t0 = time.time()
+            while len(w.demo_view.frames) < 3 and time.time() - t0 < 30:
+                app.processEvents()
+                time.sleep(0.02)
+            res.append(f"media_preview={len(w.demo_view.frames)}")
+            if len(w.demo_view.frames) < 3:
+                bad.append("media_preview")
+            w.close_demo()
+            # 複製效果 / 貼上效果
+            w.select([ph.id])
+            w.copy_fx()
+            ph3 = next(x for x in w.p.clips if x.kind in ("photo", "video") and x.id != ph.id)
+            w.select([ph3.id])
+            w.paste_fx()
+            if ph3.filter != ph.filter or ph3.effect != ph.effect:
+                bad.append("paste_fx")
             # 9) 縮圖會動：至少有一些格子算好了
             from . import fxgrid
             t0 = time.time()

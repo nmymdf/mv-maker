@@ -404,6 +404,42 @@ class Actions:
         self.sel = []
         self.after_edit()
 
+    FX_FIELDS = ("motion", "motion_amount", "filter", "filter_amount", "brightness", "contrast", "saturation",
+                 "temperature", "tint", "highlights", "shadows", "sharpen", "blur", "vignette", "grain", "effect",
+                 "trans", "trans_dur", "anim_in", "anim_out", "lut", "lut_amount", "curves", "hsl", "wheels",
+                 "beauty_smooth", "beauty_white", "blend", "mask", "mask_size", "mask_feather", "mask_invert")
+    TEXT_FX_FIELDS = ("font", "font_size", "color", "stroke_color", "stroke_w", "shadow", "box", "box_color",
+                      "box_opacity", "bold", "italic", "align", "line_space", "letter_space", "text_in", "text_out",
+                      "text_loop", "text_style", "glow", "hl_color")
+
+    def copy_fx(self):
+        """複製效果（濾鏡、調色、特效、轉場、動畫；文字是樣式和動畫）。"""
+        c = self.primary_clip()
+        if not c:
+            self.say("先選一個片段", "warn")
+            return
+        keys = self.TEXT_FX_FIELDS if c.kind == "text" else self.FX_FIELDS
+        self._fx_clip = (c.kind == "text", {k: copy.deepcopy(getattr(c, k)) for k in keys if hasattr(c, k)})
+        self.say("已複製效果：選別的片段，按右鍵「貼上效果」（Ctrl+Alt+V）", "ok")
+
+    def paste_fx(self):
+        fxc = getattr(self, "_fx_clip", None)
+        if not fxc:
+            self.say("還沒有複製效果（右鍵「複製效果」）", "warn")
+            return
+        is_text, vals = fxc
+        cs = [c for c in self.selected_clips() if (c.kind == "text") == is_text and c.kind not in ("audio",)]
+        if not cs:
+            self.say("選的片段種類不一樣（文字的效果只能貼到文字）", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            for k, v in vals.items():
+                if hasattr(c, k):
+                    setattr(c, k, copy.deepcopy(v))
+        self.after_edit(audio=False)
+        self.say(f"{len(cs)} 個片段貼上效果", "ok")
+
     def copy(self):
         cs = self.selected_clips()
         if not cs:
@@ -659,11 +695,19 @@ class Actions:
         self.timeline.update_scroll()
         for b in self.ratio_btns.values():
             b.setVisible(not audio)
+        for name in ("裁切", "定格", "分離音訊"):
+            if name in getattr(self, "tl_btns", {}):
+                self.tl_btns[name].setVisible(not audio)
+        self.b_magnet.setVisible(not audio)
         self.b_more_ratio.setVisible(not audio)
         if audio:
             self.library.show_page("音樂")
             if not quiet:
                 self.say("只剪音樂：在波形上拖曳選範圍，用下面的按鈕剪；完成按右上角「輸出」存成音樂檔")
+        if audio and self.sel:
+            # 只留聲音片段的選取，右邊屬性跟著更新
+            keep = [cid for cid in self.sel if (c := self.p.clip(cid)) and c.kind == "audio"]
+            self.select(keep)
         if self.right_mode == "export":
             self.show_right("export")
         self.render_timer.start()
@@ -790,6 +834,9 @@ class Actions:
             m.addAction("複製", self.copy)
             m.addAction("貼上", self.paste)
             m.addAction("再複製一份", self.duplicate)
+            m.addAction("複製效果（Ctrl+Alt+C）", self.copy_fx)
+            if getattr(self, "_fx_clip", None):
+                m.addAction("貼上效果（Ctrl+Alt+V）", self.paste_fx)
             m.addSeparator()
             if c.kind in ("video", "audio"):
                 sp = m.addMenu("變速")
@@ -845,7 +892,10 @@ class Actions:
         QMessageBox.information(self, "快速鍵", "\n".join([
             "空白鍵　播放 / 暫停", "S 或 Ctrl+B　在播放位置剪開", "Delete　刪除　　Shift+Delete　漣漪刪除",
             "Ctrl+Z / Ctrl+Y　復原 / 重做", "Ctrl+C / Ctrl+V / Ctrl+D　複製 / 貼上 / 再複製一份",
-            "← / →　上一格 / 下一格　　Shift+← / →　前後 1 秒", "Home / End　開頭 / 結尾",
+            "← / →　有選片段：移動片段一格；沒選：播放位置一格　　Shift+← / →　一次 1 秒",
+            "Ctrl+← / →　一定是移動播放位置　　↑ / ↓　跳到上一個 / 下一個剪接點", "Home / End　開頭 / 結尾",
+            "點片段中間的空白 → Delete　把後面的片段往前接上",
+            "Ctrl+Alt+C / Ctrl+Alt+V　複製效果 / 貼上效果",
             "I / O　入點 / 出點　　M　加標記", "Ctrl+滾輪　時間軸放大縮小　　Ctrl+0　全部",
             "Ctrl+S　儲存　　Ctrl+E　輸出"]))
 
@@ -864,6 +914,14 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v0.5 新功能】",
+            "‧ 左邊每一格（轉場、濾鏡、特效、字卡、元素、貼圖、文字動畫、範本）都會動，點一下中間播放示範，雙擊套用，也可以拖到時間軸。",
+            "‧ 點左邊的素材，中間就預覽；拖到時間軸任何位置都可以，拖到最下面的空白會開新軌道。",
+            "‧ 時間軸：方向鍵移動片段；點片段中間的空白按 Delete 接起來；軌道右邊的垃圾桶刪除軌道；最下面「＋ 加軌道」。",
+            "‧ 右上角「版面 ▾」：預設 / 大預覽 / 大時間軸 / 大素材區、隱藏左右面板、字體大小、介面縮放。分隔線都能拖。",
+            "‧ 預覽改在背景算，不會卡住；播放時先用低畫質，停下來再變清楚。預覽畫質在播放鍵右邊。",
+            "‧ 輸出：一鍵預設（YouTube、手機、高畫質保存…）、解析度到 4K、每秒張數、位元率、聲音品質、MKV、只輸出 MP3 / WAV。",
             "",
             "【v0.4 新功能】",
             "‧ 左邊「字卡」：片頭標題、電影片頭、電影片尾名單、人名條、地點日期、倒數章節、說明標註、社群提醒、引言（68 種）。",

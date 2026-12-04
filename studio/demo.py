@@ -20,7 +20,7 @@ from .model import Clip, Project
 _lock = threading.Lock()
 _SAMPLES: list[str] = []
 
-KIND_NAMES = {"trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
+KIND_NAMES = {"media": "素材", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
               "template": "風格範本", "quick": "一鍵成片"}
@@ -137,6 +137,17 @@ def build(kind: str, name: str):
     """回傳 (專案, 示範開始秒, 示範結束秒)。"""
     s = samples()
     p = _proj()
+    if kind == "media":
+        from mvmaker.media import probe
+        ext = os.path.splitext(name)[1].lower()
+        from mvmaker.core import VIDEO_EXT
+        if ext in VIDEO_EXT:
+            d = probe(name)["duration"] or 5.0
+            span = min(d, 8.0)
+            p.clips.append(Clip("video", p.main_track().id, 0, span, name, name=os.path.basename(name), src_len=d))
+            return p, 0.0, span
+        _photo(p, name, 0, 3.0)
+        return p, 0.0, 3.0
     if kind == "trans":
         _photo(p, s[0], 0, 2.4)
         _photo(p, s[1], 2.4, 2.4, trans=name, trans_dur=1.2)
@@ -160,7 +171,7 @@ def build(kind: str, name: str):
         from .text import TEXT_STYLES
         _photo(p, s[0], 0, 3.4)
         tx = _track(p, "text")
-        c = Clip("text", tx.id, 0.2, 3.0, text="影音工坊\n文字動畫" if kind != "style" else "文字樣式", font_size=110)
+        c = Clip("text", tx.id, 0.2, 3.0, text="影音工坊" if kind != "style" else "文字樣式", font_size=230)
         st = TEXT_STYLES.get(name if kind == "style" else "金色質感", {})
         for k, v in st.items():
             if hasattr(c, k):
@@ -207,7 +218,10 @@ def build(kind: str, name: str):
         tx = _track(p, "text")
         p.clips.append(Clip("text", tx.id, 3.0, 2.2, text="我們的故事", font_size=90))
         apply_template(p, name, "我們的故事")
-        return p, 0.0, max(c.end for c in p.clips)
+        end = max(c.end for c in p.clips)
+        outro = [c.start for c in p.clips if c.auto == "範本" and c.kind == "card" and c.start > 0.5]
+        # 示範重點放在風格本身：片尾名單只看開頭一點
+        return p, 0.0, min(end, (min(outro) + 2.0) if outro else end)
     if kind == "quick":
         from .templates import build_quick
         build_quick(p, name, list(s) + list(s[:2]), None, "我們的故事",
@@ -244,7 +258,14 @@ class Renderer:
         return it
 
     def duration(self, kind, name):
-        eng, t0, t1 = self._get(kind, name, 64, 36)
+        p, t0, t1 = build(kind, name) if kind == "media" else (None, None, None)
+        if p is not None:
+            return t1 - t0
+        key = next((k for k in self._items if k[0] == kind and k[1] == name), None)
+        if key:
+            _, t0, t1 = self._items[key]
+            return t1 - t0
+        p, t0, t1 = build(kind, name)
         return t1 - t0
 
     def frame(self, kind, name, W, H, frac) -> np.ndarray:

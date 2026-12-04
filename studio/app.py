@@ -139,6 +139,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         from .render import RenderWorker
         self._req_seq = 0
         self._shown_seq = 0
+        self.p_rev = 0
         self.renderer = RenderWorker(self)
         self.renderer.ready.connect(self._frame_ready)
         self.renderer.start()
@@ -357,6 +358,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         tv.setSpacing(4)
         tb = QHBoxLayout()
         tb.setSpacing(4)
+        self.tl_btns = {}
         for text, fn, tip in [("↶", self.undo, "復原（Ctrl+Z）"), ("↷", self.redo, "重做（Ctrl+Y）"), ("|", None, ""),
                               ("✂ 分割", self.split_at_playhead, "在播放位置剪開（S 或 Ctrl+B）"),
                               ("刪除", lambda: self.delete_selected(), "刪除選取的片段或空白（Delete）"),
@@ -375,7 +377,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
                 sep.setObjectName("vsep")
                 tb.addWidget(sep)
                 continue
-            tb.addWidget(tbtn(text, fn, tip))
+            b = tbtn(text, fn, tip)
+            self.tl_btns[text] = b
+            tb.addWidget(b)
         tb.addStretch(1)
         self.b_snap = tbtn("吸附", lambda: self._toggle("snapping"), "拖曳時自動貼齊", checkable=True)
         self.b_snap.setChecked(True)
@@ -667,6 +671,8 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+C", self.copy)
         sc("Ctrl+V", self.paste)
         sc("Ctrl+D", self.duplicate)
+        sc("Ctrl+Alt+C", self.copy_fx)
+        sc("Ctrl+Alt+V", self.paste_fx)
         sc("Ctrl+A", self.select_all)
         sc("Ctrl+S", self.save)
         sc("Ctrl+Shift+S", self.save_as)
@@ -719,6 +725,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
 
     def checkpoint(self):
         self.hist.push(self.p)
+        self.p_rev += 1
 
     def cancel_checkpoint(self):
         if self.hist.undo_stack:
@@ -726,6 +733,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
 
     def after_edit(self, audio=True, refresh_props=True):
         """每次修改完：重畫、存檔、（需要時）重新準備聲音。"""
+        self.p_rev += 1
         self.sel = [cid for cid in self.sel if self.p.clip(cid)]
         if self.magnetic and self.p.mode == "video":
             self.p.pack_track(self.p.main_track().id)
@@ -745,12 +753,14 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.update_time_label()
 
     def live_update(self, props=False):
+        self.p_rev += 1
         self.render_timer.start()
         self.timeline.viewport().update()
         if props and self.right_mode == "props":
             self.props.refresh()
 
     def refresh_all(self):
+        self.p_rev += 1
         self.mode_group.button(0 if self.p.mode == "video" else 1).setChecked(True)
         for r, b in self.ratio_btns.items():
             b.setChecked(self.p.ratio == r)
@@ -959,12 +969,11 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         else:
             self.hq_timer.stop()
         self._req_seq += 1
-        # 沒在播放時每次都拿最新的專案；播放中用同一份（播放時不會改東西）
-        rev = getattr(self, "_play_rev", None) if self.playing else None
-        if rev is None:
-            rev = self._req_seq
-            if self.playing:
-                self._play_rev = rev
+        # 專案有改（或換了一個專案）才重新複製一份給背景；拖播放頭、播放時不用每次複製
+        # 停下來的清晰畫面一定拿最新的（保險）
+        if not fast and not self.playing:
+            self.p_rev += 1
+        rev = (id(self.p), self.p_rev)
         self.renderer.request(rev, self.p, self.playhead, short, self._req_seq)
 
     def _frame_ready(self, img, wh, t, seq):
@@ -1057,7 +1066,6 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self._player_src = self.audio_file
         self.player.setPosition(int(self.playhead * 1000))
         self.player.play()
-        self._play_rev = None
         self.playing = True
         self.play_timer.start()
         self.b_play.setText("❚❚")
