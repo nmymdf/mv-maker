@@ -383,7 +383,14 @@ class Actions:
             self.set_playhead(nxt)
             self.timeline.ensure_visible(nxt)
 
+    def close_gaps_or_gap(self):
+        if self.sel_gap:
+            self.close_gap()
+        else:
+            self.close_gaps_selected()
+
     def delete_selected(self, ripple=False):
+        ripple = ripple or self.ripple
         ids = set(self.sel)
         if not ids and self.sel_gap:
             self.close_gap()
@@ -827,12 +834,17 @@ class Actions:
     def _clip_menu(self, c, gpos, t, tid):
         m = QMenu(self)
         if c:
-            m.addAction("剪開（播放位置）", self.split_at_playhead)
-            m.addAction("刪除", lambda: self.delete_selected())
-            m.addAction("漣漪刪除（後面往前補）", lambda: self.delete_selected(True))
+            m.addAction("分割（播放位置）　S", self.split_at_playhead)
+            m.addAction("修剪開頭到播放位置　Alt+[", lambda: self.trim_to_playhead("start"))
+            m.addAction("修剪結尾到播放位置　Alt+]", lambda: self.trim_to_playhead("end"))
+            m.addAction("刪除　Delete", lambda: self.delete_selected())
+            m.addAction("波紋刪除（後面往前接）　Shift+Delete", lambda: self.delete_selected(True))
+            if len(self.sel) > 1:
+                m.addAction("選取片段之間的空白接起來　Alt+Delete", self.close_gaps_selected)
             m.addSeparator()
-            m.addAction("複製", self.copy)
-            m.addAction("貼上", self.paste)
+            m.addAction("剪下　Ctrl+X", self.cut)
+            m.addAction("複製　Ctrl+C", self.copy)
+            m.addAction("貼上　Ctrl+V", self.paste)
             m.addAction("再複製一份", self.duplicate)
             m.addAction("複製效果（Ctrl+Alt+C）", self.copy_fx)
             if getattr(self, "_fx_clip", None):
@@ -858,6 +870,14 @@ class Actions:
                 m.addAction("色彩比對…", self.ai_color_match)
                 m.addAction("調色…", lambda: self.set_prop_tab(1))
             if c.is_visual():
+                ro = m.addMenu("旋轉 / 裁切")
+                ro.addAction("順時針旋轉 90°　Ctrl+Alt+→", lambda: self.rotate90(1))
+                ro.addAction("逆時針旋轉 90°　Ctrl+Alt+←", lambda: self.rotate90(-1))
+                if c.kind in ("video", "photo"):
+                    ro.addSeparator()
+                    for r in ("16:9", "9:16", "1:1", "4:3", "3:4", "原比例"):
+                        ro.addAction(f"裁切成 {r}", lambda r=r: self.crop_ratio(r))
+                    ro.addAction("自訂裁切…　Alt+C", self.focus_crop)
                 tr = m.addMenu("轉場")
                 for name in fx.TRANSITIONS:
                     tr.addAction(name, lambda n=name: self.set_on_selected("trans", n))
@@ -876,8 +896,11 @@ class Actions:
                 m.addAction("組成群組（一起移動）", self.group_selected)
             if c.group:
                 m.addAction("取消群組", self.ungroup_selected)
+            self.color_mark_menu(m)
+            if c.has_audio():
+                m.addAction("靜音 / 取消靜音　Ctrl+Shift+M", self.mute_selected)
             if c.path:
-                m.addAction("開啟檔案位置", lambda: self.open_location(c.path))
+                m.addAction("開啟檔案位置　Ctrl+Shift+R", lambda: self.open_location(c.path))
         else:
             if self.sel_gap:
                 m.addAction(f"刪除空白（後面往前接上 {self.sel_gap[2] - self.sel_gap[1]:.1f} 秒）", self.close_gap)
@@ -889,15 +912,25 @@ class Actions:
         m.exec(gpos)
 
     def show_keys(self):
-        QMessageBox.information(self, "快速鍵", "\n".join([
-            "空白鍵　播放 / 暫停", "S 或 Ctrl+B　在播放位置剪開", "Delete　刪除　　Shift+Delete　漣漪刪除",
-            "Ctrl+Z / Ctrl+Y　復原 / 重做", "Ctrl+C / Ctrl+V / Ctrl+D　複製 / 貼上 / 再複製一份",
-            "← / →　有選片段：移動片段一格；沒選：播放位置一格　　Shift+← / →　一次 1 秒",
-            "Ctrl+← / →　一定是移動播放位置　　↑ / ↓　跳到上一個 / 下一個剪接點", "Home / End　開頭 / 結尾",
-            "點片段中間的空白 → Delete　把後面的片段往前接上",
-            "Ctrl+Alt+C / Ctrl+Alt+V　複製效果 / 貼上效果",
-            "I / O　入點 / 出點　　M　加標記", "Ctrl+滾輪　時間軸放大縮小　　Ctrl+0　全部",
-            "Ctrl+S　儲存　　Ctrl+E　輸出"]))
+        """快速鍵（和 Filmora 一樣的按法）。用小字表格顯示，不用大視窗。"""
+        rows = [
+            ("播放", "空白鍵 播放/暫停　Ctrl+/ 停止　Home / End 開頭 / 結尾　, / . 上一格 / 下一格"),
+            ("", "Shift+← / → 前後 1 秒　↑ / ↓ 上一個 / 下一個剪接點　Shift+↑ / ↓ 上一個 / 下一個標記"),
+            ("", "Shift+Home / End 到選取片段的頭 / 尾　Alt+Enter 或 F11 全螢幕　Ctrl+Alt+S 截圖"),
+            ("剪輯", "S 或 Ctrl+B 分割　Delete 刪除（點空白也可以）　Shift+Delete 波紋刪除　Alt+Delete 接起空白"),
+            ("", "Alt+[ 修剪開頭到播放位置　Alt+] 修剪結尾到播放位置　Ctrl+拉片段邊緣 = 改速度"),
+            ("", "Ctrl+X / C / V 剪下 / 複製 / 貼上　Ctrl+D 再複製一份　Ctrl+Alt+C / V 複製 / 貼上效果"),
+            ("移動", "← / → 有選片段：移動片段一格（沒選：播放位置）　Shift 一次 1 秒　Alt+← / → 微調片段"),
+            ("", "Alt+↑ / ↓ 片段換到上一軌 / 下一軌　Ctrl+← / → 選上一個 / 下一個片段　Ctrl+A 全選"),
+            ("工具", "Alt+C 裁切　Ctrl+Alt+→ / ← 旋轉 90°　Ctrl+R 變速　Alt+F 定格　Ctrl+Alt+D 分離音訊"),
+            ("", "Ctrl+Shift+M 靜音　Alt+S 防手震　Ctrl+Shift+C 調色　Alt+M 色彩比對　Alt+X 動態追蹤"),
+            ("", "Ctrl+G 群組　Ctrl+Alt+G 取消群組　Ctrl+Shift+G 綠幕去背　[ / ] 上一個 / 下一個關鍵影格"),
+            ("標記", "M 加標記　Alt+1~8 彩色標記　I / O 入點 / 出點　X 選片段範圍　Shift+X 或 Ctrl+Shift+X 清除範圍"),
+            ("素材", "Shift+I 插入（後面往後推）　Shift+O 覆蓋　Alt+R 錄旁白　Ctrl+I 匯入"),
+            ("檔案", "Ctrl+N 新專案　Ctrl+O 開啟　Ctrl+S 儲存　Ctrl+Shift+S 另存　Ctrl+E 輸出　F2 改名　F1 說明"),
+            ("時間軸", "Ctrl+= / Ctrl+- 放大 / 縮小　Shift+Z 或 Ctrl+0 整條放進畫面　Ctrl+滾輪 縮放"),
+        ]
+        QMessageBox.information(self, "快速鍵（和 Filmora 相同）", "\n".join((f"【{a}】" if a else "　　　") + b for a, b in rows))
 
     def show_help(self):
         QMessageBox.information(self, "使用說明", "\n".join([

@@ -85,6 +85,7 @@ def tbtn(text, slot=None, tip=None, obj="tool", checkable=False):
 from .app_actions import Actions
 from .app_ai import AIActions
 from .app_more import MoreActions
+from .app_edit import EditActions
 
 
 class CurrentStack(QStackedWidget):
@@ -99,7 +100,7 @@ class CurrentStack(QStackedWidget):
         return w.minimumSizeHint() if w else super().minimumSizeHint()
 
 
-class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
+class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
@@ -386,6 +387,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         tb.addWidget(self.b_snap)
         self.b_magnet = tbtn("磁吸主軌", self.toggle_magnetic, "最下面的影片軌自動接在一起，拖曳變成插入", checkable=True)
         tb.addWidget(self.b_magnet)
+        self.b_ripple = tbtn("自動接合", self.toggle_auto_ripple, "開啟後：刪除、修剪都會把後面的片段自動往前接（不留空白）",
+                             checkable=True)
+        tb.addWidget(self.b_ripple)
         self.b_vol = tbtn("音量線", self.toggle_vol_mode, "在聲音片段上點一下加點、拖曳調整音量、右鍵刪點",
                           checkable=True)
         tb.addWidget(self.b_vol)
@@ -685,10 +689,53 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         sc("Right", lambda: self.arrow(1, False))
         sc("Shift+Left", lambda: self.arrow(-1, True))
         sc("Shift+Right", lambda: self.arrow(1, True))
-        sc("Ctrl+Left", lambda: self.step(-1))
-        sc("Ctrl+Right", lambda: self.step(1))
-        sc("Ctrl+Shift+Left", lambda: self.set_playhead(self.playhead - 1))
-        sc("Ctrl+Shift+Right", lambda: self.set_playhead(self.playhead + 1))
+        # ---- 和 Filmora 一樣的快速鍵
+        sc(",", lambda: self.step(-1))                  # 一定是播放位置上一格 / 下一格
+        sc(".", lambda: self.step(1))
+        sc("Ctrl+Left", lambda: self.select_neighbor(-1))
+        sc("Ctrl+Right", lambda: self.select_neighbor(1))
+        sc("Alt+Left", lambda: self.arrow(-1, False))
+        sc("Alt+Right", lambda: self.arrow(1, False))
+        sc("Alt+Up", lambda: self.nudge_track(-1))
+        sc("Alt+Down", lambda: self.nudge_track(1))
+        sc("Shift+Up", lambda: self.goto_marker(-1))
+        sc("Shift+Down", lambda: self.goto_marker(1))
+        sc("Shift+Home", lambda: self.goto_clip_edge(False))
+        sc("Shift+End", lambda: self.goto_clip_edge(True))
+        sc("Shift+Z", lambda: self.timeline.zoom_fit())
+        sc("Ctrl+X", self.cut)
+        sc("Alt+Del", self.close_gaps_or_gap)
+        sc("Alt+[", lambda: self.trim_to_playhead("start"))
+        sc("Alt+]", lambda: self.trim_to_playhead("end"))
+        sc("Alt+C", self.focus_crop)
+        sc("Ctrl+Alt+Right", lambda: self.rotate90(1))
+        sc("Ctrl+Alt+Left", lambda: self.rotate90(-1))
+        sc("Ctrl+Alt+G", self.ungroup_selected)
+        sc("Ctrl+R", self._speed_menu)
+        sc("Alt+F", self.freeze_frame)
+        sc("Ctrl+Alt+D", self.detach_audio)
+        sc("Ctrl+Shift+M", self.mute_selected)
+        sc("Alt+S", self.ai_stabilize)
+        sc("Ctrl+Shift+C", lambda: (self.show_right("props"), self.set_prop_tab(1)))
+        sc("Alt+M", self.ai_color_match)
+        sc("Alt+X", self.ai_motion_track)
+        sc("Alt+R", self.toggle_record)
+        sc("[", lambda: self.goto_keyframe(-1))
+        sc("]", lambda: self.goto_keyframe(1))
+        sc("Alt+Return", self.fullscreen_preview)
+        sc("Ctrl+Alt+S", self.snapshot)
+        sc("Ctrl+Shift+X", self.clear_in_out)
+        sc("X", self.select_clip_range)
+        sc("Shift+X", self.clear_in_out)
+        sc("F2", self.rename_clip)
+        sc("Ctrl+Shift+R", self.reveal_clip)
+        sc("F1", self.show_help)
+        sc("Ctrl+Alt+K", self.show_keys)
+        sc("Ctrl+/", self.pause)
+        for i in range(8):
+            sc(f"Alt+{i + 1}", lambda i=i: self.add_color_marker(i))
+        sc("Shift+I", lambda: self.insert_media(self.library.selected_media()))
+        sc("Shift+O", lambda: self.overwrite_media(self.library.selected_media()))
         sc("Up", lambda: self.jump_edit(-1))
         sc("Down", lambda: self.jump_edit(1))
         sc("Home", lambda: self.set_playhead(0))
@@ -702,7 +749,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+0", lambda: self.timeline.zoom_fit())
         sc("F11", self.fullscreen_preview)
         sc("Ctrl+G", self.group_selected)
-        sc("Ctrl+Shift+G", self.ungroup_selected)
+        sc("Ctrl+Shift+G", lambda: self.set_on_selected("chroma", True))
 
     def _init_player(self):
         if os.environ.get("AV_SMOKE") and not os.environ.get("AV_AUDIO_TEST"):

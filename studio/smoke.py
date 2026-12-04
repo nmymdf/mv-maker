@@ -691,6 +691,94 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v5ui")
 
+    def s_v5_edit():
+        """照 Filmora 手冊補的剪輯動作。"""
+        import copy
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtTest import QTest
+        bad = []
+        saved = copy.deepcopy(w.p)
+        try:
+            p = w.p
+            main = p.main_track().id
+            jpg = next(m for m in p.media if m.endswith(".jpg"))
+            cs = p.track_clips(main)
+            # 插入：後面往後推
+            w.select([])
+            w.sel_track = ""
+            w.set_playhead(cs[1].start)
+            after = [c.start for c in p.track_clips(main) if c.start >= cs[1].start - 1e-6]
+            w.insert_media([jpg])
+            pushed = [c.start for c in w.p.track_clips(main) if c.id not in w.sel and c.start >= cs[1].start - 1e-6]
+            if not pushed or abs(min(pushed) - (min(after) + 4.0)) > 0.05:
+                bad.append(f"insert {after[:2]} {pushed[:2]}")
+            # 覆蓋：長度不變
+            d0 = w.p.duration()
+            w.set_playhead(0.5)
+            w.overwrite_media([jpg])
+            if w.p.duration() > d0 + 0.01:
+                bad.append("overwrite_len")
+            if any(not w.p.free_at(c.track, c.start, c.dur, {c.id}) for c in w.p.track_clips(main)):
+                bad.append("overwrite_overlap")
+            # 修剪到播放位置
+            c = w.p.track_clips(main)[-1]
+            w.select([c.id])
+            w.set_playhead(c.start + 1.0)
+            e0 = c.end
+            w.trim_to_playhead("end")
+            c2 = next((x for x in w.p.track_clips(main) if abs(x.start - c.start) < 1e-3), None)
+            if not c2 or abs(c2.end - (c.start + 1.0)) > 0.01:
+                bad.append("trim_end")
+            # 旋轉、裁切比例、顏色標籤
+            ph = next(x for x in w.p.clips if x.kind == "photo")
+            w.select([ph.id])
+            w.rotate90(1)
+            w.crop_ratio("1:1")
+            w.set_color_mark("#E5484D")
+            if ph.rotation % 360 != 90 or not (ph.crop_l or ph.crop_t) or ph.color_label != "#E5484D":
+                bad.append("rotate_crop_mark")
+            # 自動接合：刪除不留空白
+            w.ripple = False
+            w.toggle_auto_ripple()
+            cs = w.p.track_clips(main)
+            w.select([cs[1].id])
+            w.delete_selected()
+            cs2 = w.p.track_clips(main)
+            if abs(cs2[1].start - cs2[0].end) > 0.01:
+                bad.append("auto_ripple")
+            w.toggle_auto_ripple()
+            # Ctrl + 拉右邊 = 變速
+            tl = w.timeline
+            v = next(x for x in w.p.clips if x.kind == "video" and x.track == main)
+            w.select([v.id])
+            row = [r for r in tl.rows() if r[0].id == main][0]
+            x1 = int(tl.t2x(v.end)) - 3
+            y = int(row[1] + row[2] / 2)
+            sp0, du0 = v.speed, v.dur
+            free_after = min([o.start for o in w.p.track_clips(main) if o.start >= v.end - 1e-6], default=1e9)
+            QTest.mousePress(tl.viewport(), Qt.LeftButton, Qt.ControlModifier, QPoint(x1, y))
+            QTest.mouseMove(tl.viewport(), QPoint(x1 - int(du0 * tl.pps * 0.4), y))
+            QTest.mouseRelease(tl.viewport(), Qt.LeftButton, Qt.ControlModifier, QPoint(x1 - int(du0 * tl.pps * 0.4), y))
+            if not v.speed > sp0 * 1.2:
+                bad.append(f"ctrl_speed {sp0}->{v.speed}")
+            # 換軌、剪下貼上
+            n = len(w.p.clips)
+            w.select([ph.id])
+            w.cut()
+            w.paste()
+            if len(w.p.clips) != n:
+                bad.append("cut_paste")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        finally:
+            w.ripple = False
+            w.p = saved
+            w.sel = []
+            w.refresh_all()
+        report.append(f"v5edit bad={bad}")
+        if bad:
+            report.append("FAIL v5edit")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -705,7 +793,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

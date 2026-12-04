@@ -548,6 +548,8 @@ class Timeline(QAbstractScrollArea):
         lx = max(r.left() + 6, HEADER_W + 4)
         p.drawText(QRectF(lx, r.top(), r.right() - lx - 4, 18), Qt.AlignVCenter | Qt.AlignLeft,
                    QFontMetrics(self.font_clip).elidedText(txt, Qt.ElideRight, int(max(0, r.right() - lx - 4))))
+        if c.color_label:
+            p.fillRect(QRectF(r.left(), r.bottom() - 5, r.width(), 5), QColor(c.color_label))
         p.restore()
         # 外框
         if selected:
@@ -621,6 +623,16 @@ class Timeline(QAbstractScrollArea):
                 self.app.select_track(t.id)
             return
         c, where = self.clip_at(pos)
+        if c and where in ("left", "right") and (e.modifiers() & Qt.ControlModifier):
+            # Ctrl + 拉片段邊緣 = 改速度（和 Filmora 一樣），不要當成加選
+            if c.id not in self.app.sel:
+                self.app.select([c.id])
+            tr = self.p.track(c.track)
+            if tr and not tr.locked:
+                self.drag = {"mode": where, "x0": pos.x(), "y0": pos.y(), "started": False, "clip": c.id,
+                             "speed": c.kind in ("video", "audio") and not c.freeze,
+                             "orig": {c.id: (c.start, c.dur, c.src_in, c.track)}, "speed0": c.speed}
+            return
         if c and getattr(self.app, "vol_mode", False) and c.has_audio() and where == "move":
             if self._vol_press(c, pos, e.button()):
                 return
@@ -637,6 +649,8 @@ class Timeline(QAbstractScrollArea):
                 self.app.say("這一軌已鎖定，按軌道名稱旁的鎖頭可以解鎖", "warn")
                 return
             self.drag = {"mode": where, "x0": pos.x(), "y0": pos.y(), "started": False, "clip": c.id,
+                         "speed": bool(e.modifiers() & Qt.ControlModifier) and where in ("left", "right")
+                         and c.kind in ("video", "audio") and not c.freeze,
                          "orig": {cid: (cl.start, cl.dur, cl.src_in, cl.track) for cid in self.app.sel
                                   if (cl := self.p.clip(cid))}}
         else:
@@ -895,6 +909,24 @@ class Timeline(QAbstractScrollArea):
         d = self.drag
         c = self.p.clip(d["clip"])
         s0, du0, si0, _ = d["orig"][c.id]
+        if d.get("speed"):
+            # 改速度：原始內容不變，長度變了 → 速度跟著變
+            span = du0 * d.get("speed0", c.speed)
+            nd = max(0.1, du0 + (dt if side == "right" else -dt))
+            others = [o for o in self.p.track_clips(c.track) if o.id != c.id]
+            if side == "right":
+                lim = min([o.start for o in others if o.start >= s0 + du0 - 1e-6], default=1e9) - s0
+            else:
+                lim = s0 + du0 - max([o.end for o in others if o.end <= s0 + 1e-6], default=0.0)
+            nd = min(nd, lim)
+            sp = max(0.1, min(16.0, span / nd))
+            nd = span / sp
+            c.speed = round(sp, 3)
+            c.dur = round(nd, 3)
+            if side == "left":
+                c.start = round(s0 + du0 - nd, 3)
+            self.app.say(f"速度 {sp:.2f} 倍（長度 {nd:.1f} 秒）")
+            return
         others = [o for o in self.p.track_clips(c.track) if o.id != c.id]
         media = c.kind in ("video", "audio") and not c.freeze
         src_len = c.src_len or 0

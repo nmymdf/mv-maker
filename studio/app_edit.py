@@ -1,0 +1,363 @@
+"""照 Filmora 使用手冊補齊的剪輯動作（插入 / 覆蓋 / 修剪到播放頭 / 旋轉 90 / 裁切比例 / 顏色標籤 /
+自動接合 / 剪下 / 跳到片段頭尾 / 上下一個標記 / 選上下一個片段 / 換軌 / 上下一個關鍵影格 …）。"""
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtWidgets import QMenu
+
+from .model import Clip, Marker, split_clip, ripple_delete
+
+MARK_COLORS = [("紅", "#E5484D"), ("橘", "#F08C2E"), ("黃", "#E8C547"), ("綠", "#46A758"),
+               ("青", "#2EB5C8"), ("藍", "#3E7BEA"), ("紫", "#8E4EC6"), ("灰", "#8B8D98")]
+
+
+class EditActions:
+    # ------------------------------------------------------------ 素材：插入 / 覆蓋 / 加到最後 / 新軌道
+    def _media_clips(self, paths, t, track_id):
+        out = []
+        for path in paths:
+            c = self.make_clip(path, t, track_id)
+            if c:
+                out.append(c)
+                t = c.end
+        return out
+
+    def _target_track(self, kind="video"):
+        if self.sel_track and self.p.track(self.sel_track) and self.p.track(self.sel_track).kind == kind:
+            return self.p.track(self.sel_track)
+        return self.p.main_track() if kind == "video" else self.p.first_track(kind)
+
+    def insert_media(self, paths):
+        """插入：放在播放位置，同一軌後面的片段往後推。"""
+        from .library import media_kind
+        paths = [x for x in paths if media_kind(x)]
+        if not paths:
+            return
+        kind = "audio" if all(media_kind(x) == "audio" for x in paths) else "video"
+        tr = self._target_track(kind)
+        if tr.locked:
+            self.say("這一軌已鎖定", "warn")
+            return
+        self.checkpoint()
+        t = self.playhead
+        # 播放頭在片段中間：先剪開
+        for c in list(self.p.track_clips(tr.id)):
+            if c.start + 0.05 < t < c.end - 0.05:
+                split_clip(self.p, c, t)
+        cs = self._media_clips(paths, t, tr.id)
+        total = sum(c.dur for c in cs)
+        for c in self.p.clips:
+            if c.track == tr.id and c.start >= t - 1e-6:
+                c.start = round(c.start + total, 3)
+        for c in cs:
+            c.track = tr.id
+            self.p.clips.append(c)
+        self._add_to_media(paths)
+        self.select([c.id for c in cs])
+        self.after_edit()
+        self.say(f"已插入 {len(cs)} 個片段，後面的片段往後移 {total:.1f} 秒", "ok")
+
+    def overwrite_media(self, paths):
+        """覆蓋：放在播放位置，蓋掉原本那一段。"""
+        from .library import media_kind
+        paths = [x for x in paths if media_kind(x)]
+        if not paths:
+            return
+        kind = "audio" if all(media_kind(x) == "audio" for x in paths) else "video"
+        tr = self._target_track(kind)
+        if tr.locked:
+            self.say("這一軌已鎖定", "warn")
+            return
+        self.checkpoint()
+        t = self.playhead
+        cs = self._media_clips(paths, t, tr.id)
+        a, b = t, t + sum(c.dur for c in cs)
+        self._clear_range(tr.id, a, b)
+        for c in cs:
+            c.track = tr.id
+            self.p.clips.append(c)
+        self._add_to_media(paths)
+        self.select([c.id for c in cs])
+        self.after_edit()
+        self.say(f"已覆蓋 {b - a:.1f} 秒", "ok")
+
+    def _clear_range(self, tid, a, b):
+        """把一軌上 a~b 的內容清掉（片段會被剪開）。"""
+        for c in list(self.p.track_clips(tid)):
+            if c.end <= a + 1e-6 or c.start >= b - 1e-6:
+                continue
+            if c.start < a - 0.05:
+                r = split_clip(self.p, c, a)
+                c = r or c
+            if c.end > b + 0.05:
+                split_clip(self.p, c, b)
+            self.p.clips = [x for x in self.p.clips if x.id != c.id]
+
+    def media_new_track(self, paths):
+        from .library import media_kind
+        paths = [x for x in paths if media_kind(x)]
+        if not paths:
+            return
+        kind = "audio" if all(media_kind(x) == "audio" for x in paths) else "video"
+        self.checkpoint()
+        tr = self.p.add_track(kind)
+        cs = self._media_clips(paths, self.playhead, tr.id)
+        for c in cs:
+            c.track = tr.id
+            self.p.clips.append(c)
+        self._add_to_media(paths)
+        self.select([c.id for c in cs])
+        self.after_edit()
+        self.say(f"放在新的「{tr.name}」", "ok")
+
+    def _add_to_media(self, paths):
+        changed = False
+        for x in paths:
+            if x not in self.p.media:
+                self.p.media.append(x)
+                changed = True
+        if changed:
+            self.library.refresh_media()
+
+    # ------------------------------------------------------------ 修剪 / 剪下 / 接起來
+    def _clips_or_under(self):
+        cs = self.selected_clips()
+        if cs:
+            return cs
+        t = self.playhead
+        main = self.p.main_track().id
+        return [c for c in self.p.clips if c.track == main and c.start < t < c.end]
+
+    def trim_to_playhead(self, side):
+        """修剪開頭到播放頭（side=start）或結尾到播放頭（side=end）。"""
+        t = self.playhead
+        cs = [c for c in self._clips_or_under() if c.start + 0.05 < t < c.end - 0.05]
+        if not cs:
+            self.say("播放位置要在片段上", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            r = split_clip(self.p, c, t)
+            if not r:
+                continue
+            drop = c.id if side == "start" else r.id
+            self.p.clips = [x for x in self.p.clips if x.id != drop]
+            if self.ripple and side == "start":
+                # 自動接合：後面的往前補
+                d = t - c.start
+                for x in self.p.clips:
+                    if x.track == c.track and x.start >= t - 1e-6:
+                        x.start = round(x.start - d, 3)
+        self.sel = [x for x in self.sel if self.p.clip(x)]
+        self.after_edit()
+        self.say("已修剪到播放位置", "ok")
+
+    def cut(self):
+        if not self.sel:
+            return
+        self.copy()
+        self.delete_selected(self.ripple)
+        self.say("已剪下：移動播放位置後按 Ctrl+V 貼上")
+
+    def close_gaps_selected(self):
+        """選取的片段之間的空白都接起來（每一軌各自接）。"""
+        cs = self.selected_clips()
+        if len(cs) < 2:
+            tid = cs[0].track if cs else (self.sel_track or self.p.main_track().id)
+            self.close_all_gaps(tid)
+            return
+        self.checkpoint()
+        for tid in {c.track for c in cs}:
+            mine = sorted([c for c in cs if c.track == tid], key=lambda c: c.start)
+            t = mine[0].start
+            for c in mine:
+                c.start = round(t, 3)
+                t = c.end
+        self.after_edit()
+        self.say("選取片段之間的空白都接起來了", "ok")
+
+    def toggle_auto_ripple(self):
+        self.ripple = not self.ripple
+        if hasattr(self, "b_ripple"):
+            self.b_ripple.setChecked(self.ripple)
+        self.say("自動接合：" + ("開（刪除、修剪後，後面的片段自動往前接）" if self.ripple else "關"), "ok")
+
+    # ------------------------------------------------------------ 旋轉 / 裁切比例 / 靜音
+    def rotate90(self, d):
+        cs = [c for c in self.selected_clips() if c.is_visual()]
+        if not cs:
+            self.say("先選影片或照片", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            c.rotation = round(((c.rotation + d * 90) + 180) % 360 - 180, 2)
+        self.after_edit(audio=False)
+
+    def crop_ratio(self, ratio):
+        """裁切成固定比例（置中）。"""
+        cs = [c for c in self.selected_clips() if c.kind in ("video", "photo")]
+        if not cs:
+            self.say("先選影片或照片", "warn")
+            return
+        from mvmaker.media import probe
+        self.checkpoint()
+        for c in cs:
+            if ratio == "原比例":
+                c.crop_l = c.crop_r = c.crop_t = c.crop_b = 0.0
+                continue
+            try:
+                if c.kind == "photo":
+                    from .engine import load_picture
+                    h, w = load_picture(c.path, 800).shape[:2]
+                else:
+                    info = probe(c.path)
+                    w, h = info["width"] or 16, info["height"] or 9
+            except Exception:
+                w, h = 16, 9
+            rw, rh = (int(x) for x in ratio.split(":"))
+            want = rw / rh
+            have = w / h
+            c.crop_l = c.crop_r = c.crop_t = c.crop_b = 0.0
+            if have > want:
+                cut = (1 - want / have) / 2
+                c.crop_l = c.crop_r = round(cut, 4)
+            else:
+                cut = (1 - have / want) / 2
+                c.crop_t = c.crop_b = round(cut, 4)
+        self.after_edit(audio=False)
+        self.say(f"已裁切成 {ratio}", "ok")
+
+    def mute_selected(self):
+        cs = [c for c in self.selected_clips() if c.has_audio()]
+        if not cs:
+            return
+        self.checkpoint()
+        on = not all(c.mute for c in cs)
+        for c in cs:
+            c.mute = on
+        self.after_edit()
+        self.say("靜音" if on else "取消靜音")
+
+    # ------------------------------------------------------------ 顏色標籤 / 彩色標記
+    def set_color_mark(self, color):
+        cs = self.selected_clips()
+        if not cs:
+            self.say("先選片段", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            c.color_label = color
+        self.after_edit(audio=False, refresh_props=False)
+
+    def select_same_mark(self):
+        c = self.primary_clip()
+        if not c or not c.color_label:
+            self.say("先選一個有顏色標籤的片段", "warn")
+            return
+        self.select([x.id for x in self.p.clips if x.color_label == c.color_label])
+
+    def color_mark_menu(self, m: QMenu):
+        sub = m.addMenu("顏色標籤")
+        for name, col in MARK_COLORS:
+            sub.addAction(f"● {name}", lambda col=col: self.set_color_mark(col))
+        sub.addAction("清除", lambda: self.set_color_mark(""))
+        sub.addSeparator()
+        sub.addAction("選取相同顏色的片段", self.select_same_mark)
+
+    def add_color_marker(self, i):
+        name, col = MARK_COLORS[i]
+        self.checkpoint()
+        self.p.markers.append(Marker(round(self.playhead, 3), f"{name}色標記", col))
+        self.after_edit(audio=False)
+
+    # ------------------------------------------------------------ 移動 / 跳轉 / 選取
+    def goto_clip_edge(self, end):
+        c = self.primary_clip()
+        if c:
+            self.set_playhead(c.end if end else c.start)
+            self.timeline.ensure_visible(self.playhead)
+
+    def goto_marker(self, n):
+        ms = sorted(m.t for m in self.p.markers)
+        t = self.playhead
+        nxt = next((x for x in ms if x > t + 1e-3), None) if n > 0 else \
+            next((x for x in reversed(ms) if x < t - 1e-3), None)
+        if nxt is not None:
+            self.set_playhead(nxt)
+            self.timeline.ensure_visible(nxt)
+
+    def select_neighbor(self, n):
+        c = self.primary_clip()
+        if not c:
+            main = self.p.main_track().id
+            cs = self.p.track_clips(main)
+            if cs:
+                self.select([cs[0].id])
+            return
+        cs = self.p.track_clips(c.track)
+        i = next((k for k, x in enumerate(cs) if x.id == c.id), 0) + n
+        if 0 <= i < len(cs):
+            self.select([cs[i].id])
+            self.set_playhead(cs[i].start)
+            self.timeline.ensure_visible(cs[i].start)
+
+    def nudge_track(self, n):
+        """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
+        cs = self.selected_clips()
+        if not cs:
+            return
+        rows = self.timeline.tracks()
+        ids = {c.id for c in cs}
+        moves = {}
+        for c in cs:
+            i = next((k for k, t in enumerate(rows) if t.id == c.track), None)
+            j = None if i is None else i + n
+            if j is None or not (0 <= j < len(rows)):
+                self.say("已經是最上面 / 最下面的軌道", "warn")
+                return
+            tr = rows[j]
+            from .timeline import kind_track
+            if tr.kind != kind_track(c.kind) or tr.locked or not self.p.free_at(tr.id, c.start, c.dur, ids):
+                self.say("那一軌放不下（種類不同、鎖定或有片段擋住）", "warn")
+                return
+            moves[c.id] = tr.id
+        self.checkpoint()
+        for c in cs:
+            c.track = moves[c.id]
+        self.after_edit()
+
+    def goto_keyframe(self, n):
+        c = self.primary_clip()
+        if not c or not c.keyframes:
+            return
+        ts = sorted(c.start + k["t"] for k in c.keyframes)
+        t = self.playhead
+        nxt = next((x for x in ts if x > t + 1e-3), None) if n > 0 else \
+            next((x for x in reversed(ts) if x < t - 1e-3), None)
+        if nxt is not None:
+            self.set_playhead(nxt)
+
+    def select_clip_range(self):
+        """X：把播放位置上的片段設成入點到出點。"""
+        cs = self._clips_or_under()
+        if cs:
+            c = cs[0]
+            self.in_out = (c.start, c.end)
+            self.timeline.viewport().update()
+            self.say(f"範圍：{c.start:.2f} ~ {c.end:.2f} 秒")
+
+    def clear_in_out(self):
+        self.in_out = None
+        self.timeline.viewport().update()
+
+    def rename_clip(self):
+        c = self.primary_clip()
+        if c:
+            self.show_right("props")
+            self.props.focus_key("name")
+
+    def reveal_clip(self):
+        c = self.primary_clip()
+        if c and c.path:
+            self.open_location(c.path)

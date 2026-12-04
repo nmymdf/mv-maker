@@ -335,8 +335,12 @@ class Library(QWidget):
             return
         paths = [i.data(Qt.UserRole) for i in self.media_list.selectedItems()] or [it.data(Qt.UserRole)]
         m = QMenu(self)
-        m.addAction("加到時間軸（目前位置）", lambda: self.app.add_media_at(paths, None, None))
-        m.addAction("依序加到時間軸最後面", lambda: self.app.append_media(paths))
+        m.addAction("加到時間軸（播放位置）", lambda: self.app.add_media_at(paths, None, None))
+        m.addAction("插入（後面的片段往後推）　Shift+I", lambda: self.app.insert_media(paths))
+        m.addAction("覆蓋（蓋掉播放位置那一段）　Shift+O", lambda: self.app.overwrite_media(paths))
+        m.addAction("加到最後面", lambda: self.app.append_media(paths))
+        m.addAction("加到新軌道", lambda: self.app.media_new_track(paths))
+        m.addAction("預覽", lambda: self.app.show_demo("media", paths[0]))
         m.addSeparator()
         m.addAction("從素材庫移除", lambda: self.app.remove_media(paths))
         m.addAction("開啟檔案位置", lambda: self.app.open_location(paths[0]))
