@@ -17,10 +17,33 @@ VIDEO_FORMATS = {
     "MP4（H.264，最通用）": {"ext": ".mp4", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac", "-b:a", "256k"]},
     "MP4（H.265，檔案較小）": {"ext": ".mp4", "v": ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-tag:v", "hvc1"], "a": ["-c:a", "aac", "-b:a", "256k"]},
     "MOV": {"ext": ".mov", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac", "-b:a", "256k"]},
+    "MKV": {"ext": ".mkv", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac", "-b:a", "256k"]},
     "WebM": {"ext": ".webm", "v": ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-b:v", "0"], "a": ["-c:a", "libopus", "-b:a", "192k"]},
     "GIF 動圖": {"ext": ".gif", "v": [], "a": []},
 }
 QUALITY = {"最高": 16, "高": 19, "標準": 23, "較小檔案": 28}
+BITRATES = {"自動（依畫質）": None, "4 Mbps（小）": 4, "8 Mbps": 8, "12 Mbps": 12, "16 Mbps（1080p 高）": 16,
+            "25 Mbps": 25, "40 Mbps（4K）": 40, "60 Mbps（4K 高）": 60}
+AUDIO_BITRATES = {"128 kbps": "128k", "192 kbps": "192k", "256 kbps": "256k", "320 kbps（最好）": "320k"}
+# 只要聲音（在影片模式也可以直接輸出 MP3 等）
+AUDIO_ONLY = {"MP3（只要聲音）": "MP3", "WAV（只要聲音，無損）": "WAV（無損）", "M4A（只要聲音）": "M4A（AAC）",
+              "FLAC（只要聲音，無損壓縮）": "FLAC（無損壓縮）"}
+# 一鍵預設：選了就把下面的格式、解析度…都設好
+PRESETS = {
+    "自訂": {},
+    "YouTube 1080p": {"fmt": "MP4（H.264，最通用）", "resolution": "1080p", "fps": "30", "quality": "高",
+                      "bitrate": "16 Mbps（1080p 高）", "abitrate": "320 kbps（最好）"},
+    "YouTube 4K": {"fmt": "MP4（H.265，檔案較小）", "resolution": "4K", "fps": "30", "quality": "高",
+                   "bitrate": "40 Mbps（4K）", "abitrate": "320 kbps（最好）"},
+    "手機 / LINE 分享（小檔案）": {"fmt": "MP4（H.264，最通用）", "resolution": "720p", "fps": "30", "quality": "標準",
+                            "bitrate": "4 Mbps（小）", "abitrate": "128 kbps"},
+    "Facebook / IG": {"fmt": "MP4（H.264，最通用）", "resolution": "1080p", "fps": "30", "quality": "高",
+                      "bitrate": "8 Mbps", "abitrate": "256 kbps"},
+    "高畫質保存": {"fmt": "MP4（H.265，檔案較小）", "resolution": "1080p", "fps": "30", "quality": "最高",
+                   "bitrate": "自動（依畫質）", "abitrate": "320 kbps（最好）"},
+    "電視播放（60 格）": {"fmt": "MP4（H.264，最通用）", "resolution": "1080p", "fps": "60", "quality": "高",
+                       "bitrate": "25 Mbps", "abitrate": "320 kbps（最好）"},
+}
 HW = {"自動（有顯示卡就用）": "auto", "不使用": None, "NVIDIA 顯示卡": "nvenc", "Intel 內顯": "qsv", "AMD 顯示卡": "amf"}
 HW_DEFAULT = "自動（有顯示卡就用）"
 _HW_OK: dict = {}
@@ -41,7 +64,17 @@ def hw_encoder(hw: str, hevc: bool = False) -> str | None:
     return None
 
 
-def venc_args(encoder: str | None, crf: int, hevc: bool = False) -> list:
+def venc_args(encoder: str | None, crf, hevc: bool = False) -> list:
+    if isinstance(crf, str) and crf.startswith("b:"):
+        # 固定位元率模式
+        mb = float(crf[2:])
+        br, mx, buf = f"{mb:g}M", f"{mb * 1.5:g}M", f"{mb * 2:g}M"
+        if not encoder:
+            return ["-c:v", "libx265" if hevc else "libx264", "-preset", "fast" if hevc else "veryfast",
+                    "-b:v", br, "-maxrate", mx, "-bufsize", buf] + (["-x265-params", "log-level=error"] if hevc else [])
+        if "nvenc" in encoder:
+            return ["-c:v", encoder, "-preset", "p5", "-rc", "vbr", "-b:v", br, "-maxrate", mx, "-bufsize", buf]
+        return ["-c:v", encoder, "-b:v", br, "-maxrate", mx]
     if not encoder:
         if hevc:
             return ["-c:v", "libx265", "-preset", "fast", "-crf", str(crf + 2), "-x265-params", "log-level=error"]
@@ -173,7 +206,7 @@ def _render_chunk(args):
 def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用）", resolution: str | None = None,
                  fps: int | None = None, quality: str = "高", hw: str = HW_DEFAULT, start: float = 0.0,
                  end: float | None = None, workers: int | None = None, progress=None, cancelled=lambda: False,
-                 log=None) -> str:
+                 log=None, bitrate=None, abitrate: str = "256k") -> str:
     resolution = resolution or p.resolution
     fps = fps or p.fps
     W, H = p.size(RESOLUTIONS.get(resolution, 1080))
@@ -182,13 +215,17 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
         raise ValueError("時間軸上沒有內容")
     n = int(round((end - start) * fps))
     crf = QUALITY.get(quality, 19)
-    spec = VIDEO_FORMATS.get(fmt, VIDEO_FORMATS["MP4（H.264，最通用）"])
+    spec = dict(VIDEO_FORMATS.get(fmt, VIDEO_FORMATS["MP4（H.264，最通用）"]))
+    if spec["a"] and spec["a"][1] == "aac":
+        spec["a"] = ["-c:a", "aac", "-b:a", abitrate or "256k"]
     # 中間檔：H.264 / H.265 直接用分段結果（不再重新編碼）；WebM、GIF 先做高畫質中間檔再轉
     hevc = "libx265" in spec["v"]
     direct = spec["v"][1] in ("libx264", "libx265")
     encoder = hw_encoder(hw, hevc and direct)
     if not direct:
         crf = min(crf, 14)
+    elif bitrate:
+        crf = f"b:{bitrate}"
     if log:
         if encoder:
             log(f"用顯示卡編碼（{encoder}）")

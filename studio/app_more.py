@@ -292,8 +292,117 @@ class MoreActions:
         n = apply_template(self.p, name, title.strip())
         self.after_edit()
         self.set_playhead(0.0)
-        self.render_now()
+        self.render_sync()
         self.say(f"已套用「{name}」範本到 {n} 個片段，並加上片頭片尾。按空白鍵播放看看；不喜歡可以按復原或直接點別的範本。", "ok")
+
+    # ---------------------------------------------------------------- 示範與套用（左邊會動的格子）
+    def show_demo(self, kind, name):
+        if self.p.mode != "video":
+            return
+        if self.playing:
+            self.pause()
+        self.center_stack.setCurrentIndex(2)
+        self.demo_view.show_demo(kind, name)
+
+    def close_demo(self):
+        if self.center_stack.currentIndex() == 2:
+            self.demo_view.timer.stop()
+            from .fxgrid import worker
+            worker().cancel_demo()
+            self.center_stack.setCurrentIndex(1 if self.p.mode == "audio" else 0)
+            self.render_now()
+
+    FX_KEYS = {"trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
+               "anim_in": "anim_in", "anim_out": "anim_out", "text_in": "text_in", "text_out": "text_out",
+               "text_loop": "text_loop"}
+
+    def fx_apply_label(self, kind):
+        if kind in ("trans", "filter", "effect", "motion", "anim_in", "anim_out"):
+            return "✓ 套用到選取的片段", "沒選片段時，套用到播放位置那一段。也可以把左邊的格子直接拖到片段上。"
+        if kind in ("text_in", "text_out", "text_loop"):
+            return "✓ 套用到選取的文字", "沒選文字時，會在播放位置加一段新文字。"
+        if kind == "style":
+            return "＋ 加文字 / 換樣式", "有選文字就換成這個樣式，沒有就在播放位置加一段新文字。"
+        if kind in ("sticker", "card", "element"):
+            return "＋ 加到播放位置", "也可以把左邊的格子拖到時間軸上想放的位置。"
+        if kind == "template":
+            return "✓ 套用這個範本", "會套用到時間軸上全部的照片影片，並加上片頭片尾（可以按復原）。"
+        if kind == "quick":
+            return "✦ 用我的素材做這支影片", "用「素材」裡的照片影片和音樂自動排好整支影片。"
+        return "✓ 套用", ""
+
+    def _targets_for(self, kind, clip=None):
+        """套用的對象：指定的片段 > 選取的片段 > 播放位置上的片段。"""
+        text = kind in ("text_in", "text_out", "text_loop", "style")
+        ok = (lambda c: c.kind == "text") if text else \
+            (lambda c: c.is_visual() and c.kind not in ("text", "card", "adjust")) if kind in ("trans", "anim_in", "anim_out") \
+            else (lambda c: c.kind in ("video", "photo", "color"))
+        if clip is not None:
+            return [clip] if ok(clip) else []
+        cs = [c for c in self.selected_clips() if ok(c)]
+        if cs:
+            return cs
+        t = self.playhead
+        under = [c for c in self.p.clips if ok(c) and c.start - 1e-6 <= t < c.end]
+        if under:
+            # 最上面那一層
+            order = {tr.id: i for i, tr in enumerate(self.p.tracks)}
+            return [min(under, key=lambda c: order.get(c.track, 99))]
+        return []
+
+    def fx_apply(self, kind, name, t=None, track=None, clip=None):
+        """左邊格子雙擊 / 示範畫面的「套用」/ 拖到時間軸。"""
+        if t is not None:
+            self.set_playhead(t)
+        if kind in self.FX_KEYS:
+            cs = self._targets_for(kind, clip)
+            if not cs:
+                if kind.startswith("text"):
+                    self.add_text("金色質感", "在這裡輸入文字")
+                    cs = self.selected_clips()
+                else:
+                    self.say("先在時間軸上點選片段（或把格子拖到片段上）", "warn")
+                    return
+            self.checkpoint()
+            for c in cs:
+                setattr(c, self.FX_KEYS[kind], name)
+                if kind == "trans" and c.trans_dur <= 0:
+                    c.trans_dur = 1.0
+            self.after_edit(audio=False)
+            self.select([c.id for c in cs])
+            self.say(f"{len(cs)} 個片段套用「{name}」", "ok")
+        elif kind == "style":
+            cs = self._targets_for(kind, clip)
+            if cs and (clip is not None or self.selected_clips()):
+                from .text import TEXT_STYLES
+                self.checkpoint()
+                for c in cs:
+                    for k, v in TEXT_STYLES.get(name, {}).items():
+                        if hasattr(c, k):
+                            setattr(c, k, v)
+                    c.text_style = name
+                self.after_edit(audio=False)
+                self.say(f"{len(cs)} 段文字換成「{name}」", "ok")
+            else:
+                self.add_text(name)
+        elif kind == "sticker":
+            self.add_sticker(name)
+        elif kind == "card":
+            self.add_card(name)
+        elif kind == "element":
+            self.add_element(name)
+        elif kind == "template":
+            self.apply_template(name)
+        elif kind == "quick":
+            self.quick_film(name)
+        if track and kind in ("sticker", "card", "element"):
+            # 拖到指定的軌道：放得下就放那一軌
+            c = self.primary_clip()
+            tr = self.p.track(track)
+            if c and tr and tr.kind == ("text" if kind == "card" else "video") and \
+                    self.p.free_at(tr.id, c.start, c.dur, {c.id}):
+                c.track = tr.id
+                self.after_edit(audio=False)
 
     # ---------------------------------------------------------------- 調整圖層
     def add_adjustment_layer(self):

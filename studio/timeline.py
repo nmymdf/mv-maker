@@ -14,7 +14,7 @@ from . import theme
 from .jobs import AsyncCache, np_qimage
 from .model import Clip, Project
 
-HEADER_W = 176
+HEADER_W = 196
 RULER_H = 36
 EDGE = 8
 SNAP_PX = 10
@@ -72,6 +72,13 @@ class Timeline(QAbstractScrollArea):
         self.font_head = QFont(self.font())
         self.font_head.setPointSize(12)
         self.font_head.setBold(True)
+        self.set_font_scale(1.0)
+
+    def set_font_scale(self, k):
+        self.font_small.setPointSize(max(8, round(10 * k)))
+        self.font_clip.setPointSize(max(9, round(11 * k)))
+        self.font_head.setPointSize(max(9, round(12 * k)))
+        self.viewport().update()
 
     # ------------------------------------------------------------ 座標
     @property
@@ -109,6 +116,21 @@ class Timeline(QAbstractScrollArea):
                 return t, y0, h
         return None
 
+    def add_row_rect(self):
+        """最下面「＋ 加軌道」那一列。"""
+        rows = self.rows()
+        y = rows[-1][1] + rows[-1][2] if rows else RULER_H
+        return QRectF(6, y + 6, HEADER_W - 14, 34)
+
+    def gap_at(self, track, t):
+        """片段之間的空白：(開始, 結束)；最後一個片段後面不算。"""
+        prev_end = 0.0
+        for c in self.p.track_clips(track.id):
+            if c.start > prev_end + 0.01 and prev_end - 1e-6 <= t < c.start:
+                return (round(prev_end, 3), round(c.start, 3))
+            prev_end = max(prev_end, c.end)
+        return None
+
     def clip_rect(self, c: Clip, y0, h) -> QRectF:
         x0, x1 = self.t2x(c.start), self.t2x(c.end)
         return QRectF(x0, y0 + 3, max(3.0, x1 - x0), h - 6)
@@ -130,6 +152,8 @@ class Timeline(QAbstractScrollArea):
 
     # ------------------------------------------------------------ 捲動 / 縮放
     def update_scroll(self):
+        if hasattr(self.app, "sync_zoom_slider"):
+            self.app.sync_zoom_slider()
         total = max(self.p.duration() + 30, 60)
         vw = max(1, self.viewport().width() - HEADER_W)
         hs = self.horizontalScrollBar()
@@ -139,7 +163,7 @@ class Timeline(QAbstractScrollArea):
         hs.setSingleStep(40)
         hs.setValue(int(self.xoff * self.pps))
         hs.blockSignals(False)
-        th = sum(self.track_h(t) for t in self.tracks()) + RULER_H + 30
+        th = sum(self.track_h(t) for t in self.tracks()) + RULER_H + 60
         vs = self.verticalScrollBar()
         vs.setRange(0, max(0, th - self.viewport().height()))
         vs.setPageStep(self.viewport().height())
@@ -222,6 +246,20 @@ class Timeline(QAbstractScrollArea):
                 if r.right() < HEADER_W or r.left() > W:
                     continue
                 self._paint_clip(p, c, r, c.id in sel, t)
+        # 選取的空白
+        g = getattr(self.app, "sel_gap", None)
+        if g:
+            for t, y0, h in rows:
+                if t.id == g[0]:
+                    gr = QRectF(self.t2x(g[1]), y0 + 3, max(3.0, (g[2] - g[1]) * self.pps), h - 6)
+                    p.setBrush(QColor(232, 184, 74, 55))
+                    p.setPen(QPen(QColor(C["gold"]), 2, Qt.DashLine))
+                    p.drawRoundedRect(gr, 6, 6)
+                    p.setPen(QColor(C["gold"]))
+                    p.setFont(self.font_clip)
+                    p.drawText(gr.adjusted(4, 0, -4, 0), Qt.AlignCenter,
+                               QFontMetrics(self.font_clip).elidedText(f"空白 {g[2] - g[1]:.1f} 秒・按 Delete 接起來",
+                                                                        Qt.ElideRight, int(max(0, gr.width() - 8))))
         # 拖放提示
         if self.drop_hint:
             x, y0, h = self.drop_hint
@@ -239,6 +277,14 @@ class Timeline(QAbstractScrollArea):
             if y0 + h < RULER_H:
                 continue
             self._paint_header(p, t, y0, h)
+        ar = self.add_row_rect()
+        if ar.top() < H:
+            p.setPen(QPen(QColor(C["gold"]), 1.5, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(ar, 6, 6)
+            p.setPen(QColor(C["gold"]))
+            p.setFont(self.font_head)
+            p.drawText(ar, Qt.AlignCenter, "＋ 加軌道")
         p.setPen(QPen(QColor(C["border"]), 1))
         p.drawLine(HEADER_W - 1, 0, HEADER_W - 1, H)
 
@@ -304,11 +350,11 @@ class Timeline(QAbstractScrollArea):
                    fmt_tc(self.app.playhead, True))
 
     def _header_icons(self, y0, h):
-        """回傳三個按鈕的區域：顯示、聲音、鎖定"""
+        """回傳四個按鈕的區域：顯示、聲音、鎖定、刪除軌道"""
         cy = y0 + h / 2
         s = 24
-        x = HEADER_W - 3 * (s + 6) - 4
-        return [QRectF(x + i * (s + 6), cy - s / 2, s, s) for i in range(3)]
+        x = HEADER_W - 4 * (s + 4) - 4
+        return [QRectF(x + i * (s + 4), cy - s / 2, s, s) for i in range(4)]
 
     def _paint_header(self, p, t, y0, h):
         C = theme.C
@@ -323,7 +369,10 @@ class Timeline(QAbstractScrollArea):
         icons = self._header_icons(y0, h)
         p.drawText(QRectF(14, y0, icons[0].left() - 18, h), Qt.AlignVCenter | Qt.AlignLeft,
                    QFontMetrics(self.font_head).elidedText(t.name, Qt.ElideRight, int(icons[0].left() - 18)))
-        states = [not t.hidden if t.kind != "audio" else None, not t.muted if t.kind != "text" else None, not t.locked]
+        states = [not t.hidden if t.kind != "audio" else None, not t.muted if t.kind != "text" else None, not t.locked,
+                  True]
+        if self.app.sel_track == t.id:
+            p.fillRect(QRectF(5, y0 + 1, HEADER_W - 7, h - 2), QColor(232, 184, 74, 45))
         for i, (r, on) in enumerate(zip(icons, states)):
             if on is None:
                 continue
@@ -341,6 +390,12 @@ class Timeline(QAbstractScrollArea):
                 path.quadTo(cx, cy + 8, cx - 8, cy)
                 p.drawPath(path)
                 p.drawEllipse(QPointF(cx, cy), 2.5, 2.5)
+            elif i == 3:        # 垃圾桶
+                p.setPen(QPen(QColor("#FF9B9B"), 2))
+                p.drawLine(QPointF(cx - 7, cy - 5), QPointF(cx + 7, cy - 5))
+                p.drawLine(QPointF(cx - 2, cy - 8), QPointF(cx + 2, cy - 8))
+                p.drawRect(QRectF(cx - 5, cy - 4, 10, 11))
+                continue
             elif i == 1:        # 喇叭
                 p.drawPolygon(QPolygonF([QPointF(cx - 7, cy - 3), QPointF(cx - 3, cy - 3), QPointF(cx + 2, cy - 7),
                                          QPointF(cx + 2, cy + 7), QPointF(cx - 3, cy + 3), QPointF(cx - 7, cy + 3)]))
@@ -512,12 +567,23 @@ class Timeline(QAbstractScrollArea):
     # ------------------------------------------------------------ 滑鼠
     def mousePressEvent(self, e):
         self.setFocus()
+        if hasattr(self.app, "close_demo"):
+            self.app.close_demo()
         pos = e.position().toPoint()
+        if e.button() == Qt.RightButton and pos.x() < HEADER_W:
+            r = self.row_at(pos.y())
+            if r:
+                self.app.select_track(r[0].id)
+            self.app._track_menu()
+            return
         if e.button() == Qt.RightButton:
             c, _ = self.clip_at(pos)
             r = self.row_at(pos.y())
             if c and c.id not in self.app.sel:
                 self.app.select([c.id])
+            if not c and r:
+                g = self.gap_at(r[0], self.x2t(pos.x()))
+                self.app.select_gap((r[0].id,) + g if g else None)
             self.context.emit(c, e.globalPosition().toPoint(), self.x2t(pos.x()), r[0].id if r else "")
             return
         if e.button() != Qt.LeftButton:
@@ -529,12 +595,19 @@ class Timeline(QAbstractScrollArea):
             return
         # 軌道標頭按鈕
         if pos.x() < HEADER_W:
+            if self.add_row_rect().contains(QPointF(pos)):
+                self.app._track_menu()
+                return
             r = self.row_at(pos.y())
             if r:
                 t, y0, h = r
                 for i, rc in enumerate(self._header_icons(y0, h)):
                     if rc.contains(QPointF(pos)):
                         if (i == 0 and t.kind == "audio") or (i == 1 and t.kind == "text"):
+                            return
+                        if i == 3:
+                            self.app.select_track(t.id)
+                            self.app._del_track()
                             return
                         self.app.checkpoint()
                         if i == 0:
@@ -570,6 +643,11 @@ class Timeline(QAbstractScrollArea):
             if not (e.modifiers() & Qt.ControlModifier):
                 self.app.select([])
             self.drag = {"mode": "rubber", "x0": pos.x(), "y0": pos.y()}
+            r = self.row_at(pos.y())
+            if r:
+                g = self.gap_at(r[0], self.x2t(pos.x()))
+                if g:
+                    self.drag["gap"] = (r[0].id,) + g
 
     def _vol_geom(self, c):
         for t, y0, h in self.rows():
@@ -680,9 +758,26 @@ class Timeline(QAbstractScrollArea):
                         if self.clip_rect(c, y0, h).intersects(self.rubber):
                             ids.append(c.id)
                 self.app.select(ids)
+            elif d.get("gap"):
+                self.app.select_gap(d["gap"])
             self.rubber = None
             self.viewport().update()
             return
+        if d["mode"] == "move" and d.get("started") and d.get("new_track"):
+            # 開新軌道，把拖曳的片段放上去
+            self.drop_hint = None
+            kinds = {kind_track(self.p.clip(cid).kind) for cid in d["orig"] if self.p.clip(cid)}
+            if len(kinds) == 1:
+                k = kinds.pop()
+                nt = self.p.add_track(k)
+                for cid in d["orig"]:
+                    c = self.p.clip(cid)
+                    if c:
+                        c.track = nt.id
+                self.app.after_edit(audio=True)
+                self.app.say(f"開了新的「{nt.name}」，片段放在上面", "ok")
+                self.update_scroll()
+                return
         if d["mode"] in ("move", "left", "right") and d.get("started"):
             main = self.p.main_track().id
             if getattr(self.app, "magnetic", False) and d["mode"] == "move" and \
@@ -761,6 +856,14 @@ class Timeline(QAbstractScrollArea):
         rows = self.tracks()
         r0 = self.row_at(d["y0"])
         r1 = self.row_at(pos.y())
+        # 拖到最下面的空白處：放開時開一條新軌道
+        allr = self.rows()
+        d["new_track"] = bool(allr) and r1 is None and pos.y() >= allr[-1][1] + allr[-1][2]
+        if d["new_track"]:
+            ar = self.add_row_rect()
+            self.drop_hint = (HEADER_W, ar.top(), ar.height())
+        else:
+            self.drop_hint = None
         drow = 0
         if r0 and r1:
             drow = rows.index(r1[0]) - rows.index(r0[0])
@@ -830,11 +933,27 @@ class Timeline(QAbstractScrollArea):
 
     # ------------------------------------------------------------ 拖放
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls() or e.mimeData().hasFormat("application/x-av-media"):
+        md = e.mimeData()
+        if md.hasUrls() or md.hasFormat("application/x-av-media") or md.hasFormat("application/x-av-fx"):
             e.acceptProposedAction()
+
+    def _fx_of(self, md):
+        if not md.hasFormat("application/x-av-fx"):
+            return None
+        k, n = bytes(md.data("application/x-av-fx")).decode("utf-8").split("\n", 1)
+        return k, n
 
     def dragMoveEvent(self, e):
         pos = e.position().toPoint()
+        fxk = self._fx_of(e.mimeData())
+        if fxk and fxk[0] not in ("sticker", "card", "element"):
+            # 效果類：拖到片段上，那個片段發亮
+            c, _ = self.clip_at(pos)
+            self.drop_hint = None
+            self.hover = c.id if c else None
+            self.viewport().update()
+            e.acceptProposedAction()
+            return
         r = self.row_at(pos.y())
         if r:
             self.drop_hint = (max(HEADER_W, pos.x()), r[1], r[2])
@@ -850,6 +969,24 @@ class Timeline(QAbstractScrollArea):
     def dropEvent(self, e):
         self.drop_hint = None
         md = e.mimeData()
+        fxk = self._fx_of(md)
+        if fxk:
+            pos = e.position().toPoint()
+            c, _ = self.clip_at(pos)
+            r = self.row_at(pos.y())
+            t = self.x2t(max(HEADER_W, pos.x()))
+            k, n = fxk
+            if k in ("sticker", "card", "element"):
+                self.app.fx_apply(k, n, t=t, track=r[0].id if r else None)
+            elif k in ("template", "quick"):
+                self.app.fx_apply(k, n)
+            elif c:
+                self.app.fx_apply(k, n, clip=c)
+            else:
+                self.app.say("要拖到片段上才能套用", "warn")
+            e.acceptProposedAction()
+            self.viewport().update()
+            return
         if md.hasFormat("application/x-av-media"):
             paths = bytes(md.data("application/x-av-media")).decode("utf-8").split("\n")
         else:

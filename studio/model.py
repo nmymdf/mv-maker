@@ -6,11 +6,11 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
-RESOLUTIONS = {"720p": 720, "1080p": 1080, "1440p": 1440, "4K": 2160}
+RESOLUTIONS = {"480p": 480, "720p": 720, "1080p": 1080, "1440p": 1440, "4K": 2160}
 FPS_CHOICES = [24, 25, 30, 50, 60]
 
 

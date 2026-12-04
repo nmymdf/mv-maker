@@ -67,7 +67,20 @@ def palette() -> QPalette:
     return pal
 
 
-def stylesheet(tmpdir: str, dark: bool) -> str:
+def stylesheet(tmpdir: str, dark: bool, scale: float = 1.0) -> str:
+    return _scale_pt(_stylesheet(tmpdir, dark), scale)
+
+
+def _scale_pt(css: str, scale: float) -> str:
+    import re
+    if abs(scale - 1.0) < 1e-3:
+        return css
+    css = re.sub(r"(\d+)pt", lambda m: f"{max(9, round(int(m.group(1)) * scale))}pt", css)
+    # 留白也跟著縮放（比較緊湊 → 工作區比較大）；細線（3px 以下）不變
+    return re.sub(r"(?<![\w.])(\d+)px", lambda m: f"{m.group(1) if int(m.group(1)) <= 3 else max(2, round(int(m.group(1)) * scale))}px", css)
+
+
+def _stylesheet(tmpdir: str, dark: bool) -> str:
     unchk, chk = _check_images(tmpdir, dark)
     c = C
     return f"""
@@ -85,7 +98,9 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QLabel#h2 {{ font-size: 14pt; font-weight: bold; }}
     QLabel#h3 {{ font-size: 13pt; font-weight: bold; color: {c['gold']}; padding-top: 4px; }}
     QLabel#muted {{ color: {c['text2']}; }}
-    QLabel#time {{ font-size: 15pt; font-family: Consolas, 'Courier New', monospace; }}
+    QFrame#vsep {{ color: {c['border']}; max-width: 1px; margin: 4px 4px; }}
+    QLabel#gold_note {{ color: {c['gold']}; font-weight: bold; }}
+    QLabel#time {{ font-size: 13pt; font-family: Consolas, 'Courier New', monospace; }}
     QLabel#status {{ font-size: 13pt; padding: 3px 10px; border-radius: 8px; }}
     QLabel#status[kind="error"] {{ color: #FFFFFF; background: #C0392B; font-weight: bold; }}
     QLabel#status[kind="warn"] {{ color: #2A1D00; background: {c['gold']}; font-weight: bold; }}

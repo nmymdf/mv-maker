@@ -51,7 +51,7 @@ def run_smoke(app, w):
 
     def shot(name):
         def f():
-            w.render_now()
+            w.render_sync()
             w.grab().save(os.path.join(out, f"{tag}_{name}.png"))
         return f
 
@@ -163,6 +163,11 @@ def run_smoke(app, w):
         if not os.environ.get("AV_EXPORT_TEST"):
             return
         from . import export
+        try:
+            from .fxgrid import worker
+            worker().set_paused(True)
+        except Exception:
+            pass
         from mvmaker.media import probe
         try:
             from PySide6.QtMultimedia import QMediaPlayer
@@ -481,9 +486,9 @@ def run_smoke(app, w):
         w.confirm = lambda t: True
         w.jobs.run = lambda title, job, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
         try:
-            btns = w.library.tpl_btns
-            for n in list(btns)[:3]:
-                btns[n].click()
+            from .templates import TEMPLATES
+            for n in list(TEMPLATES)[:3]:
+                w.library.tpl_grid.activate.emit("template", n)
             ok1 = w.status.text().startswith("已套用")
             n_cards = sum(1 for c in w.p.clips if c.auto == "範本" and c.kind == "card")
             res.append(f"template_btn={ok1} cards={n_cards}")
@@ -493,12 +498,12 @@ def run_smoke(app, w):
             w.p = Project.new("16:9")
             w.p.media = media
             w.refresh_all()
-            btns["溫馨家庭"].click()
+            w.library.tpl_grid.activate.emit("template", "溫馨家庭")
             ok2 = w.status.text().startswith("已套用") and any(c.kind in ("video", "photo") for c in w.p.clips)
             res.append(f"template_empty={ok2}")
             bad = []
             for qn in QUICK:
-                w.quick_film(qn)
+                w.library.quick_grid.activate.emit("quick", qn)
                 if "做好了" not in w.status.text():
                     bad.append(qn)
             res.append(f"quick_btn_bad={bad}")
@@ -509,6 +514,164 @@ def run_smoke(app, w):
             w.p = saved
             w.refresh_all()
         report.append("ui " + " ".join(res))
+
+    def s_v5_ui():
+        """v0.5：模擬真人操作（拖放、方向鍵、空白、軌道、左邊格子、示範、版面、輸出設定）。"""
+        import copy
+        from PySide6.QtCore import Qt, QPoint, QMimeData, QByteArray, QPointF
+        from PySide6.QtGui import QDropEvent
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QMessageBox
+        res, bad = [], []
+        saved = copy.deepcopy(w.p)
+        old_conf = w.confirm
+        w.confirm = lambda t: True
+        tl = w.timeline
+        try:
+            p = w.p
+            v1 = p.main_track()
+            # 1) 素材清單可以拖曳
+            ml = w.library.media_list
+            if not ml.dragEnabled():
+                bad.append("media_drag")
+            # 2) 模擬把素材放到時間軸（拖放事件）
+            n0 = len(p.clips)
+            md = QMimeData()
+            jpg = next(m for m in p.media if m.endswith(".jpg"))
+            md.setData("application/x-av-media", QByteArray(jpg.encode("utf-8")))
+            row = [r for r in tl.rows() if r[0].id == v1.id][0]
+            pos = QPointF(tl.t2x(p.duration() + 1.0), row[1] + row[2] / 2)
+            ev = QDropEvent(pos, Qt.CopyAction, md, Qt.LeftButton, Qt.NoModifier)
+            tl.dropEvent(ev)
+            if len(w.p.clips) != n0 + 1:
+                bad.append("drop_media")
+            # 3) 刪除中間片段 → 點空白 → Delete 接起來
+            cs = w.p.track_clips(v1.id)
+            w.select([cs[1].id])
+            w.delete_selected()
+            row = [r for r in tl.rows() if r[0].id == v1.id][0]
+            gap_t = (cs[0].end + w.p.track_clips(v1.id)[1].start) / 2
+            QTest.mouseClick(tl.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(int(tl.t2x(gap_t)), int(row[1] + row[2] / 2)))
+            if not w.sel_gap:
+                bad.append("gap_select")
+            QTest.keyClick(tl, Qt.Key_Delete)
+            cs2 = w.p.track_clips(v1.id)
+            if any(abs(b.start - a.end) > 0.01 for a, b in zip(cs2[:2], cs2[1:2])):
+                bad.append("gap_close")
+            # 4) 方向鍵移動片段（Shift = 1 秒）
+            c = cs2[-1]
+            w.select([c.id])
+            s0 = c.start
+            tl.setFocus()
+            QTest.keyClick(tl, Qt.Key_Right, Qt.ShiftModifier)
+            if abs(c.start - (s0 + 1)) > 1e-3:
+                bad.append("arrow_move")
+            QTest.keyClick(tl, Qt.Key_Left, Qt.ShiftModifier)
+            # 5) S 剪開
+            w.select([])
+            w.set_playhead(c.start + c.dur / 2)
+            n1 = len(w.p.clips)
+            QTest.keyClick(tl, Qt.Key_S)
+            if len(w.p.clips) <= n1:
+                bad.append("split_key")
+            # 6) 加軌道、刪軌道（標頭垃圾桶）
+            nt = len(w.p.tracks)
+            w._add_track("video")
+            newt = next(t for t in w.p.tracks if t.kind == "video")
+            row = [r for r in tl.rows() if r[0].id == newt.id][0]
+            QTest.mouseClick(tl.viewport(), Qt.LeftButton, Qt.NoModifier, tl._header_icons(row[1], row[2])[3].center().toPoint())
+            if len(w.p.tracks) != nt:
+                bad.append("track_add_del")
+            # 7) 左邊格子：每一種雙擊套用 + 拖到片段上
+            ph = next(x for x in w.p.clips if x.kind == "photo")
+            w.select([ph.id])
+            for g, k, n in [(w.library.trans_grid, "trans", "向左推"), (w.library.filter_grid, "filter", "電影感"),
+                            (w.library.effect_grids[0], "effect", "故障"), (w.library.effect_grids[1], "motion", "慢慢放大")]:
+                w.select([ph.id])
+                g.activate.emit(k, n)
+                if getattr(ph, k) != n:
+                    bad.append("apply_" + k)
+            ph2 = next(x for x in w.p.clips if x.kind == "photo" and x.id != ph.id)
+            md = QMimeData()
+            md.setData("application/x-av-fx", QByteArray("effect\n老電影".encode("utf-8")))
+            row = [r for r in tl.rows() if r[0].id == ph2.track][0]
+            tl.dropEvent(QDropEvent(QPointF(tl.t2x(ph2.start + ph2.dur / 2), row[1] + row[2] / 2), Qt.CopyAction, md,
+                                    Qt.LeftButton, Qt.NoModifier))
+            if ph2.effect != "老電影":
+                bad.append("drop_fx")
+            nclips = len(w.p.clips)
+            w.select([])
+            for g, k, n in [(w.library.card_grid, "card", "電影主標題"), (w.library.elem_grid, "element", "愛心飄落"),
+                            (w.library.sticker_grid, "sticker", "愛心"), (w.library.text_grids[0], "style", "金色質感")]:
+                g.activate.emit(k, n)
+            if len(w.p.clips) != nclips + 4:
+                bad.append(f"add_items {len(w.p.clips) - nclips}")
+            tx = next(x for x in w.p.clips if x.kind == "text")
+            w.select([tx.id])
+            w.library.text_grids[1].activate.emit("text_in", "逐字彈跳落下")
+            if tx.text_in != "逐字彈跳落下":
+                bad.append("text_in")
+            # 8) 示範：要算出畫面
+            w.show_demo("trans", "圓形展開")
+            t0 = time.time()
+            while len(w.demo_view.frames) < 3 and time.time() - t0 < 30:
+                app.processEvents()
+                time.sleep(0.02)
+            res.append(f"demo_frames={len(w.demo_view.frames)}")
+            if len(w.demo_view.frames) < 3:
+                bad.append("demo")
+            w.close_demo()
+            # 9) 縮圖會動：至少有一些格子算好了
+            from . import fxgrid
+            t0 = time.time()
+            while len(fxgrid._STRIPS) < 6 and time.time() - t0 < 30:
+                app.processEvents()
+                time.sleep(0.05)
+            res.append(f"strips={len(fxgrid._STRIPS)}")
+            if len(fxgrid._STRIPS) < 6:
+                bad.append("strips")
+            # 10) 版面、字體
+            for n in ("大預覽", "大時間軸", "大素材區", "預設"):
+                w.apply_layout(n)
+            w.set_font_size("較小")
+            w.set_font_size("小")
+            # 11) 輸出設定：預設會改解析度，手改會保留
+            w.show_right("export")
+            pt = w.props
+            keys = [r[0] if r else None for r in pt.rows]
+            pt.set_value(keys.index("preset"), "value", "YouTube 4K")
+            app.processEvents()
+            pt.set_value(keys.index("resolution"), "value", "720p")
+            app.processEvents()
+            w.show_right("export")
+            if w.exp.resolution != "720p" or w.exp.preset != "自訂":
+                bad.append(f"export_settings {w.exp.resolution} {w.exp.preset}")
+            w.show_right("props")
+            # 12) 復原很多次不會壞
+            for _ in range(30):
+                w.undo()
+            for _ in range(30):
+                w.redo()
+            # 13) 背景預覽有畫面
+            w.set_playhead(1.0)
+            t0 = time.time()
+            seq = w._req_seq
+            while w._shown_seq < seq and time.time() - t0 < 10:
+                app.processEvents()
+                time.sleep(0.02)
+            if w._shown_seq < seq:
+                bad.append("bg_render")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        finally:
+            w.confirm = old_conf
+            w.p = saved
+            w.sel = []
+            w.refresh_all()
+        res.append(f"bad={bad}")
+        report.append("v5ui " + " ".join(res))
+        if bad:
+            report.append("FAIL v5ui")
 
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
@@ -524,7 +687,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

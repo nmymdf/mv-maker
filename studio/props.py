@@ -93,18 +93,25 @@ R_TRACK = [("§", "軌道"), ("name", "軌道名稱", "text"), ("hidden", "隱�
            ("duck", "有人聲時自動降低音量", "bool")]
 
 def _export_rows():
-    from .export import VIDEO_FORMATS, QUALITY, HW
+    from .export import VIDEO_FORMATS, QUALITY, HW, PRESETS, BITRATES, AUDIO_BITRATES, AUDIO_ONLY
     from .audio import AUDIO_FORMATS
-    return ([("§", "輸出影片"), ("fmt", "格式", "combo", list(VIDEO_FORMATS)), ("resolution", "解析度", "combo", list(RESOLUTIONS)),
+    return ([("§", "一鍵預設"), ("preset", "用途", "combo", list(PRESETS)),
+             ("§", "影片"), ("fmt", "格式", "combo", list(VIDEO_FORMATS) + list(AUDIO_ONLY)),
+             ("resolution", "解析度", "combo", list(RESOLUTIONS)),
              ("fps", "每秒張數", "combo", [str(f) for f in FPS_CHOICES]), ("quality", "畫質", "combo", list(QUALITY)),
-             ("hw", "顯示卡加速", "combo", list(HW)), ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])],
+             ("bitrate", "位元率", "combo", list(BITRATES)),
+             ("§", "聲音"), ("abitrate", "聲音品質", "combo", list(AUDIO_BITRATES)),
+             ("§", "其他"), ("hw", "顯示卡加速", "combo", list(HW)),
+             ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])],
             [("§", "輸出音樂"), ("afmt", "格式", "combo", list(AUDIO_FORMATS)),
              ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])])
 
 
 def _settings_rows():
     from .ai_local import WHISPER_MODELS
-    return [("§", "外觀"), ("theme", "主題", "combo", ["深色", "淺色"]), ("ui_scale", "時間軸高度", "combo", ["小", "標準", "大", "特大"]),
+    return [("§", "外觀"), ("theme", "主題", "combo", ["深色", "淺色"]), ("font_size", "字體大小", "combo", ["最小", "較小", "小", "標準", "大", "特大"]),
+            ("ui_zoom", "介面縮放（重開生效）", "combo", ["跟 Windows 一樣", "90%", "80%", "70%", "110%", "125%"]),
+            ("ui_scale", "時間軸高度", "combo", ["小", "標準", "大", "特大"]),
             ("preview_q", "預覽畫質", "combo", ["流暢", "標準", "清晰"]),
             ("§", "AI"), ("whisper", "語音辨識模型", "combo", list(WHISPER_MODELS)),
             ("api_key", "Claude API 金鑰", "text"), ("model", "Claude 模型", "text"),
@@ -167,7 +174,7 @@ def color_name(h: str) -> str:
 
 class PropTable(ExcelTable):
     def __init__(self, app):
-        super().__init__([Col("label", "項目", "label", 150), Col("value", "設定", "text", stretch=True)], row_height=42)
+        super().__init__([Col("label", "項目", "label", 118), Col("value", "設定", "text", stretch=True)], row_height=42)
         self.app = app
         self.kind = ""
         self.targets: list = []
@@ -188,6 +195,16 @@ class PropTable(ExcelTable):
         self.scrollToTop()
 
     # ---- 表格介面
+    def focus_key(self, key):
+        """選到某一列（例如裁切），讓使用者直接輸入。"""
+        for i, r in enumerate(self.rows):
+            if r and r[0] == key:
+                self.setCurrentCell(i, 1)
+                self.scrollToItem(self.item(i, 1)) if self.item(i, 1) else None
+                self.setFocus()
+                return True
+        return False
+
     def row_count(self):
         return len(self.rows)
 
@@ -306,6 +323,10 @@ class PropTable(ExcelTable):
     def set_value(self, r, key, text):
         row = self.rows[r]
         k, kind = row[0], row[2]
+        if k in ("fmt", "resolution", "fps", "quality", "bitrate", "abitrate") and self.kind == "export":
+            # 自己改了就變成「自訂」
+            for t in self.targets:
+                t.preset = "自訂"
         if kind == "time":
             v = parse_time(text)
             if v is None or v < 0:
@@ -334,6 +355,16 @@ class PropTable(ExcelTable):
             v = dict(available_fonts()).get(text)
             if not v:
                 return False
+        elif k == "preset" and self.kind == "export":
+            from .export import PRESETS
+            if text not in PRESETS:
+                return False
+            for t in self.targets:
+                t.preset = text
+                for kk, vv in PRESETS[text].items():
+                    setattr(t, kk, int(vv) if kk == "fps" else vv)
+            QTimer.singleShot(0, lambda: self.app.settings_changed("preset"))
+            return True
         elif k == "card":
             if text not in CARDS.CARDS:
                 return False

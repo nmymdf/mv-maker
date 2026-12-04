@@ -303,10 +303,93 @@ class Actions:
         self.after_edit()
         self.say(f"剪開 {len(new)} 個片段")
 
+    def close_gap(self, gap=None):
+        """把空白接起來：同一軌後面的片段往前移。"""
+        gap = gap or self.sel_gap
+        if not gap:
+            return
+        tid, a, b = gap
+        tr = self.p.track(tid)
+        if tr and tr.locked:
+            self.say("這一軌已鎖定", "warn")
+            return
+        d = b - a
+        self.checkpoint()
+        moved = {c.id for c in self.p.clips if c.track == tid and c.start >= b - 1e-6}
+        for c in self.p.clips:
+            if c.id in moved:
+                c.start = round(c.start - d, 3)
+        # 分離出來的聲音跟著走
+        for c in self.p.clips:
+            if c.linked in moved and c.id not in moved:
+                c.start = round(max(0.0, c.start - d), 3)
+        self.sel_gap = None
+        self.after_edit()
+        self.say(f"已接上：後面 {len(moved)} 個片段往前移 {d:.1f} 秒", "ok")
+
+    def close_all_gaps(self, tid=None):
+        """整軌的空白都接起來。"""
+        tid = tid or self.sel_track or self.p.main_track().id
+        self.checkpoint()
+        t = 0.0
+        for c in self.p.track_clips(tid):
+            if c.start > t + 1e-3:
+                d = c.start - t
+                for o in self.p.clips:
+                    if o.linked == c.id:
+                        o.start = round(max(0.0, o.start - d), 3)
+                c.start = round(t, 3)
+            t = c.end
+        self.after_edit()
+        self.say("這一軌的空白都接起來了", "ok")
+
+    def arrow(self, n, big):
+        """方向鍵：有選片段就移動片段，沒有就移動播放位置。"""
+        cs = [c for c in self.selected_clips() if not (self.p.track(c.track) and self.p.track(c.track).locked)]
+        if not cs or self.p.mode != "video":
+            if big:
+                self.set_playhead(self.playhead + n)
+            else:
+                self.step(n)
+            return
+        d = n * (1.0 if big else 1.0 / self.p.fps)
+        if min(c.start for c in cs) + d < -1e-6:
+            d = -min(c.start for c in cs)
+        ids = {c.id for c in cs}
+        if not all(self.p.free_at(c.track, c.start + d, c.dur, ids) for c in cs):
+            self.say("前面（後面）有別的片段擋住了", "warn")
+            return
+        if abs(d) < 1e-9:
+            return
+        # 連續按方向鍵只算一次復原
+        if getattr(self, "_nudge_ids", None) != ids:
+            self.checkpoint()
+            self._nudge_ids = ids
+        for c in cs:
+            c.start = round(c.start + d, 4)
+        QTimer.singleShot(800, lambda: setattr(self, "_nudge_ids", None))
+        self.after_edit(refresh_props=False)
+        self.say(f"移動片段到 {cs[0].start:.2f} 秒（Ctrl+← → 移動播放位置）")
+
+    def jump_edit(self, n):
+        """↑ ↓：跳到上一個 / 下一個剪接點。"""
+        pts = sorted({0.0} | {round(c.start, 3) for c in self.p.clips} | {round(c.end, 3) for c in self.p.clips})
+        t = self.playhead
+        if n > 0:
+            nxt = next((x for x in pts if x > t + 1e-3), None)
+        else:
+            nxt = next((x for x in reversed(pts) if x < t - 1e-3), None)
+        if nxt is not None:
+            self.set_playhead(nxt)
+            self.timeline.ensure_visible(nxt)
+
     def delete_selected(self, ripple=False):
         ids = set(self.sel)
+        if not ids and self.sel_gap:
+            self.close_gap()
+            return
         if not ids:
-            self.say("先點選要刪除的片段", "warn")
+            self.say("先點選要刪除的片段（或點片段中間的空白）", "warn")
             return
         self.checkpoint()
         if ripple:
@@ -669,7 +752,10 @@ class Actions:
         m.addAction("加文字軌", lambda: self._add_track("text"))
         m.addSeparator()
         if self.sel_track:
-            m.addAction("刪除選取的軌道（連同片段）", self._del_track)
+            t = self.p.track(self.sel_track)
+            if t:
+                m.addAction(f"「{t.name}」的空白全部接起來", lambda: self.close_all_gaps(t.id))
+                m.addAction(f"刪除「{t.name}」（連同片段）", self._del_track)
         m.exec(QCursorPos())
 
     def _add_track(self, kind):
@@ -682,7 +768,11 @@ class Actions:
         if not t:
             return
         n = len(self.p.track_clips(t.id))
-        if n and not self.confirm(f"「{t.name}」上有 {n} 個片段，確定要整軌刪除嗎？"):
+        if t.kind == "video" and sum(1 for x in self.p.tracks if x.kind == "video") <= 1:
+            self.say("至少要留一條影片軌", "warn")
+            return
+        msg = f"「{t.name}」上有 {n} 個片段，確定要整軌刪除嗎？" if n else f"確定要刪除空的「{t.name}」嗎？"
+        if not self.confirm(msg):
             return
         self.checkpoint()
         self.p.clips = [c for c in self.p.clips if c.track != t.id]
@@ -742,6 +832,10 @@ class Actions:
             if c.path:
                 m.addAction("開啟檔案位置", lambda: self.open_location(c.path))
         else:
+            if self.sel_gap:
+                m.addAction(f"刪除空白（後面往前接上 {self.sel_gap[2] - self.sel_gap[1]:.1f} 秒）", self.close_gap)
+            if tid:
+                m.addAction("這一軌的空白全部接起來", lambda: self.close_all_gaps(tid))
             m.addAction("貼上", self.paste)
             m.addAction("在這裡加文字", lambda: (self.set_playhead(t), self.add_text()))
             m.addAction("在這裡加標記", lambda: (self.set_playhead(t), self.add_marker()))
@@ -948,11 +1042,14 @@ class Actions:
             self.say("時間軸是空的", "warn")
             return
         audio = self.p.mode == "audio"
-        from .export import VIDEO_FORMATS
+        from .export import VIDEO_FORMATS, AUDIO_ONLY, BITRATES, AUDIO_BITRATES
         from .audio import AUDIO_FORMATS
-        ext = AUDIO_FORMATS[self.exp.afmt][0] if audio else VIDEO_FORMATS[self.exp.fmt]["ext"]
+        afmt = self.exp.afmt
+        if not audio and self.exp.fmt in AUDIO_ONLY:
+            audio, afmt = True, AUDIO_ONLY[self.exp.fmt]
+        ext = AUDIO_FORMATS[afmt][0] if audio else VIDEO_FORMATS[self.exp.fmt]["ext"]
         base = self.p.name if self.p.name != "未命名專案" else "影音工坊"
-        tag = "" if audio else f"_{self.p.ratio.replace(':', 'x')}"
+        tag = "" if audio else f"_{self.p.ratio.replace(':', 'x')}_{self.exp.resolution}"
         d = self._start_dir("out_dir")
         sug = unique(os.path.join(d, f"{base}{tag}_v1{ext}"))
         path, _ = QFileDialog.getSaveFileName(self, "輸出", sug, f"*{ext}")
@@ -973,10 +1070,11 @@ class Actions:
             self.say(f"輸出完成：{os.path.basename(res)}（{(time.time() - t0) / 60:.1f} 分鐘）", "ok")
 
         if audio:
-            self.jobs.run("輸出音樂", ex.export_audio, snap, path, self.exp.afmt, a, b, on_done=done)
+            self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done)
         else:
             self.jobs.run("輸出影片", ex.export_video, snap, path, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
-                          self.exp.quality, self.exp.hw, a, b, on_done=done)
+                          self.exp.quality, self.exp.hw, a, b, on_done=done,
+                          bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
 
     def snapshot(self):
         path, _ = QFileDialog.getSaveFileName(self, "存成圖片",
@@ -995,6 +1093,11 @@ class Actions:
         self.say(f"{title}…")
 
     def _job_busy(self, busy):
+        try:
+            from .fxgrid import worker
+            worker().set_paused(busy)
+        except Exception:
+            pass
         self.progress.setVisible(busy)
         self.b_cancel.setVisible(busy)
 
@@ -1019,6 +1122,9 @@ class Actions:
             self.player.close()
         if self._eng:
             self._eng.close()
+        self.renderer.stop()
+        from .fxgrid import shutdown
+        shutdown()
         super().closeEvent(e)
 
     def dragEnterEvent(self, e):

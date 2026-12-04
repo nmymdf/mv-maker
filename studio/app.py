@@ -32,12 +32,16 @@ from .timeline import Timeline, kind_track
 
 PREVIEW_Q = {"流暢": 360, "標準": 480, "清晰": 720}
 UI_SCALE = {"小": 0.8, "標準": 1.0, "大": 1.25, "特大": 1.5}
+FONT_SCALE = {"最小": 0.7, "較小": 0.78, "小": 0.86, "標準": 1.0, "大": 1.15, "特大": 1.3}
+UI_ZOOM = {"跟 Windows 一樣": "", "90%": "0.9", "80%": "0.8", "70%": "0.7", "110%": "1.1", "125%": "1.25"}
 
 
 @dataclass
 class Settings:
     theme: str = "深色"
     ui_scale: str = "標準"
+    font_size: str = "小"
+    ui_zoom: str = "跟 Windows 一樣"
     preview_q: str = "標準"
     whisper: str = "標準（small）"
     api_key: str = ""
@@ -47,6 +51,7 @@ class Settings:
 
 @dataclass
 class ExportSettings:
+    preset: str = "自訂"
     fmt: str = "MP4（H.264，最通用）"
     resolution: str = "1080p"
     fps: int = 30
@@ -54,6 +59,8 @@ class ExportSettings:
     hw: str = "自動（有顯示卡就用）"
     range: str = "全部"
     afmt: str = "MP3"
+    bitrate: str = "自動（依畫質）"
+    abitrate: str = "256 kbps"
 
 
 def data_dir() -> str:
@@ -104,6 +111,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.hist = History()
         self.sel: list[str] = []
         self.sel_track = ""
+        self.sel_gap = None       # (軌道 id, 開始, 結束)：選取的空白
         self.playhead = 0.0
         self.playing = False
         self.in_out = None
@@ -123,9 +131,20 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.last_out = ""
         self.jobs = JobRunner(self)
         self._build()
+        self._apply_density()
         self._shortcuts()
         self._init_player()
         self.render_timer = QTimer(self, singleShot=True, interval=0, timeout=self.render_now)
+        self.hq_timer = QTimer(self, singleShot=True, interval=220, timeout=lambda: self.render_now(fast=False))
+        from .render import RenderWorker
+        self._req_seq = 0
+        self._shown_seq = 0
+        self.renderer = RenderWorker(self)
+        self.renderer.ready.connect(self._frame_ready)
+        self.renderer.start()
+        QApplication.instance().aboutToQuit.connect(self.renderer.stop)
+        import atexit
+        atexit.register(self.renderer.stop)
         self.save_timer = QTimer(self, singleShot=True, interval=1500, timeout=self.autosave)
         self.play_timer = QTimer(self, interval=30, timeout=self._tick)
         self.jobs.started.connect(self._job_started)
@@ -180,6 +199,8 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.b_more_ratio = tbtn("▾", self._ratio_menu, "更多比例：4:3、3:4、21:9", obj="seg")
         th.addWidget(self.b_more_ratio)
         th.addSpacing(10)
+        self.b_layout = tbtn("版面 ▾", self._layout_menu, "預設、大預覽、大時間軸、隱藏屬性、字體大小", obj="")
+        th.addWidget(self.b_layout)
         th.addWidget(tbtn("設定", lambda: self.show_right("settings"), obj=""))
         self.b_export = tbtn("輸出影片", lambda: self.show_right("export"), "輸出成 MP4 等影片檔（只剪音樂模式是音樂檔）", obj="gold")
         th.addWidget(self.b_export)
@@ -202,7 +223,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.hsplit.setHandleWidth(10)
 
         self.library = Library(self)
-        self.library.setMinimumWidth(320)
+        self.library.setMinimumWidth(300)
         self.hsplit.addWidget(self.library)
 
         # 預覽 / 波形
@@ -255,12 +276,16 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             al.addLayout(tools)
         al.addLayout(self._transport(mini=True))
         self.center_stack.addWidget(av)
+        from .fxgrid import DemoView
+        self.demo_view = DemoView(self)
+        self.demo_view.closed.connect(self.close_demo)
+        self.center_stack.addWidget(self.demo_view)
         self.hsplit.addWidget(self.center_stack)
 
         # 右邊
         self.right = QFrame()
         self.right.setObjectName("panel")
-        self.right.setMinimumWidth(320)
+        self.right.setMinimumWidth(280)
         rl = QVBoxLayout(self.right)
         rl.setContentsMargins(10, 10, 10, 10)
         rl.setSpacing(8)
@@ -332,27 +357,48 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         tv.setSpacing(4)
         tb = QHBoxLayout()
         tb.setSpacing(4)
-        for text, fn, tip in [("✂ 剪開", self.split_at_playhead, "S"), ("刪除", lambda: self.delete_selected(), "Delete"),
-                              ("漣漪刪除", lambda: self.delete_selected(True), "刪除並把後面往前補（Shift+Delete）"),
-                              ("複製", self.copy, "Ctrl+C"), ("貼上", self.paste, "Ctrl+V"),
-                              ("分離音訊", self.detach_audio, ""), ("定格", self.freeze_frame, "在播放位置定格 2 秒"),
-                              ("變速 ▾", self._speed_menu, ""), ("標記", self.add_marker, "M"),
-                              ("入點", lambda: self.set_in_out(0), "I"), ("出點", lambda: self.set_in_out(1), "O")]:
+        for text, fn, tip in [("↶", self.undo, "復原（Ctrl+Z）"), ("↷", self.redo, "重做（Ctrl+Y）"), ("|", None, ""),
+                              ("✂ 分割", self.split_at_playhead, "在播放位置剪開（S 或 Ctrl+B）"),
+                              ("刪除", lambda: self.delete_selected(), "刪除選取的片段或空白（Delete）"),
+                              ("波紋刪除", lambda: self.delete_selected(True), "刪除並把後面往前接上（Shift+Delete）"),
+                              ("|", None, ""),
+                              ("裁切", self.focus_crop, "裁掉畫面的上下左右"),
+                              ("變速 ▾", self._speed_menu, "快轉、慢動作、速度曲線"),
+                              ("倒轉", self.toggle_reverse, "倒著播放"),
+                              ("定格", self.freeze_frame, "在播放位置定格 2 秒"),
+                              ("分離音訊", self.detach_audio, "把影片的聲音分開成一段"),
+                              ("|", None, ""),
+                              ("標記", self.add_marker, "在播放位置加標記（M）")]:
+            if text == "|":
+                sep = QFrame()
+                sep.setFrameShape(QFrame.VLine)
+                sep.setObjectName("vsep")
+                tb.addWidget(sep)
+                continue
             tb.addWidget(tbtn(text, fn, tip))
         tb.addStretch(1)
         self.b_snap = tbtn("吸附", lambda: self._toggle("snapping"), "拖曳時自動貼齊", checkable=True)
         self.b_snap.setChecked(True)
         tb.addWidget(self.b_snap)
+        self.b_magnet = tbtn("磁吸主軌", self.toggle_magnetic, "最下面的影片軌自動接在一起，拖曳變成插入", checkable=True)
+        tb.addWidget(self.b_magnet)
         self.b_vol = tbtn("音量線", self.toggle_vol_mode, "在聲音片段上點一下加點、拖曳調整音量、右鍵刪點",
                           checkable=True)
         tb.addWidget(self.b_vol)
-        self.b_magnet = tbtn("磁吸主軌", self.toggle_magnetic, "最下面的影片軌自動接在一起，拖曳變成插入", checkable=True)
-        tb.addWidget(self.b_magnet)
-        tb.addWidget(tbtn("＋ 軌道 ▾", self._track_menu))
-        tb.addSpacing(10)
-        tb.addWidget(tbtn("－ 縮小", lambda: self.timeline.set_zoom(self.timeline.pps / 1.5), "縮小時間軸（Ctrl+滾輪）"))
-        tb.addWidget(tbtn("＋ 放大", lambda: self.timeline.set_zoom(self.timeline.pps * 1.5), "放大時間軸（Ctrl+滾輪）"))
-        tb.addWidget(tbtn("全部", lambda: self.timeline.zoom_fit(), "整個時間軸放進畫面"))
+        tb.addWidget(tbtn("＋ 軌道 ▾", self._track_menu, "加影片軌、音訊軌、文字軌"))
+        tb.addSpacing(8)
+        tb.addWidget(tbtn("－", lambda: self.timeline.set_zoom(self.timeline.pps / 1.4), "縮小時間軸（Ctrl+滾輪）"))
+        from PySide6.QtWidgets import QSlider
+        self.zoom_slider = QSlider(Qt.Horizontal)
+        self.zoom_slider.setRange(0, 1000)
+        self.zoom_slider.setFixedWidth(120)
+        self.zoom_slider.setToolTip("時間軸放大縮小（拖曳）")
+        self.zoom_slider.setFocusPolicy(Qt.NoFocus)
+        self.zoom_slider.installEventFilter(self)      # 滾輪不能改值
+        self.zoom_slider.valueChanged.connect(self._zoom_from_slider)
+        tb.addWidget(self.zoom_slider)
+        tb.addWidget(tbtn("＋", lambda: self.timeline.set_zoom(self.timeline.pps * 1.4), "放大時間軸（Ctrl+滾輪）"))
+        tb.addWidget(tbtn("全部", lambda: self.timeline.zoom_fit(), "整個時間軸放進畫面（Ctrl+0）"))
         tv.addLayout(tb)
         self.timeline = Timeline(self)
         self.timeline.seek.connect(self.set_playhead)
@@ -360,6 +406,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.timeline.files_dropped.connect(self.add_media_at)
         tv.addWidget(self.timeline, 1)
         self.vsplit.addWidget(tlw)
+        self._layout_timer = QTimer(self, singleShot=True, interval=500, timeout=self._save_layout)
+        self.hsplit.splitterMoved.connect(lambda *_: self._layout_timer.start())
+        self.vsplit.splitterMoved.connect(lambda *_: self._layout_timer.start())
         self.vsplit.setStretchFactor(0, 5)
         self.vsplit.setStretchFactor(1, 4)
         bv.addWidget(self.vsplit, 1)
@@ -390,7 +439,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
 
     def _transport(self, mini=False):
         h = QHBoxLayout()
-        h.setSpacing(10)
+        h.setSpacing(6)
         if not mini:
             self.time_label = QLabel("00:00.0 / 00:00.0")
             self.time_label.setObjectName("time")
@@ -416,7 +465,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.b_grid = tbtn("格線", lambda: self._grid(), "顯示三分線和安全框", checkable=True)
             h.addWidget(self.b_grid)
             h.addWidget(tbtn("截圖", self.snapshot, "把目前畫面存成圖片"))
-            h.addWidget(tbtn("全螢幕", self.fullscreen_preview, "全螢幕播放（F11，Esc 離開）"))
+            self.b_pq = tbtn(f"畫質：{self.cfg.preview_q} ▾", self._pq_menu, "預覽畫質：電腦慢就選「流暢」（不影響輸出）")
+            h.addWidget(self.b_pq)
+            h.addWidget(tbtn("⛶", self.fullscreen_preview, "全螢幕播放（F11，Esc 離開）", obj="big"))
         else:
             self.time_label2 = QLabel("")
             self.time_label2.setObjectName("time")
@@ -430,12 +481,167 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             QTimer.singleShot(0, self._initial_sizes)
 
     def _initial_sizes(self):
-        w = self.hsplit.width()
-        side = max(330, min(420, int(w * 0.24)))
-        self.hsplit.setSizes([side + 20, max(400, w - side * 2 - 20), side])
-        h = self.vsplit.height()
-        self.vsplit.setSizes([int(h * 0.56), int(h * 0.44)])
+        saved = self.qs.value("layout_sizes", "")
+        if saved:
+            try:
+                d = json.loads(saved)
+                self.right.setVisible(d.get("right", True))
+                self.library.setVisible(d.get("left", True))
+                self.hsplit.setSizes(d["h"])
+                self.vsplit.setSizes(d["v"])
+                self.timeline.zoom_fit()
+                return
+            except Exception:
+                pass
+        self.apply_layout("預設")
+
+    def _save_layout(self):
+        try:
+            self.qs.setValue("layout_sizes", json.dumps({"h": self.hsplit.sizes(), "v": self.vsplit.sizes(),
+                                                         "right": self.right.isVisible(),
+                                                         "left": self.library.isVisible()}))
+        except Exception:
+            pass
+
+    def _layout_menu(self):
+        m = QMenu(self)
+        for name, tip in [("預設", "左邊素材、中間預覽、右邊屬性、下面時間軸"), ("大預覽", "預覽畫面最大"),
+                          ("大時間軸", "時間軸最高，方便剪輯"), ("大素材區", "左邊素材格子比較寬")]:
+            a = m.addAction(f"{name}　（{tip}）", lambda n=name: self.apply_layout(n))
+        m.addSeparator()
+        a = m.addAction("顯示右邊屬性", lambda: self.toggle_panel("right"))
+        a.setCheckable(True)
+        a.setChecked(self.right.isVisible())
+        a = m.addAction("顯示左邊素材", lambda: self.toggle_panel("left"))
+        a.setCheckable(True)
+        a.setChecked(self.library.isVisible())
+        m.addSeparator()
+        fm = m.addMenu("字體大小")
+        for n in FONT_SCALE:
+            a = fm.addAction(n, lambda n=n: self.set_font_size(n))
+            a.setCheckable(True)
+            a.setChecked(self.cfg.font_size == n)
+        zm = m.addMenu("介面縮放（整個畫面變小 = 工作區變大，重新開啟後生效）")
+        for n in UI_ZOOM:
+            a = zm.addAction(n, lambda n=n: self._set_zoom(n))
+            a.setCheckable(True)
+            a.setChecked(self.cfg.ui_zoom == n)
+        tm = m.addMenu("時間軸高度")
+        for n in UI_SCALE:
+            a = tm.addAction(n, lambda n=n: self._set_cfg("ui_scale", n))
+            a.setCheckable(True)
+            a.setChecked(self.cfg.ui_scale == n)
+        m.addSeparator()
+        m.addAction("每條分隔線都可以用滑鼠拖曳調整大小，會自動記住").setEnabled(False)
+        m.exec(self.b_layout.mapToGlobal(self.b_layout.rect().bottomLeft()))
+
+    def _set_zoom(self, n):
+        self.cfg.ui_zoom = n
+        self.qs.setValue("settings", json.dumps(asdict(self.cfg), ensure_ascii=False))
+        self.say(f"介面縮放改成 {n}：關掉再重新開啟影音工坊後生效", "ok")
+
+    def _set_cfg(self, key, val):
+        setattr(self.cfg, key, val)
+        self.settings_changed(key)
+
+    def set_font_size(self, name, save=True):
+        self.cfg.font_size = name
+        if save:
+            self.qs.setValue("settings", json.dumps(asdict(self.cfg), ensure_ascii=False))
+        apply_theme(QApplication.instance(), self.cfg.theme == "深色", FONT_SCALE.get(name, 1.0))
+        self._apply_density()
+        self.say(f"字體大小：{name}", "ok")
+
+    def _apply_density(self):
+        """字體大小變了，表格列高、時間軸字也跟著變。"""
+        k = FONT_SCALE.get(self.cfg.font_size, 0.86)
+        self.timeline.set_font_scale(k)
+        self.props.verticalHeader().setDefaultSectionSize(max(28, int(42 * k)))
+        try:
+            self.sub_panel.table.verticalHeader().setDefaultSectionSize(max(34, int(52 * k)))
+        except Exception:
+            pass
+
+    def toggle_panel(self, which):
+        w = self.right if which == "right" else self.library
+        w.setVisible(not w.isVisible())
+        self._save_layout()
+
+    def apply_layout(self, name):
+        self.right.setVisible(True)
+        self.library.setVisible(True)
+        W = max(800, self.hsplit.width())
+        H = max(500, self.vsplit.height())
+        if name == "大預覽":
+            side = max(300, int(W * 0.2))
+            self.hsplit.setSizes([side, W - side * 2, side])
+            self.vsplit.setSizes([int(H * 0.68), H - int(H * 0.68)])
+        elif name == "大時間軸":
+            side = max(320, int(W * 0.24))
+            self.hsplit.setSizes([side, W - side * 2, side])
+            self.vsplit.setSizes([int(H * 0.42), H - int(H * 0.42)])
+        elif name == "大素材區":
+            left = max(420, int(W * 0.36))
+            right = max(300, int(W * 0.2))
+            self.hsplit.setSizes([left, W - left - right, right])
+            self.vsplit.setSizes([int(H * 0.56), H - int(H * 0.56)])
+        else:
+            left = max(400, int(W * 0.28))
+            right = max(320, int(W * 0.22))
+            self.hsplit.setSizes([left, W - left - right, right])
+            self.vsplit.setSizes([int(H * 0.56), H - int(H * 0.56)])
         self.timeline.zoom_fit()
+        self._save_layout()
+
+    def eventFilter(self, obj, e):
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.Wheel and obj is getattr(self, "zoom_slider", None):
+            return True
+        return super().eventFilter(obj, e)
+
+    def _zoom_from_slider(self, v):
+        if getattr(self, "_zoom_sync", False):
+            return
+        import math
+        pps = math.exp(math.log(2.0) + (math.log(800.0) - math.log(2.0)) * v / 1000)
+        self.timeline.set_zoom(pps)
+
+    def sync_zoom_slider(self):
+        import math
+        if not hasattr(self, "zoom_slider"):
+            return
+        v = int((math.log(max(2.0, self.timeline.pps)) - math.log(2.0)) / (math.log(800.0) - math.log(2.0)) * 1000)
+        self._zoom_sync = True
+        self.zoom_slider.setValue(v)
+        self._zoom_sync = False
+
+    def _pq_menu(self):
+        m = QMenu(self)
+        for n, tip in [("流暢", "最快，畫面比較粗"), ("標準", ""), ("清晰", "最清楚，電腦要快")]:
+            a = m.addAction(n + (f"（{tip}）" if tip else ""), lambda n=n: self._set_pq(n))
+            a.setCheckable(True)
+            a.setChecked(self.cfg.preview_q == n)
+        m.exec(self.b_pq.mapToGlobal(self.b_pq.rect().bottomLeft()))
+
+    def _set_pq(self, n):
+        self.cfg.preview_q = n
+        self.b_pq.setText(f"畫質：{n} ▾")
+        self.settings_changed("preview_q")
+
+    def focus_crop(self):
+        c = self.primary_clip()
+        if not c or c.kind not in ("video", "photo"):
+            self.say("先點選要裁切的影片或照片", "warn")
+            return
+        self.show_right("props")
+        self.set_prop_tab(0)
+        if not self.right.isVisible():
+            self.right.show()
+        try:
+            self.props.focus_key("crop_l")
+        except Exception:
+            pass
+        self.say("右邊「裁切左 / 右 / 上 / 下」輸入要裁掉的百分比，按 Enter 確定")
 
     def _grid(self):
         self.canvas.show_grid = self.b_grid.isChecked()
@@ -468,10 +674,17 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+N", self.new_project)
         sc("Ctrl+E", lambda: self.show_right("export"))
         sc("Ctrl+I", self.import_media)
-        sc("Left", lambda: self.step(-1))
-        sc("Right", lambda: self.step(1))
-        sc("Shift+Left", lambda: self.set_playhead(self.playhead - 1))
-        sc("Shift+Right", lambda: self.set_playhead(self.playhead + 1))
+        # ← →：有選片段就移動片段（一格），沒選就移動播放位置；Shift 一次 1 秒；Ctrl 一定移動播放位置
+        sc("Left", lambda: self.arrow(-1, False))
+        sc("Right", lambda: self.arrow(1, False))
+        sc("Shift+Left", lambda: self.arrow(-1, True))
+        sc("Shift+Right", lambda: self.arrow(1, True))
+        sc("Ctrl+Left", lambda: self.step(-1))
+        sc("Ctrl+Right", lambda: self.step(1))
+        sc("Ctrl+Shift+Left", lambda: self.set_playhead(self.playhead - 1))
+        sc("Ctrl+Shift+Right", lambda: self.set_playhead(self.playhead + 1))
+        sc("Up", lambda: self.jump_edit(-1))
+        sc("Down", lambda: self.jump_edit(1))
         sc("Home", lambda: self.set_playhead(0))
         sc("End", lambda: self.set_playhead(self.p.duration()))
         sc("I", lambda: self.set_in_out(0))
@@ -565,6 +778,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         ids = self.expand_groups(ids)
         self.sel = list(dict.fromkeys(ids))
         self.sel_track = ""
+        self.sel_gap = None
         self.timeline.viewport().update()
         if self.right_mode != "props":
             self.show_right("props")
@@ -572,8 +786,19 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.refresh_props()
         self.canvas.update()
 
+    def select_gap(self, gap):
+        self.sel = []
+        self.sel_track = ""
+        self.sel_gap = gap
+        if gap:
+            self.say(f"選取了 {gap[2] - gap[1]:.1f} 秒的空白：按 Delete（或右鍵）把後面的片段往前接上", "")
+        self.timeline.viewport().update()
+        if self.right_mode == "props":
+            self.refresh_props()
+
     def select_track(self, tid):
         self.sel = []
+        self.sel_gap = None
         self.sel_track = tid
         self.show_right("props")
         self.timeline.viewport().update()
@@ -646,13 +871,22 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self._update_tabs(None)
             self.right_title.setText("輸出")
             self.props.set_targets("export_audio" if self.p.mode == "audio" else "export", [self.exp])
-            self.exp.resolution = self.p.resolution
-            self.exp.fps = self.p.fps
+            if not getattr(self, "_exp_touched", False):
+                # 第一次打開：跟專案一樣；之後保留使用者自己選的
+                self.exp.resolution = self.p.resolution
+                self.exp.fps = self.p.fps
             self.props.refresh()
             W, H = self.p.size(RESOLUTIONS.get(self.exp.resolution, 1080))
-            self.right_hint.setText(f"畫面比例 {self.p.ratio}（{W}×{H}），長度 {fmt_time(self.p.duration())}。"
-                                    "會用電腦所有的核心一起算，比較快。" if self.p.mode == "video" else
-                                    f"長度 {fmt_time(self.p.duration())}。")
+            from .export import BITRATES, AUDIO_ONLY
+            d = self.p.duration()
+            if self.p.mode == "video" and self.exp.fmt not in AUDIO_ONLY:
+                mb = BITRATES.get(self.exp.bitrate) or {"最高": 1.6, "高": 1.0, "標準": 0.6, "較小檔案": 0.35}.get(
+                    self.exp.quality, 1.0) * 8 * (W * H) / (1920 * 1080) * (int(self.exp.fps) / 30) ** 0.5
+                size = (mb + 0.3) * d / 8
+                self.right_hint.setText(f"畫面 {W}×{H}（{self.p.ratio}），長度 {fmt_time(d)}，"
+                                        f"檔案大約 {size:,.0f} MB。用電腦所有的核心一起算。")
+            else:
+                self.right_hint.setText(f"只輸出聲音，長度 {fmt_time(d)}。")
         elif mode == "subs":
             # 字幕表需要比較高：上方區域暫時變高
             if not getattr(self, "_vs_saved", None):
@@ -675,15 +909,21 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
     def settings_changed(self, key):
         self.qs.setValue("settings", json.dumps(asdict(self.cfg), ensure_ascii=False))
         if key == "theme":
-            apply_theme(QApplication.instance(), self.cfg.theme == "深色")
+            apply_theme(QApplication.instance(), self.cfg.theme == "深色", FONT_SCALE.get(self.cfg.font_size, 1.0))
             self.timeline.viewport().update()
+        elif key == "font_size":
+            self.set_font_size(self.cfg.font_size, save=False)
+        elif key == "ui_zoom":
+            self.say(f"介面縮放改成 {self.cfg.ui_zoom}：關掉再重新開啟影音工坊後生效", "ok")
         elif key == "ui_scale":
             self.track_scale = UI_SCALE.get(self.cfg.ui_scale, 1.0)
             self.timeline.update_scroll()
         elif key == "preview_q":
             self._eng_key = None
+            self.b_pq.setText(f"畫質：{self.cfg.preview_q} ▾")
             self.render_timer.start()
-        elif key in ("resolution", "fps") and self.right_mode == "export":
+        elif key in ("resolution", "fps", "preset", "fmt") and self.right_mode == "export":
+            self._exp_touched = True
             self.show_right("export")
         self.props.refresh()
 
@@ -702,13 +942,47 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self._eng.bg = fx.hex_rgb(self.p.bg_color)
         return self._eng
 
-    def render_now(self):
+    def render_now(self, fast=None):
+        """要一張預覽畫面（背景算，不會卡住視窗）。
+        播放、拖曳時先給快速的低解析度畫面，停下來 0.2 秒後再補清楚的。"""
+        if self.p.mode == "audio":
+            self.wave.update()
+            return
+        if fast is None:
+            fast = self.playing or bool(self.timeline.drag) or bool(getattr(self.canvas, "drag", None)) \
+                or getattr(self, "_scrubbing", False)
+        short = PREVIEW_Q.get(self.cfg.preview_q, 480)
+        if fast:
+            short = max(216, int(short * 0.6))
+            if not self.playing:
+                self.hq_timer.start()
+        else:
+            self.hq_timer.stop()
+        self._req_seq += 1
+        # 沒在播放時每次都拿最新的專案；播放中用同一份（播放時不會改東西）
+        rev = getattr(self, "_play_rev", None) if self.playing else None
+        if rev is None:
+            rev = self._req_seq
+            if self.playing:
+                self._play_rev = rev
+        self.renderer.request(rev, self.p, self.playhead, short, self._req_seq)
+
+    def _frame_ready(self, img, wh, t, seq):
+        if seq < self._shown_seq:
+            return
+        self._shown_seq = seq
+        self.canvas.set_frame(img, wh)
+
+    def render_sync(self):
+        """馬上算好（自動測試截圖用）。"""
         if self.p.mode == "audio":
             self.wave.update()
             return
         try:
             eng = self.prev_engine()
             arr = eng.frame(self.playhead)
+            self._req_seq += 1
+            self._shown_seq = self._req_seq
             self.canvas.set_frame(np_qimage(arr), (eng.W, eng.H))
         except Exception:
             traceback.print_exc()
@@ -733,6 +1007,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.play()
 
     def play(self):
+        self.close_demo()
         if self.p.duration() <= 0:
             self.say("時間軸上還沒有東西，先從左邊加入素材", "warn")
             return
@@ -782,6 +1057,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self._player_src = self.audio_file
         self.player.setPosition(int(self.playhead * 1000))
         self.player.play()
+        self._play_rev = None
         self.playing = True
         self.play_timer.start()
         self.b_play.setText("❚❚")
@@ -814,7 +1090,8 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.set_playhead(end)
             return
         self.playhead = t
-        self.render_now()
+        if not self.renderer.busy:
+            self.render_now(fast=True)
         self.timeline.ensure_visible(t)
         self.timeline.viewport().update()
         self.wave.update()
@@ -832,10 +1109,13 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
 
 
 # ================================================================ 啟動
-def apply_theme(app, dark: bool):
+def apply_theme(app, dark: bool, scale: float = 1.0):
     theme.set_mode(dark)
     app.setPalette(theme.palette())
-    app.setStyleSheet(theme.stylesheet(data_dir(), dark))
+    f = app.font()
+    f.setPointSize(max(9, round(13 * scale)))
+    app.setFont(f)
+    app.setStyleSheet(theme.stylesheet(data_dir(), dark, scale))
 
 
 def main():
@@ -847,6 +1127,13 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ArchieKUO.AVStudio")
         except Exception:
             pass
+    try:
+        _cfg0 = json.loads(QSettings("ArchieKUO", APP_NAME).value("settings", "{}") or "{}")
+        z = UI_ZOOM.get(_cfg0.get("ui_zoom", ""), "")
+        if z and not os.environ.get("QT_SCALE_FACTOR"):
+            os.environ["QT_SCALE_FACTOR"] = z
+    except Exception:
+        pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("ArchieKUO")
@@ -864,7 +1151,7 @@ def main():
     except Exception:
         cfg = {}
     dark = os.environ.get("AV_THEME", "dark" if cfg.get("theme", "深色") == "深色" else "light") == "dark"
-    apply_theme(app, dark)
+    apply_theme(app, dark, FONT_SCALE.get(cfg.get("font_size", "小"), 0.86))
     w = MainWindow()
     if os.environ.get("AV_SMOKE"):
         from .smoke import run_smoke
