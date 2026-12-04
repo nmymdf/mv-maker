@@ -1,6 +1,7 @@
 """文字（標題、字幕、花字）畫成透明圖層。"""
 from __future__ import annotations
 
+import math
 import os
 from functools import lru_cache
 
@@ -210,3 +211,93 @@ def _render_cached(key) -> np.ndarray:
 def text_box_size(c, canvas_short: int) -> tuple[int, int]:
     a = render_text(c, canvas_short)
     return a.shape[1], a.shape[0]
+
+
+# ---------------------------------------------------------------- 逐字動畫
+def char_layout(c, canvas_short: int):
+    """跟 render_text 一樣的排法，回傳 (W, H, size, [(字, 中心x, 中心y, 第幾行)])，空白不算。"""
+    size = max(8, int(c.font_size * canvas_short / 1080))
+    path = c.font or default_font(c.bold)
+    f = _font(path, size)
+    lines = (c.text or " ").split("\n")
+    sw = int(round(c.stroke_w * size)) if c.stroke_w > 0 else 0
+    ls = c.letter_space * size
+
+    def line_w(l):
+        if not ls:
+            return f.getlength(l)
+        return sum(f.getlength(ch) for ch in l) + ls * max(0, len(l) - 1)
+
+    asc, desc = f.getmetrics()
+    lh = int((asc + desc) * c.line_space)
+    widths = [line_w(l) for l in lines]
+    pad = sw + int(size * 0.35) + (int(size * 0.3) if c.box else 0)
+    W = int(max(widths + [1])) + pad * 2
+    H = lh * (len(lines) - 1) + asc + desc + pad * 2
+    out = []
+    for li, l in enumerate(lines):
+        if c.align == "靠左":
+            x = pad
+        elif c.align == "靠右":
+            x = W - pad - widths[li]
+        else:
+            x = (W - widths[li]) / 2
+        cy = pad + li * lh + (asc + desc) / 2
+        for ch in l:
+            w = f.getlength(ch)
+            if ch.strip():
+                out.append((ch, x + w / 2, cy, li))
+            x += w + ls
+    return W, H, size, out
+
+
+def render_text_anim(c, canvas_short: int, lt: float, dur: float) -> np.ndarray:
+    """逐字動畫：每個字分開畫，依動畫移動、縮放、旋轉、透明。"""
+    import dataclasses
+    from .textanim import char_transforms
+    W, H, size, chars = char_layout(c, canvas_short)
+    m = int(size * 2.2)
+    canvas = np.zeros((H + 2 * m, W + 2 * m, 4), np.float32)
+    tfs = char_transforms(len(chars), lt, dur, c.text_in, c.text_out, getattr(c, "text_loop", "無"),
+                          [ch[3] for ch in chars])
+    if c.box:
+        avg = sum(t[4] for t in tfs) / max(1, len(tfs))
+        r, g, b = hex_rgb(c.box_color)
+        bx = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        pad = int(size * 0.3)
+        ImageDraw.Draw(bx).rounded_rectangle([pad // 3, pad // 3, W - pad // 3, H - pad // 3], radius=int(size * 0.25),
+                                             fill=(r, g, b, int(255 * c.box_opacity * min(1.0, avg * 1.5))))
+        canvas[m:m + H, m:m + W] = np.asarray(bx, np.float32)
+    base = dataclasses.replace(c, box=False)
+    for (ch, cx, cy, li), (dx, dy, sc, rot, a, xs) in zip(chars, tfs):
+        if a <= 0.01 or sc <= 0.01:
+            continue
+        g = render_text(dataclasses.replace(base, text=ch), canvas_short)
+        gh, gw = g.shape[:2]
+        if abs(sc - 1) > 1e-3 or abs(rot) > 0.1 or abs(xs - 1) > 1e-3:
+            ang = math.radians(rot)
+            ca, sa = math.cos(ang), math.sin(ang)
+            sx, sy = sc * xs, sc
+            ow = int(abs(gw * sx * ca) + abs(gh * sy * sa)) + 2
+            oh = int(abs(gw * sx * sa) + abs(gh * sy * ca)) + 2
+            M = np.float32([[sx * ca, -sy * sa, 0], [sx * sa, sy * ca, 0]])
+            M[0, 2] = ow / 2 - (M[0, 0] * gw / 2 + M[0, 1] * gh / 2)
+            M[1, 2] = oh / 2 - (M[1, 0] * gw / 2 + M[1, 1] * gh / 2)
+            g = cv2.warpAffine(g, M, (max(1, ow), max(1, oh)), flags=cv2.INTER_LINEAR)
+            gh, gw = g.shape[:2]
+        x0 = int(round(m + cx + dx * size - gw / 2))
+        y0 = int(round(m + cy + dy * size - gh / 2))
+        # 裁到畫布內
+        sx0, sy0 = max(0, -x0), max(0, -y0)
+        ex, ey = min(gw, canvas.shape[1] - x0), min(gh, canvas.shape[0] - y0)
+        if ex <= sx0 or ey <= sy0:
+            continue
+        src = g[sy0:ey, sx0:ex].astype(np.float32)
+        sa_ = src[:, :, 3:4] / 255.0 * a
+        dst = canvas[y0 + sy0:y0 + ey, x0 + sx0:x0 + ex]
+        da = dst[:, :, 3:4] / 255.0
+        oa = sa_ + da * (1 - sa_)
+        rgb = (src[:, :, :3] * sa_ + dst[:, :, :3] * da * (1 - sa_)) / np.maximum(oa, 1e-6)
+        dst[:, :, :3] = rgb
+        dst[:, :, 3:4] = oa * 255
+    return np.clip(canvas, 0, 255).astype(np.uint8)

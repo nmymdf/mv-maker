@@ -305,6 +305,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.prop_stack.addWidget(self.color_panel)
         self.speed_panel = SpeedPanel(self)
         self.prop_stack.addWidget(self.speed_panel)
+        from .subpanel import SubPanel
+        self.sub_panel = SubPanel(self)
+        self.prop_stack.addWidget(self.sub_panel)
         self.prop_tab = 0
         rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
@@ -519,6 +522,8 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
         self.timeline.update_scroll()
         self.render_timer.start()
         self.wave.update()
+        if self.right_mode == "subs":
+            QTimer.singleShot(0, self.sub_panel.reload)
         if refresh_props and self.right_mode == "props":
             self.refresh_props()
         elif self.right_mode == "props":
@@ -613,7 +618,7 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             same = [x for cid in self.sel if (x := self.p.clip(cid)) and x.kind == c.kind]
             self.props.set_targets(c.kind, same)
             name = {"video": "影片", "photo": "照片", "audio": "聲音", "text": "文字", "color": "色塊",
-                    "adjust": "調整圖層"}[c.kind]
+                    "adjust": "調整圖層", "element": "元素", "card": "字卡"}.get(c.kind, c.kind)
             self.right_title.setText(f"屬性：{name}" + (f"（{len(same)} 個）" if len(same) > 1 else ""))
             hint = f"關鍵影格 {len(c.keyframes)} 個。" if c.keyframes else ""
             self.right_hint.setText(hint + "數字欄位可以直接打數字，按 Enter 確定。")
@@ -628,6 +633,9 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.right_hint.setText("點時間軸上的片段，這裡就會顯示它的屬性。")
 
     def show_right(self, mode):
+        if mode != "subs" and getattr(self, "_vs_saved", None):
+            self.vsplit.setSizes(self._vs_saved)
+            self._vs_saved = None
         self.right_mode = mode
         self.b_back.setVisible(mode != "props")
         self.b_do_export.setVisible(mode == "export")
@@ -645,6 +653,17 @@ class MainWindow(MoreActions, AIActions, Actions, QMainWindow):
             self.right_hint.setText(f"畫面比例 {self.p.ratio}（{W}×{H}），長度 {fmt_time(self.p.duration())}。"
                                     "會用電腦所有的核心一起算，比較快。" if self.p.mode == "video" else
                                     f"長度 {fmt_time(self.p.duration())}。")
+        elif mode == "subs":
+            # 字幕表需要比較高：上方區域暫時變高
+            if not getattr(self, "_vs_saved", None):
+                self._vs_saved = self.vsplit.sizes()
+                tot = sum(self._vs_saved)
+                self.vsplit.setSizes([int(tot * 0.72), tot - int(tot * 0.72)])
+            self.kf_wrap.hide()
+            self._update_tabs(None)
+            self.prop_stack.setCurrentIndex(3)
+            self.sub_panel.reload()
+            self.right_hint.setText("")
         elif mode == "settings":
             self.kf_wrap.hide()
             self._update_tabs(None)

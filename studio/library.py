@@ -47,6 +47,130 @@ def heading(text):
     return l
 
 
+def cat_bar(cats, on_pick, per_row=3):
+    """分類選擇：一個按鈕「分類：全部 ▾」，點一下出現選單（窄的面板也放得下）。"""
+    b = QPushButton(f"分類：{cats[0]}  ▾")
+    b.setObjectName("cat")
+    b.setCursor(Qt.PointingHandCursor)
+    b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def show():
+        m = QMenu(b)
+        for c in cats:
+            act = m.addAction(c, lambda c=c: pick(c))
+            act.setCheckable(True)
+            act.setChecked(b.text().startswith(f"分類：{c} "))
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()))
+
+    def pick(c):
+        b.setText(f"分類：{c}  ▾")
+        on_pick(c)
+    b.clicked.connect(show)
+    b.pick = pick
+    return b
+
+
+def _filter_list(lst, names):
+    for i in range(lst.count()):
+        it = lst.item(i)
+        it.setHidden(it.data(Qt.UserRole) not in names)
+
+
+class AnimGrid(QListWidget):
+    """會動的縮圖格子：先畫靜態縮圖（分批，不卡畫面），滑鼠移上去就播放動畫。"""
+    TW, TH = 128, 72
+
+    def __init__(self, render_fn, names, bg="dark"):
+        super().__init__()
+        self.render_fn = render_fn
+        self.bg_kind = bg
+        self.setViewMode(QListWidget.IconMode)
+        self.setIconSize(QSize(self.TW, self.TH))
+        self.setGridSize(QSize(self.TW + 14, self.TH + 40))
+        self.setResizeMode(QListWidget.Adjust)
+        self.setMovement(QListWidget.Static)
+        self.setWordWrap(True)
+        self.setMouseTracking(True)
+        for n in names:
+            it = QListWidgetItem(n)
+            it.setData(Qt.UserRole, n)
+            self.addItem(it)
+        self._todo = list(range(self.count()))
+        self._loader = QTimer(self)
+        self._loader.timeout.connect(self._load_some)
+        self._anim = QTimer(self)
+        self._anim.timeout.connect(self._tick)
+        self._hover = None
+        self._t = 0.0
+        self.itemEntered.connect(self._enter)
+        self._bg = None
+
+    def _background(self):
+        if self._bg is None:
+            if self.bg_kind == "photo":
+                img = _sample_image()
+                from mvmaker.media import fit_cover
+                self._bg = (fit_cover(np.ascontiguousarray(img[:, :, :3]), self.TW, self.TH).astype(np.float32) * 0.8)
+            else:
+                y = np.linspace(0, 1, self.TH, dtype=np.float32)[:, None, None]
+                self._bg = np.repeat(np.array((52, 60, 78), np.float32) * (1 - y) + np.array((28, 30, 40), np.float32) * y,
+                                     self.TW, axis=1)
+        return self._bg
+
+    def _frame(self, name, t):
+        try:
+            rgba = self.render_fn(name, t, self.TW * 2, self.TH * 2)
+        except Exception:
+            return None
+        import cv2
+        rgba = cv2.resize(rgba, (self.TW, self.TH), interpolation=cv2.INTER_AREA)
+        a = rgba[:, :, 3:4].astype(np.float32) / 255
+        out = (self._background() * (1 - a) + rgba[:, :, :3].astype(np.float32) * a).astype(np.uint8)
+        return QIcon(QPixmap.fromImage(np_qimage(np.ascontiguousarray(out))))
+
+    def start_loading(self):
+        if self._todo and not self._loader.isActive():
+            self._loader.start(15)
+
+    def _load_some(self):
+        for _ in range(4):
+            if not self._todo:
+                self._loader.stop()
+                return
+            i = self._todo.pop(0)
+            it = self.item(i)
+            ic = self._frame(it.data(Qt.UserRole), 0.45)
+            if ic:
+                it.setIcon(ic)
+
+    def _enter(self, it):
+        if self._hover is not None and self._hover is not it:
+            ic = self._frame(self._hover.data(Qt.UserRole), 0.45)
+            if ic:
+                self._hover.setIcon(ic)
+        self._hover = it
+        self._t = 0.0
+        self._anim.start(90)
+
+    def leaveEvent(self, e):
+        self._anim.stop()
+        if self._hover is not None:
+            ic = self._frame(self._hover.data(Qt.UserRole), 0.45)
+            if ic:
+                self._hover.setIcon(ic)
+        self._hover = None
+        super().leaveEvent(e)
+
+    def _tick(self):
+        if self._hover is None:
+            self._anim.stop()
+            return
+        self._t = (self._t + 0.03) % 1.0
+        ic = self._frame(self._hover.data(Qt.UserRole), 0.05 + self._t * 0.9)
+        if ic:
+            self._hover.setIcon(ic)
+
+
 class MediaList(QListWidget):
     """可以拖到時間軸的素材清單。"""
 
@@ -94,13 +218,14 @@ class Library(QWidget):
         rail.setObjectName("rail")
         rv = QVBoxLayout(rail)
         rv.setContentsMargins(4, 6, 4, 6)
-        rv.setSpacing(2)
+        rv.setSpacing(1)
         self.stack = QStackedWidget()
         self.group = QButtonGroup(self)
         self.pages = {}
-        tabs = [("素材", self._page_media), ("音樂", self._page_audio), ("文字", self._page_text),
-                ("轉場", self._page_trans), ("濾鏡", self._page_filter), ("特效", self._page_effect),
-                ("貼圖", self._page_sticker), ("範本", self._page_template), ("一鍵\nAI", self._page_ai)]
+        tabs = [("素材", self._page_media), ("音樂", self._page_audio), ("音效", self._page_sfx), ("文字", self._page_text),
+                ("字卡", self._page_cards), ("轉場", self._page_trans), ("濾鏡", self._page_filter),
+                ("特效", self._page_effect), ("元素", self._page_elements), ("貼圖", self._page_sticker),
+                ("範本", self._page_template), ("一鍵\nAI", self._page_ai)]
         for i, (name, fn) in enumerate(tabs):
             b = QPushButton(name.replace("\n", ""))
             b.setObjectName("rail")
@@ -128,17 +253,29 @@ class Library(QWidget):
             self.stack.addWidget(wrap)
             self.pages[name] = i
         rv.addStretch(1)
+        rail_sc = QScrollArea()
+        rail_sc.setObjectName("railscroll")
+        rail_sc.setWidget(rail)
+        rail_sc.setWidgetResizable(True)
+        rail_sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rail_sc.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        rail_sc.setFrameShape(QFrame.NoFrame)
+        rail_sc.setFixedWidth(72 + 10)
         rail.setMinimumHeight(0)
         self.stack.setMinimumHeight(0)
         self.group.idClicked.connect(self._switch)
         self.group.button(0).setChecked(True)
-        lay.addWidget(rail)
+        lay.addWidget(rail_sc)
         lay.addWidget(self.stack, 1)
 
     def _switch(self, i):
         self.stack.setCurrentIndex(i)
-        if i in (4, 5):
+        if i in (self.pages.get("濾鏡"), self.pages.get("特效")):
             QTimer.singleShot(0, self.refresh_previews)
+        if i == self.pages.get("元素"):
+            self.elem_grid.start_loading()
+        if i == self.pages.get("字卡"):
+            self.card_grid.start_loading()
         if i == self.pages.get("貼圖"):
             QTimer.singleShot(0, self._load_sticker_icons)
 
@@ -240,17 +377,37 @@ class Library(QWidget):
 
     # ------------------------------------------------------------ 範本
     def _page_template(self):
-        from .templates import TEMPLATES
+        from .templates import TEMPLATES, TEMPLATE_CATS, QUICK
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 6, 0)
         v.setSpacing(8)
-        v.addWidget(heading("範本"))
-        tip = QLabel("一鍵換整支影片的風格：濾鏡、色彩、轉場、動態、字幕樣式，並加上片頭片尾。"
-                     "先把照片影片排好再點。不喜歡按「復原」。")
+        v.addWidget(heading("一鍵成片"))
+        tip = QLabel("用「素材」裡的照片影片（有選取就只用選取的）和音樂，自動做成一整支影片："
+                     "片頭、分段、轉場、元素、片尾名單都排好。")
         tip.setObjectName("muted")
         tip.setWordWrap(True)
         v.addWidget(tip)
+        for name, q in QUICK.items():
+            b = QPushButton(f"✦ {name}\n{q['desc']}")
+            b.setObjectName("tpl")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setMinimumHeight(64)
+            b.setToolTip(q["desc"])
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.clicked.connect(lambda _=False, n=name: self.app.quick_film(n))
+            v.addWidget(b)
+        v.addWidget(heading("風格範本"))
+        tip2 = QLabel("一鍵換整支影片的風格：濾鏡、色彩、轉場、動態、字卡片頭片尾、元素。不喜歡按「復原」。")
+        tip2.setObjectName("muted")
+        tip2.setWordWrap(True)
+        v.addWidget(tip2)
+        self.tpl_btns = {}
+
+        def pick(cat):
+            for n, b in self.tpl_btns.items():
+                b.setVisible(cat == "全部" or TEMPLATES[n]["cat"] == cat)
+        v.addWidget(cat_bar(TEMPLATE_CATS, pick, 4))
         for name, tp in TEMPLATES.items():
             b = QPushButton(f"{name}\n{tp['desc']}")
             b.setObjectName("tpl")
@@ -260,6 +417,7 @@ class Library(QWidget):
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, n=name: self.app.apply_template(n))
             v.addWidget(b)
+            self.tpl_btns[name] = b
         v.addStretch(1)
         return w
 
@@ -357,8 +515,8 @@ class Library(QWidget):
         h.addStretch(1)
         v.addLayout(h)
         h2 = QHBoxLayout()
-        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、LRC 歌詞檔或 TXT"))
-        h2.addWidget(btn("匯出字幕 SRT", self.app.export_srt))
+        h2.addWidget(btn("字幕表（整批編輯）", self.app.open_subs, "gold", tip="像 Excel 一樣編輯全部字幕：時間、文字、雙語、樣式"), 2)
+        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、VTT、LRC、ASS、TXT"), 1)
         v.addLayout(h2)
         self.text_list = QListWidget()
         self.text_list.setViewMode(QListWidget.IconMode)
@@ -414,6 +572,7 @@ class Library(QWidget):
         h.addStretch(1)
         h.addWidget(btn("套用全部", lambda: self.app.apply_to_all("filter"), tip="把選取片段的濾鏡套用到全部片段"))
         v.addLayout(h)
+        v.addWidget(cat_bar(["全部"] + list(fx.FILTER_CATS), self._filter_cat, 4))
         self.filter_list = QListWidget()
         self.filter_list.setViewMode(QListWidget.IconMode)
         self.filter_list.setIconSize(QSize(116, 65))
@@ -464,6 +623,75 @@ class Library(QWidget):
     def set_recording(self, on):
         self.b_rec.setText("■ 停止錄音" if on else "● 錄音旁白")
         self.b_rec.setStyleSheet("background:#C0392B;color:white;font-weight:bold;" if on else "")
+
+    def _filter_cat(self, cat):
+        names = set(fx.FILTERS) if cat == "全部" else set(fx.FILTER_CATS.get(cat, []))
+        for i in range(self.filter_list.count()):
+            it = self.filter_list.item(i)
+            it.setHidden(it.data(Qt.UserRole) not in names)
+
+    def selected_media(self):
+        return [i.data(Qt.UserRole) for i in self.media_list.selectedItems()]
+
+    # ------------------------------------------------------------ 音效
+    def _page_sfx(self):
+        from . import sfx
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(heading("音效"))
+        tip = QLabel("點一下試聽，雙擊（或按下面的按鈕）加到播放位置。全部是程式做的，沒有版權問題。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        self.sfx_list = QListWidget()
+        v.addWidget(cat_bar(["全部"] + sfx.CATS, lambda c: _filter_list(self.sfx_list, set(sfx.names(c))), 4))
+        for n in sfx.names():
+            it = QListWidgetItem(f"♪  {n}　（{sfx.SFX[n][0]}）")
+            it.setData(Qt.UserRole, n)
+            self.sfx_list.addItem(it)
+        self.sfx_list.itemClicked.connect(lambda it: self.app.preview_sfx(it.data(Qt.UserRole)))
+        self.sfx_list.itemDoubleClicked.connect(lambda it: self.app.add_sfx(it.data(Qt.UserRole)))
+        v.addWidget(self.sfx_list, 1)
+        v.addWidget(btn("＋ 加到播放位置", lambda: self.sfx_list.currentItem() and
+                        self.app.add_sfx(self.sfx_list.currentItem().data(Qt.UserRole)), "gold"))
+        return w
+
+    # ------------------------------------------------------------ 字卡
+    def _page_cards(self):
+        from . import cards
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(heading("字卡"))
+        tip = QLabel("片頭、片尾名單、人名條、說明標註…滑鼠移上去會播放動畫，點一下加到播放位置。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        self.card_grid = AnimGrid(lambda n, t, W, H: cards.render(n, t * cards.default_dur(n), cards.default_dur(n), W, H),
+                                  cards.names(), bg="dark")
+        v.addWidget(cat_bar(["全部"] + cards.CATS, lambda c: _filter_list(self.card_grid, set(cards.names(c)))))
+        self.card_grid.itemClicked.connect(lambda it: self.app.add_card(it.data(Qt.UserRole)))
+        v.addWidget(self.card_grid, 1)
+        return w
+
+    # ------------------------------------------------------------ 元素
+    def _page_elements(self):
+        from . import elements
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(heading("元素"))
+        tip = QLabel("會動的光效、粒子、邊框、箭頭、背景。滑鼠移上去會播放動畫，點一下加到播放位置。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        v.addWidget(tip)
+        self.elem_grid = AnimGrid(lambda n, t, W, H: elements.render(n, t * 3.0, 3.0, W, H, ""), elements.names(),
+                                  bg="photo")
+        v.addWidget(cat_bar(["全部"] + elements.CATS, lambda c: _filter_list(self.elem_grid, set(elements.names(c)))))
+        self.elem_grid.itemClicked.connect(lambda it: self.app.add_element(it.data(Qt.UserRole)))
+        v.addWidget(self.elem_grid, 1)
+        return w
 
     def refresh_previews(self):
         """濾鏡 / 特效縮圖用目前選取片段的畫面。"""

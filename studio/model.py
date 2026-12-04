@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -154,6 +154,10 @@ class Clip:
     denoise_ai: bool = False          # AI 強力降噪
     words: list = field(default_factory=list)         # 逐字時間 [[片段內秒數, 第幾個字], …]
     hl_color: str = "#E8B84A"         # 卡拉OK / 逐字跳色的顏色
+    text_loop: str = "無"             # 文字循環動畫
+    elem: str = ""                    # 元素名稱（kind=element）
+    card: str = ""                    # 字卡名稱（kind=card）
+    accent: str = ""                  # 元素 / 字卡的主色（空白 = 預設）
 
     @property
     def end(self) -> float:
@@ -167,7 +171,7 @@ class Clip:
         return self.dur * self.speed
 
     def is_visual(self) -> bool:
-        return self.kind in ("video", "photo", "text", "color", "adjust")
+        return self.kind in ("video", "photo", "text", "color", "adjust", "element", "card")
 
     def has_audio(self) -> bool:
         return self.kind in ("video", "audio")

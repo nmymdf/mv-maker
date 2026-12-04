@@ -244,11 +244,11 @@ class ExcelTable(QTableWidget):
                     it.setText("")
                 else:
                     err = self.errors.get((r, ci))
-                    txt = err if err is not None else ("" if blank and c.kind not in ("text", "time", "seconds") else
+                    txt = err if err is not None else ("" if blank and c.kind not in ("text", "time", "seconds", "multiline") else
                                                        self.cell_text(r, c.key) if not blank else "")
                     it.setText(txt)
                     it.setIcon(QIcon())
-                    if self.editable(r, c) and not (blank and c.kind not in ("text", "time")):
+                    if self.editable(r, c) and not (blank and c.kind not in ("text", "time", "multiline")):
                         flags |= Qt.ItemIsEditable
                     it.setBackground(QBrush(ERR_BG) if err is not None else
                                      QBrush(ACTIVE_BG) if r == self.active_row else QBrush())

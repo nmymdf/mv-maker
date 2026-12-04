@@ -16,7 +16,7 @@ LIGHT = dict(bg="#ECEDF0", panel="#F7F7F9", panel2="#FFFFFF", panel3="#E6E8EC", 
              track="#F2F3F5", track_alt="#E9EBEE", ruler="#E2E4E8")
 
 CLIP_COLORS = {"video": "#2F5F9E", "photo": "#8A6A3D", "audio": "#1F6B4F", "text": "#6B46A8", "color": "#55606E",
-               "adjust": "#8C3B5A"}
+               "adjust": "#8C3B5A", "element": "#2E7D7A", "card": "#9C5A1E"}
 
 C = dict(DARK)
 
@@ -75,6 +75,8 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QMainWindow, QWidget#root {{ background: {c['bg']}; }}
     QFrame#topbar {{ background: {c['panel']}; border-bottom: 1px solid {c['border']}; }}
     QFrame#panel {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QScrollArea#railscroll {{ background: transparent; border: none; }}
+    QScrollArea#railscroll > QWidget > QWidget {{ background: transparent; }}
     QFrame#rail {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QFrame#tlbar {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QFrame#jobbar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
@@ -96,6 +98,12 @@ def stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton:checked {{ background: {c['accent']}; color: white; border-color: {c['accent']}; font-weight: bold; }}
     QPushButton#gold {{ background: {c['gold']}; color: #2A1D00; border: none; font-weight: bold; }}
     QPushButton#gold:hover {{ background: #F3C862; }}
+    QPushButton#goldline {{ border: 1px solid {c['gold']}; color: {c['gold']}; background: transparent; }}
+    QPushButton#goldline:hover {{ background: {c['panel3']}; }}
+    QPushButton#danger {{ border: 1px solid #E05A5A; color: #E05A5A; background: transparent; }}
+    QPushButton#danger:hover {{ background: #4A1B1B; color: #FFB0B0; }}
+    QPushButton#cat {{ padding: 5px 12px; border-radius: 6px; text-align: left; border: 1px solid {c['gold']};
+                      color: {c['gold']}; font-weight: bold; }}
     QPushButton#ai {{ text-align: left; padding: 10px 14px; background: {c['panel2']}; }}
     QPushButton#ai:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
     QPushButton#tpl {{ text-align: left; padding: 8px 14px; background: {c['panel2']}; border-left: 4px solid {c['gold']}; }}

@@ -54,3 +54,9 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   cuDNN 版本必須等於 ctranslate2 4.9.1 內附的 cudnn64_9.dll,所以 workflow 固定 ctranslate2==4.9.1),存到 %LOCALAPPDATA%\影音工坊\cuda;
   輸出預設「自動」用 NVENC/QSV/AMF,分段直接用顯示卡編碼、最後不再重新編碼(以前選顯示卡最後還是用 CPU 重編);編碼器開不起來就改 CPU。
   畫面合成仍是 CPU。說明視窗最下面有顯示卡狀態。CI 沒有顯示卡,GPU 路徑沒在 CI 測過。
+- v0.4.0:大量模板與素材(全部程式即時畫,沒有外部檔案):`elements.py` 元素 105 種(kind="element",光效/粒子/邊框/箭頭標示/裝飾/背景);
+  `cards.py` 字卡 68 種(kind="card",片頭標題/電影片頭/電影片尾名單(片尾畫面縮小名單會先縮小下面畫面)/人名條/地點日期/倒數章節/說明標註/社群提醒/引言,
+  text 一行一個欄位);`textanim.py` 逐字進場 26、逐字出場 18、循環 22(+整句動畫,Clip.text_loop,`text.render_text_anim`);
+  `fx2.py` 轉場 +42(共 72)、特效 +37(共 57)、濾鏡 +32 分類(共 53);`sfx.py` 音效 56 種(合成 wav);
+  `templates.py` 風格範本 30 + 一鍵成片 15(`build_quick`);`subs.py` 字幕檔 SRT/VTT/LRC/ASS/TXT 與批次處理、`subpanel.py` 右邊字幕表(Excel 式,字幕表打開時上方區域自動變高);
+  左邊新頁 音效/字卡/元素,分類用「分類：全部 ▾」選單按鈕,`library.AnimGrid` 滑鼠移上去播放動畫。

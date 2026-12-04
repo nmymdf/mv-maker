@@ -1,0 +1,619 @@
+"""音效庫：全部用程式合成（沒有版權問題），第一次用時存成 wav。"""
+from __future__ import annotations
+
+import math
+import os
+import wave
+
+import numpy as np
+
+SR = 44100
+CATS = ["轉場", "介面", "衝擊", "趣味", "生活", "自然"]
+SFX: dict[str, tuple[str, object]] = {}
+
+
+def _s(cat):
+    def deco(fn):
+        SFX[fn.__name__.lstrip("_")] = (cat, fn)
+        return fn
+    return deco
+
+
+def names(cat=None):
+    return [n for n, (c, _) in SFX.items() if cat in (None, "全部", c)]
+
+
+def _t(d):
+    return np.arange(int(SR * d), dtype=np.float32) / SR
+
+
+def _env(n, a=0.01, r=0.2, total=None):
+    t = np.arange(n, dtype=np.float32) / SR
+    d = n / SR
+    e = np.minimum(1.0, t / max(1e-4, a))
+    e *= np.clip((d - t) / max(1e-4, r), 0, 1)
+    return e
+
+
+def _noise(d, seed=1):
+    return np.random.default_rng(seed).normal(0, 1, int(SR * d)).astype(np.float32)
+
+
+def _lp(x, cutoff):
+    """一階低通（cutoff 可以是陣列）"""
+    cutoff = np.broadcast_to(np.asarray(cutoff, np.float32), x.shape)
+    a = 1 - np.exp(-2 * np.pi * cutoff / SR)
+    y = np.empty_like(x)
+    acc = 0.0
+    for i in range(len(x)):
+        acc += a[i] * (x[i] - acc)
+        y[i] = acc
+    return y
+
+
+def _lp_fast(x, cutoff):
+    """固定截止頻率的低通（用 FFT，快）"""
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    X *= 1 / np.sqrt(1 + (f / max(1.0, cutoff)) ** 4)
+    return np.fft.irfft(X, len(x)).astype(np.float32)
+
+
+def _bp_fast(x, lo, hi):
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    X *= ((f > lo) & (f < hi)).astype(np.float32)
+    return np.fft.irfft(X, len(x)).astype(np.float32)
+
+
+def _sweep_filter(x, f0, f1):
+    """讓雜訊的頻率從 f0 掃到 f1（分段帶通）"""
+    n = len(x)
+    out = np.zeros_like(x)
+    seg = 12
+    win = np.hanning(n // seg * 2 + 2).astype(np.float32)
+    for k in range(seg):
+        a, b = k * n // seg, min(n, (k + 2) * n // seg)
+        fc = f0 * (f1 / f0) ** (k / (seg - 1))
+        part = _bp_fast(x[a:b], fc * 0.6, fc * 1.6)
+        out[a:b] += part * win[:b - a]
+    return out
+
+
+def _tone(freq, d, shape="sine"):
+    t = _t(d)
+    if callable(freq):
+        ph = np.cumsum(freq(t)) * 2 * np.pi / SR
+    else:
+        ph = 2 * np.pi * freq * t
+    if shape == "sine":
+        return np.sin(ph).astype(np.float32)
+    if shape == "square":
+        return np.sign(np.sin(ph)).astype(np.float32) * 0.6
+    if shape == "saw":
+        return (2 * ((ph / (2 * np.pi)) % 1) - 1).astype(np.float32) * 0.6
+    if shape == "tri":
+        return (2 * np.abs(2 * ((ph / (2 * np.pi)) % 1) - 1) - 1).astype(np.float32)
+    return np.sin(ph).astype(np.float32)
+
+
+def _norm(x, peak=0.85):
+    m = float(np.max(np.abs(x)) or 1)
+    return (x / m * peak).astype(np.float32)
+
+
+def _stereo(x, pan=None):
+    if pan is None:
+        return np.stack([x, x], axis=1)
+    l = x * np.cos((pan + 1) * np.pi / 4)
+    r = x * np.sin((pan + 1) * np.pi / 4)
+    return np.stack([l, r], axis=1)
+
+
+def _exp_decay(n, tau):
+    return np.exp(-np.arange(n, dtype=np.float32) / SR / tau)
+
+
+# ================================================================ 轉場
+def _whoosh(d, f0, f1, seed=1, pan_sweep=True):
+    n = _noise(d, seed)
+    x = _sweep_filter(n, f0, f1)
+    t = _t(d)
+    env = np.sin(np.pi * np.clip(t / d, 0, 1)) ** 1.5
+    x = _norm(x * env)
+    if pan_sweep:
+        pan = np.linspace(-0.8, 0.8, len(x))
+        return np.stack([x * np.cos((pan + 1) * np.pi / 4), x * np.sin((pan + 1) * np.pi / 4)], axis=1)
+    return _stereo(x)
+
+
+@_s("轉場")
+def _咻短():
+    return _whoosh(0.45, 400, 3000, 1)
+
+
+@_s("轉場")
+def _咻長():
+    return _whoosh(1.1, 300, 4000, 2)
+
+
+@_s("轉場")
+def _咻低沉():
+    return _whoosh(0.8, 120, 800, 3)
+
+
+@_s("轉場")
+def _咻高亮():
+    return _whoosh(0.5, 1500, 8000, 4)
+
+
+@_s("轉場")
+def _甩動():
+    a = _whoosh(0.25, 600, 4000, 5)
+    b = _whoosh(0.25, 4000, 600, 6)
+    return np.concatenate([a, b * 0.8])
+
+
+@_s("轉場")
+def _上升嗖():
+    return _whoosh(0.9, 200, 6000, 7, False)
+
+
+@_s("轉場")
+def _下降嗖():
+    return _whoosh(0.9, 6000, 200, 8, False)
+
+
+@_s("轉場")
+def _掃過():
+    x = _whoosh(0.7, 800, 2500, 9)
+    t = _t(0.7)
+    shimmer = _tone(lambda t: 2000 + 3000 * t / 0.7, 0.7) * 0.15 * np.sin(np.pi * t / 0.7)
+    return x + _stereo(shimmer)
+
+
+# ================================================================ 介面
+@_s("介面")
+def _叮():
+    d = 1.2
+    x = sum(_tone(f, d) * a for f, a in ((1760, 1.0), (3520, 0.35), (5280, 0.12)))
+    return _stereo(_norm(x * _exp_decay(len(x), 0.35)))
+
+
+@_s("介面")
+def _鈴聲():
+    d = 1.6
+    x = sum(_tone(f, d) * a for f, a in ((1318, 1.0), (2637, 0.5), (3950, 0.3), (5274, 0.15)))
+    trem = 1 + 0.2 * np.sin(2 * np.pi * 6 * _t(d))
+    return _stereo(_norm(x * trem * _exp_decay(len(x), 0.5)))
+
+
+@_s("介面")
+def _啵():
+    d = 0.15
+    x = _tone(lambda t: 900 * np.exp(-t * 25) + 250, d)
+    return _stereo(_norm(x * _exp_decay(len(x), 0.03)))
+
+
+@_s("介面")
+def _點擊():
+    d = 0.05
+    x = _noise(d, 11) * _exp_decay(int(SR * d), 0.004) + _tone(2500, d) * _exp_decay(int(SR * d), 0.006) * 0.5
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("介面")
+def _通知音():
+    a = _tone(880, 0.12) * _exp_decay(int(SR * 0.12), 0.06)
+    b = _tone(1318, 0.3) * _exp_decay(int(SR * 0.3), 0.12)
+    return _stereo(_norm(np.concatenate([a, b])))
+
+
+@_s("介面")
+def _成功():
+    seq = [523, 659, 784, 1046]
+    parts = [_tone(f, 0.12) * _exp_decay(int(SR * 0.12), 0.08) for f in seq[:-1]]
+    parts.append(sum(_tone(f, 0.6) for f in (523, 659, 784, 1046)) * _exp_decay(int(SR * 0.6), 0.25) * 0.4)
+    return _stereo(_norm(np.concatenate(parts)))
+
+
+@_s("介面")
+def _錯誤():
+    x = (_tone(160, 0.35, "square") + _tone(167, 0.35, "square")) * _env(int(SR * 0.35), 0.005, 0.05)
+    return _stereo(_norm(np.concatenate([x, np.zeros(int(SR * 0.06), np.float32), x]), 0.6))
+
+
+@_s("介面")
+def _金幣():
+    a = _tone(988, 0.08, "square") * 0.6
+    b = _tone(1318, 0.4, "square") * _exp_decay(int(SR * 0.4), 0.15) * 0.6
+    return _stereo(_norm(np.concatenate([a, b]), 0.6))
+
+
+@_s("介面")
+def _打字聲():
+    rng = np.random.default_rng(3)
+    out = np.zeros(int(SR * 1.6), np.float32)
+    t = 0.0
+    while t < 1.5:
+        n = int(SR * 0.03)
+        k = _noise(0.03, int(t * 1000)) * _exp_decay(n, 0.005)
+        k = _bp_fast(k, 1500, 6000)
+        i = int(t * SR)
+        out[i:i + n] += k * (0.6 + 0.4 * rng.random())
+        t += 0.07 + rng.random() * 0.1
+    return _stereo(_norm(out, 0.7))
+
+
+@_s("介面")
+def _倒數嗶():
+    parts = []
+    for f, d in ((880, 0.15), (880, 0.15), (880, 0.15), (1760, 0.5)):
+        parts.append(_tone(f, d) * _env(int(SR * d), 0.005, 0.03))
+        parts.append(np.zeros(int(SR * 0.85), np.float32))
+    return _stereo(_norm(np.concatenate(parts[:-1]), 0.7))
+
+
+@_s("介面")
+def _開啟():
+    x = _tone(lambda t: 400 + 1600 * t / 0.25, 0.25) * _env(int(SR * 0.25), 0.01, 0.08)
+    return _stereo(_norm(x, 0.7))
+
+
+@_s("介面")
+def _關閉():
+    x = _tone(lambda t: 2000 - 1600 * t / 0.25, 0.25) * _env(int(SR * 0.25), 0.01, 0.08)
+    return _stereo(_norm(x, 0.7))
+
+
+# ================================================================ 衝擊
+@_s("衝擊")
+def _重擊():
+    d = 1.2
+    body = _tone(lambda t: 120 * np.exp(-t * 3) + 35, d) * _exp_decay(int(SR * d), 0.35)
+    click = _lp_fast(_noise(d, 21), 2500) * _exp_decay(int(SR * d), 0.02)
+    return _stereo(_norm(body + click * 0.6))
+
+
+@_s("衝擊")
+def _爆炸():
+    d = 2.5
+    n = _noise(d, 22)
+    x = _lp_fast(n, 600) * _exp_decay(len(n), 0.6) + _lp_fast(n, 3000) * _exp_decay(len(n), 0.08) * 0.5
+    sub = _tone(lambda t: 60 * np.exp(-t) + 30, d) * _exp_decay(len(n), 0.5)
+    return _stereo(_norm(x + sub * 0.8))
+
+
+@_s("衝擊")
+def _撞擊():
+    d = 0.6
+    n = _noise(d, 23)
+    x = _bp_fast(n, 200, 4000) * _exp_decay(len(n), 0.08) + _tone(180, d) * _exp_decay(len(n), 0.12)
+    return _stereo(_norm(x))
+
+
+@_s("衝擊")
+def _大鼓():
+    d = 0.6
+    x = _tone(lambda t: 150 * np.exp(-t * 20) + 50, d) * _exp_decay(int(SR * d), 0.18)
+    return _stereo(_norm(x))
+
+
+@_s("衝擊")
+def _小鼓():
+    d = 0.35
+    n = _noise(d, 24)
+    x = _bp_fast(n, 1500, 9000) * _exp_decay(len(n), 0.07) + _tone(190, d) * _exp_decay(len(n), 0.05) * 0.6
+    return _stereo(_norm(x))
+
+
+@_s("衝擊")
+def _鈸():
+    d = 2.0
+    n = _noise(d, 25)
+    x = _bp_fast(n, 5000, 16000) * _exp_decay(len(n), 0.6)
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("衝擊")
+def _低音下墜():
+    d = 1.5
+    x = _tone(lambda t: 120 * np.exp(-t * 1.8) + 25, d) * _env(int(SR * d), 0.01, 0.5)
+    return _stereo(_norm(x))
+
+
+@_s("衝擊")
+def _張力上升():
+    d = 3.0
+    t = _t(d)
+    n = _sweep_filter(_noise(d, 26), 200, 8000) * (t / d) ** 2
+    tone = _tone(lambda t: 100 * 2 ** (t * 2), d, "saw") * (t / d) ** 2 * 0.3
+    return _stereo(_norm(n + tone))
+
+
+@_s("衝擊")
+def _電影重低音():
+    d = 2.5
+    x = (_tone(45, d) + _tone(90, d) * 0.3) * _exp_decay(int(SR * d), 0.9)
+    x += _lp_fast(_noise(d, 27), 400) * _exp_decay(int(SR * d), 0.3) * 0.5
+    return _stereo(_norm(x))
+
+
+@_s("衝擊")
+def _玻璃碎():
+    d = 1.2
+    out = np.zeros(int(SR * d), np.float32)
+    rng = np.random.default_rng(28)
+    for i in range(40):
+        st = int(rng.random() * 0.5 * SR)
+        f = 3000 + rng.random() * 6000
+        dd = 0.05 + rng.random() * 0.3
+        tk = _tone(f, dd) * _exp_decay(int(SR * dd), dd / 4)
+        out[st:st + len(tk)] += tk[:len(out) - st] * rng.random()
+    out += _bp_fast(_noise(d, 29), 3000, 12000) * _exp_decay(len(out), 0.1)
+    return _stereo(_norm(out))
+
+
+# ================================================================ 趣味
+@_s("趣味")
+def _彈簧():
+    d = 0.8
+    x = _tone(lambda t: 300 + 200 * np.sin(2 * np.pi * 9 * t) * np.exp(-t * 3) + 150 * t, d) * _exp_decay(int(SR * d), 0.3)
+    return _stereo(_norm(x))
+
+
+@_s("趣味")
+def _滑哨下降():
+    d = 1.0
+    x = _tone(lambda t: 2000 - 1600 * t / d + 30 * np.sin(2 * np.pi * 6 * t), d) * _env(int(SR * d), 0.02, 0.1)
+    return _stereo(_norm(x, 0.7))
+
+
+@_s("趣味")
+def _滑哨上升():
+    d = 1.0
+    x = _tone(lambda t: 400 + 1600 * t / d + 30 * np.sin(2 * np.pi * 6 * t), d) * _env(int(SR * d), 0.02, 0.1)
+    return _stereo(_norm(x, 0.7))
+
+
+@_s("趣味")
+def _搞笑喇叭():
+    parts = []
+    for f, d in ((392, 0.35), (370, 0.35), (349, 0.35), (330, 1.0)):
+        x = _tone(lambda t, f=f: f * (1 - 0.03 * t) + (8 * np.sin(2 * np.pi * 5 * t) if d > 0.5 else 0), d, "saw")
+        x = _lp_fast(x, 1500) * _env(int(SR * d), 0.02, 0.08)
+        parts.append(x)
+    return _stereo(_norm(np.concatenate(parts), 0.7))
+
+
+@_s("趣味")
+def _雷射():
+    d = 0.3
+    x = _tone(lambda t: 2500 * np.exp(-t * 10) + 200, d, "square") * _exp_decay(int(SR * d), 0.1)
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("趣味")
+def _魔法閃亮():
+    d = 1.5
+    out = np.zeros(int(SR * d), np.float32)
+    rng = np.random.default_rng(31)
+    for i in range(25):
+        st = int((i / 25) * 1.0 * SR)
+        f = 2000 + i * 120 + rng.random() * 400
+        tk = _tone(f, 0.3) * _exp_decay(int(SR * 0.3), 0.08)
+        out[st:st + len(tk)] += tk[:len(out) - st] * 0.5
+    return _stereo(_norm(out, 0.7))
+
+
+@_s("趣味")
+def _卡通跳():
+    d = 0.35
+    x = _tone(lambda t: 300 + 900 * t / 0.35, d, "tri") * _env(int(SR * d), 0.01, 0.1)
+    return _stereo(_norm(x, 0.7))
+
+
+@_s("趣味")
+def _咕咚落下():
+    d = 0.5
+    x = _tone(lambda t: 700 * np.exp(-t * 8) + 80, d) * _exp_decay(int(SR * d), 0.12)
+    return _stereo(_norm(x))
+
+
+@_s("趣味")
+def _啾啾():
+    parts = []
+    for k in range(3):
+        parts.append(_tone(lambda t: 3000 + 1500 * np.sin(np.pi * t / 0.08), 0.08) * _env(int(SR * 0.08), 0.005, 0.02))
+        parts.append(np.zeros(int(SR * 0.05), np.float32))
+    return _stereo(_norm(np.concatenate(parts), 0.6))
+
+
+@_s("趣味")
+def _歡樂號角():
+    seq = [(523, 0.15), (659, 0.15), (784, 0.15), (1046, 0.6)]
+    parts = [_lp_fast(_tone(f, d, "saw"), 3000) * _env(int(SR * d), 0.01, 0.05) for f, d in seq]
+    return _stereo(_norm(np.concatenate(parts), 0.7))
+
+
+# ================================================================ 生活
+@_s("生活")
+def _掌聲():
+    d = 3.0
+    out = np.zeros(int(SR * d), np.float32)
+    rng = np.random.default_rng(41)
+    for i in range(600):
+        st = int(rng.random() * (d - 0.05) * SR)
+        n = int(SR * 0.02)
+        k = _noise(0.02, 1000 + i) * _exp_decay(n, 0.004)
+        out[st:st + n] += k * rng.random()
+    out = _bp_fast(out, 500, 8000)
+    env = np.minimum(1, _t(d) / 0.3) * np.clip((d - _t(d)) / 0.8, 0, 1)
+    return np.stack([_norm(out * env), _norm(np.roll(out, 300) * env)], axis=1)
+
+
+@_s("生活")
+def _拍手一聲():
+    d = 0.2
+    x = _bp_fast(_noise(d, 42), 800, 6000) * _exp_decay(int(SR * d), 0.02)
+    return _stereo(_norm(x))
+
+
+@_s("生活")
+def _心跳():
+    out = []
+    for _ in range(3):
+        for f, a in ((60, 1.0), (55, 0.7)):
+            out.append(_tone(lambda t, f=f: f * np.exp(-t * 3) + 30, 0.15) * _exp_decay(int(SR * 0.15), 0.05) * a)
+            out.append(np.zeros(int(SR * 0.12), np.float32))
+        out.append(np.zeros(int(SR * 0.4), np.float32))
+    return _stereo(_norm(np.concatenate(out)))
+
+
+@_s("生活")
+def _敲門():
+    out = []
+    for _ in range(3):
+        d = 0.12
+        k = _bp_fast(_noise(d, 43), 100, 1200) * _exp_decay(int(SR * d), 0.02) + _tone(140, d) * _exp_decay(int(SR * d), 0.03)
+        out += [k, np.zeros(int(SR * 0.18), np.float32)]
+    return _stereo(_norm(np.concatenate(out)))
+
+
+@_s("生活")
+def _相機快門():
+    a = _bp_fast(_noise(0.04, 44), 2000, 9000) * _exp_decay(int(SR * 0.04), 0.006)
+    b = _bp_fast(_noise(0.06, 45), 1000, 7000) * _exp_decay(int(SR * 0.06), 0.01)
+    return _stereo(_norm(np.concatenate([a, np.zeros(int(SR * 0.07), np.float32), b])))
+
+
+@_s("生活")
+def _翻頁():
+    d = 0.5
+    t = _t(d)
+    x = _bp_fast(_noise(d, 46), 1500, 7000) * np.sin(np.pi * t / d) ** 2 * (1 + 0.5 * np.sin(2 * np.pi * 30 * t))
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("生活")
+def _時鐘滴答():
+    out = []
+    for i in range(6):
+        f = 3000 if i % 2 == 0 else 2400
+        k = _tone(f, 0.03) * _exp_decay(int(SR * 0.03), 0.004) + _noise(0.03, 47 + i) * _exp_decay(int(SR * 0.03), 0.002) * 0.3
+        out += [k, np.zeros(int(SR * 0.47), np.float32)]
+    return _stereo(_norm(np.concatenate(out), 0.6))
+
+
+@_s("生活")
+def _門鈴():
+    a = sum(_tone(f, 0.8) * w for f, w in ((659, 1.0), (1318, 0.3))) * _exp_decay(int(SR * 0.8), 0.4)
+    b = sum(_tone(f, 1.2) * w for f, w in ((523, 1.0), (1046, 0.3))) * _exp_decay(int(SR * 1.2), 0.5)
+    return _stereo(_norm(np.concatenate([a, b])))
+
+
+@_s("生活")
+def _電話鈴():
+    out = []
+    for _ in range(2):
+        r = (_tone(440, 1.0) + _tone(480, 1.0)) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 20 * _t(1.0))))
+        out += [r * 0.5, np.zeros(int(SR * 0.8), np.float32)]
+    return _stereo(_norm(np.concatenate(out), 0.6))
+
+
+# ================================================================ 自然
+@_s("自然")
+def _雨聲():
+    d = 4.0
+    n = _lp_fast(_noise(d, 51), 6000) * 0.4
+    rng = np.random.default_rng(52)
+    for i in range(400):
+        st = int(rng.random() * (d - 0.02) * SR)
+        k = _noise(0.01, 2000 + i) * _exp_decay(int(SR * 0.01), 0.002)
+        n[st:st + len(k)] += k * rng.random() * 0.8
+    return np.stack([_norm(n, 0.6), _norm(np.roll(n, 900), 0.6)], axis=1)
+
+
+@_s("自然")
+def _風聲():
+    d = 4.0
+    t = _t(d)
+    n = _noise(d, 53)
+    x = _sweep_filter(n, 300, 900) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.3 * t)) + _lp_fast(n, 400) * 0.5
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("自然")
+def _海浪():
+    d = 5.0
+    t = _t(d)
+    env = (0.3 + 0.7 * np.sin(np.pi * (t % 2.5) / 2.5) ** 2)
+    x = _lp_fast(_noise(d, 54), 1500) * env
+    return np.stack([_norm(x, 0.6), _norm(np.roll(x, 2000), 0.6)], axis=1)
+
+
+@_s("自然")
+def _雷聲():
+    d = 3.5
+    n = _noise(d, 55)
+    x = _lp_fast(n, 300) * _exp_decay(len(n), 1.0) + _lp_fast(n, 2500) * _exp_decay(len(n), 0.08) * 0.6
+    rumble = _lp_fast(_noise(d, 56), 80) * (1 + np.sin(2 * np.pi * 1.3 * _t(d))) * _exp_decay(len(n), 1.2)
+    return _stereo(_norm(x + rumble * 2))
+
+
+@_s("自然")
+def _鳥叫():
+    out = np.zeros(int(SR * 2.5), np.float32)
+    rng = np.random.default_rng(57)
+    for i in range(7):
+        st = int(rng.random() * 2.2 * SR)
+        d = 0.08 + rng.random() * 0.1
+        f0 = 2500 + rng.random() * 2000
+        ch = _tone(lambda t, f0=f0, d=d: f0 + 1500 * np.sin(np.pi * t / d), d) * np.sin(np.pi * _t(d) / d)
+        out[st:st + len(ch)] += ch[:len(out) - st]
+    return _stereo(_norm(out, 0.6))
+
+
+@_s("自然")
+def _營火劈啪():
+    d = 4.0
+    base = _lp_fast(_noise(d, 58), 800) * 0.3
+    rng = np.random.default_rng(59)
+    for i in range(80):
+        st = int(rng.random() * (d - 0.02) * SR)
+        k = _bp_fast(_noise(0.02, 3000 + i), 1000, 8000) * _exp_decay(int(SR * 0.02), 0.003)
+        base[st:st + len(k)] += k * rng.random()
+    return _stereo(_norm(base, 0.6))
+
+
+@_s("自然")
+def _溪流():
+    d = 4.0
+    n = _noise(d, 60)
+    x = _bp_fast(n, 400, 3000) * 0.5
+    t = _t(d)
+    for k in range(6):
+        x += _tone(lambda tt, k=k: 600 + 300 * np.sin(tt * (3 + k)) + k * 150, d) * 0.04 * (0.5 + 0.5 * np.sin(t * (2 + k)))
+    return np.stack([_norm(x, 0.55), _norm(np.roll(x, 1500), 0.55)], axis=1)
+
+
+# ---------------------------------------------------------------- 存檔
+def sfx_path(name: str) -> str:
+    from .proxy import cache_dir
+    d = os.path.join(cache_dir(), "sfx_v1")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, f"{list(SFX).index(name):02d}_{name}.wav")
+    if not os.path.exists(p):
+        x = SFX[name][1]()
+        if x.ndim == 1:
+            x = _stereo(x)
+        x = np.clip(x, -1, 1)
+        pcm = (x * 32767).astype("<i2")
+        tmp = p + ".part"
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(pcm.tobytes())
+        os.replace(tmp, p)
+    return p

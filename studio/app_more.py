@@ -14,6 +14,7 @@ from mvmaker.media import probe, tool, popen
 
 from . import proxy
 from .model import Clip, new_id
+from .timeline import fmt_tc
 
 SPLIT_LAYOUTS = {
     "左右兩格": [(-0.25, 0, 0.5, 1.0), (0.25, 0, 0.5, 1.0)],
@@ -140,6 +141,126 @@ class MoreActions:
         path, _ = QFileDialog.getOpenFileName(self, "選擇圖片", self._start_dir(), "圖片 (*.png *.webp *.gif *.jpg *.jpeg)")
         if path:
             self.add_sticker(os.path.splitext(os.path.basename(path))[0], path)
+
+    # ---------------------------------------------------------------- v0.4：元素、字卡、音效、字幕、一鍵成片
+    def add_element(self, name):
+        from . import elements
+        self.checkpoint()
+        t = self.playhead
+        bg = elements.is_background(name)
+        dur = 5.0
+        if bg:
+            tr = self.p.main_track()
+            if not self.p.free_at(tr.id, t, dur):
+                tr = self._top_free_video(t, dur)
+        else:
+            tr = self._top_free_video(t, dur)
+        c = Clip("element", tr.id, round(t, 3), dur, elem=name, name=name)
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+        self.say(f"已加入元素「{name}」，拉長短決定出現多久；右邊可以換顏色。")
+
+    def add_card(self, name):
+        from . import cards
+        from .templates import find_free_track_for
+        self.checkpoint()
+        t = self.playhead
+        d = cards.default_dur(name)
+        tr = find_free_track_for(self.p, "text", t, d)
+        c = Clip("card", tr.id, round(t, 3), d, card=name, text=cards.sample_text(name), name=name)
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit(audio=False)
+        self.say(f"已加入字卡「{name}」：右邊「文字內容」一行一個欄位，改成你要的字。")
+
+    def add_sfx(self, name):
+        from . import sfx
+        from mvmaker.media import probe
+        path = sfx.sfx_path(name)
+        self.checkpoint()
+        t = self.playhead
+        d = round(probe(path)["duration"] or 1.0, 3)
+        tr = None
+        for x in self.p.tracks:
+            if x.kind == "audio" and not x.locked and self.p.free_at(x.id, t, d) and x.name != "音樂":
+                tr = x
+                break
+        if tr is None:
+            tr = self.p.add_track("audio")
+        c = Clip("audio", tr.id, round(t, 3), d, path, name="音效：" + name, src_len=d)
+        self.p.clips.append(c)
+        self.select([c.id])
+        self.after_edit()
+        self.say(f"已加入音效「{name}」")
+
+    def preview_sfx(self, name):
+        from . import sfx
+        try:
+            from PySide6.QtMultimedia import QSoundEffect
+            from PySide6.QtCore import QUrl
+            if not hasattr(self, "_sfx_player"):
+                self._sfx_player = QSoundEffect(self)
+            self._sfx_player.setSource(QUrl.fromLocalFile(sfx.sfx_path(name)))
+            self._sfx_player.setVolume(0.8)
+            self._sfx_player.play()
+        except Exception:
+            pass
+
+    def open_subs(self):
+        self.show_right("subs")
+
+    def quick_film(self, name):
+        from .templates import QUICK, build_quick
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
+        media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in IMAGE_EXT + VIDEO_EXT]
+        if not media:
+            self.say("先在左邊「素材」匯入照片或影片（可以先選取要用的），再點一鍵成片", "warn")
+            return
+        music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
+                                                                                     ".aac", ".ogg")), None)
+        title, ok = QInputDialog.getText(self, f"一鍵成片：{name}", f"用 {len(media)} 個素材做成「{name}」。\n"
+                                         + (f"配樂：{os.path.basename(music)}\n" if music else "（素材裡沒有音樂，不加配樂）\n")
+                                         + "\n影片標題：", text=self.p.name or "我們的故事")
+        if not ok:
+            return
+        if self.p.clips and not self.confirm("一鍵成片會重新排好整條時間軸（現在的內容可以按復原找回）。要繼續嗎？"):
+            return
+        q = QUICK[name]
+        items = list(media)
+
+        def job(progress, cancelled, log):
+            from mvmaker.media import probe as _probe
+            durs = {}
+            for i, m in enumerate(items):
+                if os.path.splitext(m)[1].lower() in VIDEO_EXT:
+                    try:
+                        durs[m] = _probe(m)["duration"]
+                    except Exception:
+                        durs[m] = 0
+                progress(0.3 * (i + 1) / len(items))
+            beats = None
+            if music and q.get("beat"):
+                try:
+                    from .ai_local import detect_beats
+                    log("找音樂的節拍…")
+                    r = detect_beats(music)
+                    beats = r[1] if isinstance(r, tuple) else r
+                except Exception:
+                    beats = None
+            return durs, beats
+
+        def done(res):
+            durs, beats = res
+            self.checkpoint()
+            n = build_quick(self.p, name, items, music, title.strip(), beats=beats, durations=durs)
+            self.sel = []
+            self.after_edit()
+            self.timeline.zoom_fit()
+            self.say(f"「{name}」做好了：{n} 個素材，長度 {fmt_tc(self.p.duration())}。每一段都可以再改。", "ok")
+
+        self.jobs.run("一鍵成片", job, on_done=done)
 
     # ---------------------------------------------------------------- 範本
     def apply_template(self, name):

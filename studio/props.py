@@ -15,6 +15,9 @@ from .text import TEXT_STYLES, available_fonts, font_label
 from . import speed as SPEED
 from . import color as COLOR
 from .model import EASES
+from . import textanim as TA
+from . import elements as ELEM
+from . import cards as CARDS
 
 COLORS = {"白色": "#FFFFFF", "黑色": "#000000", "金色": "#E8B84A", "紅色": "#E53935", "黃色": "#FFE14D",
           "橘色": "#FF8A00", "綠色": "#2FBF71", "藍色": "#2F80ED", "淡藍": "#9ED8FF", "紫色": "#8E44AD",
@@ -69,8 +72,10 @@ R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style"
           ("shadow", "陰影", "bool"), ("glow", "光暈顏色", "color"), ("box", "底框", "bool"), ("box_color", "底框顏色", "color"),
           ("box_opacity", "底框不透明", "number", N(0, 100, 0, 100, "%")), ("bold", "粗體", "bool"), ("italic", "斜體", "bool"),
           ("align", "對齊", "combo", ALIGNS), ("line_space", "行距", "number", N(0.8, 3, 2)),
-          ("letter_space", "字距", "number", N(-20, 100, 0, 100)), ("text_in", "進場動畫", "combo", fx.TEXT_ANIMS_IN),
-          ("text_out", "出場動畫", "combo", fx.TEXT_ANIMS_OUT), ("hl_color", "跳色顏色", "color")]
+          ("letter_space", "字距", "number", N(-20, 100, 0, 100)),
+          ("§", "文字動畫（逐字、循環）"), ("text_in", "進場動畫", "combo", TA.ALL_IN),
+          ("text_out", "出場動畫", "combo", TA.ALL_OUT), ("text_loop", "循環動畫（一直動）", "combo", TA.ALL_LOOP),
+          ("hl_color", "跳色顏色", "color")]
 R_ANIM = [("§", "進出場動畫"), ("anim_in", "進場動畫", "combo", fx.CLIP_ANIMS_IN),
           ("anim_out", "出場動畫", "combo", fx.CLIP_ANIMS_OUT), ("kf_ease", "關鍵影格緩動", "combo", EASES)]
 R_GRADE = [("§", "進階調色（曲線、HSL、色輪在「調色」分頁）"),
@@ -124,6 +129,13 @@ def rows_for(kind: str) -> list:
         return R_BASIC + [r for r in R_SPEED if r[0] != "freeze"] + R_AUDIO
     if kind == "text":
         return R_BASIC + R_TEXT + R_TRANSFORM[:6] + [R_MOTION[0], R_MOTION[3], R_MOTION[4], R_ANIM[0], R_ANIM[3]]
+    if kind == "element":
+        return (R_BASIC + [("§", "元素"), ("elem", "元素", "combo", ELEM.names()), ("accent", "顏色（空白＝預設）", "color")]
+                + R_TRANSFORM[:6] + R_ANIM[:3])
+    if kind == "card":
+        return (R_BASIC + [("§", "字卡（片頭、片尾、人名條…）"), ("card", "字卡樣式", "combo", CARDS.names()),
+                           ("text", "文字內容（一行一個欄位）", "multiline"), ("accent", "主色（空白＝預設）", "color"),
+                           ("font", "字型", "font")] + R_TRANSFORM[:6])
     if kind == "color":
         return R_BASIC + R_COLORCLIP + R_TRANSFORM + R_MOTION + R_ANIM + R_EFFECT[:2] + R_EFFECT[-5:]
     if kind == "project":
@@ -202,7 +214,7 @@ class PropTable(ExcelTable):
     def options_for(self, r, col):
         row = self.rows[r]
         if row[2] == "color":
-            return list(COLORS) + [CUSTOM]
+            return (["預設"] if row[0] == "accent" else []) + list(COLORS) + [CUSTOM]
         if row[2] == "font":
             return [n for n, _ in available_fonts()]
         return list(row[3]) if len(row) > 3 else []
@@ -242,6 +254,8 @@ class PropTable(ExcelTable):
             s = f"{dv:,.{spec['dec']}f}"
             return s + spec["unit"]
         if kind == "color":
+            if row[0] == "accent" and not v:
+                return "預設"
             return color_name(v)
         if kind == "font":
             return font_label(v)
@@ -307,6 +321,8 @@ class PropTable(ExcelTable):
             if not spec["lo"] <= dv <= spec["hi"]:
                 return False
             v = dv / spec["scale"]
+        elif kind == "color" and k == "accent" and text == "預設":
+            v = ""
         elif kind == "color":
             if text == CUSTOM:
                 QTimer.singleShot(0, lambda: self._pick_color(k))
@@ -318,6 +334,27 @@ class PropTable(ExcelTable):
             v = dict(available_fonts()).get(text)
             if not v:
                 return False
+        elif k == "card":
+            if text not in CARDS.CARDS:
+                return False
+            self.app.checkpoint()
+            for t in self.targets:
+                old = t.card
+                if not t.text.strip() or (old in CARDS.CARDS and t.text == CARDS.sample_text(old)):
+                    t.text = CARDS.sample_text(text)
+                t.card = text
+                t.name = text
+            QTimer.singleShot(0, lambda: self.app.after_edit(audio=False, refresh_props=True))
+            return True
+        elif k == "elem":
+            if text not in ELEM.ELEMENTS:
+                return False
+            self.app.checkpoint()
+            for t in self.targets:
+                t.elem = text
+                t.name = text
+            QTimer.singleShot(0, lambda: self.app.after_edit(audio=False, refresh_props=True))
+            return True
         elif k == "curve_name":
             if text not in SPEED.PRESETS:
                 return False

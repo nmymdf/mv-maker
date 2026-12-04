@@ -36,13 +36,17 @@ FILTERS: dict[str, dict] = {
     "賽博龐克": {"special": "cyber", "contrast": 0.2, "saturation": 0.3},
 }
 
+from .fx2 import FILTERS2, FILTER_CATS, EFFECTS2, TRANSITIONS2, transition2, apply_effect2, special2  # noqa: E402
+
+FILTERS.update(FILTERS2)
+
 EFFECTS = ["無", "老電影", "故障", "VHS 錄影帶", "夢幻光暈", "素描", "卡通", "油畫", "霓虹邊緣", "負片",
-           "像素化", "鏡像對稱", "震動", "閃白開場", "心跳縮放", "雪花", "下雨", "熱成像", "四宮格", "邊框模糊"]
+           "像素化", "鏡像對稱", "震動", "閃白開場", "心跳縮放", "雪花", "下雨", "熱成像", "四宮格", "邊框模糊"] + EFFECTS2
 
 TRANSITIONS = ["無", "淡入淡出", "黑場過渡", "白場過渡", "閃白", "左滑入", "右滑入", "上滑入", "下滑入",
                "向左推", "向右推", "向上推", "向下推", "左擦除", "右擦除", "圓形展開", "圓形收合", "菱形展開",
                "放大進入", "縮小進入", "旋轉進入", "模糊過渡", "百葉窗", "像素溶解", "顆粒溶解", "對角擦除",
-               "水平開門", "垂直開門", "故障過渡", "縮放模糊"]
+               "水平開門", "垂直開門", "故障過渡", "縮放模糊"] + TRANSITIONS2
 
 BLENDS = ["一般", "濾色", "疊加", "正片疊底", "變亮", "變暗", "柔光", "加亮", "差異"]
 
@@ -145,6 +149,9 @@ def apply_color(img: np.ndarray, prm: dict, t: float = 0.0) -> np.ndarray:
 
 
 def _special(img, sp, a):
+    r = special2(img, sp, a)
+    if r is not None:
+        return r
     if sp == "gray":
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         g3 = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
@@ -186,6 +193,9 @@ def _special(img, sp, a):
 def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarray:
     if not name or name == "無":
         return img
+    r2 = apply_effect2(img, name, lt, dur)
+    if r2 is not None:
+        return r2
     h, w = img.shape[:2]
     rng = np.random.default_rng(int(lt * 30) + 7)
     if name == "老電影":
@@ -394,6 +404,9 @@ def transition(name: str, A, B, p: float, W: int, H: int):
     else:
         rgbA, aA = A
         aA = aA if aA is not None else np.full((H, W), 255, np.uint8)
+    r2 = transition2(name, rgbA, aA, rgbB, aB, p, W, H)
+    if r2 is not None:
+        return r2
     e = ease(p)
 
     def mix(m):          # m: (H,W) float 0~1，B 的比例

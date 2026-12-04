@@ -343,6 +343,106 @@ def run_smoke(app, w):
         except Exception:
             report.append("slow FAIL " + traceback.format_exc()[-400:])
 
+    # ---------------------------------------------------------------- v0.4
+    def s_subs():
+        srt = os.path.join(out, "test.srt")
+        with open(srt, "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,500 --> 00:00:02,500\n今天天氣很好\nThe weather is nice\n\n"
+                    "2\n00:00:03,000 --> 00:00:05,000\n我們一起去公園散步\n\n"
+                    "3\n00:00:05,500 --> 00:00:07,500\n這是一句非常非常長的字幕需要自動斷行\n")
+        from . import subs
+        w.checkpoint()
+        n = subs.import_file(w.p, srt, True)
+        w.after_edit()
+        w.show_right("subs")
+        w.sub_panel.table.checked = {c.id for c in w.sub_panel.table.rows[:2]}
+        w.sub_panel.table.refresh()
+        w.sub_panel.update_count()
+        report.append(f"subs import={n}")
+
+    def s_subs_ops():
+        from . import subs
+        sp = w.sub_panel
+        rows0 = len(sp.table.rows)
+        sp.auto_break()
+        sp._shift(0.5)
+        sp.merge()
+        merged = len(sp.table.rows)
+        sp.table.checked = {sp.table.rows[0].id}
+        sp.split()
+        split = len(sp.table.rows)
+        sp._style("黃字黑邊")
+        sp.e_find.setText("公園")
+        sp.e_repl.setText("海邊")
+        sp.do_replace()
+        # 表格直接改時間、改字、空白列新增
+        ok1 = sp.table.set_value(0, "end", "00:09.90") is False      # 跟下一句重疊 → 不存
+        ok2 = sp.table.set_value(0, "text", "改過的字幕")
+        n0 = len(sp.table.rows)
+        sp.table.set_value(len(sp.table.rows), "text", "新增的一句")
+        sp.reload()
+        added = len(sp.table.rows) == n0 + 1
+        out_srt = os.path.join(out, "out.srt")
+        subs.write(out_srt, subs.as_tuples(w.p))
+        back = subs.parse(out_srt)
+        report.append(f"subs ops rows={rows0}->{merged}->{split} reject_overlap={ok1} edit={ok2} added={added} "
+                      f"roundtrip={len(back) == len(sp.table.rows)} replace={'海邊' in ''.join(t for _, _, t in back)}")
+        if not (ok1 and ok2 and added and len(back) == len(sp.table.rows)):
+            report.append("FAIL subs")
+
+    def s_v4_test():
+        from . import elements, cards, textanim, templates, sfx
+        from .engine import Engine
+        res = []
+        w.show_right("props")
+        p = w.p
+        w.set_playhead(1.0)
+        w.add_element("愛心飄落")
+        w.add_element("漸層流動夕陽")
+        w.add_card("電影主標題")
+        w.add_card("簡約線條")
+        w.add_sfx("咻短")
+        tx = next(c for c in p.clips if c.kind == "text")
+        tx.text_in, tx.text_out, tx.text_loop = "逐字彈跳落下", "逐字飛散", "波浪"
+        eng = Engine(p, 640, 360, 30, False)
+        for t in (0.3, 1.2, 2.5, 4.0, 6.0):
+            assert eng.frame(t).shape == (360, 640, 3)
+        eng.close()
+        res.append("frames ok")
+        # 一鍵成片（全部 15 種都排一次）
+        media = [m for m in p.media if os.path.splitext(m)[1].lower() in (".jpg", ".png", ".mp4", ".mov")]
+        from mvmaker.media import probe
+        durs = {m: probe(m)["duration"] for m in media if m.endswith(".mp4")}
+        song = next((m for m in p.media if m.endswith(".mp3")), None)
+        bad = []
+        import copy
+        for qn in templates.QUICK:
+            pp = copy.deepcopy(p)
+            try:
+                templates.build_quick(pp, qn, media, song, "測試", beats=[i * 0.5 for i in range(120)], durations=durs)
+                e2 = Engine(pp, 320, 180, 30, True)
+                D = pp.duration()
+                for t in (0.2, D * 0.5, D - 0.3):
+                    e2.frame(t)
+                e2.close()
+            except Exception:
+                bad.append(qn)
+                report.append("quick FAIL " + qn + " " + traceback.format_exc()[-300:])
+        res.append(f"quick bad={bad}")
+        # 留下「電影預告片」給後面的輸出測試
+        w.checkpoint()
+        templates.build_quick(p, "電影預告片", media, song, "影音工坊", durations=durs)
+        tx2 = next((c for c in p.clips if c.kind == "text"), None)
+        w.after_edit()
+        w.timeline.zoom_fit()
+        res.append(f"clips={len(p.clips)} dur={p.duration():.1f}")
+        res.append(f"counts elem={len(elements.ELEMENTS)} cards={len(cards.CARDS)} in={len(textanim.ALL_IN)} "
+                   f"out={len(textanim.ALL_OUT)} loop={len(textanim.ALL_LOOP)} sfx={len(sfx.SFX)} "
+                   f"tpl={len(templates.TEMPLATES)} quick={len(templates.QUICK)}")
+        report.append("v4 " + " ".join(res))
+        if bad:
+            report.append("FAIL v4")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -358,6 +458,11 @@ def run_smoke(app, w):
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
             (15100, shot("17_templates")), (15300, s_v3_test), (16000, shot("18_v3_timeline")),
-            (16200, s_export_test), (16400, s_ai_test), (16600, s_v3_ai), (16800, finish)]
+            (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
+            (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
+            (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
+            (23400, s_subs), (24000, shot("24_subs")), (24200, s_subs_ops), (24800, shot("25_subs_ops")),
+            (25000, s_v4_test), (27000, shot("26_quick_film")),
+            (27200, s_export_test), (27400, s_ai_test), (27600, s_v3_ai), (27800, finish)]
     for ms, fn in plan:
         QTimer.singleShot(ms, step(fn))

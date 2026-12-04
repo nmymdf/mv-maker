@@ -771,6 +771,15 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v0.4 新功能】",
+            "‧ 左邊「字卡」：片頭標題、電影片頭、電影片尾名單、人名條、地點日期、倒數章節、說明標註、社群提醒、引言（68 種）。",
+            "‧ 左邊「元素」：會動的光效、粒子、邊框、箭頭標示、裝飾、動態背景（105 種）。",
+            "‧ 左邊「音效」：56 種音效，點一下試聽、雙擊加入。",
+            "‧ 文字動畫：逐字進場、逐字出場、循環動畫（一直動），在文字的屬性裡選。",
+            "‧ 左邊「範本」：一鍵成片（15 種，自動排成整支影片）＋風格範本（30 種）。",
+            "‧ 左邊「文字」→「字幕表」：像 Excel 一樣整批編輯字幕，匯入匯出 SRT、合併、拆開、提早延後、換樣式。",
+            "‧ 轉場 72 種、特效 57 種、濾鏡 53 種（有分類）。",
+            "",
             "【顯示卡加速】（有顯示卡就自動使用，不能用時自動改回 CPU）",
             self.gpu_info_text()]))
 
@@ -804,6 +813,8 @@ class Actions:
         self.sel = [cid for cid in self.sel if self.p.clip(cid)]
         self.audio_sig = ""
         self.refresh_all()
+        if self.right_mode == "subs":
+            self.sub_panel.reload()
         self.save_timer.start()
 
     # ================================================================ 專案
@@ -1032,7 +1043,9 @@ class Actions:
 
 # ---------------------------------------------------------------- 小工具
 def kind_of_clip(c: Clip) -> str:
-    return "video" if c.kind in ("video", "photo", "color", "adjust") else c.kind
+    if c.kind == "card":
+        return "text"
+    return "video" if c.kind in ("video", "photo", "color", "adjust", "element") else c.kind
 
 
 def QCursorPos():

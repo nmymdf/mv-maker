@@ -13,7 +13,8 @@ from PIL import Image, ImageOps
 from mvmaker.media import tool, popen, probe, video_frame
 from . import fx
 from .model import Clip, Project, interp_keyframes
-from .text import render_text
+from .text import render_text, render_text_anim
+from . import textanim
 
 try:
     import pillow_heif  # noqa
@@ -241,6 +242,14 @@ class Engine:
                         import traceback
                         traceback.print_exc()
                     continue
+                if c.kind == "card":
+                    from . import cards
+                    rect = cards.shrink_rect(c.card, t - c.start, c.dur, W, H)
+                    if rect:
+                        x, y, w, h = rect
+                        small = cv2.resize(canvas, (max(2, w), max(2, h)), interpolation=cv2.INTER_AREA)
+                        canvas[:] = 0
+                        canvas[y:y + small.shape[0], x:x + small.shape[1]] = small[:H - y, :W - x]
                 try:
                     lay = self.clip_layer(c, t)
                     if lay is None:
@@ -298,7 +307,21 @@ class Engine:
         extra_blur = 0.0
 
         # ---- 來源圖
-        if c.kind == "text":
+        if c.kind == "element":
+            from . import elements
+            src = elements.render(c.elem, lt, c.dur, W, H, c.accent)
+            base = 1.0
+            if c.anim_in != "無" or c.anim_out != "無":
+                tf, opacity, _, extra_blur = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
+        elif c.kind == "card":
+            from . import cards
+            src = cards.render(c.card, lt, c.dur, W, H, c.text, c.accent, "", c.font)
+            base = 1.0
+        elif c.kind == "text" and textanim.is_char(c.text_in, c.text_out, c.text_loop):
+            tf, opacity, _, extra_blur = self._text_anim(c, lt, tf, opacity)
+            src = render_text_anim(c, self.short, lt, c.dur)
+            base = 1.0
+        elif c.kind == "text":
             tf, opacity, chars, extra_blur = self._text_anim(c, lt, tf, opacity)
             if c.text_in == "逐字跳色":
                 src = render_text(c, self.short, None, hl=self._word_progress(c, lt))
@@ -562,14 +585,14 @@ class Engine:
             span = min(max(0.6, len(c.text) * 0.08), c.dur * 0.6)
             if lt < span:
                 chars = max(0, int(len(c.text) * lt / span))
-        elif c.text_in != "無" and lt < d_in:
+        elif c.text_in != "無" and c.text_in not in textanim.CHAR_IN and lt < d_in:
             e = fx.ease(lt / d_in)
             opacity *= e
             tf = _apply_text_move(tf, c.text_in, 1 - e)
-            if c.text_in == "模糊淡入":
+            if c.text_in in ("模糊淡入", "拉近"):
                 blur = (1 - e) * 12
         out_t = c.dur - lt
-        if c.text_out != "無" and out_t < d_out:
+        if c.text_out != "無" and c.text_out not in textanim.CHAR_OUT and out_t < d_out:
             e = fx.ease(out_t / d_out)
             opacity *= e
             tf = _apply_text_move(tf, c.text_out.replace("出", "入").replace("消失", "出現"), 1 - e, out=True)
@@ -631,6 +654,29 @@ def _apply_text_move(tf, name, k, out=False):
     elif name == "旋轉進入":
         tf["rotation"] += 180 * k
         tf["scale"] *= 0.4 + 0.6 * (1 - k)
+    elif name == "甩入":
+        tf["x"] += 0.45 * k
+        tf["rotation"] -= 35 * k
+    elif name == "彈跳落下":
+        p = 1 - k
+        n1, d1 = 7.5625, 2.75
+        if p < 1 / d1:
+            b = n1 * p * p
+        elif p < 2 / d1:
+            q = p - 1.5 / d1
+            b = n1 * q * q + 0.75
+        elif p < 2.5 / d1:
+            q = p - 2.25 / d1
+            b = n1 * q * q + 0.9375
+        else:
+            q = p - 2.625 / d1
+            b = n1 * q * q + 0.984375
+        tf["y"] -= 0.45 * (1 - b)
+    elif name == "拉近":
+        tf["scale"] *= 1 + 2.0 * k
+    elif name == "滾入":
+        tf["x"] -= 0.5 * k
+        tf["rotation"] -= 360 * k
     return tf
 
 
@@ -663,6 +709,9 @@ def clip_geometry(eng: "Engine", c: Clip, t: float):
         tf, _, _, _ = eng._text_anim(c, lt, tf, 1.0)
         a = render_text(c, eng.short)
         w, h = a.shape[1], a.shape[0]
+        base = 1.0
+    elif c.kind in ("element", "card"):
+        w, h = W, H
         base = 1.0
     elif c.kind == "color":
         w = h = 32

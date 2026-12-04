@@ -18,10 +18,12 @@ HEADER_W = 176
 RULER_H = 36
 EDGE = 8
 SNAP_PX = 10
-VISUAL_KINDS = {"video", "photo", "color", "adjust"}
+VISUAL_KINDS = {"video", "photo", "color", "adjust", "element"}
 
 
 def kind_track(kind: str) -> str:
+    if kind == "card":
+        return "text"
     return "video" if kind in VISUAL_KINDS else kind
 
 
@@ -444,7 +446,16 @@ class Timeline(QAbstractScrollArea):
             g.setColorAt(1, QColor(232, 184, 74, 0))
             p.fillRect(QRectF(r.left(), r.top(), tw, r.height()), g)
         # 文字標籤
-        label = c.text.replace("\n", " ") if c.kind == "text" else (c.name or os.path.basename(c.path))
+        if c.kind == "text":
+            label = c.text.replace("\n", " ")
+        elif c.kind == "card":
+            label = "字卡：" + (c.card or "") + "　" + c.text.split("\n")[0]
+        elif c.kind == "element":
+            label = "元素：" + (c.elem or "")
+        elif c.kind == "adjust":
+            label = c.name or "調整圖層"
+        else:
+            label = c.name or os.path.basename(c.path)
         badges = []
         if c.speed != 1:
             badges.append(f"{c.speed:g}x")
