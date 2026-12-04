@@ -12,6 +12,8 @@ jobs:
           python-version: "3.12"
       - run: pip install onnxruntime-directml numpy
       - shell: python
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           import sys, ctypes
           sys.path.insert(0, ".")
@@ -26,7 +28,7 @@ jobs:
           code = inspect.getsource(g._dxgi_adapters).replace("if not soft:", "if True:")
           ns = {}
           exec("import ctypes\nimport sys\n" + code, ns)
-          print("raw:", ns["_dxgi_adapters"]())
+          print("raw:", ascii(ns["_dxgi_adapters"]()))
           import onnxruntime as ort
           print(ort.get_available_providers())
           s = ort.InferenceSession("data/realesr-general-x4v3.onnx", providers=[("DmlExecutionProvider", {"device_id": 0}), "CPUExecutionProvider"])
