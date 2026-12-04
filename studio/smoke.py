@@ -751,16 +751,27 @@ def run_smoke(app, w):
             tl = w.timeline
             v = next(x for x in w.p.clips if x.kind == "video" and x.track == main)
             w.select([v.id])
+            tl.set_zoom(60.0)
+            tl.xoff = max(0.0, v.start - 1.0)
+            tl.update_scroll()
+            vs = tl.verticalScrollBar()
+            vs.setValue(0)
+            row = [r for r in tl.rows() if r[0].id == main][0]
+            from .timeline import RULER_H
+            if row[1] + row[2] > tl.viewport().height():
+                vs.setValue(int(row[1] + row[2] - tl.viewport().height() + 4))
             row = [r for r in tl.rows() if r[0].id == main][0]
             x1 = int(tl.t2x(v.end)) - 3
             y = int(row[1] + row[2] / 2)
             sp0, du0 = v.speed, v.dur
             free_after = min([o.start for o in w.p.track_clips(main) if o.start >= v.end - 1e-6], default=1e9)
             QTest.mousePress(tl.viewport(), Qt.LeftButton, Qt.ControlModifier, QPoint(x1, y))
-            QTest.mouseMove(tl.viewport(), QPoint(x1 - int(du0 * tl.pps * 0.4), y))
-            QTest.mouseRelease(tl.viewport(), Qt.LeftButton, Qt.ControlModifier, QPoint(x1 - int(du0 * tl.pps * 0.4), y))
+            QTest.mouseMove(tl.viewport(), QPoint(x1 - max(8, int(du0 * tl.pps * 0.4)), y))
+            QTest.mouseRelease(tl.viewport(), Qt.LeftButton, Qt.ControlModifier, QPoint(x1 - max(8, int(du0 * tl.pps * 0.4)), y))
             if not v.speed > sp0 * 1.2:
-                bad.append(f"ctrl_speed {sp0}->{v.speed}")
+                hit = tl.clip_at(QPoint(x1, y))
+                bad.append(f"ctrl_speed {sp0}->{v.speed} x1={x1} y={y} vh={tl.viewport().height()} hit={hit[1]} "
+                           f"pps={tl.pps:.1f} dur={du0:.2f}")
             # 換軌、剪下貼上
             n = len(w.p.clips)
             w.select([ph.id])
