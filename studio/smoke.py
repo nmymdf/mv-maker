@@ -55,8 +55,33 @@ def run_smoke(app, w):
             w.grab().save(os.path.join(out, f"{tag}_{name}.png"))
         return f
 
+    # 進度檔 + 看門狗：某一步卡住超過時間就寫 FAIL 並結束（不會讓 CI 一直等）
+    import threading
+    prog = os.path.join(out, f"progress_{tag}.txt")
+    state = {"name": "start", "t": time.time()}
+    t_start = time.time()
+
+    def watchdog():
+        while True:
+            time.sleep(5)
+            if time.time() - state["t"] > int(os.environ.get("AV_STEP_LIMIT", "600")) or \
+                    time.time() - t_start > int(os.environ.get("AV_TOTAL_LIMIT", "2400")):
+                try:
+                    open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write(
+                        "\n".join(report + [f"FAIL timeout at step {state['name']}"]))
+                except Exception:
+                    pass
+                os._exit(3)
+    threading.Thread(target=watchdog, daemon=True).start()
+
     def step(fn):
         def f():
+            state["name"], state["t"] = getattr(fn, "__name__", "?"), time.time()
+            try:
+                with open(prog, "a", encoding="utf-8") as fp:
+                    fp.write(f"{time.time() - t_start:7.1f}s {state['name']}\n")
+            except Exception:
+                pass
             try:
                 fn()
             except Exception:

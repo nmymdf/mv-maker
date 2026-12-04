@@ -189,6 +189,9 @@ class MediaList(QListWidget):
             self.setIconSize(QSize(48, 48))
         self.setSpacing(4)
         self.setMinimumHeight(120)
+        # 注意：setMovement(Static) 會把拖曳關掉，所以一定要放在最後再打開
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragOnly)
 
     def startDrag(self, actions):
         items = self.selectedItems()

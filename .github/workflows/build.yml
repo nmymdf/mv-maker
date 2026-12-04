@@ -83,6 +83,7 @@ jobs:
         run: |
           $env:AV_SMOKE = "1"; $env:AV_DEMO = "demo"; $env:AV_SHOTS = "shots_exe"; $env:AV_THEME = "dark"; $env:AV_EXPORT_TEST = "1"; $env:AV_AI_TEST = "1"
           Start-Process -FilePath "dist/AVStudio/AVStudio.exe" -Wait
+          Get-Content shots_exe/progress_*.txt -ErrorAction SilentlyContinue | Select-Object -Last 8
           Get-Content shots_exe/report_*.txt
           if (Select-String -Path shots_exe/report_*.txt -Pattern "FAIL") { exit 1 }
       - name: Zip
