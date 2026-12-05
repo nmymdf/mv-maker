@@ -5,6 +5,8 @@ import math
 from functools import lru_cache
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 
 
@@ -23,7 +25,7 @@ def _grid(H, W):
 def _noise(H, W, scale, seed):
     r = np.random.default_rng(seed)
     sm = r.random((max(2, H // scale), max(2, W // scale))).astype(np.float32)
-    n = cv2.resize(sm, (W, H), interpolation=cv2.INTER_CUBIC)
+    n = _acc.resize(sm, (W, H), interpolation=cv2.INTER_CUBIC)
     return (n - n.min()) / (n.max() - n.min() + 1e-6)
 
 
@@ -69,8 +71,8 @@ def _over(top_rgb, top_a, bot_rgb, bot_a):
 def _persp(img, a, src_pts, W, H):
     dst = np.float32([[0, 0], [W, 0], [W, H], [0, H]])
     M = cv2.getPerspectiveTransform(dst, np.float32(src_pts))
-    return (cv2.warpPerspective(img, M, (W, H), flags=cv2.INTER_LINEAR),
-            cv2.warpPerspective(a, M, (W, H), flags=cv2.INTER_LINEAR))
+    return (_acc.warpPerspective(img, M, (W, H), flags=cv2.INTER_LINEAR),
+            _acc.warpPerspective(a, M, (W, H), flags=cv2.INTER_LINEAR))
 
 
 def _shade(rgb, k):
@@ -177,7 +179,7 @@ def _kal(A, aA, B, aB, p, W, H):
     th = np.abs((th % (2 * seg)) - seg)
     mx = (0.5 + r * np.cos(th)) * (W - 1)
     my = (0.5 + r * np.sin(th) * W / H) * (H - 1)
-    kal = cv2.remap(rgb, mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    kal = _acc.remap(rgb, mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     return cv2.addWeighted(kal, k, rgb, 1 - k, 0), al
 
 
@@ -186,7 +188,7 @@ def _bloom(A, aA, B, aB, p, W, H):
     rgb, al = _mix(A, aA, B, aB, np.full((H, W), _ease(p), np.float32))
     k = 1 - abs(p - 0.5) * 2
     if k > 0.02:
-        bl = cv2.GaussianBlur(rgb, (0, 0), max(1, W / 30 * k))
+        bl = _acc.GaussianBlur(rgb, (0, 0), max(1, W / 30 * k))
         rgb = cv2.addWeighted(rgb, 1, bl, 1.2 * k, 30 * k)
     return rgb, al
 
@@ -272,7 +274,7 @@ def _shape_mask(kind, H, W, r):
         pts = [(cx + math.cos(-math.pi / 2 + k * math.pi / 5) * (R if k % 2 == 0 else R * 0.45),
                 cy + math.sin(-math.pi / 2 + k * math.pi / 5) * (R if k % 2 == 0 else R * 0.45)) for k in range(10)]
     cv2.fillPoly(m, [np.array(pts, np.int32)], 255, cv2.LINE_AA)
-    return cv2.GaussianBlur(m, (0, 0), 2).astype(np.float32) / 255
+    return _acc.GaussianBlur(m, (0, 0), 2).astype(np.float32) / 255
 
 
 @_t("愛心展開")
@@ -302,7 +304,7 @@ def _ripple(A, aA, B, aB, p, W, H):
     off = np.sin(r / (W * 0.02) - p * 30) * W * 0.012 * k
     mx = (xx * (W - 1) + off * (xx - 0.5)).astype(np.float32)
     my = (yy * (H - 1) + off * (yy - 0.5)).astype(np.float32)
-    return cv2.remap(rgb, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), al
+    return _acc.remap(rgb, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), al
 
 
 @_t("漩渦")
@@ -316,15 +318,15 @@ def _swirl(A, aA, B, aB, p, W, H):
     th = np.arctan2(cy, cx) + k * 4 * np.clip(1 - r / R, 0, 1) ** 2
     mx = (W / 2 + r * np.cos(th)).astype(np.float32)
     my = (H / 2 + r * np.sin(th)).astype(np.float32)
-    return cv2.remap(rgb, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), al
+    return _acc.remap(rgb, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), al
 
 
 def _zoom(img, a, z, W, H, ang=0.0, dx=0.0, dy=0.0):
     M = cv2.getRotationMatrix2D((W / 2, H / 2), ang, z)
     M[0, 2] += dx
     M[1, 2] += dy
-    return (cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REFLECT),
-            cv2.warpAffine(a, M, (W, H), borderMode=cv2.BORDER_REFLECT))
+    return (_acc.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REFLECT),
+            _acc.warpAffine(a, M, (W, H), borderMode=cv2.BORDER_REFLECT))
 
 
 @_t("推擠縮放")
@@ -340,7 +342,7 @@ def _whip(A, aA, B, aB, p, W, H, vertical):
     rgb, al = (A, aA) if e < 0.5 else (B, aB)
     shift = (e if e < 0.5 else e - 1) * (H if vertical else W) * 0.6
     M = np.float32([[1, 0, 0 if vertical else -shift], [0, 1, -shift if vertical else 0]])
-    r = cv2.warpAffine(rgb, M, (W, H), borderMode=cv2.BORDER_REFLECT)
+    r = _acc.warpAffine(rgb, M, (W, H), borderMode=cv2.BORDER_REFLECT)
     k = int(max(1, (1 - abs(p - 0.5) * 2) * (W if not vertical else H) * 0.08))
     ker = np.zeros((1, k), np.float32) if not vertical else np.zeros((k, 1), np.float32)
     ker[:] = 1.0 / k
@@ -485,8 +487,8 @@ def _quad(A, aA, B, aB, p, W, H):
     for (y0, y1, x0, x1, dx, dy) in ((0, h2, 0, w2, -1, -1), (0, h2, w2, W, 1, -1), (h2, H, 0, w2, -1, 1), (h2, H, w2, W, 1, 1)):
         blk, ba = A[y0:y1, x0:x1], aA[y0:y1, x0:x1]
         M = np.float32([[1, 0, x0 + dx * e * w2], [0, 1, y0 + dy * e * h2]])
-        r = cv2.warpAffine(blk, M, (W, H))
-        a = cv2.warpAffine(ba, M, (W, H))
+        r = _acc.warpAffine(blk, M, (W, H))
+        a = _acc.warpAffine(ba, M, (W, H))
         out, al = _over(r, a, out, al)
     return out, al
 
@@ -523,8 +525,8 @@ def _curtain(A, aA, B, aB, p, W, H):
     w = int(W / 2 * (1 - e))
     out, al = B.copy(), aB.copy()
     if w > 0:
-        left = cv2.resize(A[:, :W // 2], (w, H))
-        right = cv2.resize(A[:, W // 2:], (w, H))
+        left = _acc.resize(A[:, :W // 2], (w, H))
+        right = _acc.resize(A[:, W // 2:], (w, H))
         xx = np.linspace(0, 1, w, dtype=np.float32)[None, :, None]
         fold = 0.75 + 0.25 * np.cos(xx * math.pi * 8)
         out[:, :w] = (left * fold).astype(np.uint8)
@@ -542,7 +544,7 @@ def _spin(A, aA, B, aB, p, W, H):
     else:
         r, a = _zoom(B, aB, 1 + (1 - e) * 1.5, W, H, -(1 - e) * 180)
     k = 1 - abs(p - 0.5) * 2
-    return cv2.GaussianBlur(r, (0, 0), max(0.1, k * W / 60)), a
+    return _acc.GaussianBlur(r, (0, 0), max(0.1, k * W / 60)), a
 
 
 @_t("晃動過渡")
@@ -566,8 +568,8 @@ def _blurpush(A, aA, B, aB, p, W, H):
     e = _ease(p)
     MA = np.float32([[1, 0, -W * e], [0, 1, 0]])
     MB = np.float32([[1, 0, W * (1 - e)], [0, 1, 0]])
-    ra, a1 = cv2.warpAffine(A, MA, (W, H)), cv2.warpAffine(aA, MA, (W, H))
-    rb, b1 = cv2.warpAffine(B, MB, (W, H)), cv2.warpAffine(aB, MB, (W, H))
+    ra, a1 = _acc.warpAffine(A, MA, (W, H)), _acc.warpAffine(aA, MA, (W, H))
+    rb, b1 = _acc.warpAffine(B, MB, (W, H)), _acc.warpAffine(aB, MB, (W, H))
     rgb, al = _over(rb, b1, ra, a1)
     k = int(max(1, (1 - abs(p - 0.5) * 2) * W * 0.06))
     ker = np.full((1, k), 1.0 / k, np.float32)
@@ -578,7 +580,7 @@ def _blurpush(A, aA, B, aB, p, W, H):
 def _slideout(A, aA, B, aB, p, W, H):
     e = _ease(p)
     M = np.float32([[1, 0, -W * e], [0, 1, 0]])
-    ra, a1 = cv2.warpAffine(A, M, (W, H)), cv2.warpAffine(aA, M, (W, H))
+    ra, a1 = _acc.warpAffine(A, M, (W, H)), _acc.warpAffine(aA, M, (W, H))
     return _over(ra, a1, B, aB)
 
 
@@ -591,7 +593,7 @@ def _diagsplit(A, aA, B, aB, p, W, H):
     for sel, sgn in ((upper, -1), (~upper, 1)):
         m = np.where(sel, aA, 0).astype(np.uint8)
         M = np.float32([[1, 0, sgn * e * W * 0.7], [0, 1, sgn * e * H * 0.7]])
-        r, a = cv2.warpAffine(A, M, (W, H)), cv2.warpAffine(m, M, (W, H))
+        r, a = _acc.warpAffine(A, M, (W, H)), _acc.warpAffine(m, M, (W, H))
         out, al = _over(r, a, out, al)
     return out, al
 
@@ -634,7 +636,7 @@ def _e(name):
 
 def _warp(img, M):
     h, w = img.shape[:2]
-    return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
+    return _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
 
 
 @_e("鏡頭搖晃")
@@ -670,10 +672,10 @@ def _rgbs(img, lt, dur):
 @_e("鏡像四方")
 def _mirror4(img, lt, dur):
     h, w = img.shape[:2]
-    q = cv2.resize(img[:h // 2 * 2, :w // 2 * 2], (w // 2, h // 2))
+    q = _acc.resize(img[:h // 2 * 2, :w // 2 * 2], (w // 2, h // 2))
     top = np.hstack([q, q[:, ::-1]])
     full = np.vstack([top, top[::-1]])
-    return cv2.resize(full, (w, h))
+    return _acc.resize(full, (w, h))
 
 
 @_e("萬花筒")
@@ -687,7 +689,7 @@ def _kalei(img, lt, dur):
     th = np.abs((th % (2 * seg)) - seg)
     mx = ((0.5 + r * np.cos(th)) * (w - 1)).astype(np.float32)
     my = ((0.5 + r * np.sin(th) * w / h) * (h - 1)).astype(np.float32)
-    return cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return _acc.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
 @_e("雙重曝光")
@@ -695,7 +697,7 @@ def _double(img, lt, dur):
     h, w = img.shape[:2]
     M = cv2.getRotationMatrix2D((w / 2, h / 2), 0, 1.25)
     M[0, 2] += w * 0.08 * math.sin(lt * 0.5)
-    sec = cv2.GaussianBlur(_warp(img, M), (0, 0), 2)
+    sec = _acc.GaussianBlur(_warp(img, M), (0, 0), 2)
     return cv2.max(img, (sec.astype(np.float32) * 0.65).astype(np.uint8))
 
 
@@ -711,13 +713,13 @@ def _raindrop(img, lt, dur):
         r = (6 + rng.random() * 20) * w / 1280
         cv2.circle(dx, (int(x), int(y)), int(r), float(r * 0.8), -1)
         cv2.circle(dy, (int(x), int(y)), int(r), float(r * 0.8), -1)
-    dx = cv2.GaussianBlur(dx, (0, 0), 3)
-    dy = cv2.GaussianBlur(dy, (0, 0), 3)
+    dx = _acc.GaussianBlur(dx, (0, 0), 3)
+    dy = _acc.GaussianBlur(dy, (0, 0), 3)
     gx = cv2.Sobel(dx, cv2.CV_32F, 1, 0)
     gy = cv2.Sobel(dy, cv2.CV_32F, 0, 1)
     xx, yy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-    bl = cv2.GaussianBlur(img, (0, 0), max(1, w / 300))
-    return cv2.remap(bl, xx + gx * 2, yy + gy * 2, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    bl = _acc.GaussianBlur(img, (0, 0), max(1, w / 300))
+    return _acc.remap(bl, xx + gx * 2, yy + gy * 2, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
 @_e("色彩循環")
@@ -745,7 +747,7 @@ def _fisheye(img, lt, dur):
     f = 1 / (1 + k * r * r) * (1 + k)
     mx = ((cx * f / 2 + 0.5) * (w - 1)).astype(np.float32)
     my = ((cy * f / 2 + 0.5) * (h - 1)).astype(np.float32)
-    return cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    return _acc.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
 
 
 @_e("波浪扭曲")
@@ -754,7 +756,7 @@ def _wavy(img, lt, dur):
     xx, yy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     mx = xx + np.sin(yy / h * 12 + lt * 3) * w * 0.01
     my = yy + np.cos(xx / w * 10 + lt * 2) * h * 0.01
-    return cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return _acc.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
 @_e("漩渦扭曲")
@@ -765,7 +767,7 @@ def _swirle(img, lt, dur):
     r = np.hypot(cx, cy)
     R = min(w, h) / 2
     th = np.arctan2(cy, cx) + 1.5 * math.sin(lt * 0.8) * np.clip(1 - r / R, 0, 1) ** 2
-    return cv2.remap(img, (w / 2 + r * np.cos(th)).astype(np.float32), (h / 2 + r * np.sin(th)).astype(np.float32),
+    return _acc.remap(img, (w / 2 + r * np.cos(th)).astype(np.float32), (h / 2 + r * np.sin(th)).astype(np.float32),
                      cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
@@ -773,7 +775,7 @@ def _swirle(img, lt, dur):
 def _halftone(img, lt, dur):
     h, w = img.shape[:2]
     s = max(5, w // 110)
-    sm = cv2.resize(img, (max(1, w // s), max(1, h // s)), interpolation=cv2.INTER_AREA)
+    sm = _acc.resize(img, (max(1, w // s), max(1, h // s)), interpolation=cv2.INTER_AREA)
     g = cv2.cvtColor(sm, cv2.COLOR_RGB2GRAY)
     out = np.full((h, w, 3), 250, np.uint8)
     for j in range(sm.shape[0]):
@@ -797,10 +799,10 @@ def _emboss(img, lt, dur):
 def _colorpencil(img, lt, dur):
     h, w = img.shape[:2]
     g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-    bl = cv2.GaussianBlur(255 - g, (0, 0), max(2, w / 200))
+    bl = _acc.GaussianBlur(255 - g, (0, 0), max(2, w / 200))
     sk = cv2.divide(g, 255 - bl, scale=256).astype(np.float32) / 255
-    edge = cv2.Canny(cv2.GaussianBlur(g, (0, 0), 1.2), 40, 110)
-    sk = np.minimum(sk, 1 - cv2.GaussianBlur(edge, (0, 0), 0.8).astype(np.float32) / 255 * 0.7)
+    edge = cv2.Canny(_acc.GaussianBlur(g, (0, 0), 1.2), 40, 110)
+    sk = np.minimum(sk, 1 - _acc.GaussianBlur(edge, (0, 0), 0.8).astype(np.float32) / 255 * 0.7)
     light = img.astype(np.float32) * 0.55 + 115
     paper = _noise(h, w, 2, 91)[..., None] * 18
     return np.clip(light * sk[..., None] - paper * 0.5 + 8, 0, 255).astype(np.uint8)
@@ -809,9 +811,9 @@ def _colorpencil(img, lt, dur):
 @_e("水彩")
 def _watercolor(img, lt, dur):
     h, w = img.shape[:2]
-    small = cv2.resize(img, (w // 2, h // 2))
+    small = _acc.resize(img, (w // 2, h // 2))
     st = cv2.stylization(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), sigma_s=60, sigma_r=0.45)
-    return cv2.resize(cv2.cvtColor(st, cv2.COLOR_BGR2RGB), (w, h))
+    return _acc.resize(cv2.cvtColor(st, cv2.COLOR_BGR2RGB), (w, h))
 
 
 @_e("夜視鏡")
@@ -864,9 +866,9 @@ def _retrocam(img, lt, dur):
 def _8bit(img, lt, dur):
     h, w = img.shape[:2]
     s = max(4, w // 160)
-    sm = cv2.resize(img, (w // s, h // s), interpolation=cv2.INTER_AREA)
+    sm = _acc.resize(img, (w // s, h // s), interpolation=cv2.INTER_AREA)
     sm = (sm // 64) * 64 + 32
-    return cv2.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
+    return _acc.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
 
 
 @_e("CRT掃描線")
@@ -919,7 +921,7 @@ def _togray(img, lt, dur):
 @_e("移軸微縮")
 def _tiltshift(img, lt, dur):
     h, w = img.shape[:2]
-    bl = cv2.GaussianBlur(img, (0, 0), max(2, w / 200))
+    bl = _acc.GaussianBlur(img, (0, 0), max(2, w / 200))
     yy = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
     m = np.clip(np.abs(yy - 0.55) * 3.2 - 0.3, 0, 1)
     f = img.astype(np.float32) * (1 - m) + bl.astype(np.float32) * m
@@ -930,7 +932,7 @@ def _tiltshift(img, lt, dur):
 
 @_e("柔焦")
 def _softfocus(img, lt, dur):
-    bl = cv2.GaussianBlur(img, (0, 0), max(2, img.shape[1] / 150))
+    bl = _acc.GaussianBlur(img, (0, 0), max(2, img.shape[1] / 150))
     return cv2.addWeighted(img, 0.6, cv2.max(img, bl), 0.5, 0)
 
 
@@ -940,7 +942,7 @@ def _starglow(img, lt, dur):
     g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     thr = max(235.0, float(np.percentile(g[::4, ::4], 99.3)))
     _, hi = cv2.threshold(g, min(254.0, thr), 255, cv2.THRESH_BINARY)
-    hi = cv2.resize(hi, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+    hi = _acc.resize(hi, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
     # 只留小亮點（大片白色不算）
     big = cv2.morphologyEx(hi, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     hi = cv2.subtract(hi, big).astype(np.float32)
@@ -953,7 +955,7 @@ def _starglow(img, lt, dur):
         for i in range(-L, L + 1):
             k[int(round(c + dy * i)), int(round(c + dx * i))] = 1 - abs(i) / (L + 1)
         acc += cv2.filter2D(hi, -1, k / k.sum() * 3)
-    acc = cv2.resize(np.clip(acc, 0, 255), (w, h))
+    acc = _acc.resize(np.clip(acc, 0, 255), (w, h))
     return np.clip(img.astype(np.float32) + acc[..., None], 0, 255).astype(np.uint8)
 
 
@@ -963,8 +965,8 @@ def _bloomfx(img, lt, dur):
     lum = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
     thr = max(200.0, float(np.percentile(lum[::4, ::4], 92)))
     hi = img.astype(np.float32) * (np.clip((lum - thr) / max(1.0, 255 - thr), 0, 1)[..., None])
-    sm = cv2.resize(hi, (w // 4, h // 4))
-    bl = cv2.resize(cv2.GaussianBlur(sm, (0, 0), max(2, w / 160)), (w, h))
+    sm = _acc.resize(hi, (w // 4, h // 4))
+    bl = _acc.resize(_acc.GaussianBlur(sm, (0, 0), max(2, w / 160)), (w, h))
     return np.clip(img.astype(np.float32) + bl * 0.9, 0, 255).astype(np.uint8)
 
 
@@ -975,10 +977,10 @@ def _three(img, lt, dur):
         cw = w // 3
         crop = img[:, (w - cw) // 2:(w - cw) // 2 + cw]
         out = np.hstack([crop, crop, crop])
-        return cv2.resize(out, (w, h))
+        return _acc.resize(out, (w, h))
     ch = h // 3
     crop = img[(h - ch) // 2:(h - ch) // 2 + ch]
-    return cv2.resize(np.vstack([crop, crop, crop]), (w, h))
+    return _acc.resize(np.vstack([crop, crop, crop]), (w, h))
 
 
 @_e("左右鏡像")
@@ -1010,8 +1012,8 @@ def _oldphoto(img, lt, dur):
 def _bigmosaic(img, lt, dur):
     h, w = img.shape[:2]
     k = max(8, w // 25)
-    sm = cv2.resize(img, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
-    return cv2.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
+    sm = _acc.resize(img, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
+    return _acc.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
 
 
 @_e("負片閃動")
@@ -1077,7 +1079,7 @@ FILTER_CATS = {
 def special2(img, sp, a):
     """新的特殊調色；不是這裡的回傳 None"""
     if sp == "glow":
-        bl = cv2.GaussianBlur(img, (0, 0), max(2, img.shape[1] / 120))
+        bl = _acc.GaussianBlur(img, (0, 0), max(2, img.shape[1] / 120))
         return cv2.addWeighted(img, 1 - 0.35 * a, cv2.max(img, bl), 0.35 * a, 0)
     if sp == "teal":
         f = img.astype(np.float32)

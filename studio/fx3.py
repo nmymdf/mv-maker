@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 
 PULSES = ["節拍閃光", "節拍放射模糊", "節拍色差", "節拍光暈", "節拍震動", "節拍縮放", "節拍黑白閃", "節拍反相閃",
@@ -25,7 +27,7 @@ def zoom_blur(img, amount, cx=None, cy=None, n=6):
     for k in range(1, n):
         s = 1 + amount * k / (n - 1)
         M = np.float32([[s, 0, cx - s * cx], [0, s, cy - s * cy]])
-        acc += cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        acc += _acc.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return np.clip(acc / n, 0, 255).astype(np.uint8)
 
 
@@ -40,7 +42,7 @@ def dir_blur(img, dx, dy, n=None):
     for k in range(n):
         f = (k / (n - 1) - 0.5) if n > 1 else 0
         M = np.float32([[1, 0, dx * f], [0, 1, dy * f]])
-        acc += cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        acc += _acc.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return np.clip(acc / n, 0, 255).astype(np.uint8)
 
 
@@ -65,19 +67,19 @@ def apply_effect3(img, name, lt, dur):
     if name == "節拍光暈":
         f = img.astype(np.float32)
         br = np.clip(f - 150, 0, 255)
-        bl = cv2.GaussianBlur(br, (0, 0), max(2, w / 60))
+        bl = _acc.GaussianBlur(br, (0, 0), max(2, w / 60))
         return np.clip(f + bl * 1.6 * e, 0, 255).astype(np.uint8)
     if name == "節拍震動":
         rng = np.random.default_rng(int(lt * 60) + 3)
         dx, dy = rng.uniform(-1, 1) * w * 0.025 * e, rng.uniform(-1, 1) * h * 0.025 * e
         s = 1 + 0.05 * e
         M = np.float32([[s, 0, w / 2 - s * w / 2 + dx], [0, s, h / 2 - s * h / 2 + dy]])
-        out = cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        out = _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
         return dir_blur(out, dx * 0.6, dy * 0.6, 4)
     if name == "節拍縮放":
         s = 1 + 0.09 * e
         M = np.float32([[s, 0, w / 2 - s * w / 2], [0, s, h / 2 - s * h / 2]])
-        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        return _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
     if name == "節拍黑白閃":
         if e > 0.45:
             g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
@@ -122,5 +124,5 @@ def apply_effect3(img, name, lt, dur):
     if name == "節拍拉伸":
         sx = 1 + 0.12 * e
         M = np.float32([[sx, 0, w / 2 - sx * w / 2], [0, 1, 0]])
-        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        return _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
     return img

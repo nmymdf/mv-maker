@@ -8,6 +8,8 @@ import math
 from functools import lru_cache
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 
 # ---------------------------------------------------------------- 濾鏡預設
@@ -136,9 +138,9 @@ def apply_color(img: np.ndarray, prm: dict, t: float = 0.0) -> np.ndarray:
         out = cv2.addWeighted(out, 1 + s, gray3, -s, 0)
     if prm["blur"] > 0.01:
         k = prm["blur"] * max(out.shape[:2]) * 0.02
-        out = cv2.GaussianBlur(out, (0, 0), max(0.5, k))
+        out = _acc.GaussianBlur(out, (0, 0), max(0.5, k))
     if prm["sharpen"] > 0.01:
-        bl = cv2.GaussianBlur(out, (0, 0), 1.6)
+        bl = _acc.GaussianBlur(out, (0, 0), 1.6)
         out = cv2.addWeighted(out, 1 + prm["sharpen"] * 1.5, bl, -prm["sharpen"] * 1.5, 0)
     if prm["vignette"] > 0.01:
         m = _vignette_mask(*out.shape[:2])
@@ -235,32 +237,32 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         out[:, :, 2] *= 1.05
         return np.clip(out, 0, 255).astype(np.uint8)
     if name == "夢幻光暈":
-        bl = cv2.GaussianBlur(img, (0, 0), max(2, w / 80))
+        bl = _acc.GaussianBlur(img, (0, 0), max(2, w / 80))
         return cv2.addWeighted(img, 0.75, cv2.max(img, bl), 0.45, 0)
     if name == "素描":
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         inv = 255 - g
-        bl = cv2.GaussianBlur(inv, (0, 0), max(2, w / 160))
+        bl = _acc.GaussianBlur(inv, (0, 0), max(2, w / 160))
         sk = cv2.divide(g, 255 - bl, scale=256)
         return cv2.cvtColor(sk, cv2.COLOR_GRAY2RGB)
     if name == "卡通":
-        small = cv2.resize(img, (w // 2, h // 2))
+        small = _acc.resize(img, (w // 2, h // 2))
         for _ in range(2):
             small = cv2.bilateralFilter(small, 9, 60, 9)
-        col = cv2.resize(small, (w, h))
+        col = _acc.resize(small, (w, h))
         g = cv2.medianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), 5)
         edge = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 9, 4)
         col = (col // 32) * 32 + 16
         return cv2.bitwise_and(col, col, mask=edge)
     if name == "油畫":
-        small = cv2.resize(img, (w // 3, h // 3))
+        small = _acc.resize(img, (w // 3, h // 3))
         st = cv2.edgePreservingFilter(small, flags=1, sigma_s=50, sigma_r=0.45)
-        return cv2.resize(st, (w, h), interpolation=cv2.INTER_LINEAR)
+        return _acc.resize(st, (w, h), interpolation=cv2.INTER_LINEAR)
     if name == "霓虹邊緣":
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         e = cv2.Canny(g, 60, 140)
         e = cv2.dilate(e, None)
-        glow = cv2.GaussianBlur(e, (0, 0), 3)
+        glow = _acc.GaussianBlur(e, (0, 0), 3)
         hue = int(lt * 40) % 180
         col = cv2.cvtColor(np.uint8([[[hue, 255, 255]]]), cv2.COLOR_HSV2RGB)[0, 0]
         out = (img.astype(np.float32) * 0.25)
@@ -270,8 +272,8 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         return 255 - img
     if name == "像素化":
         k = max(4, w // 60)
-        sm = cv2.resize(img, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
-        return cv2.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
+        sm = _acc.resize(img, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA)
+        return _acc.resize(sm, (w, h), interpolation=cv2.INTER_NEAREST)
     if name == "鏡像對稱":
         out = img.copy()
         rw = w - w // 2
@@ -280,7 +282,7 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
     if name == "震動":
         dx, dy = int(math.sin(lt * 47) * w * 0.012), int(math.cos(lt * 39) * h * 0.012)
         M = np.float32([[1.03, 0, dx - w * 0.015], [0, 1.03, dy - h * 0.015]])
-        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
+        return _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
     if name == "閃白開場":
         if lt < 0.4:
             a = 1 - lt / 0.4
@@ -290,7 +292,7 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         p = (lt % 0.8) / 0.8
         z = 1 + 0.06 * math.exp(-p * 6)
         M = cv2.getRotationMatrix2D((w / 2, h / 2), 0, z)
-        return cv2.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
+        return _acc.warpAffine(img, M, (w, h), borderMode=cv2.BORDER_REFLECT)
     if name in ("雪花", "下雨"):
         out = img.copy()
         r2 = np.random.default_rng(3)
@@ -313,7 +315,7 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         return cv2.cvtColor(cv2.applyColorMap(g, cv2.COLORMAP_JET), cv2.COLOR_BGR2RGB)
     if name == "四宮格":
-        sm = cv2.resize(img, (w // 2, h // 2))
+        sm = _acc.resize(img, (w // 2, h // 2))
         out = np.empty_like(img)
         out[:h // 2, :w // 2] = sm
         out[:h // 2, w // 2:w // 2 * 2] = sm
@@ -321,9 +323,9 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         out[h // 2:h // 2 * 2, w // 2:w // 2 * 2] = sm
         return out
     if name == "邊框模糊":
-        bl = cv2.GaussianBlur(cv2.resize(img, (w // 8, h // 8)), (0, 0), 3)
-        bl = cv2.resize(bl, (w, h))
-        sm = cv2.resize(img, (int(w * 0.8), int(h * 0.8)))
+        bl = _acc.GaussianBlur(_acc.resize(img, (w // 8, h // 8)), (0, 0), 3)
+        bl = _acc.resize(bl, (w, h))
+        sm = _acc.resize(img, (int(w * 0.8), int(h * 0.8)))
         y, x = (h - sm.shape[0]) // 2, (w - sm.shape[1]) // 2
         bl[y:y + sm.shape[0], x:x + sm.shape[1]] = sm
         return bl
@@ -339,7 +341,7 @@ def chroma_alpha(img: np.ndarray, color_hex: str, tol: float) -> np.ndarray:
     lo = np.array([max(0, key[0] - dh), int(40 + (1 - tol) * 60), 40])
     hi = np.array([min(179, key[0] + dh), 255, 255])
     mask = cv2.inRange(hsv, lo, hi)
-    mask = cv2.GaussianBlur(mask, (0, 0), 1.2)
+    mask = _acc.GaussianBlur(mask, (0, 0), 1.2)
     return 255 - mask
 
 
@@ -427,7 +429,7 @@ def transition(name: str, A, B, p: float, W: int, H: int):
 
     def shift(rgb, al, dx, dy):
         M = np.float32([[1, 0, dx], [0, 1, dy]])
-        return (cv2.warpAffine(rgb, M, (W, H)), cv2.warpAffine(al, M, (W, H)))
+        return (_acc.warpAffine(rgb, M, (W, H)), _acc.warpAffine(al, M, (W, H)))
 
     def over(top, bottom):
         (rt, at), (rb, ab) = top, bottom
@@ -496,8 +498,8 @@ def transition(name: str, A, B, p: float, W: int, H: int):
         else:
             z, ang = 0.2 + 0.8 * e, (1 - e) * 180
         M = cv2.getRotationMatrix2D((W / 2, H / 2), ang, z)
-        rb = cv2.warpAffine(rgbB, M, (W, H))
-        ab = (cv2.warpAffine(aB, M, (W, H)).astype(np.float32) * e).astype(np.uint8)
+        rb = _acc.warpAffine(rgbB, M, (W, H))
+        ab = (_acc.warpAffine(aB, M, (W, H)).astype(np.float32) * e).astype(np.uint8)
         return over((rb, ab), (rgbA, aA))
     if name in ("模糊過渡", "縮放模糊"):
         k = max(0.1, (1 - abs(p - 0.5) * 2) * W / 40)
@@ -505,8 +507,8 @@ def transition(name: str, A, B, p: float, W: int, H: int):
         if name == "縮放模糊":
             z = 1 + (1 - abs(p - 0.5) * 2) * 0.15
             M = cv2.getRotationMatrix2D((W / 2, H / 2), 0, z)
-            r = cv2.warpAffine(r, M, (W, H), borderMode=cv2.BORDER_REFLECT)
-        return cv2.GaussianBlur(r, (0, 0), k), al
+            r = _acc.warpAffine(r, M, (W, H), borderMode=cv2.BORDER_REFLECT)
+        return _acc.GaussianBlur(r, (0, 0), k), al
     if name == "百葉窗":
         n = 10
         yy = (np.arange(H, dtype=np.float32) % (H / n)) / (H / n)
@@ -522,7 +524,7 @@ def transition(name: str, A, B, p: float, W: int, H: int):
         if name == "像素溶解":
             bs = max(4, W // 48)
             small = np.random.default_rng(11).random((H // bs + 1, W // bs + 1)).astype(np.float32)
-            noise = cv2.resize(small, (W, H), interpolation=cv2.INTER_NEAREST)
+            noise = _acc.resize(small, (W, H), interpolation=cv2.INTER_NEAREST)
         else:
             noise = np.random.default_rng(12).random((H, W)).astype(np.float32)
         return mix((noise < e).astype(np.float32))
@@ -605,5 +607,5 @@ def _mask_cached(h, w, shape, size, feather, invert):
         m[:] = 255
     if feather > 0.005:
         k = max(1.0, feather * min(w, h) * 0.25)
-        m = cv2.GaussianBlur(m, (0, 0), k)
+        m = _acc.GaussianBlur(m, (0, 0), k)
     return 255 - m if invert else m

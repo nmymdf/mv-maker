@@ -97,19 +97,23 @@ def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, o
       pre=(), title="大標題淡入", outro="謝謝觀看", words=None, word_style="綜藝大字", word_in="逐字從大落下",
       word_every=0, chapter="", bpm=100, collage=0, flash="#FFFFFF", title_over=True,
       pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False, person=None, p3d=None, sig=None,
-      sig_open=""):
-    """pulse=(節拍特效清單, 每幾拍一次)；mblur 動態模糊強度（None = 依範本節奏自動）；
+      sig_open="", **extra):
+    """extra：restart=True 色彩重啟（黑白到副歌才變彩色）、velocity=True 速度卡點（影片每一段快慢快 + 動態模糊）、
+    intro="旋轉進入" 第一段的開場動畫。
+    pulse=(節拍特效清單, 每幾拍一次)；mblur 動態模糊強度（None = 依範本節奏自動）；
     sub_style / sub_anim 自動字幕的樣式與動畫；lyric=True 歌詞大字置中（歌詞 MV）。"""
     fast = min([x if isinstance(x, (int, float)) else x[1] for x in slots]) <= 2
     if mblur is None:
         mblur = 0.8 if fast else 0.35
-    return dict(cat=cat, desc=desc, slots=list(slots), moves=list(moves), trans=list(trans), hits=list(hits),
+    d_ = dict(cat=cat, desc=desc, slots=list(slots), moves=list(moves), trans=list(trans), hits=list(hits),
                 speeds=list(speeds), grade=grade or {}, overlays=list(overlays), frame=frame, pre=list(pre),
                 title=title, outro=outro, words=list(words or []), word_style=word_style, word_in=word_in,
                 word_every=word_every, chapter=chapter, bpm=bpm, collage=collage, flash=flash, title_over=title_over,
                 pulse=pulse, mblur=mblur, sub_style=sub_style, sub_anim=sub_anim, lyric=lyric,
                 **({"person": person} if person else {}), **({"p3d": p3d} if p3d is not None else {}),
                 sig=sig, sig_open=sig_open)
+    d_.update(extra)
+    return d_
 
 
 G = dict  # 調色
@@ -563,6 +567,63 @@ PRO.clear()
 PRO.update(_SIGNATURE)       # 招牌鏡頭放最前面
 PRO.update(_rest2)
 
+
+# ================================================================ v3.1 爆款卡點（照剪映、Filmora 最紅的手法：每一拍都有動作）
+_HOT = {
+    "速度卡點": P("爆款卡點", "Velocity：影片每一段快→慢→快，動態模糊、光暈、放射模糊跟著每一拍", [1, 1, 2, 1, 1, 2],
+              ["衝擊推近", "甩入左", "衝擊拉遠", "甩入右"], [("閃白", 0.15), ("無", 0), ("縮放模糊", 0.25)],
+              hits=("閃白", "無", "震動"), grade=G(contrast=0.22, saturation=0.15, vignette=0.3),
+              pulse=(["節拍放射模糊", "節拍光暈"], 1), velocity=True, title="疊影衝擊標題",
+              words=["GO", "FAST", "衝"], word_style="標題特粗", word_every=6, mblur=1.0, bpm=124),
+    "黑閃卡點": P("爆款卡點", "每一拍黑閃一下、畫面猛推，副歌全面爆發", [1, 1, 1, 1, 2],
+              ["衝擊推近", "衝擊拉遠", "旋轉推近"], [("無", 0), ("閃黑", 0.12)], hits=("閃黑", "閃黑", "震動"),
+              grade=G(filter="高對比", filter_amount=0.7, contrast=0.2), pulse=(["節拍縮放", "節拍黑白閃"], 1),
+              velocity=True, title="字距收縮標題", bpm=120),
+    "定格滑動卡點": P("爆款卡點", "每一拍一張畫面從不同方向推進來（上下左右輪流），乾淨俐落", [1, 1, 1, 1],
+                ["慢推"], [("向左推", 0.22), ("向上推", 0.22), ("向右推", 0.22), ("向下推", 0.22)],
+                grade=G(filter="鮮豔", filter_amount=0.5), pulse=(["節拍縮放"], 2), title="分割揭示標題",
+                mblur=1.0, bpm=112),
+    "色彩重啟卡點": P("爆款卡點", "開頭全部黑白，副歌一到瞬間恢復彩色＋閃白＋重低音", [2, 2, 1, 1, 2],
+                ["衝擊推近", "慢推", "甩入左", "甩入右"], [("閃白", 0.15), ("縮放模糊", 0.3)],
+                hits=("閃白", "無"), grade=G(saturation=0.25, contrast=0.12), restart=True,
+                pulse=(["節拍縮放", "節拍彩色閃"], 2), title="疊影衝擊標題", bpm=116),
+    "3D 卡點相冊": P("爆款卡點", "每張照片都是 AI 立體推鏡，跟著拍子縮放、閃光", [2, 2, 2, 2],
+                ["3D推近", "斜推", "3D推近"], [("閃白", 0.15), ("穿越照片", 0.35)], hits=("閃白", "無"),
+                grade=G(lut="電影青橙", lut_amount=0.5), pulse=(["節拍縮放"], 1), p3d=1, title="光線掃過金字", bpm=110),
+    "發光卡點": P("爆款卡點", "每一拍發光暈開、漏光掃過，夢幻又有節奏", [2, 1, 1, 2],
+              ["慢推", "衝擊推近", "呼吸"], [("光暈過渡", 0.3), ("漏光過渡", 0.4)], hits=("閃白", "無"),
+              grade=G(lut="日落", lut_amount=0.5, contrast=0.1), overlays=[("漏光金色", 0.3, "濾色")],
+              pulse=(["節拍光暈"], 1), title="光線掃過金字", bpm=104),
+    "抖動閃白卡點": P("爆款卡點", "重拍震動＋閃白、晃動模糊，爆發力最強", [1, 1, 2, 1, 1, 2],
+                ["衝擊推近", "旋轉推近", "衝擊拉遠"], [("閃白", 0.12), ("無", 0)], hits=("震動", "閃白", "震動"),
+                grade=G(contrast=0.2, saturation=0.1), pulse=(["節拍震動", "節拍晃動模糊"], 1), velocity=True,
+                title="疊影衝擊標題", bpm=126),
+    "變色卡點": P("爆款卡點", "每一拍換一種顏色（彩色閃、色差），派對感", [1, 1, 2, 1, 1, 2],
+              ["衝擊推近", "彈出", "甩入左"], [("無", 0), ("色彩扭曲", 0.25)], hits=("閃白", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.7), pulse=(["節拍彩色閃", "節拍色差"], 1),
+              title="霓虹標題", bpm=122),
+    "蒙版開場卡點": P("爆款卡點", "旋轉蒙版開場、圓形展開轉場、每一拍縮放", [2, 2, 1, 1, 2],
+                ["衝擊推近", "旋轉推近", "慢推"], [("圓形展開", 0.3), ("圓形收合", 0.3), ("菱形展開", 0.3)],
+                hits=("閃白", "無"), grade=G(contrast=0.12, saturation=0.12), intro="旋轉進入",
+                pulse=(["節拍縮放"], 2), title="", sig_open="寬銀幕開場", bpm=108),
+    "故障速度卡點": P("爆款卡點", "速度卡點＋故障條、RGB 分離，電競感", [1, 1, 2, 1, 1, 2],
+                ["衝擊推近", "甩入右", "衝擊拉遠"], [("故障過渡", 0.2), ("RGB分離", 0.2)], hits=("故障", "RGB", "閃白"),
+                grade=G(lut="賽博霓虹", lut_amount=0.6, contrast=0.2), pulse=(["節拍故障條", "節拍色差"], 1),
+                velocity=True, title="懸疑故障標題", bpm=128),
+    "慢動作美感": P("爆款卡點", "SlowMo：子彈時間慢動作＋殘影＋柔光，美感型", [4, 4, 4],
+               ["慢推", "3D推近", "呼吸"], [("亮度溶解", 0.6), ("光暈過渡", 0.6)], speeds=("子彈時間", "英雄時刻"),
+               grade=G(lut="電影青橙", lut_amount=0.6, vignette=0.3), overlays=[("散景光斑暖", 0.25, "濾色")],
+               pulse=(["節拍殘影"], 4), title="電影主標題", p3d=2, bpm=86),
+    "甩鏡卡點": P("爆款卡點", "每一拍鏡頭甩動轉場（左右上下），像跟著音樂甩頭", [1, 1, 2, 1, 1, 2],
+              ["甩入左", "甩入右", "衝擊推近"], [("鏡頭甩動左", 0.25), ("鏡頭甩動上", 0.25)], hits=("無", "震動"),
+              grade=G(contrast=0.15, saturation=0.12), pulse=(["節拍晃動模糊"], 2), velocity=True,
+              title="分割揭示標題", mblur=1.0, bpm=118),
+}
+_rest3 = {k: v for k, v in PRO.items() if k not in _HOT}
+PRO.clear()
+PRO.update(_HOT)             # 爆款卡點放最前面
+PRO.update(_rest3)
+
 # AI 3D 照片：這些類別每 2 張照片用一次立體推鏡（電影、旅行、回憶、婚禮、簡約、歌詞）
 for _n, _t in PRO.items():
     _t.setdefault("p3d", 2 if _t["cat"] in ("電影感", "旅行 Vlog", "回憶溫馨", "婚禮浪漫", "簡約質感", "歌詞 MV",
@@ -579,7 +640,7 @@ PRO["動作大片"]["pulse"] = (["節拍震動", "節拍晃動模糊"], 2)
 PRO["好萊塢預告"]["pulse"] = (["節拍暗角"], 4)
 
 PRO_CATS = list(dict.fromkeys(t["cat"] for t in PRO.values()))
-for _c in ("花俏系", "招牌鏡頭"):
+for _c in ("花俏系", "招牌鏡頭", "爆款卡點"):
     PRO_CATS.remove(_c)
     PRO_CATS.insert(0, _c)          # 最新、最花俏的放最前面（招牌鏡頭第一）
 
@@ -948,6 +1009,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     from .templates import _card, prune_empty_tracks
     from mvmaker.core import IMAGE_EXT, VIDEO_EXT
     tp = PRO[name]
+    if not (title or "").strip():
+        tp = dict(tp, title="")        # 沒有標題：不放片頭字卡（不要出現範例字）
     rnd = random.Random(seed)
     durations = durations or {}
     p.clips = []
@@ -985,7 +1048,28 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     slots_made = []
     hits_at, trans_at = [], []
     max_slots = 400
-    while mi < len(vis) and slot_i < max_slots:
+    # 歌比素材長：素材用完就再輪一次（影片換不同段落），直到歌快結束
+    fill_to = 0.0
+    if music and len(vis) >= 2:
+        md_ = music_dur
+        if not md_:
+            try:
+                from mvmaker.media import probe as _pb
+                md_ = _pb(music)["duration"] or 0.0
+            except Exception:
+                md_ = 0.0
+        from . import cards as _cards
+        fill_to = max(0.0, md_ - (_cards.default_dur(tp["outro"]) if tp["outro"] else 0.5))
+    vis0 = list(vis)
+    n_pass = 0
+    cur_end = t
+    reuse = {}
+    while slot_i < max_slots and ((mi < len(vis) and not (fill_to and cur_end >= fill_to - 0.3))
+                                  or (fill_to and cur_end < fill_to - 0.8)):
+        if mi >= len(vis):
+            n_pass += 1
+            k_ = (n_pass * 3) % len(vis0)
+            vis = list(vis) + vis0[k_:] + vis0[:k_]
         spec = tp["slots"][slot_i % len(tp["slots"])]
         collage_n = 0
         layout = ""
@@ -1036,8 +1120,11 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         b = grid[min(gi + nb, len(grid) - 1)]
         if b <= a + 0.2:
             b = a + nb * 60.0 / tp["bpm"]
+        if fill_to and b > fill_to:
+            b = max(a + 0.4, fill_to)           # 最後一段剛好接到片尾（片尾字卡和歌一起結束）
         d = b - a
         gi += nb
+        cur_end = b
         move = tp["moves"][slot_i % len(tp["moves"])]
         hit = tp["hits"][slot_i % len(tp["hits"])]
         tr_name, tr_beats = tp["trans"][slot_i % len(tp["trans"])]
@@ -1084,6 +1171,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             if ext in VIDEO_EXT:
                 total = float(durations.get(path) or 0)
                 sp_name = tp["speeds"][slot_i % len(tp["speeds"])] if tp["speeds"] else ""
+                if tp.get("velocity"):
+                    sp_name = ("閃進", "閃出", "閃進", "子彈時間")[slot_i % 4] if d >= 0.6 else "閃進"
                 curve = [list(x) for x in SPEEDS.get(sp_name, [])] if sp_name else []
                 need = d * _avg_speed(curve)
                 if total and need > total:
@@ -1096,6 +1185,10 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                 bw = best_window((smart or {}).get(path, {}), need) if smart else None
                 if bw is not None:
                     si = round(bw, 3)
+                k_ = reuse.get(path, 0)
+                if k_ and total > need + 0.2:
+                    si = round((si + k_ * max(need * 1.3, total / 3)) % (total - need), 3)   # 重複用：換一段
+                reuse[path] = k_ + 1
                 c = _add(p, "video", main, a, d, path=path, name=os.path.basename(path), src_len=total, src_in=si)
                 c.speed_curve = curve
             else:
@@ -1131,6 +1224,10 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                     ks = [_kf(0, scale=1.0, x=ox, y=oy), _kf(d, scale=1.06, x=ox, y=oy)]   # 招牌鏡頭本身就有動作，運鏡放輕
             c.keyframes = ks
             c.motion_blur = tp["mblur"]
+            if tp.get("velocity"):
+                c.motion_blur = max(c.motion_blur, 1.0)
+            if slot_i == 0 and tp.get("intro"):
+                c.anim_in = tp["intro"]
             # AI 3D 照片：慢的運鏡改成真的立體推鏡（每隔幾張一次；沒有模型就只是一般運鏡）
             if c.kind == "photo" and tp.get("p3d") and move in _P3D_MOVES and (slot_i % tp["p3d"] == 0):
                 c.photo3d = _P3D_MOVES[move]
@@ -1272,6 +1369,22 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             k += 1
     # ---- 爆點（能量突然升高）：閃白 + 放射模糊 + 重低音
     drops = [d_ for d_ in (mus.drops if mus is not None else []) if start_media + 1 < d_ < end - 1]
+    # ---- 色彩重啟：開頭黑白，到第一次副歌（或爆點）瞬間變回彩色
+    if tp.get("restart") and end - start_media > 4:
+        t_r = None
+        if mus is not None:
+            cand = [a_ for a_, b_ in mus.chorus_ranges() if a_ > start_media + 2] + [x for x in mus.drops if x > start_media + 2]
+            t_r = min(cand) if cand else None
+        if t_r is None or t_r > start_media + (end - start_media) * 0.6:
+            t_r = start_media + (end - start_media) * 0.3
+            if beats:
+                t_r = min(beats, key=lambda b_: abs(b_ - t_r))
+        bw = _add(p, "adjust", track("video", 5), start_media, round(t_r - start_media, 3), name="色彩重啟",
+                  filter="黑白", filter_amount=1.0)
+        bw.auto = "專業範本"
+        if all(abs(t_r - x) > 1 for x in drops):
+            drops.append(t_r)
+            drops.sort()
     for d_ in drops:
         fc = _add(p, "color", track("video", 6), d_, 0.3, fill_color="#FFFFFF", name="爆點閃白")
         fc.keyframes = [_kf(0, E_OUT, opacity=1.0), _kf(0.3, opacity=0.0)]

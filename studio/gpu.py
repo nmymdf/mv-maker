@@ -108,6 +108,13 @@ def ort_providers() -> tuple[list, str]:
     import onnxruntime as ort
     if not disabled() and "DmlExecutionProvider" in ort.get_available_providers() and not _STATE.get("dml_failed"):
         ad = best_adapter()
+        try:
+            from .accel import _STATE as _acc_state
+            ai = ((_acc_state.get("plan") or {}).get("ai_ms") or {})
+            if "gpu" in ai and "cpu" in ai and ai["gpu"] > ai["cpu"] * 1.1:
+                return ["CPUExecutionProvider"], "CPU（實測比顯示卡快）"
+        except Exception:
+            pass
         if ad and ad["vram_mb"] >= 512:
             return ([("DmlExecutionProvider", {"device_id": ad["index"]}), "CPUExecutionProvider"],
                     f"顯示卡（{ad['name']}）")

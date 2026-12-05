@@ -7,6 +7,8 @@ import subprocess
 from functools import lru_cache
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -247,7 +249,7 @@ class Engine:
                     rect = cards.shrink_rect(c.card, t - c.start, c.dur, W, H)
                     if rect:
                         x, y, w, h = rect
-                        small = cv2.resize(canvas, (max(2, w), max(2, h)), interpolation=cv2.INTER_AREA)
+                        small = _acc.resize(canvas, (max(2, w), max(2, h)), interpolation=cv2.INTER_AREA)
                         canvas[:] = 0
                         canvas[y:y + small.shape[0], x:x + small.shape[1]] = small[:H - y, :W - x]
                 try:
@@ -445,12 +447,12 @@ class Engine:
             if c.mosaic:
                 h, w = rgb.shape[:2]
                 k = max(6, w // 40)
-                rgb = cv2.resize(cv2.resize(rgb, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA),
+                rgb = _acc.resize(_acc.resize(rgb, (max(1, w // k), max(1, h // k)), interpolation=cv2.INTER_AREA),
                                  (w, h), interpolation=cv2.INTER_NEAREST)
         if extra_blur > 0.3:
-            rgb = cv2.GaussianBlur(rgb, (0, 0), extra_blur)
+            rgb = _acc.GaussianBlur(rgb, (0, 0), extra_blur)
             if alpha is not None:
-                alpha = cv2.GaussianBlur(alpha, (0, 0), extra_blur)
+                alpha = _acc.GaussianBlur(alpha, (0, 0), extra_blur)
 
         # ---- 位置、大小、旋轉、動態
         scale, rot, x, y = tf["scale"], tf["rotation"], tf["x"], tf["y"]
@@ -480,13 +482,13 @@ class Engine:
             out_a = alpha
         elif covers:
             interp = cv2.INTER_AREA if s < 0.6 else cv2.INTER_LINEAR
-            out_rgb = cv2.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_REPLICATE)
+            out_rgb = _acc.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_REPLICATE)
             out_a = None
         else:
             interp = cv2.INTER_AREA if s < 0.6 else cv2.INTER_LINEAR
-            out_rgb = cv2.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_CONSTANT)
+            out_rgb = _acc.warpAffine(rgb, M, (W, H), flags=interp, borderMode=cv2.BORDER_CONSTANT)
             src_a = alpha if alpha is not None else np.full((h, w), 255, np.uint8)
-            out_a = cv2.warpAffine(src_a, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+            out_a = _acc.warpAffine(src_a, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                                    borderValue=0)
             # 完全蓋滿畫面又不透明：不用 alpha
             if opaque and rot % 360 == 0 and out_a.min() == 255:

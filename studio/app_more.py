@@ -112,7 +112,8 @@ class MoreActions:
         from .ai_local import LAST_DEVICE
         from .export import hw_encoder, HW_DEFAULT
         enc = hw_encoder(HW_DEFAULT)
-        lines = [f"顯示卡：{gpu.summary()}",
+        from .accel import summary_lines
+        lines = ["【硬體自動分工】"] + ["・" + x for x in summary_lines()] + ["", f"顯示卡：{gpu.summary()}",
                  f"AI 模型（去背、人聲分離、畫質增強）：{gpu.ort_providers()[1]}",
                  f"影片編碼：{('顯示卡（' + enc + '）') if enc else 'CPU'}"]
         if gpu.nvidia_count() > 0:
@@ -548,7 +549,16 @@ class MoreActions:
             model_path(name, progress)
             return True
 
-        self.jobs.run(f"下載 {label} 模型", job, on_done=lambda _: then())
+        def done(_):
+            try:
+                import threading
+                from .accel import plan
+                threading.Thread(target=lambda: plan(force=True), daemon=True).start()   # 有模型了：重量 AI 用顯示卡還是 CPU
+            except Exception:
+                pass
+            then()
+
+        self.jobs.run(f"下載 {label} 模型", job, on_done=done)
 
     def fx_apply_label(self, kind):
         if kind == "photo3d":

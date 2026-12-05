@@ -182,6 +182,11 @@ class _Encoder:
 
 
 def _render_chunk(args):
+    try:
+        from .accel import plan as _plan
+        _plan()                 # 子行程也照同一份分工（讀上次量好的結果）
+    except Exception:
+        pass
     proj_json, W, H, fps, f0, f1, out, crf, encoder, q, hevc = args
     from .model import Project as P
     from .engine import Engine
@@ -241,7 +246,11 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
 
     tmp = tempfile.mkdtemp(prefix="avstudio_")
     try:
-        k = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
+        try:
+            from .accel import export_workers
+            k = workers or export_workers()          # 依這台電腦的核心數和記憶體自動決定
+        except Exception:
+            k = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
         k = max(1, min(k, n // 30 or 1))
         bounds = [round(n * i / k) for i in range(k + 1)]
         parts = [os.path.join(tmp, f"part{i:02d}.mp4") for i in range(k)]

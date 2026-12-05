@@ -1233,6 +1233,11 @@ def main():
     dark = os.environ.get("AV_THEME", "dark" if cfg.get("theme", "深色") == "深色" else "light") == "dark"
     apply_theme(app, dark, FONT_SCALE.get(cfg.get("font_size", "小"), 0.86))
     w = MainWindow()
+    try:
+        from .accel import start_background
+        start_background()          # 量這台電腦的 CPU / 顯示卡，決定分工（第一次約幾秒，背景進行）
+    except Exception:
+        pass
     if os.environ.get("AV_SMOKE"):
         from .smoke import run_smoke
         run_smoke(app, w)

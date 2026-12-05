@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -99,7 +101,7 @@ def _person(eng, rgb, c, lt):
         if m is None:
             return None
         if m.shape[:2] != rgb.shape[:2]:
-            m = cv2.resize(m, (rgb.shape[1], rgb.shape[0]))
+            m = _acc.resize(m, (rgb.shape[1], rgb.shape[0]))
         return m if m.max() > 40 else None
     except Exception:
         return None
@@ -154,7 +156,7 @@ def _text_behind(eng, c, rgb, alpha, lt, u, W, H, text):
     y = 0.36
     layer = _text_layer(text, W, H, size, (255, 255, 255), y=y)
     # 字稍微帶一點陰影
-    sh = cv2.GaussianBlur(layer[:, :, 3], (0, 0), H * 0.01)
+    sh = _acc.GaussianBlur(layer[:, :, 3], (0, 0), H * 0.01)
     rgb = (rgb.astype(np.float32) * (1 - (sh[:, :, None] / 255.0) * 0.35)).astype(np.uint8)
     out, alpha = _over(rgb, alpha, layer, pin)
     if pm is not None:
@@ -177,8 +179,8 @@ def _freeze_intro(eng, c, rgb, alpha, lt, u, W, H, text):
     if pm is not None:
         z = 1.0 + 0.12 * k
         M = cv2.getRotationMatrix2D((W * 0.5, H * 0.6), 0, z)
-        prgb = cv2.warpAffine(rgb, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
-        pa = cv2.warpAffine(pm, M, (W, H))
+        prgb = _acc.warpAffine(rgb, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+        pa = _acc.warpAffine(pm, M, (W, H))
         ring = cv2.dilate(pa, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, H // 90),) * 2))
         ring_a = (ring.astype(np.float32) / 255)[:, :, None] * k
         out = (out.astype(np.float32) * (1 - ring_a) + 255 * ring_a).astype(np.uint8)
@@ -207,8 +209,8 @@ def _freeze_intro(eng, c, rgb, alpha, lt, u, W, H, text):
 @_fx("拍立得掉落")
 def _polaroid(eng, c, rgb, alpha, lt, u, W, H, text):
     """照片變成拍立得：白框、從上面轉著掉下來彈一下；背景是同一張照片模糊變暗。"""
-    bg = cv2.GaussianBlur(cv2.resize(rgb, (W // 4, H // 4)), (0, 0), 6)
-    bg = (cv2.resize(bg, (W, H)).astype(np.float32) * 0.55).astype(np.uint8)
+    bg = _acc.GaussianBlur(_acc.resize(rgb, (W // 4, H // 4)), (0, 0), 6)
+    bg = (_acc.resize(bg, (W, H)).astype(np.float32) * 0.55).astype(np.uint8)
     ph = int(H * 0.62)
     pw = int(ph * 0.92)
     border = int(ph * 0.05)
@@ -217,7 +219,7 @@ def _polaroid(eng, c, rgb, alpha, lt, u, W, H, text):
     src = rgb[int(H * 0.1):int(H * 0.9), :]
     h0, w0 = src.shape[:2]
     sc = max(pw / w0, ph / h0)
-    rs = cv2.resize(src, (int(w0 * sc) + 1, int(h0 * sc) + 1))
+    rs = _acc.resize(src, (int(w0 * sc) + 1, int(h0 * sc) + 1))
     y0, x0 = (rs.shape[0] - ph) // 2, (rs.shape[1] - pw) // 2
     card.paste(Image.fromarray(rs[y0:y0 + ph, x0:x0 + pw]), (border, border))
     if text:
@@ -250,7 +252,7 @@ def _magazine(eng, c, rgb, alpha, lt, u, W, H, text):
     kind = "latin" if _is_latin(tt) else "title"
     layer = _text_layer(tt, W, H, H * 0.3, (255, 255, 255), kind=kind, y=0.13, fit_w=0.9)
     base = rgb.copy()
-    sh = cv2.GaussianBlur(layer[:, :, 3], (0, 0), H * 0.012).astype(np.float32)[:, :, None] / 255
+    sh = _acc.GaussianBlur(layer[:, :, 3], (0, 0), H * 0.012).astype(np.float32)[:, :, None] / 255
     shaded = (base.astype(np.float32) * (1 - 0.45 * sh)).astype(np.uint8)
     out, alpha = _over(shaded, alpha, layer, k)
     if pm is not None:
@@ -285,8 +287,8 @@ def _magazine(eng, c, rgb, alpha, lt, u, W, H, text):
 @_fx("手機畫面框")
 def _phone(eng, c, rgb, alpha, lt, u, W, H, text):
     """影片放進手機畫面裡（社群貼文的樣子），背景模糊；愛心一顆顆往上飄。"""
-    bg = cv2.GaussianBlur(cv2.resize(rgb, (W // 6, H // 6)), (0, 0), 4)
-    bg = (cv2.resize(bg, (W, H)).astype(np.float32) * 0.5).astype(np.uint8)
+    bg = _acc.GaussianBlur(_acc.resize(rgb, (W // 6, H // 6)), (0, 0), 4)
+    bg = (_acc.resize(bg, (W, H)).astype(np.float32) * 0.5).astype(np.uint8)
     ph = int(H * 0.9)
     pw = int(ph * 9 / 19.5)
     k = _back(min(1.0, lt / 0.55), 1.0)
@@ -298,7 +300,7 @@ def _phone(eng, c, rgb, alpha, lt, u, W, H, text):
     sx, sy, sw, sh_ = int(pw * 0.04), int(pw * 0.04), pw - int(pw * 0.08), ph - int(pw * 0.08)
     h0, w0 = rgb.shape[:2]
     sc = max(sw / w0, sh_ / h0)
-    rs = cv2.resize(rgb, (int(w0 * sc) + 1, int(h0 * sc) + 1))
+    rs = _acc.resize(rgb, (int(w0 * sc) + 1, int(h0 * sc) + 1))
     y0, x0 = (rs.shape[0] - sh_) // 2, (rs.shape[1] - sw) // 2
     scr = Image.fromarray(rs[y0:y0 + sh_, x0:x0 + sw]).convert("RGBA")
     mask = Image.new("L", (sw, sh_), 0)
@@ -362,8 +364,8 @@ def _clones(eng, c, rgb, alpha, lt, u, W, H, text):
     sep = _e(min(1.0, lt / 0.6)) * W * 0.22
     for sgn, op in ((-1, 0.55), (1, 0.55)):
         M = np.float32([[1, 0, sgn * sep], [0, 1, 0]])
-        pr = cv2.warpAffine(rgb, M, (W, H))
-        pa = cv2.warpAffine(pm, M, (W, H)).astype(np.float32)[:, :, None] / 255 * op
+        pr = _acc.warpAffine(rgb, M, (W, H))
+        pa = _acc.warpAffine(pm, M, (W, H)).astype(np.float32)[:, :, None] / 255 * op
         tint = pr.astype(np.float32) * np.array([0.8, 0.9, 1.25], np.float32)
         out = out * (1 - pa) + np.clip(tint, 0, 255) * pa
     a = pm.astype(np.float32)[:, :, None] / 255
@@ -414,11 +416,11 @@ def transition(name, rgbA, aA, rgbB, aB, p, W, H):
         # 鏡頭衝進前一張的中心，裡面出現下一張（從小變大）
         z = 1 + 4 * e ** 2
         M = cv2.getRotationMatrix2D((W / 2, H / 2), 0, z)
-        A = cv2.warpAffine(rgbA, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+        A = _acc.warpAffine(rgbA, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
         zb = 0.25 + 0.75 * _e(min(1.0, p * 1.4))
         MB = cv2.getRotationMatrix2D((W / 2, H / 2), 0, zb)
-        B = cv2.warpAffine(rgbB, MB, (W, H), borderMode=cv2.BORDER_CONSTANT)
-        mb = cv2.warpAffine(np.full((H, W), 255, np.uint8), MB, (W, H)).astype(np.float32)[:, :, None] / 255
+        B = _acc.warpAffine(rgbB, MB, (W, H), borderMode=cv2.BORDER_CONSTANT)
+        mb = _acc.warpAffine(np.full((H, W), 255, np.uint8), MB, (W, H)).astype(np.float32)[:, :, None] / 255
         fade = min(1.0, p * 2.2)
         mb = mb * fade
         rgb = A.astype(np.float32) * (1 - mb) + B.astype(np.float32) * mb

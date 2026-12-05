@@ -1085,6 +1085,51 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v3")
 
+    def s_v31():
+        """v3.1：硬體自動分工、爆款卡點（速度卡點、色彩重啟）、歌比素材長時素材輪流用。"""
+        bad, res = [], []
+        w.confirm = lambda t: "歌詞" not in t and "下載" not in t
+        try:
+            from . import accel, music
+            from .tpl2 import PRO, PRO_CATS, build_pro
+            from mvmaker.media import probe
+            lines = accel.summary_lines()
+            res.append(f"workers={accel.export_workers()} ocl={accel._STATE['ocl']}")
+            if len(lines) < 3:
+                bad.append("accel")
+            # accel 的影像運算和 cv2 一樣
+            import numpy as np, cv2
+            img = (np.random.default_rng(0).random((400, 700, 3)) * 255).astype(np.uint8)
+            if not np.array_equal(accel.resize(img, (350, 200)), cv2.resize(img, (350, 200))):
+                bad.append("accel_resize")
+            if PRO_CATS[0] != "爆款卡點" or sum(1 for t in PRO.values() if t["cat"] == "爆款卡點") < 12:
+                bad.append("hot")
+            song = next((m for m in w.p.media if m.lower().endswith(".mp3")), None)
+            vids = [m for m in w.p.media if m.lower().endswith(".mp4")]
+            if song and vids:
+                mus = music.analyze(song)
+                durs = {v: probe(v)["duration"] for v in vids}
+                build_pro(w.p, "速度卡點", vids, song, "", beats=mus.beats, durations=durs, mus=mus)
+                n_curve = sum(1 for c in w.p.clips if c.kind == "video" and c.speed_curve)
+                md = probe(song)["duration"]
+                res.append(f"velocity_curves={n_curve} dur={w.p.duration():.1f}/{md:.1f}")
+                if n_curve < 2:
+                    bad.append("velocity")
+                if md > 8 and w.p.duration() < md - 6:
+                    bad.append("fill")
+                w.after_edit()
+                w.render_sync()
+                build_pro(w.p, "色彩重啟卡點", vids, song, "", beats=mus.beats, durations=durs, mus=mus)
+                if not any(c.name == "色彩重啟" and c.filter == "黑白" for c in w.p.clips):
+                    bad.append("restart")
+                w.after_edit()
+                w.render_sync()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v31 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v31")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1099,7 +1144,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

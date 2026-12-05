@@ -6,6 +6,8 @@ import os
 from functools import lru_cache
 
 import cv2
+
+from . import accel as _acc
 import numpy as np
 
 HSL_COLORS = {"紅": 0, "橙": 30, "黃": 58, "綠": 120, "青": 180, "藍": 225, "紫": 275, "洋紅": 320}
@@ -288,8 +290,8 @@ def lab_stats(img):
 
 
 def make_match(src_frames, ref_frames) -> dict:
-    s = lab_stats(np.concatenate([cv2.resize(f, (160, 90)) for f in src_frames]))
-    r = lab_stats(np.concatenate([cv2.resize(f, (160, 90)) for f in ref_frames]))
+    s = lab_stats(np.concatenate([_acc.resize(f, (160, 90)) for f in src_frames]))
+    r = lab_stats(np.concatenate([_acc.resize(f, (160, 90)) for f in ref_frames]))
     return {"src": s, "ref": r, "amount": 0.85}
 
 
@@ -308,7 +310,7 @@ def skin_mask(img):
     ycc = cv2.cvtColor(img, cv2.COLOR_RGB2YCrCb)
     m = cv2.inRange(ycc, (40, 135, 85), (255, 180, 135))
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    return cv2.GaussianBlur(m, (0, 0), max(2, img.shape[1] / 200)).astype(np.float32) / 255
+    return _acc.GaussianBlur(m, (0, 0), max(2, img.shape[1] / 200)).astype(np.float32) / 255
 
 
 def apply_beauty(img, smooth, white):
@@ -316,9 +318,9 @@ def apply_beauty(img, smooth, white):
     m = skin_mask(img)
     out = img.astype(np.float32)
     if smooth > 0.01:
-        small = cv2.resize(img, (max(2, w // 2), max(2, h // 2)))
+        small = _acc.resize(img, (max(2, w // 2), max(2, h // 2)))
         sm = cv2.bilateralFilter(small, 9, 30 + 50 * smooth, 7)
-        sm = cv2.resize(sm, (w, h)).astype(np.float32)
+        sm = _acc.resize(sm, (w, h)).astype(np.float32)
         k = (m * min(1.0, smooth))[..., None]
         out = out * (1 - k) + sm * k
     if white > 0.01:
@@ -348,13 +350,13 @@ def sky_image(name, w=1280, h=720):
         noise = np.zeros((h, w), np.float32)
         for scale, amp in ((64, 1.0), (32, 0.5), (16, 0.25), (8, 0.12)):
             sm = rng.random((h // scale + 2, w // scale + 2)).astype(np.float32)
-            noise += cv2.resize(sm, (w, h), interpolation=cv2.INTER_CUBIC)[:h, :w] * amp
+            noise += _acc.resize(sm, (w, h), interpolation=cv2.INTER_CUBIC)[:h, :w] * amp
         noise = (noise - noise.min()) / (noise.max() - noise.min())
         cloud = np.clip((noise - 0.52) * 3.2, 0, 1) * (1 - y[:, :, 0] * 0.6)
         img = img * (1 - cloud[..., None]) + 250 * cloud[..., None]
     if name == "夕陽晚霞":
         cv2.circle(img, (int(w * 0.7), int(h * 0.78)), int(h * 0.08), (255, 220, 150), -1, cv2.LINE_AA)
-        img = cv2.GaussianBlur(img, (0, 0), 2)
+        img = _acc.GaussianBlur(img, (0, 0), 2)
     if name == "星空":
         for _ in range(500):
             x, yy = int(rng.random() * w), int(rng.random() * h * 0.9)
@@ -368,22 +370,22 @@ def sky_mask(img) -> np.ndarray:
     h, w = img.shape[:2]
     sw = 320
     sh = max(2, int(h * sw / w))
-    small = cv2.resize(img, (sw, sh), interpolation=cv2.INTER_AREA)
+    small = _acc.resize(img, (sw, sh), interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
     hh, ss, vv = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
     blue = (hh >= 85) & (hh <= 130) & (ss > 25) & (vv > 90)
     white = (ss < 45) & (vv > 165)
     gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
     tex = cv2.Laplacian(gray, cv2.CV_32F)
-    smooth = cv2.GaussianBlur(np.abs(tex), (0, 0), 2) < 10
+    smooth = _acc.GaussianBlur(np.abs(tex), (0, 0), 2) < 10
     cand = ((blue | white) & smooth).astype(np.uint8)
     cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     # 只保留跟上緣相連的區域
     n, lab = cv2.connectedComponents(cand)
     top = set(np.unique(lab[0, :])) - {0}
     m = np.isin(lab, list(top)).astype(np.float32) if top else np.zeros_like(cand, np.float32)
-    m = cv2.GaussianBlur(m, (0, 0), 2.5)
-    return cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR)
+    m = _acc.GaussianBlur(m, (0, 0), 2.5)
+    return _acc.resize(m, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
 def apply_sky(img, name, t=0.0):
