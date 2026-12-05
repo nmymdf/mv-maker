@@ -77,7 +77,8 @@ R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style"
           ("text_out", "出場動畫", "combo", TA.ALL_OUT), ("text_loop", "循環動畫（一直動）", "combo", TA.ALL_LOOP),
           ("hl_color", "跳色顏色", "color")]
 R_ANIM = [("§", "進出場動畫"), ("anim_in", "進場動畫", "combo", fx.CLIP_ANIMS_IN),
-          ("anim_out", "出場動畫", "combo", fx.CLIP_ANIMS_OUT), ("kf_ease", "關鍵影格緩動", "combo", EASES)]
+          ("anim_out", "出場動畫", "combo", fx.CLIP_ANIMS_OUT), ("kf_ease", "關鍵影格緩動", "combo", EASES),
+          ("motion_blur", "動態模糊（快速移動時）", "number", N(0, 100, 0, 100))]
 R_GRADE = [("§", "進階調色（曲線、HSL、色輪在「調色」分頁）"),
            ("lut", "LUT 色彩風格", "combo", ["無"] + COLOR.BUILTIN_LUTS + [LUT_IMPORT]),
            ("lut_amount", "LUT 強度", "number", N(0, 100, 0, 100, "%")),

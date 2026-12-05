@@ -290,7 +290,16 @@ def build(kind: str, name: str):
         from .tpl2 import build_pro
         sa = samples_all()
         media = [sa[i % len(sa)] for i in (0, 1, 3, 4, 2, 5, 6, 7, 1, 3, 0, 4)]
-        build_pro(p, name, media, None, "我們的故事")
+        from .tpl2 import PRO
+        rows = None
+        if PRO[name]["cat"] == "歌詞 MV":
+            rows = []
+            for i, t in enumerate(["回到此刻", "聽心如初", "風輕輕吹過", "我們的歌"]):
+                a = 2.5 + i * 3.2
+                rows.append({"start": a, "end": a + 2.9, "text": t,
+                             "words": [{"start": a + k * 0.35, "end": a + k * 0.35 + 0.3, "word": ch}
+                                       for k, ch in enumerate(t)]})
+        build_pro(p, name, media, None, "我們的故事", subs=rows)
         D = p.duration()
         return p, 0.0, min(D, 16.0)
     if kind == "quick":

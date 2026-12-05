@@ -88,11 +88,18 @@ def shake_keys(base: list, amp=0.02, dur=0.35, rnd=None) -> list:
 # ---------------------------------------------------------------- 範本定義
 def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, overlays=(), frame="",
       pre=(), title="大標題淡入", outro="謝謝觀看", words=None, word_style="綜藝大字", word_in="逐字從大落下",
-      word_every=0, chapter="", bpm=100, collage=0, flash="#FFFFFF", title_over=True):
+      word_every=0, chapter="", bpm=100, collage=0, flash="#FFFFFF", title_over=True,
+      pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False):
+    """pulse=(節拍特效清單, 每幾拍一次)；mblur 動態模糊強度（None = 依範本節奏自動）；
+    sub_style / sub_anim 自動字幕的樣式與動畫；lyric=True 歌詞大字置中（歌詞 MV）。"""
+    fast = min([x if isinstance(x, (int, float)) else x[1] for x in slots]) <= 2
+    if mblur is None:
+        mblur = 0.8 if fast else 0.35
     return dict(cat=cat, desc=desc, slots=list(slots), moves=list(moves), trans=list(trans), hits=list(hits),
                 speeds=list(speeds), grade=grade or {}, overlays=list(overlays), frame=frame, pre=list(pre),
                 title=title, outro=outro, words=list(words or []), word_style=word_style, word_in=word_in,
-                word_every=word_every, chapter=chapter, bpm=bpm, collage=collage, flash=flash, title_over=title_over)
+                word_every=word_every, chapter=chapter, bpm=bpm, collage=collage, flash=flash, title_over=title_over,
+                pulse=pulse, mblur=mblur, sub_style=sub_style, sub_anim=sub_anim, lyric=lyric)
 
 
 G = dict  # 調色
@@ -297,6 +304,102 @@ PRO = {
               words=["好吃", "必點", "讚"], word_every=4, word_style="綜藝大字", title="圓形徽章標題", bpm=112, collage=1),
 }
 
+
+# ---------------- v0.7：最新酷炫（節拍脈衝、分割畫面、四宮格、子母畫面、動態模糊、歌詞 MV）
+PRO.update({
+    "3D推鏡震撼": P("節拍卡點", "每一段都 3D 推近、節拍放射模糊、動態模糊", [2, 2, 2, 2, 4],
+                ["3D推近", "衝擊推近", "3D推近", "旋轉推近"], [("縮放模糊", 0.4), ("推擠縮放", 0.4)],
+                hits=("無", "閃白"), speeds=("閃進", "英雄時刻"), grade=G(filter="鮮豔", filter_amount=0.6, contrast=0.12),
+                pulse=(["節拍放射模糊", "節拍閃光"], 1), mblur=1.0, title="疊影衝擊標題", bpm=118),
+    "分割卡點": P("分割拼貼", "三格、兩格直條輪流滑進來，跟著節拍", [("S3", 4), 2, 2, ("S2", 4), 2],
+              ["衝擊推近", "甩入左", "甩入右"], [("閃白", 0.2), ("條狀滑入", 0.3)], hits=("閃白", "無"),
+              grade=G(filter="高對比", filter_amount=0.6), pulse=(["節拍縮放", "節拍色差"], 2), title="分割揭示標題",
+              bpm=116),
+    "四宮格快閃": P("分割拼貼", "四宮格一格格彈出、單張快切", [("G4", 4), 1, 1, 2, ("G4", 4), 2],
+               ["衝擊推近", "彈出", "衝擊拉遠"], [("閃白", 0.2), ("方格擴散", 0.3)], hits=("閃白", "震動"),
+               grade=G(filter="日系清新", filter_amount=0.6), pulse=(["節拍閃光"], 2),
+               words=["好玩", "超讚", "回憶"], word_every=4, word_style="可愛粉紅", word_in="逐字彈跳落下",
+               title="圓形徽章標題", bpm=120),
+    "子母畫面回憶": P("分割拼貼", "照片卡片轉進來、後面模糊背景、溫柔節奏", [("PIP", 4), 4, ("PIP", 4), ("S2", 6)],
+                 ["慢推", "左飄", "右飄"], [("淡入淡出", 0.6), ("翻頁", 0.6)],
+                 grade=G(lut="柯達暖調", lut_amount=0.6), overlays=[("散景光斑暖", 0.3, "濾色")],
+                 title="光線掃過金字", outro="特別感謝", bpm=88),
+    "旅行拼貼牆": P("分割拼貼", "四宮格、三格、單張輪流，像旅行照片牆", [4, ("G4", 6), 2, 2, ("S3", 6)],
+               ["右飄", "推近", "甩入左"], [("鏡頭甩動左", 0.4), ("向左推", 0.4)],
+               grade=G(filter="藍天", filter_amount=0.6, saturation=0.1), chapter="地圖釘地點", pulse=(["節拍縮放"], 4),
+               title="分割揭示標題", bpm=108),
+    "殘影律動": P("節拍卡點", "每拍殘影 + 色差，畫面跟著音樂抖動", [2, 2, 1, 1, 2],
+              ["衝擊推近", "左飄", "衝擊拉遠"], [("無", 0), ("RGB分離", 0.3)], hits=("無", "震動"),
+              grade=G(filter="冷峻", filter_amount=0.6, contrast=0.15), pulse=(["節拍殘影", "節拍色差"], 1), mblur=0.9,
+              title="懸疑故障標題", bpm=124),
+    "黑白閃切": P("節拍卡點", "重拍時黑白、反相閃一下，超有節奏", [2, 1, 1, 2, 2],
+              ["衝擊推近", "甩入右", "3D推近"], [("閃黑", 0.2), ("無", 0)], hits=("震動", "無"),
+              grade=G(filter="高對比", filter_amount=0.6), pulse=(["節拍黑白閃", "節拍反相閃", "節拍閃光"], 1),
+              title="疊影衝擊標題", bpm=126),
+    "抖音熱門": P("節拍卡點", "快切、卡片轉入、縮放脈衝、大字（直式也好看）", [1, 1, 2, ("PIP", 4), 1, 1, 2],
+              ["衝擊推近", "掉落", "彈出", "甩入左"], [("無", 0), ("閃白", 0.2)], hits=("閃白", "震動", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.7), pulse=(["節拍縮放", "節拍閃光"], 1),
+              words=["哇", "太扯", "愛了", "絕了"], word_every=3, word_style="綜藝大字", title="疊影衝擊標題", bpm=128),
+    "夜店派對": P("節慶派對", "彩色頻閃、每拍變色、震動", [1, 1, 1, 1, 2, ("S2", 4)],
+              ["衝擊推近", "衝擊拉遠", "旋轉推近"], [("無", 0), ("閃白", 0.2)], hits=("震動", "無"),
+              grade=G(filter="霓虹夜", filter_amount=0.7, contrast=0.15), pulse=(["節拍彩色閃", "節拍縮放"], 1),
+              overlays=[("散景光斑彩色", 0.35, "濾色")], title="霓虹標題", bpm=128),
+    "復古卡帶": P("復古懷舊", "VHS 雜訊、故障條、時間戳記", [4, 2, 2, ("S2", 4)],
+              ["推近", "左飄", "衝擊推近"], [("故障過渡", 0.4), ("閃白", 0.2)], hits=("故障", "無"),
+              grade=G(filter="80年代", filter_amount=0.7, grain=0.2), pulse=(["節拍故障條"], 2), frame="老電視",
+              chapter="時間戳記", title="打字機標題", bpm=100),
+    "慢動作英雄": P("電影感", "子彈時間變速、重拍放射模糊、黑邊", [4, 4, 2, 2, 8],
+                ["3D推近", "慢推", "衝擊推近"], [("閃黑", 0.25), ("縮放模糊", 0.5)], hits=("無", "震動"),
+                speeds=("子彈時間", "英雄時刻"), grade=G(lut="電影青橙", lut_amount=0.7, contrast=0.15, vignette=0.35),
+                pulse=(["節拍放射模糊", "節拍暗角"], 4), frame="電影黑邊", title="史詩標題", outro="未完待續", bpm=92),
+    "甩鏡旅拍": P("旅行 Vlog", "左右甩鏡轉場、動態模糊、明亮", [2, 2, 2, 2, 4],
+              ["甩入左", "甩入右", "甩入左", "3D推近"], [("鏡頭甩動左", 0.4), ("鏡頭甩動上", 0.4)],
+              grade=G(filter="藍天", filter_amount=0.6, saturation=0.12), pulse=(["節拍晃動模糊"], 2), mblur=1.0,
+              chapter="地圖釘地點", title="分割揭示標題", bpm=112),
+    "暗黑預告": P("電影感", "暗角脈衝、閃黑、低沉節奏、出品字卡", [4, 4, 2, 2, 4],
+              ["慢推", "上搖", "3D推近"], [("閃黑", 0.3), ("黑場過渡", 0.6)], hits=("無", "震動", "故障"),
+              grade=G(lut="冬日冷藍", lut_amount=0.6, contrast=0.2, saturation=-0.25, vignette=0.5),
+              pulse=(["節拍暗角", "節拍晃動模糊"], 2), frame="電影黑邊", pre=["電影出品字卡"], title="懸疑故障標題",
+              outro="未完待續", bpm=88),
+    "愛情故事": P("婚禮浪漫", "兩格分割（兩個人）、柔焦、慢慢推近", [("S2", 8), 4, 4, ("PIP", 8)],
+              ["慢推", "左飄", "右飄"], [("亮度溶解", 0.9), ("愛心展開", 0.8)],
+              grade=G(filter="柔光人像", filter_amount=0.7), overlays=[("愛心飄落", 0.4, "一般")],
+              title="手寫底線標題", outro="兩欄名單", bpm=80),
+    "時尚分割": P("時尚潮流", "三格直條、閃白、拉伸脈衝、雜誌大字", [("S3", 4), 1, 1, 2, ("S2", 4)],
+              ["衝擊推近", "斜推", "甩入右"], [("閃白", 0.2), ("條狀滑入", 0.3)], hits=("閃白", "無"),
+              grade=G(filter="冷峻", filter_amount=0.7, contrast=0.2), pulse=(["節拍拉伸", "節拍閃光"], 2),
+              words=["NEW", "STYLE", "2027"], word_every=3, word_style="經典白字", word_in="從中間展開",
+              title="字距收縮標題", bpm=122),
+    # ---------------- 歌詞 MV（有歌詞檔就用；沒有可以讓 AI 聽歌詞）
+    "歌詞MV 抒情": P("歌詞 MV", "歌詞大字置中逐字浮現、慢慢飄移、柔焦", [8, 8, 8],
+                 ["慢推", "左飄", "右飄", "上搖"], [("淡入淡出", 1.2)],
+                 grade=G(lut="褪色底片", lut_amount=0.6, contrast=-0.05), overlays=[("散景光斑暖", 0.3, "濾色")],
+                 sub_style="金色質感", sub_anim="逐字模糊聚焦", lyric=True, title="模糊聚焦標題", outro="謝謝觀看",
+                 bpm=72),
+    "歌詞MV 卡點": P("歌詞 MV", "歌詞一個字一個字砸下來、節拍縮放", [2, 2, 2, 2],
+                 ["衝擊推近", "3D推近", "衝擊拉遠"], [("閃白", 0.2), ("縮放模糊", 0.3)], hits=("閃白", "無"),
+                 grade=G(filter="高對比", filter_amount=0.6), pulse=(["節拍縮放", "節拍閃光"], 2),
+                 sub_style="綜藝大字", sub_anim="逐字從大落下", lyric=True, title="疊影衝擊標題", bpm=116),
+    "歌詞MV 卡拉OK": P("歌詞 MV", "下方卡拉OK字幕跟著歌聲變色", [4, 4, 4, 8],
+                  ["慢推", "左飄", "右飄"], [("淡入淡出", 0.8), ("亮度溶解", 0.8)],
+                  grade=G(lut="柯達暖調", lut_amount=0.5), sub_style="卡拉OK", sub_anim="逐字跳色",
+                  title="光線掃過金字", outro="謝謝觀看", bpm=88),
+    "歌詞MV 禪意": P("歌詞 MV", "淡墨字、煙霧、很慢", [8, 8],
+                 ["慢推", "上搖"], [("淡入淡出", 1.5)], grade=G(filter="柔和", filter_amount=0.6, saturation=-0.2),
+                 overlays=[("煙霧", 0.3, "濾色")], sub_style="禪意淡墨", sub_anim="逐字淡入", lyric=True,
+                 title="大標題淡入", outro="引號引言", bpm=66),
+})
+
+# 舊範本也加上節拍脈衝（照類別）
+_PULSE_BY_CAT = {"節拍卡點": (["節拍放射模糊", "節拍色差", "節拍閃光"], 1), "時尚潮流": (["節拍閃光", "節拍拉伸"], 2),
+                 "運動活力": (["節拍震動", "節拍放射模糊"], 2), "科技未來": (["節拍故障條", "節拍色差"], 2),
+                 "節慶派對": (["節拍彩色閃", "節拍縮放"], 2)}
+for _n, _t in PRO.items():
+    if not _t["pulse"] and _t["cat"] in _PULSE_BY_CAT:
+        _t["pulse"] = _PULSE_BY_CAT[_t["cat"]]
+PRO["動作大片"]["pulse"] = (["節拍震動", "節拍晃動模糊"], 2)
+PRO["好萊塢預告"]["pulse"] = (["節拍暗角"], 4)
+
 PRO_CATS = list(dict.fromkeys(t["cat"] for t in PRO.values()))
 
 
@@ -435,9 +538,145 @@ def _avg_speed(curve):
     return curve_avg(curve)
 
 
+def _dims(path):
+    try:
+        from mvmaker.core import VIDEO_EXT
+        if os.path.splitext(path)[1].lower() in VIDEO_EXT:
+            from mvmaker.media import probe
+            i = probe(path)
+            return (i["width"] or 16), (i["height"] or 9)
+        from PIL import Image
+        with Image.open(path) as im:
+            w, h = im.size
+            try:
+                o = im.getexif().get(274, 1)
+                if o in (5, 6, 7, 8):
+                    w, h = h, w
+            except Exception:
+                pass
+            return w, h
+    except Exception:
+        return 16, 9
+
+
+def _cover_crop(path, W, H, wf, hf):
+    """裁切成：用「填滿」放大後，剛好占畫面 wf×hf 的大小。"""
+    vw, vh = _dims(path)
+    base = max(W / vw, H / vh)
+    dw, dh = vw * base, vh * base
+    cw = min(1.0, wf * W / dw)
+    ch = min(1.0, hf * H / dh)
+    return (1 - cw) / 2, (1 - ch) / 2
+
+
+def _layout_slot(p, layout, items, a, d, tp, track, durations, slot_i, tr_name, tr_beats):
+    """分割畫面 S2/S3、四宮格 G4、子母畫面 PIP。回傳 (用了幾個素材, 第一個片段)。"""
+    from mvmaker.core import IMAGE_EXT
+    W, H = p.size(720)
+    main = track("video", 0)
+
+    def mk(path, tr, st, du, **kw):
+        kind = "photo" if os.path.splitext(path)[1].lower() in IMAGE_EXT else "video"
+        c = _add(p, kind, tr, st, du, path=path, name=os.path.basename(path), **kw)
+        if kind == "video":
+            c.src_len = float(durations.get(path) or 0)
+            c.src_in = round(max(0.0, (c.src_len - du) / 2), 3) if c.src_len > du else 0.0
+        _grade(c, tp["grade"])
+        return c
+
+    if layout in ("S2", "S3"):
+        n = int(layout[1])
+        # 底下黑底，n 條直條依序滑進來
+        bg = _add(p, "color", main, a, d, fill_color="#000000", name="分割底")
+        if slot_i and tr_name != "無":
+            bg.trans, bg.trans_dur = tr_name, round(min(d / 3, tr_beats * 60 / tp["bpm"] * 2), 2)
+        first = bg
+        for k in range(n):
+            path = items[k]
+            cl, ct = _cover_crop(path, W, H, 1.0 / n * 0.985, 1.0)
+            st = a + d * 0.12 * k
+            c = mk(path, track("video", k + 1), st, a + d - st, crop_l=cl, crop_r=cl, crop_t=ct, crop_b=ct,
+                   x=(k - (n - 1) / 2) / n)
+            sy = -1.0 if k % 2 == 0 else 1.0
+            c.keyframes = [_kf(0, E_OUT, y=sy * 1.0, x=c.x, scale=1.0), _kf(min(0.4, c.dur * 0.4), y=0, x=c.x),
+                           _kf(c.dur, E_LIN, y=0, x=c.x, scale=1.04)]
+            c.motion_blur = tp["mblur"]
+        return n, first
+    if layout == "G4":
+        bg = _add(p, "color", main, a, d, fill_color="#000000", name="四宮格底")
+        if slot_i and tr_name != "無":
+            bg.trans, bg.trans_dur = tr_name, round(min(d / 3, tr_beats * 60 / tp["bpm"] * 2), 2)
+        pos = [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)]
+        for k in range(4):
+            path = items[k]
+            cl, ct = _cover_crop(path, W, H, 1.0, 1.0)
+            st = a + d * 0.1 * k
+            c = mk(path, track("video", k + 1), st, a + d - st, crop_l=cl, crop_r=cl, crop_t=ct, crop_b=ct,
+                   x=pos[k][0], y=pos[k][1], scale=0.49)
+            c.keyframes = [_kf(0, E_BOUNCE, x=pos[k][0], y=pos[k][1], scale=0.2),
+                           _kf(min(0.4, c.dur * 0.4), x=pos[k][0], y=pos[k][1], scale=0.49),
+                           _kf(c.dur, E_LIN, x=pos[k][0], y=pos[k][1], scale=0.5)]
+        return 4, bg
+    # PIP：模糊放大的同一張當背景，中間一張卡片轉進來
+    path = items[0]
+    bg = mk(path, main, a, d, blur=0.7, brightness=-0.3, scale=1.2)
+    bg.blur, bg.brightness = 0.7, -0.3
+    if slot_i and tr_name != "無":
+        bg.trans, bg.trans_dur = tr_name, round(min(d / 3, tr_beats * 60 / tp["bpm"] * 2), 2)
+    cl, ct = _cover_crop(path, W, H, 1.0, 1.0)
+    c = mk(path, track("video", 1), a, d, crop_l=cl, crop_r=cl, crop_t=ct, crop_b=ct, scale=0.66)
+    r = 6 if slot_i % 2 else -6
+    c.keyframes = [_kf(0, E_OUT, scale=0.3, rotation=r * 3, y=0.2), _kf(min(0.5, d * 0.45), scale=0.66, rotation=r * 0.3, y=0),
+                   _kf(d, E_LIN, scale=0.7, rotation=0, y=0)]
+    c.motion_blur = tp["mblur"]
+    return 1, bg
+
+
+def add_subtitles(p: Project, rows: list, tp: dict):
+    """自動字幕：rows = [{start, end, text, words?}]。歌詞 MV 範本用大字置中。"""
+    from .text import TEXT_STYLES
+    from . import textanim as TA
+    tr = p.subtitle_track()
+    p.clips = [c for c in p.clips if not (c.track == tr.id and c.kind == "text")]
+    style = tp.get("sub_style") or ("綜藝大字" if tp.get("lyric") else "電影字幕")
+    for r in rows:
+        txt = (r.get("text") or "").strip()
+        if not txt:
+            continue
+        a, b = float(r["start"]), float(r["end"])
+        c = Clip("text", tr.id, round(a, 3), round(max(0.4, b - a), 3), text=txt, name="字幕")
+        for k, v in TEXT_STYLES.get(style, {}).items():
+            if hasattr(c, k):
+                setattr(c, k, v)
+        c.text_style = style
+        if tp.get("lyric"):
+            c.font_size = 120
+            c.y = 0.0
+            c.text_in = tp.get("sub_anim") if tp.get("sub_anim") in TA.ALL_IN else "逐字彈跳落下"
+            c.text_out = "淡出"
+            c.text_loop = "呼吸" if "呼吸" in TA.ALL_LOOP else "無"
+        else:
+            c.font_size = 78
+            c.y = 0.36
+            c.text_in = tp.get("sub_anim") if tp.get("sub_anim") in TA.ALL_IN else "淡入"
+            c.text_out = "淡出"
+        if r.get("words"):
+            from .app_ai import _word_marks
+            c.words = _word_marks({"start": a, "words": r["words"]}, txt)
+            if c.text_in == "逐字跳色":
+                c.hl_color = "#FFD84A"
+        c.auto = "專業範本"
+        p.clips.append(c)
+    try:
+        from .subs import fix_overlaps
+        fix_overlaps(p)
+    except Exception:
+        pass
+
+
 def build_pro(p: Project, name: str, media: list[str], music: str | None = None, title: str = "",
               beats: list[float] | None = None, durations: dict | None = None, music_dur: float = 0.0,
-              seed: int = 7, smart: dict | None = None) -> int:
+              seed: int = 7, smart: dict | None = None, subs: list | None = None) -> int:
     """照分鏡劇本排出一整支影片（會清掉原本的時間軸）。回傳用到的素材數。"""
     from . import cards
     from .speed import PRESETS as SPEEDS
@@ -483,11 +722,17 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     while mi < len(vis) and slot_i < max_slots:
         spec = tp["slots"][slot_i % len(tp["slots"])]
         collage_n = 0
+        layout = ""
         if isinstance(spec, tuple):
-            collage_n = int(spec[0][1:])
-            nb = spec[1]
-            if not tp["collage"] or len(vis) - mi < collage_n:
-                collage_n = 0
+            tok, nb = spec
+            if tok.startswith("C"):
+                collage_n = int(tok[1:])
+                if not tp["collage"] or len(vis) - mi < collage_n:
+                    collage_n = 0
+            else:
+                need_n = {"S2": 2, "S3": 3, "G4": 4, "PIP": 1}.get(tok, 1)
+                if len(vis) - mi >= need_n:
+                    layout = tok
         else:
             nb = spec
         a = grid[gi] if gi < len(grid) else t
@@ -499,7 +744,12 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         move = tp["moves"][slot_i % len(tp["moves"])]
         hit = tp["hits"][slot_i % len(tp["hits"])]
         tr_name, tr_beats = tp["trans"][slot_i % len(tp["trans"])]
-        if collage_n:
+        if layout:
+            n_used, first = _layout_slot(p, layout, vis[mi:], a, d, tp, track, durations, slot_i, tr_name, tr_beats)
+            mi += n_used
+            used += n_used
+            slots_made.append((a, d, first))
+        elif collage_n:
             # ---- 拼貼：背景模糊放大 + 2~3 張照片依拍跳出
             bgp = vis[mi]
             bg = _add(p, "photo" if os.path.splitext(bgp)[1].lower() in IMAGE_EXT else "video", main, a, d,
@@ -577,6 +827,7 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                         k_["x"] = round(k_.get("x", 0.0) + dx, 4)
                         k_["y"] = round(k_.get("y", 0.0) + dy, 4)
             c.keyframes = ks
+            c.motion_blur = tp["mblur"]
             if slot_i and tr_name != "無":
                 c.trans = tr_name
                 c.trans_dur = round(min(d / 2.5, max(0.15, tr_beats * 60.0 / tp["bpm"] * 2)), 2)
@@ -585,7 +836,7 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             slots_made.append((a, d, c))
         # ---- 節拍重擊
         if slot_i and hit not in ("無", "震動"):
-            ov = track("video", 4)
+            ov = track("video", 6)
             if hit in ("閃白", "閃黑"):
                 fc = _add(p, "color", ov, a, min(0.22, d * 0.5), fill_color=tp["flash"] if hit == "閃白" else "#000000",
                           name=hit)
@@ -627,13 +878,18 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             cc = _card(p, tp["chapter"], a, round(min(3.0, max(1.5, d)), 2), _chapter_text(tp["chapter"], n))
             cc.auto = "專業範本"
             n += 1
-    # ---- 片頭標題（疊在第一段上）
+    # ---- 片頭標題（疊在第一段上；有字幕時要在第一句歌詞之前播完）
+    first_sub = min([float(r["start"]) for r in (subs or []) if (r.get("text") or "").strip()], default=None)
+    if tp["title"] and first_sub is not None and first_sub - start_media < 1.5:
+        tp = dict(tp, title="")
     if tp["title"]:
         d = min(cards.default_dur(tp["title"]), max(2.5, end - start_media))
+        if first_sub is not None:
+            d = min(d, first_sub - start_media - 0.1)
         c = _card(p, tp["title"], start_media, d, title=title)
         c.auto = "專業範本"
         # 片頭一開始閃一下
-        fc = _add(p, "color", track("video", 4), start_media, 0.25, fill_color="#FFFFFF", name="閃白")
+        fc = _add(p, "color", track("video", 6), start_media, 0.25, fill_color="#FFFFFF", name="閃白")
         fc.keyframes = [_kf(0, E_OUT, opacity=0.9), _kf(0.25, opacity=0.0)]
     # ---- 片尾
     if tp["outro"]:
@@ -655,11 +911,32 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     # ---- 整支疊加（漏光、灰塵、散景…）與畫框
     k = 2
     for el, op, blend in tp["overlays"]:
-        _add(p, "element", track("video", 5 + k), start_media, end - start_media, elem=el, name=el,
+        _add(p, "element", track("video", 6 + k), start_media, end - start_media, elem=el, name=el,
              opacity=op, blend=blend)
         k += 1
     if tp["frame"]:
-        _add(p, "element", track("video", 9), start_media, end - start_media, elem=tp["frame"], name=tp["frame"])
+        _add(p, "element", track("video", 12), start_media, end - start_media, elem=tp["frame"], name=tp["frame"])
+    # ---- 節拍脈衝（每 N 拍一次：閃光、放射模糊、色差…，用很短的調整圖層）
+    if tp["pulse"]:
+        effs, every = tp["pulse"]
+        pt = track("video", 5)
+        beats_in = [g for g in grid if start_media + 0.3 <= g < end - 0.2]
+        if len(beats_in) > 1:
+            iv = max(0.15, (beats_in[-1] - beats_in[0]) / (len(beats_in) - 1))
+        else:
+            iv = 0.5
+        pd = round(min(0.35, iv * 0.8), 3)
+        k = 0
+        for j, g in enumerate(beats_in):
+            if j % every:
+                continue
+            if g + pd > end:
+                break
+            ad = _add(p, "adjust", pt, g, pd, name="節拍特效", effect=effs[k % len(effs)])
+            k += 1
+    # ---- 自動字幕（歌詞 / 語音）
+    if subs:
+        add_subtitles(p, subs, tp)
     # ---- 音樂
     if music:
         at = next((t_ for t_ in p.tracks if t_.kind == "audio"), None) or p.add_track("audio")

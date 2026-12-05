@@ -284,6 +284,16 @@ class MoreActions:
         if self.p.clips and not self.confirm("會重新排好整條時間軸（現在的內容可以按復原找回）。要繼續嗎？"):
             return
         items = list(media)
+        # 字幕：素材裡有歌詞 / 字幕檔就直接用；沒有的話可以讓 AI 聽歌詞
+        lyric_file = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".lrc", ".srt", ".vtt", ".ass")),
+                          None)
+        if not lyric_file:
+            lyric_file = next((m for m in self.p.media if m.lower().endswith(".txt")
+                               and music and os.path.splitext(os.path.basename(m))[0] in os.path.basename(music)), None)
+        want_ai_subs = False
+        if music and not lyric_file:
+            want_ai_subs = self.confirm("要讓 AI 聽配樂裡的歌詞，自動加上會跟著歌聲變色的字幕嗎？\n"
+                                        "（第一次要下載語音模型；整首歌大約 1~3 分鐘）")
 
         def job(progress, cancelled, log):
             from mvmaker.media import probe as _probe
@@ -305,20 +315,37 @@ class MoreActions:
                     beats = r[1] if isinstance(r, tuple) else r
                 except Exception:
                     beats = None
+            rows = None
+            if lyric_file:
+                try:
+                    from .subs import parse
+                    rows = [{"start": a, "end": b, "text": t} for a, b, t in parse(lyric_file)]
+                except Exception:
+                    rows = None
+            elif want_ai_subs:
+                try:
+                    from .ai_local import transcribe
+                    log("AI 正在聽歌詞（可以先去喝杯茶）…")
+                    rows = transcribe(music, "zh", "small", words=True, cancelled=cancelled, log=log)
+                except Exception as ex:
+                    log(f"聽歌詞失敗：{ex}")
+                    rows = None
             progress(1.0)
-            return durs, beats, smart
+            return durs, beats, smart, rows
 
         def done(res):
-            durs, beats, smart = res
+            durs, beats, smart, rows = res
             order = smart_order(items, smart)
             self.checkpoint()
-            n = build_pro(self.p, name, order, music, title.strip(), beats=beats, durations=durs, smart=smart)
+            n = build_pro(self.p, name, order, music, title.strip(), beats=beats, durations=durs, smart=smart,
+                          subs=rows)
             self.sel = []
             self.after_edit()
             self.timeline.zoom_fit()
             skipped = len(items) - len(order)
             self.say(f"「{name}」做好了：用了 {n} 個素材"
                      + (f"（跳過 {skipped} 張重複或太糊的）" if skipped > 0 else "")
+                     + (f"，加了 {len(rows)} 句字幕" if rows else "")
                      + f"，長度 {fmt_tc(self.p.duration())}。按空白鍵播放；每一段都可以再改。", "ok")
 
         self.jobs.run("專業範本", job, on_done=done)

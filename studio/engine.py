@@ -458,6 +458,19 @@ class Engine:
             # 完全蓋滿畫面又不透明：不用 alpha
             if opaque and rot % 360 == 0 and out_a.min() == 255:
                 out_a = None
+        # ---- 動態模糊：關鍵影格動得很快時（甩入、衝擊推近），畫面跟著拉出殘影，比較有專業感
+        if c.kind in ("video", "photo") and c.keyframes and c.motion_blur and lt > 0.0:
+            from .fx3 import dir_blur, zoom_blur
+            pv = interp_keyframes(c, max(0.0, min(lt, c.dur) - 1.0 / 30))
+            dx, dy = (x - pv["x"]) * W, (y - pv["y"]) * H
+            dz = tf["scale"] / max(1e-3, pv["scale"]) - 1
+            k = 0.9 * c.motion_blur
+            if abs(dz) > 0.006:
+                out_rgb = zoom_blur(out_rgb, min(0.25, abs(dz) * 2.2 * k), cx, cy, 4 if self.preview else 6)
+            if dx * dx + dy * dy > 4:
+                out_rgb = dir_blur(out_rgb, dx * 1.6 * k, dy * 1.6 * k, 4 if self.preview else None)
+                if out_a is not None:
+                    out_a = dir_blur(out_a, dx * 1.6 * k, dy * 1.6 * k, 4)
         if opacity < 0.999:
             if out_a is None:
                 out_a = np.full((H, W), int(255 * max(0, opacity)), np.uint8)

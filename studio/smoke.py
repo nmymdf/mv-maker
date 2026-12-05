@@ -483,7 +483,7 @@ def run_smoke(app, w):
         old_get, old_info, old_conf, old_run = QInputDialog.getText, QMessageBox.information, w.confirm, w.jobs.run
         QInputDialog.getText = staticmethod(lambda *a, **k: ("按鈕測試", True))
         QMessageBox.information = staticmethod(lambda *a, **k: None)
-        w.confirm = lambda t: True
+        w.confirm = lambda t: "歌詞" not in t        # 自動測試不跑 AI 聽歌詞（太久）
         w.jobs.run = lambda title, job, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
         try:
             from .templates import TEMPLATES
@@ -515,6 +515,17 @@ def run_smoke(app, w):
                 w.library.pro_grid.activate.emit("pro", pn)
                 if "做好了" not in w.status.text():
                     pbad.append(pn)
+            # 有歌詞檔：一鍵成片自動加字幕
+            lrc = os.path.join(out, "測試歌詞.lrc")
+            with open(lrc, "w", encoding="utf-8") as fp:
+                fp.write("[00:01.00]回到此刻\n[00:04.00]聽心如初\n[00:07.00]我們的歌\n")
+            w.p.media.append(lrc)
+            w.library.pro_grid.activate.emit("pro", "歌詞MV 卡點")
+            nsub = sum(1 for c in w.p.clips if c.track == w.p.subtitle_track().id and c.kind == "text")
+            res.append(f"lyric_subs={nsub}")
+            if nsub < 3:
+                pbad.append("lyric_subs")
+            w.p.media.remove(lrc)
             for pn in PRO:
                 try:
                     pp = copy.deepcopy(w.p)

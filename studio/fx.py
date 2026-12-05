@@ -42,6 +42,8 @@ FILTERS.update(FILTERS2)
 
 EFFECTS = ["無", "老電影", "故障", "VHS 錄影帶", "夢幻光暈", "素描", "卡通", "油畫", "霓虹邊緣", "負片",
            "像素化", "鏡像對稱", "震動", "閃白開場", "心跳縮放", "雪花", "下雨", "熱成像", "四宮格", "邊框模糊"] + EFFECTS2
+from .fx3 import PULSES as _PULSES  # noqa: E402
+EFFECTS = EFFECTS + _PULSES
 
 TRANSITIONS = ["無", "淡入淡出", "黑場過渡", "白場過渡", "閃白", "左滑入", "右滑入", "上滑入", "下滑入",
                "向左推", "向右推", "向上推", "向下推", "左擦除", "右擦除", "圓形展開", "圓形收合", "菱形展開",
@@ -196,6 +198,10 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
     r2 = apply_effect2(img, name, lt, dur)
     if r2 is not None:
         return r2
+    from .fx3 import apply_effect3
+    r3 = apply_effect3(img, name, lt, dur)
+    if r3 is not None:
+        return r3
     h, w = img.shape[:2]
     rng = np.random.default_rng(int(lt * 30) + 7)
     if name == "老電影":

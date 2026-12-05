@@ -76,3 +76,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   speeds(speed.PRESETS 變速)、grade(濾鏡/LUT/對比…)、overlays(元素+混合)、frame、pre/title/outro 字卡、words 大字卡點(片頭播完才出現)、chapter;
   build_pro(...) 清掉時間軸重排,片段 auto="專業範本";一鍵完成聰明準備 smart_analyze(影片 analyze_video 找精彩段 best_window、照片分數/人臉/dhash/EXIF 時間)+ smart_order;
   範本頁「一鍵成片」分頁改用 PRO(kind="pro",app_more.pro_film),舊 QUICK 還在程式裡;demo.py 示範照片增加到 8 張(samples_all)。
+- v0.7.0(爸爸要「音樂節奏、字幕、放大縮小、最新酷炫畫面」):`fx3.py` 14 種節拍脈衝特效(PULSES,接在 fx.apply_effect、加進 EFFECTS)+ dir_blur/zoom_blur;
+  引擎動態模糊 Clip.motion_blur(關鍵影格快速移動時方向/縮放模糊);tpl2 新增分割 S2/S3、四宮格 G4、子母畫面 PIP(_layout_slot、_cover_crop)、
+  P(pulse=(效果, 每幾拍), mblur, sub_style, sub_anim, lyric),節拍脈衝 = 影片 5 軌很短的調整圖層,重擊改到 6 軌,疊加 6+k、畫框 12;
+  PRO 增加到 62 個(新類別 分割拼貼、歌詞 MV),舊範本照類別補脈衝;add_subtitles(歌詞大字置中或下方卡拉OK,whisper 逐字時間轉 _word_marks);
+  pro_film:素材有 .lrc/.srt/.vtt/.ass(或同名 txt)就當字幕,沒有就問要不要 AI 聽歌詞(transcribe small)。smoke 的 confirm 對「歌詞」回 False。
