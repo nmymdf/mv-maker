@@ -81,3 +81,10 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   P(pulse=(效果, 每幾拍), mblur, sub_style, sub_anim, lyric),節拍脈衝 = 影片 5 軌很短的調整圖層,重擊改到 6 軌,疊加 6+k、畫框 12;
   PRO 增加到 62 個(新類別 分割拼貼、歌詞 MV),舊範本照類別補脈衝;add_subtitles(歌詞大字置中或下方卡拉OK,whisper 逐字時間轉 _word_marks);
   pro_film:素材有 .lrc/.srt/.vtt/.ass(或同名 txt)就當字幕,沒有就問要不要 AI 聽歌詞(transcribe small)。smoke 的 confirm 對「歌詞」回 False。
+- v2.0.0:專業字型 + AI 立體 + 素材包。`tools/get_fonts.py` 從 google/fonts 抓 15 套 OFL 字型到 data/fonts(不進 git,workflow 先跑再打包;約 72MB),
+  `fonts.py`(BUNDLE、可變字重用 "path#weight"、truetype)、text/cards/stickers 都用它,TEXT_STYLES +10;
+  `ai3d.py`:AI 3D 照片(MiDaS small onnx,ai_local MODELS "midas",深度快取 cache/depth_v1,Clip.photo3d/photo3d_amount)、
+  AI 人物特效(u2netp/RVM 遮罩,Clip.person_fx/person_color);特效頁兩個新分段(kind photo3d/person,demo 人物用畫的剪影),第一次用 ensure_model 下載;
+  tpl2 範本 p3d(電影/旅行/回憶/婚禮/簡約/歌詞/復古 每 2 張照片一次 3D);`packs.py` 素材包(預設 %LOCALAPPDATA%\影音工坊\素材包,QSettings pack_dir),
+  元素頁「我的素材包」(kind pack),tpl2 overlays 檔名關鍵字相符就改用真實影片(濾色、靜音、太短就重複接)。smoke s_v2_ai / s_v2_pack。
+

@@ -279,6 +279,7 @@ class Library(QWidget):
         for text, fn, tip in top_buttons:
             h.addWidget(btn(text, fn, tip=tip))
         v.addLayout(h)
+        w.seg_changed = []
         stack = QStackedWidget()
         grids = []
         cat_stack = QStackedWidget()
@@ -315,6 +316,8 @@ class Library(QWidget):
             grp.button(0).setChecked(True)
 
             def sw(i):
+                for fn in w.seg_changed:
+                    fn(i)
                 stack.setCurrentIndex(i)
                 cat_stack.setCurrentIndex(i)
                 tip_lab.setText(tips[i])
@@ -460,11 +463,16 @@ class Library(QWidget):
 
     # ------------------------------------------------------------ 特效
     def _page_effect(self):
+        from .ai3d import PHOTO3D as _P3D, PERSON_FX as _PFX
         w = self._fx_page("特效與動畫", [
             ("特效", "effect", [n for n in fx.EFFECTS if n != "無"], None, "雙擊套用到選取的影片照片，或拖到片段上。"),
             ("動態", "motion", [n for n in fx.MOTIONS if n != "無"], None, "照片慢慢放大、移動（運鏡）。"),
             ("進場動畫", "anim_in", [n for n in fx.CLIP_ANIMS_IN if n != "無"], None, "片段出現的方式（子母畫面、貼圖最常用）。"),
             ("出場動畫", "anim_out", [n for n in fx.CLIP_ANIMS_OUT if n != "無"], None, "片段消失的方式。"),
+            ("AI 3D 照片", "photo3d", [n for n in _P3D if n != "無"], None,
+             "AI 算出照片的遠近，前景背景分開移動（剪映的 3D 推鏡）。第一次用會下載 AI 模型約 66MB。"),
+            ("AI 人物特效", "person", [n for n in _PFX if n != "無"], None,
+             "AI 把人分出來：描邊、霓虹外框、發光、背景黑白 / 模糊、人物跳出。照片和影片都可以。"),
         ])
         self.effect_grids = w.grids
         return w
@@ -509,11 +517,39 @@ class Library(QWidget):
         return w
 
     def _page_elements(self):
-        from . import elements
+        from . import elements, packs
         w = self._fx_page("元素", [("元素", "element", elements.names(), {c: elements.names(c) for c in elements.CATS},
-                                    "會動的光效、粒子、邊框、箭頭、背景。雙擊加到播放位置，或拖到時間軸。")])
-        self.elem_grid = w.grids[0]
+                                    "會動的光效、粒子、邊框、箭頭、背景。雙擊加到播放位置，或拖到時間軸。"),
+                                   ("我的素材包", "pack", [packs.label(p) for p in packs.files()], None,
+                                    "自己下載的真實光效影片（漏光、灰塵、散景、粒子…，Pexels / Mixkit 免費）。"
+                                    "放進素材包資料夾就會出現；專業範本也會自動改用它們。")])
+        self.elem_grid, self.pack_grid = w.grids
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        row.addWidget(btn("📁 換資料夾", self.app.pack_choose_dir, tip="選放光效影片的資料夾"))
+        row.addWidget(btn("開啟資料夾", self.app.pack_open_dir, tip="在檔案總管打開素材包資料夾"))
+        row.addWidget(btn("⟳ 重新讀取", self.refresh_packs, tip="加了新影片後按這裡"))
+        row.addStretch(1)
+        self.pack_row = QWidget()
+        pv = QVBoxLayout(self.pack_row)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.setSpacing(2)
+        pv.addLayout(row)
+        note = QLabel("把網路下載的光效影片（Pexels、Mixkit 搜尋 light leak、dust、bokeh、particles）放進資料夾")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        pv.addWidget(note)
+        self.pack_row.setVisible(False)
+        w.layout().insertWidget(w.layout().count() - 1, self.pack_row)
+        w.seg_changed.append(lambda i: self.pack_row.setVisible(i == 1))
         return w
+
+    def refresh_packs(self):
+        from . import packs
+        names = [packs.label(p) for p in packs.files()]
+        self.pack_grid.set_names(names)
+        self.app.say(f"素材包：{len(names)} 個影片（{packs.pack_dir()}）" if names else
+                     f"素材包資料夾裡還沒有影片：{packs.pack_dir()}", "warn" if not names else "")
 
     # ------------------------------------------------------------ AI
     def _page_ai(self):

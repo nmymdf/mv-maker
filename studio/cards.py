@@ -41,8 +41,17 @@ _DIRS = [r"C:\Windows\Fonts", os.path.join(os.environ.get("LOCALAPPDATA", ""), r
          "/usr/share/fonts/opentype/noto", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/noto"]
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=16)
 def font_path(kind: str) -> str:
+    # 先用附帶的專業字型
+    from . import fonts as F
+    pref = {"bold": F.TITLE, "serif": F.CINEMA, "kai": F.HAND, "latin": F.LATIN_CINEMA, "round": F.ROUND,
+            "cute": F.CUTE, "marker": F.MARKER, "script": F.LATIN_SCRIPT, "display": F.LATIN_DISPLAY,
+            "sans": lambda: F.fp("NotoSansTC[wght].ttf", 500)}.get(kind)
+    if pref:
+        p = pref()
+        if p:
+            return p
     for fn in _FONT_FILES.get(kind, _FONT_FILES["sans"]):
         for d in _DIRS:
             p = os.path.join(d, fn)
@@ -54,9 +63,10 @@ def font_path(kind: str) -> str:
 
 @lru_cache(maxsize=128)
 def _font(kind, size, custom=""):
-    p = custom if custom and os.path.exists(custom) else font_path(kind)
+    from .fonts import exists, truetype
+    p = custom if custom and exists(custom) else font_path(kind)
     try:
-        return ImageFont.truetype(p, max(6, int(size)))
+        return truetype(p, max(6, int(size)))
     except Exception:
         return ImageFont.load_default()
 

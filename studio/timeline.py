@@ -978,7 +978,7 @@ class Timeline(QAbstractScrollArea):
     def dragMoveEvent(self, e):
         pos = e.position().toPoint()
         fxk = self._fx_of(e.mimeData())
-        if fxk and fxk[0] not in ("sticker", "card", "element"):
+        if fxk and fxk[0] not in ("sticker", "card", "element", "pack"):
             # 效果類：拖到片段上，那個片段發亮
             c, _ = self.clip_at(pos)
             self.drop_hint = None
@@ -1008,7 +1008,7 @@ class Timeline(QAbstractScrollArea):
             r = self.row_at(pos.y())
             t = self.x2t(max(HEADER_W, pos.x()))
             k, n = fxk
-            if k in ("sticker", "card", "element"):
+            if k in ("sticker", "card", "element", "pack"):
                 self.app.fx_apply(k, n, t=t, track=r[0].id if r else None)
             elif k in ("template", "quick"):
                 self.app.fx_apply(k, n)

@@ -29,7 +29,43 @@ TEXT_STYLES: dict[str, dict] = {
     "復古報紙": {"color": "#3B2F1E", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#E9DFC8", "box_opacity": 0.95},
     "卡拉OK": {"color": "#FFFFFF", "stroke_color": "#1E3A8A", "stroke_w": 0.08, "shadow": True, "bold": True},
     "禪意淡墨": {"color": "#F5F1E8", "stroke_color": "#2B2B2B", "stroke_w": 0.025, "shadow": True},
+    # v2.0：專業字型樣式
+    "電影宋體": {"color": "#F4EBD9", "stroke_w": 0.0, "shadow": True, "glow": "", "letter_space": 0.12},
+    "金字宋體": {"color": "grad:#FFF6CC:#B98A2E", "stroke_color": "#3A2600", "stroke_w": 0.02, "shadow": True},
+    "標題特粗": {"color": "#FFFFFF", "stroke_color": "#000000", "stroke_w": 0.04, "shadow": True},
+    "文青手寫": {"color": "#FFFDF5", "stroke_color": "#3B2F25", "stroke_w": 0.03, "shadow": True},
+    "圓體手寫": {"color": "#FFFFFF", "stroke_color": "#5A7DFF", "stroke_w": 0.08, "shadow": True},
+    "粉圓可愛": {"color": "#FFE066", "stroke_color": "#FF5C8A", "stroke_w": 0.12, "shadow": True},
+    "麥克筆": {"color": "#FFFFFF", "stroke_color": "#111111", "stroke_w": 0.1, "shadow": False},
+    "英文電影": {"color": "#F2E6C9", "stroke_w": 0.0, "shadow": True, "letter_space": 0.25},
+    "英文草寫": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": True, "glow": "#FFD1E8"},
+    "英文窄體": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": True, "letter_space": 0.08},
 }
+
+# 每個樣式搭配的專業字型（附帶字型找不到就不設定 → 用系統字型）
+_STYLE_FONTS = {
+    "經典白字": "TITLE", "黃字黑邊": "TITLE", "電影字幕": "SANS", "新聞標題": "TITLE", "金色質感": "CINEMA",
+    "綜藝大字": "MARKER", "可愛粉紅": "CUTE", "清新綠": "ROUND", "彩虹漸層": "MARKER", "復古報紙": "SERIF",
+    "卡拉OK": "TITLE", "禪意淡墨": "HAND", "霓虹粉": "ROUND", "霓虹藍": "ROUND",
+    "電影宋體": "CINEMA", "金字宋體": "CINEMA", "標題特粗": "TITLE", "文青手寫": "HAND", "圓體手寫": "ROUND",
+    "粉圓可愛": "CUTE", "麥克筆": "MARKER", "英文電影": "LATIN_CINEMA", "英文草寫": "LATIN_SCRIPT",
+    "英文窄體": "LATIN_DISPLAY",
+}
+
+
+def _attach_fonts():
+    try:
+        from . import fonts as F
+        F.SANS = lambda: F.fp("NotoSansTC[wght].ttf", 500)
+        for k, fn in _STYLE_FONTS.items():
+            p = getattr(F, fn)()
+            if p and k in TEXT_STYLES:
+                TEXT_STYLES[k]["font"] = p
+    except Exception:
+        pass
+
+
+_attach_fonts()
 
 FONT_CANDIDATES = [
     ("微軟正黑體 粗", "msjhbd.ttc"), ("微軟正黑體", "msjh.ttc"), ("標楷體", "kaiu.ttf"), ("新細明體", "mingliu.ttc"),
@@ -43,7 +79,8 @@ FONT_DIRS = [r"C:\Windows\Fonts", os.path.join(os.environ.get("LOCALAPPDATA", ""
 
 @lru_cache(maxsize=1)
 def available_fonts() -> list[tuple[str, str]]:
-    out = []
+    from .fonts import bundled
+    out = list(bundled())
     for name, fn in FONT_CANDIDATES:
         for d in FONT_DIRS:
             p = os.path.join(d, fn)
@@ -61,7 +98,7 @@ def available_fonts() -> list[tuple[str, str]]:
 
 def default_font(bold=False) -> str:
     fonts = dict(available_fonts())
-    for k in (["微軟正黑體 粗", "微軟正黑體"] if bold else ["微軟正黑體", "微軟正黑體 粗"]):
+    for k in (["思源黑體 粗", "微軟正黑體 粗", "微軟正黑體"] if bold else ["思源黑體", "微軟正黑體", "微軟正黑體 粗"]):
         if k in fonts:
             return fonts[k]
     for n, p in available_fonts():
@@ -74,15 +111,19 @@ def font_label(path: str) -> str:
     for n, p in available_fonts():
         if os.path.normcase(p) == os.path.normcase(path or ""):
             return n
-    return os.path.splitext(os.path.basename(path))[0] if path else "預設字型"
+    return os.path.splitext(os.path.basename(path.split("#")[0]))[0] if path else "預設字型"
 
 
 @lru_cache(maxsize=64)
 def _font(path: str, size: int):
+    from .fonts import truetype
     try:
-        return ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
+        return truetype(path, size) if path else ImageFont.load_default(size)
     except Exception:
-        return ImageFont.load_default(size)
+        try:
+            return truetype(default_font(), size)
+        except Exception:
+            return ImageFont.load_default(size)
 
 
 def render_text(c, canvas_short: int, chars: int | None = None, hl: int | None = None) -> np.ndarray:

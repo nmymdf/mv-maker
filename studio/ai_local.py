@@ -30,6 +30,8 @@ MODELS = {
     "u2netp": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx", "u2netp.onnx", 4_500_000),
     "rvm": ("https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx",
             "rvm_mobilenetv3_fp32.onnx", 14_000_000),
+    "midas": ("https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx", "midas_v21_small.onnx",
+              66_000_000),
     "u2net_human": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
                     "u2net_human_seg.onnx", 170_000_000),
 }

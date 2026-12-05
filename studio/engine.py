@@ -396,6 +396,34 @@ class Engine:
                     rgb = _color.apply_grade(rgb, c, fine=not self.preview)
                 if ckey is not None:
                     self._grade_cache[c.id] = (ckey, rgb)
+            # ---- AI 3D 照片（遠近分開移動）
+            if c.kind == "photo" and c.photo3d and c.photo3d != "無":
+                try:
+                    from .ai3d import depth_for, photo3d
+                    dep = depth_for(source_path(c), rgb)
+                    if dep is not None:
+                        rgb = photo3d(rgb, dep, c.photo3d, lt / max(0.05, c.dur), c.photo3d_amount)
+                except Exception:
+                    pass
+            # ---- AI 人物特效
+            if c.person_fx and c.person_fx != "無" and c.kind in ("video", "photo"):
+                try:
+                    from .ai3d import person_fx
+                    pm = None
+                    if c.kind == "photo" and (c.photo3d in ("", "無")):
+                        hit = getattr(self, "_pcache", {}).get(c.id)
+                        if hit and hit[0] == rgb.shape:
+                            pm = hit[1]
+                    if pm is None:
+                        pm = self._segment(rgb, c if c.kind == "video" else None, lt)
+                        if c.kind == "photo" and pm is not None:
+                            if not hasattr(self, "_pcache"):
+                                self._pcache = {}
+                            self._pcache[c.id] = (rgb.shape, pm)
+                    if pm is not None:
+                        rgb = person_fx(rgb, pm, c.person_fx, lt, c.person_color)
+                except Exception:
+                    pass
             if c.effect and c.effect != "無":
                 rgb = fx.apply_effect(rgb, c.effect, lt, c.dur)
             if c.chroma:

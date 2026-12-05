@@ -264,6 +264,18 @@ class MoreActions:
 
     def pro_film(self, name):
         """專業範本：用素材做成整支影片（自動挑精彩片段、依拍攝時間排、對準人臉、跟著節拍）。"""
+        from .tpl2 import PRO
+        from .ai_local import has_model
+        if PRO[name].get("p3d") and not has_model("midas") and not getattr(self, "_skip_3d_ask", False):
+            # 這個範本會用 AI 3D 照片：先問要不要下載模型（不要也可以做，只是沒有立體效果）
+            self._skip_3d_ask = True
+            if self.confirm("這個範本會把照片做成「AI 3D 立體推鏡」，要先下載 AI 模型（約 66MB，只要一次）。\n"
+                            "要下載嗎？（選否也可以做，只是照片不會有立體效果）"):
+                self.ensure_model("midas", lambda: self.pro_film(name), "AI 3D 照片")
+                return
+        self._pro_film(name)
+
+    def _pro_film(self, name):
         from .tpl2 import PRO, build_pro, smart_analyze, smart_order
         from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
@@ -400,11 +412,66 @@ class MoreActions:
             self.center_stack.setCurrentIndex(1 if self.p.mode == "audio" else 0)
             self.render_now()
 
-    FX_KEYS = {"trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
+    FX_KEYS = {"photo3d": "photo3d", "person": "person_fx", "trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
                "anim_in": "anim_in", "anim_out": "anim_out", "text_in": "text_in", "text_out": "text_out",
                "text_loop": "text_loop"}
 
+    # ------------------------------------------------------------ 素材包
+    def pack_choose_dir(self):
+        from PySide6.QtWidgets import QFileDialog
+        from . import packs
+        d = QFileDialog.getExistingDirectory(self, "選素材包資料夾（放漏光、灰塵、散景等影片）", packs.pack_dir())
+        if d:
+            packs.set_dir(d)
+            self.qs.setValue("pack_dir", d)
+            self.library.refresh_packs()
+
+    def pack_open_dir(self):
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        from . import packs
+        QDesktopServices.openUrl(QUrl.fromLocalFile(packs.pack_dir()))
+
+    def add_pack(self, name, t=None, track=None):
+        from . import packs
+        path = packs.by_label(name)
+        if not path:
+            self.say(f"找不到素材包影片「{name}」，按 ⟳ 重新讀取。", "warn")
+            return
+        t = self.playhead if t is None else t
+        d = packs.duration(path) or 5.0
+        dur = min(d, 10.0)
+        self.checkpoint()
+        tr = self.p.track(track) if track else None
+        if not (tr and tr.kind == "video" and self.p.free_at(tr.id, t, dur)):
+            tr = self._top_free_video(t, dur)
+        cs = packs.overlay_clips(tr.id, path, t, dur)
+        self.p.clips.extend(cs)
+        self.select([c.id for c in cs])
+        self.after_edit(audio=False)
+        self.say(f"已疊上「{name}」（濾色混合：黑色變透明）。右邊可以調透明度、換混合方式。")
+
+    def ensure_model(self, name, then, label):
+        """AI 模型還沒下載：先下載（有進度），好了再做 then()。"""
+        from .ai_local import has_model, model_path
+        if has_model(name):
+            then()
+            return
+        if not self.confirm(f"{label}要先下載 AI 模型（只要下載一次）。要現在下載嗎？"):
+            return
+
+        def job(progress, cancelled, log):
+            log(f"下載 AI 模型：{label}…")
+            model_path(name, progress)
+            return True
+
+        self.jobs.run(f"下載 {label} 模型", job, on_done=lambda _: then())
+
     def fx_apply_label(self, kind):
+        if kind == "photo3d":
+            return "✓ 套用到選取的照片", "只對照片有效。沒選照片時，套用到播放位置那一張。"
+        if kind == "person":
+            return "✓ 套用到選取的片段", "照片和影片都可以，畫面裡要有人。"
         if kind == "media":
             return "＋ 加到播放位置", "雙擊素材也可以加入，或直接拖到時間軸上想放的位置。"
         if kind in ("trans", "filter", "effect", "motion", "anim_in", "anim_out"):
@@ -413,7 +480,7 @@ class MoreActions:
             return "✓ 套用到選取的文字", "沒選文字時，會在播放位置加一段新文字。"
         if kind == "style":
             return "＋ 加文字 / 換樣式", "有選文字就換成這個樣式，沒有就在播放位置加一段新文字。"
-        if kind in ("sticker", "card", "element"):
+        if kind in ("sticker", "card", "element", "pack"):
             return "＋ 加到播放位置", "也可以把左邊的格子拖到時間軸上想放的位置。"
         if kind == "template":
             return "✓ 套用這個範本", "會套用到時間軸上全部的照片影片，並加上片頭片尾（可以按復原）。"
@@ -424,9 +491,16 @@ class MoreActions:
     def _targets_for(self, kind, clip=None):
         """套用的對象：指定的片段 > 選取的片段 > 播放位置上的片段。"""
         text = kind in ("text_in", "text_out", "text_loop", "style")
-        ok = (lambda c: c.kind == "text") if text else \
-            (lambda c: c.is_visual() and c.kind not in ("text", "card", "adjust")) if kind in ("trans", "anim_in", "anim_out") \
-            else (lambda c: c.kind in ("video", "photo", "color"))
+        if kind == "photo3d":
+            ok = lambda c: c.kind == "photo"
+        elif kind == "person":
+            ok = lambda c: c.kind in ("video", "photo")
+        elif text:
+            ok = lambda c: c.kind == "text"
+        elif kind in ("trans", "anim_in", "anim_out"):
+            ok = lambda c: c.is_visual() and c.kind not in ("text", "card", "adjust")
+        else:
+            ok = lambda c: c.kind in ("video", "photo", "color")
         if clip is not None:
             return [clip] if ok(clip) else []
         cs = [c for c in self.selected_clips() if ok(c)]
@@ -444,6 +518,15 @@ class MoreActions:
         """左邊格子雙擊 / 示範畫面的「套用」/ 拖到時間軸。"""
         if t is not None:
             self.set_playhead(t)
+        if kind in ("photo3d", "person") and not getattr(self, "_model_ok", {}).get(kind):
+            need = "midas" if kind == "photo3d" else "u2netp"
+            lab = "AI 3D 照片" if kind == "photo3d" else "AI 人物特效"
+
+            def go():
+                self._model_ok = dict(getattr(self, "_model_ok", {}), **{kind: True})
+                self.fx_apply(kind, name, None, track, clip)
+            self.ensure_model(need, go, lab)
+            return
         if kind in self.FX_KEYS:
             cs = self._targets_for(kind, clip)
             if not cs:
@@ -481,6 +564,9 @@ class MoreActions:
             self.add_card(name)
         elif kind == "element":
             self.add_element(name)
+        elif kind == "pack":
+            self.add_pack(name, t, track)
+            return
         elif kind == "template":
             self.apply_template(name)
         elif kind == "quick":

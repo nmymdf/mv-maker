@@ -20,7 +20,7 @@ from .model import Clip, Project
 _lock = threading.Lock()
 _SAMPLES: list[str] = []
 
-KIND_NAMES = {"media": "素材", "pro": "專業範本", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
+KIND_NAMES = {"media": "素材", "pro": "專業範本", "photo3d": "AI 3D 照片", "pack": "素材包", "person": "AI 人物特效", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
               "template": "風格範本", "quick": "一鍵成片"}
@@ -212,6 +212,17 @@ def build(kind: str, name: str):
             return p, 0.0, span
         _photo(p, name, 0, 3.0)
         return p, 0.0, 3.0
+    if kind == "pack":
+        from . import packs
+        path = packs.by_label(name)
+        _photo(p, s[1], 0, 4.0)
+        if path:
+            tr = p.add_track("video")
+            p.clips.extend(packs.overlay_clips(tr.id, path, 0, 4.0))
+        return p, 0.0, 4.0
+    if kind == "photo3d":
+        _photo(p, samples_all()[3], 0, 3.0, photo3d=name, photo3d_amount=1.4)
+        return p, 0.0, 3.0
     if kind == "trans":
         _photo(p, s[0], 0, 2.4)
         _photo(p, s[1], 2.4, 2.4, trans=name, trans_dur=1.2)
@@ -349,6 +360,10 @@ class Renderer:
         return t1 - t0
 
     def frame(self, kind, name, W, H, frac) -> np.ndarray:
+        if kind == "person":
+            from .ai3d import person_fx
+            img, a = _person_sample(W, H)
+            return person_fx(img, a, name, frac * 3.0)
         if kind == "filter":
             # 濾鏡：金線從左掃到右，左邊是套用後、右邊是原圖，一眼看出差別
             eng, t0, t1 = self._get(kind, name, W, H)
@@ -361,7 +376,20 @@ class Renderer:
             cv2.line(out, (x, 0), (x, H), (232, 184, 74), max(1, W // 160), cv2.LINE_AA)
             return out
         eng, t0, t1 = self._get(kind, name, W, H)
-        return eng.frame(t0 + (t1 - t0) * min(0.999, max(0.0, frac)))
+        out = eng.frame(t0 + (t1 - t0) * min(0.999, max(0.0, frac)))
+        if kind == "photo3d":
+            from .ai3d import has_depth_model
+            if not has_depth_model():
+                out = out.copy()
+                cv2.rectangle(out, (0, H - max(14, H // 6)), (W, H), (0, 0, 0), -1)
+                from .text import _font
+                from PIL import Image, ImageDraw
+                im = Image.fromarray(out)
+                dr = ImageDraw.Draw(im)
+                f = _font(__import__("studio.text", fromlist=["default_font"]).default_font(True), max(9, H // 9))
+                dr.text((W // 2, H - max(7, H // 12)), "雙擊後下載 AI 模型就看得到", font=f, fill=(232, 184, 74), anchor="mm")
+                out = np.asarray(im)
+        return out
 
     def close(self):
         for eng, _, _ in self._items.values():
@@ -383,3 +411,37 @@ def _plain(W, H):
         img = load_picture(samples()[0], max(W, H) * 2)[:, :, :3]
         _plain_cache[k] = fit_cover(np.ascontiguousarray(img), W, H)
     return _plain_cache[k]
+
+
+_person_cache: dict = {}
+
+
+def _person_sample(W, H):
+    """示範用：風景 + 一個人的剪影（遮罩是畫出來的，不用 AI 模型）。"""
+    k = (W, H)
+    if k in _person_cache:
+        return _person_cache[k]
+    from .engine import load_picture
+    from mvmaker.media import fit_cover
+    bg = fit_cover(np.ascontiguousarray(load_picture(samples_all()[4], max(W, H) * 2)[:, :, :3]), W, H).copy()
+    a = np.zeros((H, W), np.uint8)
+    cx = W // 2
+    u = H / 100
+    cv2.ellipse(a, (cx, int(38 * u)), (int(9 * u), int(11 * u)), 0, 0, 360, 255, -1, cv2.LINE_AA)       # 頭
+    cv2.rectangle(a, (cx - int(4 * u), int(47 * u)), (cx + int(4 * u), int(53 * u)), 255, -1)           # 脖子
+    pts = np.array([[cx - int(22 * u), H], [cx - int(19 * u), int(60 * u)], [cx - int(10 * u), int(52 * u)],
+                    [cx + int(10 * u), int(52 * u)], [cx + int(19 * u), int(60 * u)], [cx + int(22 * u), H]], np.int32)
+    cv2.fillPoly(a, [pts], 255, cv2.LINE_AA)
+    a = cv2.GaussianBlur(a, (0, 0), 1.2)
+    person = np.zeros((H, W, 3), np.uint8)
+    yy = np.linspace(0, 1, H)[:, None]
+    person[:] = 0
+    person[..., 0] = (70 + 60 * yy).astype(np.uint8)
+    person[..., 1] = (50 + 40 * yy).astype(np.uint8)
+    person[..., 2] = (90 + 80 * yy).astype(np.uint8)
+    cv2.ellipse(person, (cx, int(38 * u)), (int(9 * u), int(11 * u)), 0, 0, 360, (235, 200, 170), -1, cv2.LINE_AA)
+    cv2.ellipse(person, (cx, int(33 * u)), (int(10 * u), int(7 * u)), 0, 180, 360, (40, 30, 25), -1, cv2.LINE_AA)
+    af = a.astype(np.float32)[..., None] / 255
+    img = (bg * (1 - af) + person * af).astype(np.uint8)
+    _person_cache[k] = (img, a)
+    return img, a

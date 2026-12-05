@@ -85,6 +85,10 @@ def shake_keys(base: list, amp=0.02, dur=0.35, rnd=None) -> list:
     return ks + rest
 
 
+# 運鏡 → AI 3D 照片
+_P3D_MOVES = {"3D推近": "3D推近", "慢推": "3D推近", "推近": "3D推近", "拉遠": "3D拉遠", "左飄": "3D左右", "右飄": "3D左右",
+              "上搖": "3D上下", "下搖": "3D上下", "斜推": "3D推近旋轉", "呼吸": "3D環繞"}
+
 # ---------------------------------------------------------------- 範本定義
 def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, overlays=(), frame="",
       pre=(), title="大標題淡入", outro="謝謝觀看", words=None, word_style="綜藝大字", word_in="逐字從大落下",
@@ -389,6 +393,11 @@ PRO.update({
                  overlays=[("煙霧", 0.3, "濾色")], sub_style="禪意淡墨", sub_anim="逐字淡入", lyric=True,
                  title="大標題淡入", outro="引號引言", bpm=66),
 })
+
+# AI 3D 照片：這些類別每 2 張照片用一次立體推鏡（電影、旅行、回憶、婚禮、簡約、歌詞）
+for _n, _t in PRO.items():
+    _t.setdefault("p3d", 2 if _t["cat"] in ("電影感", "旅行 Vlog", "回憶溫馨", "婚禮浪漫", "簡約質感", "歌詞 MV",
+                                          "復古懷舊") else 0)
 
 # 舊範本也加上節拍脈衝（照類別）
 _PULSE_BY_CAT = {"節拍卡點": (["節拍放射模糊", "節拍色差", "節拍閃光"], 1), "時尚潮流": (["節拍閃光", "節拍拉伸"], 2),
@@ -828,6 +837,10 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                         k_["y"] = round(k_.get("y", 0.0) + dy, 4)
             c.keyframes = ks
             c.motion_blur = tp["mblur"]
+            # AI 3D 照片：慢的運鏡改成真的立體推鏡（每隔幾張一次；沒有模型就只是一般運鏡）
+            if c.kind == "photo" and tp.get("p3d") and move in _P3D_MOVES and (slot_i % tp["p3d"] == 0):
+                c.photo3d = _P3D_MOVES[move]
+                c.photo3d_amount = 1.2
             if slot_i and tr_name != "無":
                 c.trans = tr_name
                 c.trans_dur = round(min(d / 2.5, max(0.15, tr_beats * 60.0 / tp["bpm"] * 2)), 2)
@@ -910,9 +923,18 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         c.auto = "專業範本"
     # ---- 整支疊加（漏光、灰塵、散景…）與畫框
     k = 2
+    from . import packs
     for el, op, blend in tp["overlays"]:
-        _add(p, "element", track("video", 6 + k), start_media, end - start_media, elem=el, name=el,
-             opacity=op, blend=blend)
+        real = packs.match(el, seed + k)
+        if real:
+            # 素材包裡有真實的光效影片：用真的（比程式畫的自然）
+            for c in packs.overlay_clips(track("video", 6 + k).id, real, start_media, end - start_media,
+                                         min(1.0, op * 1.6), "濾色"):
+                c.auto = "專業範本"
+                p.clips.append(c)
+        else:
+            _add(p, "element", track("video", 6 + k), start_media, end - start_media, elem=el, name=el,
+                 opacity=op, blend=blend)
         k += 1
     if tp["frame"]:
         _add(p, "element", track("video", 12), start_media, end - start_media, elem=tp["frame"], name=tp["frame"])

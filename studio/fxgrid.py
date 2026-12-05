@@ -273,6 +273,21 @@ class FxGrid(QListWidget):
             elif ics is None:
                 pass
 
+    def set_names(self, names):
+        """重新列出（素材包資料夾換了 / 加了檔案）。"""
+        self.clear()
+        self._items = {}
+        self._all_queued = False
+        for n in names:
+            it = QListWidgetItem(n)
+            it.setData(Qt.UserRole, n)
+            ics = _STRIPS.get((self.kind_of(n), n))
+            it.setIcon(ics[0] if ics and ics[0] is not None else self._ph)
+            it.setToolTip(f"{n}\n點一下看示範，雙擊套用，或拖到時間軸")
+            self.addItem(it)
+            self._items[n] = it
+        self._want_timer.start()
+
     def filter_names(self, names: set | None):
         for n, it in self._items.items():
             it.setHidden(names is not None and n not in names)

@@ -483,7 +483,7 @@ def run_smoke(app, w):
         old_get, old_info, old_conf, old_run = QInputDialog.getText, QMessageBox.information, w.confirm, w.jobs.run
         QInputDialog.getText = staticmethod(lambda *a, **k: ("按鈕測試", True))
         QMessageBox.information = staticmethod(lambda *a, **k: None)
-        w.confirm = lambda t: "歌詞" not in t        # 自動測試不跑 AI 聽歌詞（太久）
+        w.confirm = lambda t: "歌詞" not in t and "下載" not in t   # 自動測試不跑 AI 聽歌詞 / 不下載模型
         w.jobs.run = lambda title, job, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
         try:
             from .templates import TEMPLATES
@@ -822,6 +822,102 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v5edit")
 
+    def s_v2_ai():
+        """v2.0：專業字型、AI 3D 照片、AI 人物特效（AV_AI_TEST 才下載模型）。"""
+        import numpy as np
+        res, bad = [], []
+        try:
+            from .fonts import bundled
+            from .text import TEXT_STYLES
+            nf = len(bundled())
+            res.append(f"fonts={nf}")
+            if os.environ.get("AV_REQUIRE_FONTS") and nf < 15:
+                bad.append("fonts")
+            if os.environ.get("AV_AI_TEST"):
+                from .ai_local import model_path
+                from . import ai3d, demo
+                from .model import Clip, Project
+                from .engine import Engine
+                model_path("midas")
+                model_path("u2netp")
+                p = Project.new("16:9")
+                ph = demo.samples_all()[3]
+                c = Clip("photo", p.main_track().id, 0, 3.0, ph, photo3d="3D推近", photo3d_amount=1.5)
+                p.clips.append(c)
+                e = Engine(p, 480, 270, 30, False)
+                f0, f1 = e.frame(0.05), e.frame(2.9)
+                diff3d = float(np.abs(f0.astype(int) - f1.astype(int)).mean())
+                c.photo3d = "無"
+                c.person_fx = "人物描邊"
+                e2 = Engine(p, 480, 270, 30, False)
+                e2.frame(1.0)
+                e.close()
+                e2.close()
+                img, a = demo._person_sample(320, 180)
+                outs = [ai3d.person_fx(img, a, m, 0.5) for m in ai3d.PERSON_FX[1:]]
+                pdiff = min(float(np.abs(o.astype(int) - img.astype(int)).mean()) for o in outs)
+                res.append(f"photo3d_diff={diff3d:.1f} person_min_diff={pdiff:.2f}")
+                if diff3d < 1.0:
+                    bad.append("photo3d")
+                if pdiff <= 0.0:
+                    bad.append("person_fx")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-400:])
+        report.append("v2ai " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v2ai")
+
+    def s_v2_pack():
+        """v2.0：素材包（真實光效影片）——列出、示範、疊上去、專業範本自動改用。"""
+        import tempfile, subprocess
+        import numpy as np
+        from mvmaker.media import tool
+        from . import packs, demo
+        bad = []
+        try:
+            d = tempfile.mkdtemp(prefix="avpack_")
+            vid = os.path.join(d, "漏光 light leak 01.mp4")
+            subprocess.run([tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i",
+                            "color=c=0xFF8020:s=320x180:d=2.5,fade=in:0:20,fade=out:st=1.6:d=0.9",
+                            "-pix_fmt", "yuv420p", vid], check=True)
+            old = packs._cfg["dir"]
+            packs.set_dir(d)
+            w.library.refresh_packs()
+            n = w.library.pack_grid.count()
+            if n != 1:
+                bad.append(f"grid={n}")
+            if packs.match("漏光暖橘") != vid:
+                bad.append("match")
+            p, t0, t1 = demo.build("pack", packs.label(vid))
+            if not any(c.kind == "video" and c.blend == "濾色" for c in p.clips):
+                bad.append("demo")
+            before = len(w.p.clips)
+            w.set_playhead(0.5)
+            w.fx_apply("pack", packs.label(vid))
+            added = [c for c in w.p.clips if c.path == vid]
+            if len(w.p.clips) <= before or not added or not added[0].mute:
+                bad.append("apply")
+            w.render_sync()
+            from .tpl2 import PRO
+            film = next(nm for nm, t in PRO.items() if any("漏光" in o[0] for o in t["overlays"]))
+            from .tpl2 import build_pro
+            from .library import media_kind
+            meds = [m for m in w.p.media if media_kind(m) in ("video", "photo")][:6]
+            build_pro(w.p, film, meds or [demo.samples_all()[i] for i in range(4)], None, "測試")
+            w.after_edit()
+            used = [c for c in w.p.clips if c.path == vid and c.auto == "專業範本"]
+            if not used:
+                bad.append("pro_overlay")
+            w.render_sync()
+            report.append(f"v2pack film={film} real_overlays={len(used)} bad={bad}")
+            packs.set_dir(old)
+            w.library.refresh_packs()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-400:])
+            report.append(f"v2pack bad={bad}")
+        if bad:
+            report.append("FAIL v2pack")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -836,7 +932,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

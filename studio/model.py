@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "0.7.0"
+VERSION = "2.0.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -160,6 +160,10 @@ class Clip:
     accent: str = ""                  # 元素 / 字卡的主色（空白 = 預設）
     auto: str = ""                    # "範本" = 風格範本自動加上的片頭片尾/元素（換範本時會先拿掉）
     motion_blur: float = 0.0          # 動態模糊強度（0 = 關；關鍵影格動很快時拉出殘影）
+    photo3d: str = "無"               # AI 3D 照片（3D推近 / 3D拉遠 / 3D左右 …）
+    photo3d_amount: float = 1.0
+    person_fx: str = "無"             # AI 人物特效（描邊 / 霓虹 / 背景黑白 …）
+    person_color: str = "#FFFFFF"
 
     @property
     def end(self) -> float:

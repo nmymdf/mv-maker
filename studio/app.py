@@ -105,6 +105,9 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
         self.qs = QSettings("ArchieKUO", APP_NAME)
+        from . import packs as _packs
+        if self.qs.value("pack_dir"):
+            _packs.set_dir(str(self.qs.value("pack_dir")))
         self.cfg = Settings(**{k: v for k, v in json.loads(self.qs.value("settings", "{}") or "{}").items()
                                if k in Settings.__dataclass_fields__})
         self.exp = ExportSettings()

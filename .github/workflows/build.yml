@@ -33,6 +33,10 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Get fonts (Google Fonts, OFL)
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tools/get_fonts.py
       - name: Make demo files
         env:
           PYTHONIOENCODING: utf-8
@@ -45,6 +49,7 @@ jobs:
           AV_THEME: dark
           AV_EXPORT_TEST: "1"
           AV_AI_TEST: "1"
+          AV_REQUIRE_FONTS: "1"
           PYTHONIOENCODING: utf-8
         run: python main.py
       - name: Smoke test (python, light, small screen)

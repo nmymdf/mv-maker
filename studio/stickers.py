@@ -45,7 +45,8 @@ def _glow(im, color, radius=18):
 def _font(size):
     from .text import default_font
     try:
-        return ImageFont.truetype(default_font(True), size)
+        from .fonts import truetype
+        return truetype(default_font(True), size)
     except Exception:
         return ImageFont.load_default(size)
 
