@@ -71,3 +71,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   輸出:一鍵預設 PRESETS、位元率 BITRATES、聲音品質、MKV、只要聲音(AUDIO_ONLY)、480p;修正輸出解析度被改回專案值的 bug;
   素材清單拖曳修好(setMovement(Static) 會關掉 dragEnabled,要在之後再開);複製效果/貼上效果(Ctrl+Alt+C/V);一鍵成片後清掉空軌並重新編號;
   smoke 加看門狗(AV_STEP_LIMIT/AV_TOTAL_LIMIT)與進度檔、s_v5_ui 模擬真人操作。
+- v0.6.0(爸爸說範本「很陽春、沒有專業範本的 feel」):`tpl2.py` 範本引擎 2.0,43 個專業範本 13 類(PRO / PRO_CATS),
+  每個是分鏡劇本 P(...):slots(幾拍,("C3",4)=拼貼)、moves(關鍵影格運鏡 move_keys)、trans(轉場, 拍數)、hits(閃白/閃黑/震動/故障/RGB/光速線/漏光,放在影片 5 軌)、
+  speeds(speed.PRESETS 變速)、grade(濾鏡/LUT/對比…)、overlays(元素+混合)、frame、pre/title/outro 字卡、words 大字卡點(片頭播完才出現)、chapter;
+  build_pro(...) 清掉時間軸重排,片段 auto="專業範本";一鍵完成聰明準備 smart_analyze(影片 analyze_video 找精彩段 best_window、照片分數/人臉/dhash/EXIF 時間)+ smart_order;
+  範本頁「一鍵成片」分頁改用 PRO(kind="pro",app_more.pro_film),舊 QUICK 還在程式裡;demo.py 示範照片增加到 8 張(samples_all)。

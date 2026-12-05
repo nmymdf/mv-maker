@@ -20,7 +20,7 @@ from .model import Clip, Project
 _lock = threading.Lock()
 _SAMPLES: list[str] = []
 
-KIND_NAMES = {"media": "素材", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
+KIND_NAMES = {"media": "素材", "pro": "專業範本", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
               "template": "風格範本", "quick": "一鍵成片"}
@@ -73,6 +73,55 @@ def _scene(i, W=1280, H=720):
             y = int(H * (0.56 + k * 0.035))
             cv2.line(img, (0, y), (W, y + 6), (200, 235, 245), 2, cv2.LINE_AA)
         cv2.circle(img, (int(W * 0.15), int(H * 0.16)), int(H * 0.06), (255, 250, 220), -1, cv2.LINE_AA)
+    elif i == 3:    # 森林小路 + 光束
+        img = _sky(H, W, (150, 200, 170), (60, 110, 70))
+        rng = np.random.default_rng(3)
+        for layer, col in enumerate([(70, 120, 80), (45, 90, 55), (25, 60, 35)]):
+            for _ in range(18):
+                x = int(rng.integers(0, W))
+                hh = int(H * (0.5 + 0.15 * layer + rng.random() * 0.2))
+                pts = np.array([[x, H - hh], [x - 60 - layer * 20, H], [x + 60 + layer * 20, H]], np.int32)
+                cv2.fillPoly(img, [pts], col, cv2.LINE_AA)
+        beam = np.zeros_like(img)
+        cv2.fillPoly(beam, [np.array([[int(W * 0.55), 0], [int(W * 0.7), 0], [int(W * 0.45), H], [int(W * 0.2), H]],
+                                     np.int32)], (255, 240, 190))
+        img = img + cv2.GaussianBlur(beam, (0, 0), 40) * 0.25
+        cv2.fillPoly(img, [np.array([[int(W * 0.45), int(H * 0.7)], [int(W * 0.55), int(H * 0.7)],
+                                     [int(W * 0.75), H], [int(W * 0.25), H]], np.int32)], (150, 120, 85), cv2.LINE_AA)
+    elif i == 4:    # 花田 + 藍天
+        img = _sky(H, W, (110, 170, 240), (220, 235, 250))
+        img = _ridge(img, 0.48, 0.05, (120, 150, 190), 11)
+        img[int(H * 0.55):] = _sky(H - int(H * 0.55), W, (90, 150, 70), (60, 120, 40))
+        rng = np.random.default_rng(4)
+        for _ in range(900):
+            y = int(rng.uniform(H * 0.56, H))
+            r = int(2 + (y - H * 0.55) / H * 14)
+            col = [(250, 120, 160), (250, 220, 90), (255, 255, 255), (200, 120, 230)][int(rng.integers(0, 4))]
+            cv2.circle(img, (int(rng.integers(0, W)), y), r, col, -1, cv2.LINE_AA)
+    elif i == 5:    # 雪山
+        img = _sky(H, W, (40, 90, 170), (170, 200, 235))
+        img = _ridge(img, 0.42, 0.18, (235, 240, 250), 21, 2.2)
+        img = _ridge(img, 0.6, 0.08, (120, 140, 170), 22, 3)
+        img = _ridge(img, 0.75, 0.05, (60, 75, 95), 23, 5)
+    elif i == 6:    # 沙漠夕陽
+        img = _sky(H, W, (250, 150, 80), (250, 210, 140))
+        cv2.circle(img, (int(W * 0.3), int(H * 0.42)), int(H * 0.12), (255, 240, 200), -1, cv2.LINE_AA)
+        img = _ridge(img, 0.58, 0.07, (210, 130, 70), 31, 1.5)
+        img = _ridge(img, 0.7, 0.06, (180, 100, 55), 32, 2)
+        img = _ridge(img, 0.84, 0.05, (140, 75, 40), 33, 2.5)
+    elif i == 7:    # 極光夜空
+        img = _sky(H, W, (5, 10, 30), (20, 40, 60))
+        rng = np.random.default_rng(7)
+        for _ in range(220):
+            cv2.circle(img, (int(rng.integers(0, W)), int(rng.integers(0, H * 0.6))), 1, (240, 240, 255), -1)
+        au = np.zeros_like(img)
+        xs = np.arange(W)
+        for k, col in enumerate([(60, 255, 150), (80, 200, 255), (180, 90, 255)]):
+            ys = (H * (0.25 + 0.08 * k) + np.sin(xs / W * 6 + k) * H * 0.07).astype(int)
+            for x in range(0, W, 3):
+                cv2.line(au, (x, ys[x]), (x, ys[x] + int(H * 0.18)), col, 3)
+        img = img + cv2.GaussianBlur(au, (0, 0), 18) * 0.55
+        img = _ridge(img, 0.78, 0.05, (10, 15, 20), 41, 3)
     else:           # 夜晚城市
         img = _sky(H, W, (12, 16, 45), (60, 40, 90))
         rng = np.random.default_rng(9)
@@ -90,6 +139,21 @@ def _scene(i, W=1280, H=720):
             x += bw + int(rng.integers(2, 10))
         cv2.circle(img, (int(W * 0.82), int(H * 0.18)), int(H * 0.07), (250, 245, 210), -1, cv2.LINE_AA)
     return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def samples_all() -> list[str]:
+    """八張示範照片（專業範本示範用）。"""
+    s = samples()
+    from .proxy import cache_dir
+    d = os.path.join(cache_dir(), "demo_v1")
+    out = list(s)
+    with _lock:
+        for i in range(3, 8):
+            p = os.path.join(d, f"scene{i}.jpg")
+            if not os.path.exists(p):
+                cv2.imwrite(p, cv2.cvtColor(_scene(i), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+            out.append(p)
+    return out
 
 
 def samples() -> list[str]:
@@ -222,6 +286,13 @@ def build(kind: str, name: str):
         outro = [c.start for c in p.clips if c.auto == "範本" and c.kind == "card" and c.start > 0.5]
         # 示範重點放在風格本身：片尾名單只看開頭一點
         return p, 0.0, min(end, (min(outro) + 2.0) if outro else end)
+    if kind == "pro":
+        from .tpl2 import build_pro
+        sa = samples_all()
+        media = [sa[i % len(sa)] for i in (0, 1, 3, 4, 2, 5, 6, 7, 1, 3, 0, 4)]
+        build_pro(p, name, media, None, "我們的故事")
+        D = p.duration()
+        return p, 0.0, min(D, 16.0)
     if kind == "quick":
         from .templates import build_quick
         build_quick(p, name, list(s) + list(s[:2]), None, "我們的故事",

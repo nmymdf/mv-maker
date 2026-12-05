@@ -507,6 +507,27 @@ def run_smoke(app, w):
                 if "做好了" not in w.status.text():
                     bad.append(qn)
             res.append(f"quick_btn_bad={bad}")
+            # 專業範本：按鈕（前 4 個走完整流程）+ 全部直接排一次並算畫面
+            from .tpl2 import PRO, build_pro
+            from .engine import Engine
+            pbad = []
+            for pn in list(PRO)[:4]:
+                w.library.pro_grid.activate.emit("pro", pn)
+                if "做好了" not in w.status.text():
+                    pbad.append(pn)
+            for pn in PRO:
+                try:
+                    pp = copy.deepcopy(w.p)
+                    build_pro(pp, pn, list(media), None, "測試")
+                    e = Engine(pp, 160, 90, 30, True)
+                    D = pp.duration()
+                    for f in (0.1, 0.5, 0.9):
+                        e.frame(D * f)
+                    e.close()
+                except Exception:
+                    pbad.append(pn + ":" + traceback.format_exc()[-200:])
+            res.append(f"pro_bad={pbad} pro_n={len(PRO)}")
+            bad += pbad
             if not ok1 or not ok2 or n_cards > 2 or bad:
                 report.append("FAIL ui_buttons")
         finally:

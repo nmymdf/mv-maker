@@ -250,14 +250,18 @@ class Library(QWidget):
     # ------------------------------------------------------------ 範本
     def _page_template(self):
         from .templates import TEMPLATES, TEMPLATE_CATS, QUICK
+        from .tpl2 import PRO, PRO_CATS
         cats = {c: [n for n, t in TEMPLATES.items() if t["cat"] == c] for c in TEMPLATE_CATS if c != "全部"}
+        pcats = {c: [n for n, t in PRO.items() if t["cat"] == c] for c in PRO_CATS}
         w = self._fx_page("範本", [
-            ("一鍵成片", "quick", list(QUICK), None,
-             "用「素材」裡的照片影片（有選取就只用選取的）和音樂，自動做成一整支影片。先點一下看示範，滿意就雙擊。"),
+            ("一鍵成片", "pro", list(PRO), pcats,
+             "像剪映、Filmora 的範本：每一段都有運鏡、變速、節拍重擊、拼貼、大字。"
+             "用「素材」裡的照片影片和音樂自動做成整支影片。先點一下看示範，滿意就雙擊。"),
             ("風格範本", "template", list(TEMPLATES), cats,
              "一鍵換整支影片的風格：濾鏡、色彩、轉場、動態、片頭片尾、元素。不喜歡按「復原」或換別的。"),
         ])
-        self.quick_grid, self.tpl_grid = w.grids
+        self.pro_grid, self.tpl_grid = w.grids
+        self.quick_grid = self.pro_grid
         return w
 
     # ------------------------------------------------------------ 會動的格子頁（共用）

@@ -262,6 +262,67 @@ class MoreActions:
 
         self.jobs.run("一鍵成片", job, on_done=done)
 
+    def pro_film(self, name):
+        """專業範本：用素材做成整支影片（自動挑精彩片段、依拍攝時間排、對準人臉、跟著節拍）。"""
+        from .tpl2 import PRO, build_pro, smart_analyze, smart_order
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
+        media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+        if not media:
+            self.say("先在左邊「素材」匯入照片或影片（可以先選取要用的），再點專業範本", "warn")
+            return
+        music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
+                                                                                     ".aac", ".ogg")), None)
+        title, ok = QInputDialog.getText(self, f"專業範本：{name}",
+                                         f"用 {len(media)} 個素材做成「{name}」（{PRO[name]['desc']}）。\n"
+                                         + (f"配樂：{os.path.basename(music)}（會跟著節拍剪）\n" if music
+                                            else "（素材裡沒有音樂：用範本預設的節奏）\n")
+                                         + "會自動挑影片最精彩的段落、依拍攝時間排好、對準人臉。\n\n影片標題：",
+                                         text=self.p.name or "我們的故事")
+        if not ok:
+            return
+        if self.p.clips and not self.confirm("會重新排好整條時間軸（現在的內容可以按復原找回）。要繼續嗎？"):
+            return
+        items = list(media)
+
+        def job(progress, cancelled, log):
+            from mvmaker.media import probe as _probe
+            durs = {}
+            for m in items:
+                if os.path.splitext(m)[1].lower() in VIDEO_EXT:
+                    try:
+                        durs[m] = _probe(m)["duration"]
+                    except Exception:
+                        durs[m] = 0
+            log("看每個素材，找最精彩的片段…")
+            smart = smart_analyze(items, lambda f: progress(0.75 * f), cancelled, log)
+            beats = None
+            if music:
+                try:
+                    from .ai_local import detect_beats
+                    log("找音樂的節拍…")
+                    r = detect_beats(music)
+                    beats = r[1] if isinstance(r, tuple) else r
+                except Exception:
+                    beats = None
+            progress(1.0)
+            return durs, beats, smart
+
+        def done(res):
+            durs, beats, smart = res
+            order = smart_order(items, smart)
+            self.checkpoint()
+            n = build_pro(self.p, name, order, music, title.strip(), beats=beats, durations=durs, smart=smart)
+            self.sel = []
+            self.after_edit()
+            self.timeline.zoom_fit()
+            skipped = len(items) - len(order)
+            self.say(f"「{name}」做好了：用了 {n} 個素材"
+                     + (f"（跳過 {skipped} 張重複或太糊的）" if skipped > 0 else "")
+                     + f"，長度 {fmt_tc(self.p.duration())}。按空白鍵播放；每一段都可以再改。", "ok")
+
+        self.jobs.run("專業範本", job, on_done=done)
+
     # ---------------------------------------------------------------- 範本
     def apply_template(self, name):
         from .templates import apply_template
@@ -329,8 +390,8 @@ class MoreActions:
             return "＋ 加到播放位置", "也可以把左邊的格子拖到時間軸上想放的位置。"
         if kind == "template":
             return "✓ 套用這個範本", "會套用到時間軸上全部的照片影片，並加上片頭片尾（可以按復原）。"
-        if kind == "quick":
-            return "✦ 用我的素材做這支影片", "用「素材」裡的照片影片和音樂自動排好整支影片。"
+        if kind in ("quick", "pro"):
+            return "✦ 用我的素材做這支影片", "用「素材」裡的照片影片和音樂自動排好整支影片：挑精彩片段、跟著節拍、對準人臉。"
         return "✓ 套用", ""
 
     def _targets_for(self, kind, clip=None):
@@ -397,6 +458,8 @@ class MoreActions:
             self.apply_template(name)
         elif kind == "quick":
             self.quick_film(name)
+        elif kind == "pro":
+            self.pro_film(name)
         elif kind == "media":
             self.add_media_at([name], t, track)
             return
