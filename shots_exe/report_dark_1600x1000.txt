@@ -1,0 +1,34 @@
+edit split=True undo=True paste=True detach=True speed=True freeze=True
+claude pack=59206 ops=True msg=['好了']
+v3 curve dur=2.32 span=4.00 frames ok group=True magnetic gaps=[0.0, 0.0, 0.0] split ok=True template texts=3
+ui template_btn=True cards=2 template_empty=True quick_btn_bad=[] lyric_subs=3 pro_bad=[] pro_n=106
+v5ui demo_frames=9 media_preview=7 strips=260 bad=[]
+v5edit bad=[]
+v2ai fonts=19 demo_std_min=51.1 photo3d_diff=30.9 person_min_diff=1.92 err='' bad=[]
+v2pack film=發光卡點 real_overlays=4 bad=[]
+v21 bad=[]
+v3 bpm=128.9 sections=1 downbeats=11 real_photos=16 sig=1 sfx=7 auto_dur=20.0 bad=[]
+v31 workers=3 ocl=False velocity_curves=15 dur=20.0/20.0 bad=[]
+subs import=3
+subs ops rows=3->2->3 reject_overlap=True edit=True added=True roundtrip=True replace=True
+v4 frames ok quick bad=[] clips=12 dur=34.6 counts elem=105 cards=68 in=45 out=30 loop=23 sfx=56 tpl=30 quick=15
+multimedia ok
+export 16:9 ok 1280x720 34.6s audio=True 102.5s
+export 9:16 ok 720x1280 34.6s audio=True 127.2s
+export 1:1 ok 720x720 34.6s audio=True 61.5s
+audio export ok 30.6s
+beats ok 128.9 43
+separate ok 0.0s
+segment ok (3000, 4000)
+whisper ok 2.2s: 今天天氣很好,我們一起去公園散步。
+align [np.float64(0.0), np.float64(1.78)]
+tts ok 15840
+gpu adapters=[] err= ort=['DmlExecutionProvider', 'CPUExecutionProvider'] use=CPU nv=0
+gpu info: 【硬體自動分工】 | ・CPU 4 核心、記憶體 16.0GB → 輸出時同時算 3 段 | ・顯示卡：沒有偵測到（全部用 CPU） | ・畫面合成：CPU（這台顯示卡不支援 OpenCL；CPU 45ms） | ・AI 去背 / 3D：第一次用到 AI 時再量 | ・量測時間：2026-12-05 16:17 |  | 顯示卡：沒有偵測到顯示卡（全部用 CPU） | AI 模型（去背、人聲分離、畫質增強）：CPU | 影片編碼：CPU | 語音辨識：CPU
+upscale ok (480, 800, 3) 0.9s
+rvm ok (3000, 4000) 0
+track ok 30
+reel ok [(3.0, 6.0), (6.0, 9.0)]
+match ok (3000, 4000, 3)
+rnnoise model=True
+smooth slow ok 0.0s
