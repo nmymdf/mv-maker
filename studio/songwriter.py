@@ -54,6 +54,54 @@ def save_song(song: dict):
         json.dump(songs[:200], f, ensure_ascii=False, indent=1)
 
 
+def request_text(form: dict) -> str:
+    """給 Claude 對話（Pro 免費）用的請求：貼到 Claude，回覆再貼回 App。"""
+    return (SYSTEM.replace("只回傳 JSON，不要其他文字：", "請用這個格式回覆（可以直接整段複製回影音工坊）：") +
+            "\n\n這首歌的條件：\n" +
+            f"主題：{form.get('topic') or '（自由發揮）'}\n曲風：{form.get('style')}\n語言：{form.get('lang')}\n"
+            f"人聲：{form.get('singer')}\n長度：{form.get('length')}\n其他要求：{form.get('extra') or '無'}\n\n"
+            "回覆格式範例：\n歌名：……\n風格：……\n歌詞：\n[Verse 1]\n……")
+
+
+def parse_any(text: str) -> dict:
+    """貼回來的內容：JSON，或「歌名：／風格：／歌詞：」格式，或只有歌詞。"""
+    text = (text or "").strip()
+    if not text:
+        raise RuntimeError("剪貼簿是空的：先在 Claude 對話裡複製寫好的歌")
+    try:
+        return parse_reply(text)
+    except Exception:
+        pass
+    title = style = ""
+    lines = text.splitlines()
+    body = []
+    in_lyrics = False
+    for ln in lines:
+        t = re.sub(r"\*\*([^*]*)\*\*", r"\1", ln).strip().strip("*").strip()
+        m1 = re.match(r"^(歌名|標題|Title)\s*[:：]\s*(.*)$", t, re.I)
+        m2 = re.match(r"^(風格|曲風|Style(?: of Music)?)\s*[:：]\s*(.*)$", t, re.I)
+        m3 = re.match(r"^(歌詞|Lyrics)\s*[:：]\s*(.*)$", t, re.I)
+        if m1 and not in_lyrics:
+            title = m1.group(2).strip("*「」\"' ")
+        elif m2 and not in_lyrics:
+            style = m2.group(2).strip("* ")
+        elif m3:
+            in_lyrics = True
+            if m3.group(2):
+                body.append(m3.group(2))
+        elif in_lyrics or (not m1 and not m2 and (title or style or t.startswith("["))):
+            in_lyrics = True
+            body.append(ln.rstrip())
+        elif not title and not style:
+            body.append(ln.rstrip())
+    lyrics = "\n".join(body).strip()
+    if not singable_lines(lyrics):
+        raise RuntimeError("看不出歌詞：請把 Claude 寫好的整段歌（歌名、風格、歌詞）一起複製")
+    if not title:
+        title = singable_lines(lyrics)[0][:12]
+    return {"title": title, "style": style, "lyrics": lyrics}
+
+
 def parse_reply(text: str) -> dict:
     m = re.search(r"\{.*\}", text, re.S)
     if not m:

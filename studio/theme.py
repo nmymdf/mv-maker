@@ -88,6 +88,7 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QMainWindow, QWidget#root {{ background: {c['bg']}; }}
     QFrame#topbar {{ background: {c['panel']}; border-bottom: 1px solid {c['border']}; }}
     QFrame#panel {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#card {{ background: transparent; border: 1px solid {c['gold']}; border-radius: 8px; }}
     QScrollArea#railscroll {{ background: transparent; border: none; }}
     QScrollArea#railscroll > QWidget > QWidget {{ background: transparent; }}
     QFrame#rail {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}

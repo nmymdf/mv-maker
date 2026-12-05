@@ -12,7 +12,7 @@ import traceback
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, QTimer, QUrl, QPoint
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QCursor, QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QMenu, QApplication
 
 from mvmaker.core import parse_lyrics_text, fmt_time, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT
@@ -745,6 +745,7 @@ class Actions:
         m = QMenu(self)
         m.addAction("新專案　Ctrl+N", self.new_project)
         m.addAction("開啟專案…　Ctrl+O", self.open_project)
+        m.addAction("開啟 Claude 做的專案…", self.open_claude_project)
         rec = m.addMenu("最近的專案")
         for p in json.loads(self.qs.value("recent", "[]") or "[]")[:8]:
             rec.addAction(p, lambda p=p: self.load_project(p))
@@ -948,6 +949,18 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v3.0 新功能】",
+            "‧ 招牌鏡頭（特效 →「招牌鏡頭」）：字在人物後面、定格人物介紹、拍立得掉落、雜誌封面、手機畫面框、分屏卡點、人物分身、寬銀幕開場。",
+            "  右邊屬性可以改上面的字。新轉場：撕紙、穿越照片、相機快門、條帶分屏。",
+            "‧ 範本頁新分類「招牌鏡頭」12 個（放最前面）：主角介紹、字在人後、拍立得回憶、雜誌大片、社群貼文、分屏節奏、分身舞者、電影開場…",
+            "‧ 範本會自動配音效：轉場「咻」、重擊「碰」、大字「啵」、定格「咔嚓」；音效在獨立的「音效」軌，不要可以整條靜音。",
+            "‧ 更準的卡點：分析強拍、副歌、爆點。前奏剪慢、副歌剪快，重擊只放在強拍，爆點大爆發。",
+            "‧ ★ 自動成片（範本頁最上面）：電腦看音樂自己挑範本、副歌放笑臉和最清楚的畫面、統一色調、跨天自動加「第幾天」章節。不用 AI 金鑰。",
+            "‧ 人臉偵測換成更準的 YuNet，還會認笑臉。左邊示範改用真實照片。",
+            "‧ 檔案 →「開啟 Claude 做的專案…」：在 Claude 對話裡加入素材資料夾請 Claude 做影片，做好的專案在這裡打開修改、輸出。",
+            "  專案檔改用相對路徑，資料夾搬家、換磁碟機也打得開。",
+            "‧ 音樂頁寫歌改成免費：① 複製請求貼到 Claude 對話（用 Pro）→ ② 把寫好的歌貼回來。付費 API 按鈕預設隱藏。",
+            "",
             "【v2.1 新功能】",
             "‧ 音樂頁「Suno 新歌」：在 Suno 網站按下載，新歌會自動出現在清單裡，按「＋ 加入素材」。",
             "  之前請 Claude 寫的歌詞會自動配上，一鍵成片時 AI 會把每一句對準歌聲。",
@@ -1069,9 +1082,45 @@ class Actions:
         if path:
             self.load_project(path)
 
+    def open_claude_project(self, folder=None):
+        """選您給 Claude 的資料夾，列出 Claude 放在裡面的專案（新的在前），點一下打開。"""
+        if not folder:
+            folder = QFileDialog.getExistingDirectory(self, "選您給 Claude 的資料夾", self._start_dir("claude_dir"))
+        if not folder:
+            return
+        self.qs.setValue("claude_dir", folder)
+        found = []
+        for root, dirs, files in os.walk(folder):
+            if root[len(folder):].count(os.sep) > 1:
+                dirs[:] = []
+                continue
+            for f in files:
+                if f.lower().endswith(".avproj"):
+                    found.append(os.path.join(root, f))
+        if not found:
+            self.say("這個資料夾裡還沒有專案。在 Claude 對話裡加入這個資料夾，請 Claude 做影片。", "warn")
+            return
+        found.sort(key=lambda p: -os.path.getmtime(p))
+        if len(found) == 1:
+            self.load_project(found[0])
+            return
+        import time as _t
+        m = QMenu(self)
+        for p in found[:20]:
+            info = ""
+            try:
+                d = json.loads(open(p, encoding="utf-8").read())
+                info = "　" + (d.get("note", "")[:24] or "")
+                info = ("　🤖" if d.get("made_by") == "Claude" else "") + info
+            except Exception:
+                pass
+            when = _t.strftime("%m/%d %H:%M", _t.localtime(os.path.getmtime(p)))
+            m.addAction(f"{when}　{os.path.relpath(p, folder)}{info}", lambda p=p: self.load_project(p))
+        m.exec(QCursor.pos())
+
     def load_project(self, path):
         try:
-            p = Project.from_json(open(path, encoding="utf-8").read())
+            p = Project.from_json(open(path, encoding="utf-8").read(), os.path.dirname(os.path.abspath(path)))
         except Exception as ex:
             self.say(f"開不了專案：{ex}", "error")
             return
@@ -1085,15 +1134,15 @@ class Actions:
         missing = [c.path for c in p.clips if c.path and not os.path.exists(c.path)]
         self.refresh_all()
         self.timeline.zoom_fit()
-        self.say(f"已開啟：{os.path.basename(path)}" + (f"（有 {len(missing)} 個檔案找不到）" if missing else ""),
-                 "warn" if missing else "ok")
+        self.say(f"已開啟：{os.path.basename(path)}" + (f"（有 {len(missing)} 個檔案找不到）" if missing else "")
+                 + (f"　說明：{p.note[:60]}" if p.note else ""), "warn" if missing else "ok")
 
     def save(self):
         if not self.p.path:
             return self.save_as()
         try:
             with open(self.p.path, "w", encoding="utf-8") as f:
-                f.write(self.p.to_json())
+                f.write(self.p.to_json(os.path.dirname(os.path.abspath(self.p.path))))
             self._remember(self.p.path)
             self.say(f"已儲存：{os.path.basename(self.p.path)}", "ok")
         except OSError as ex:

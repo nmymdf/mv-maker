@@ -48,7 +48,7 @@ EFFECTS = EFFECTS + _PULSES
 TRANSITIONS = ["無", "淡入淡出", "黑場過渡", "白場過渡", "閃白", "左滑入", "右滑入", "上滑入", "下滑入",
                "向左推", "向右推", "向上推", "向下推", "左擦除", "右擦除", "圓形展開", "圓形收合", "菱形展開",
                "放大進入", "縮小進入", "旋轉進入", "模糊過渡", "百葉窗", "像素溶解", "顆粒溶解", "對角擦除",
-               "水平開門", "垂直開門", "故障過渡", "縮放模糊"] + TRANSITIONS2
+               "水平開門", "垂直開門", "故障過渡", "縮放模糊"] + TRANSITIONS2 + ["撕紙", "穿越照片", "相機快門", "條帶分屏"]
 
 BLENDS = ["一般", "濾色", "疊加", "正片疊底", "變亮", "變暗", "柔光", "加亮", "差異"]
 
@@ -413,6 +413,10 @@ def transition(name: str, A, B, p: float, W: int, H: int):
     r2 = transition2(name, rgbA, aA, rgbB, aB, p, W, H)
     if r2 is not None:
         return r2
+    from .signature import transition as _sig_tr
+    r3 = _sig_tr(name, rgbA, aA, rgbB, aB, p, W, H)
+    if r3 is not None:
+        return r3
     e = ease(p)
 
     def mix(m):          # m: (H,W) float 0~1，B 的比例

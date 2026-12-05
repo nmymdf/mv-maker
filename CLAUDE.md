@@ -92,4 +92,14 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   **不從 Suno 背後抓 MP3**:Suno 無公開 API,2026/9/3 起下載有次數限制,繞過會違反條款。pro_film 會找歌旁同名 .lrc/.srt/.vtt/.ass/.txt,
   純文字歌詞用 ai_local.auto_lyrics 對時間(_plain_lyrics/_rows_from_starts)。tpl2 花俏系 20 個(_FLASHY,PRO_CATS 第一個),P(person=(效果, 每幾張, 顏色), p3d=);
   packs.RECOMMEND 推薦下載選單。smoke s_v21_song。
+- v3.0.0:**做法一**(爸爸在對話給資料夾,Claude 做專案檔,爸爸用 App 改、輸出;只用 Pro,不用 API):
+  專案檔 .avproj 相對路徑 "./…"、內附檔案 "sfx:名稱"/"data:fonts/…"(model._rel_paths/_abs_paths/_sym_path),Project.note/made_by,
+  檔案選單「開啟 Claude 做的專案…」;`tools/claude_build.py`(和 App 自動成片同一套)、`tools/dump_vocab.py`→docs/VOCAB.md、
+  docs/PROJECT_FORMAT.md、docs/CLAUDE_MAKES_VIDEO.md。寫歌改「複製請求/貼上結果」,API 按鈕有金鑰才出現。
+  `music.py` 強拍/段落/副歌/爆點(快取);tpl2 build_pro(mus=, sfx=True):副歌剪快前奏剪慢、重擊只在強拍、爆點、自動音效軌(_add_sfx,_SFX_SETS)。
+  `signature.py` 招牌鏡頭 8 種(Clip.sig/sig_text/sig_t/sig_n,engine 在 clip_layer 後呼叫,定格用 freeze_time)+轉場 4 種;
+  tpl2 P(sig=[(名稱,每幾段,[字])], sig_open=),人物類自動換到有人臉的素材;招牌鏡頭 12 個範本(_SIGNATURE,PRO_CATS 第一)。
+  `autodirector.py`(pick_template/chorus_best/unify_color/day_chapters/trim_to)+`autopanel.py` 範本頁「★ 自動成片」;所有專業範本都會做收尾。
+  人臉改 YuNet(data/face_yunet.onnx,用記憶體載入避中文路徑)+笑臉 data/haarcascade_smile.xml;示範改真實照片 data/demo_photos(Pexels 16 張,
+  由一次性 workflow assets.yml 在 fetch-assets 分支下載)。smoke s_v3;看門狗逾時會印出各執行緒卡在哪。
 

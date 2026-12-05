@@ -262,6 +262,9 @@ class Library(QWidget):
         ])
         self.pro_grid, self.tpl_grid = w.grids
         self.quick_grid = self.pro_grid
+        from . import autopanel
+        self.auto_card = autopanel.build(self.app, btn, heading)
+        w.layout().insertWidget(1, self.auto_card)
         return w
 
     # ------------------------------------------------------------ 會動的格子頁（共用）
@@ -305,7 +308,8 @@ class Library(QWidget):
             seg = QGridLayout()
             seg.setSpacing(4)
             grp = QButtonGroup(w)
-            per = 2 if len(sections) == 4 else min(3, len(sections))
+            longest = max(len(sec[0]) for sec in sections)
+            per = 2 if (len(sections) == 4 or len(sections) > 4 or longest > 4) else min(3, len(sections))
             for i, sec in enumerate(sections):
                 b = QPushButton(sec[0])
                 b.setObjectName("seg")
@@ -441,9 +445,10 @@ class Library(QWidget):
             ("循環動畫", "text_loop", [n for n in TA.ALL_LOOP if n != "無"], None, "文字一直在動（呼吸、波浪…）。雙擊套用到選取的文字。"),
         ])
         v = w.layout()
-        h2 = QHBoxLayout()
-        h2.addWidget(btn("字幕表（整批編輯）", self.app.open_subs, "gold", tip="像 Excel 一樣編輯全部字幕：時間、文字、雙語、樣式"), 2)
-        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、VTT、LRC、ASS、TXT"), 1)
+        h2 = QGridLayout()
+        h2.setSpacing(4)
+        h2.addWidget(btn("字幕表（整批編輯）", self.app.open_subs, "gold", tip="像 Excel 一樣編輯全部字幕：時間、文字、雙語、樣式"), 0, 0)
+        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、VTT、LRC、ASS、TXT"), 1, 0)
         v.insertLayout(1, h2)
         self.text_grids = w.grids
         return w
@@ -471,11 +476,15 @@ class Library(QWidget):
     # ------------------------------------------------------------ 特效
     def _page_effect(self):
         from .ai3d import PHOTO3D as _P3D, PERSON_FX as _PFX
+        from .signature import NAMES as _SIG
         w = self._fx_page("特效與動畫", [
             ("特效", "effect", [n for n in fx.EFFECTS if n != "無"], None, "雙擊套用到選取的影片照片，或拖到片段上。"),
             ("動態", "motion", [n for n in fx.MOTIONS if n != "無"], None, "照片慢慢放大、移動（運鏡）。"),
             ("進場動畫", "anim_in", [n for n in fx.CLIP_ANIMS_IN if n != "無"], None, "片段出現的方式（子母畫面、貼圖最常用）。"),
             ("出場動畫", "anim_out", [n for n in fx.CLIP_ANIMS_OUT if n != "無"], None, "片段消失的方式。"),
+            ("招牌鏡頭", "sig", [n for n in _SIG if n != "無"], None,
+             "剪映熱門的「哇」鏡頭：字在人物後面、定格人物介紹、拍立得、雜誌封面、手機框、分屏卡點、人物分身、寬銀幕。"
+             "右邊可以改上面的字。"),
             ("AI 3D 照片", "photo3d", [n for n in _P3D if n != "無"], None,
              "AI 算出照片的遠近，前景背景分開移動（剪映的 3D 推鏡）。第一次用會下載 AI 模型約 66MB。"),
             ("AI 人物特效", "person", [n for n in _PFX if n != "無"], None,
@@ -639,6 +648,8 @@ class Library(QWidget):
         for b in (b1, b2, b3):
             b.setMinimumHeight(48)
             v.addWidget(b)
+        b3.setVisible(bool(getattr(a.cfg, "api_key", "")))     # 付費 API：設定裡有填金鑰才出現
+        self.api_buttons = [b3]
         v.addStretch(1)
         outer.setWidget(w)
         return outer

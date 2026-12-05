@@ -15,9 +15,62 @@ SAMPLE_FPS = 2
 
 
 def _face_detector():
+    return _cascade("haarcascade_frontalface_default.xml")
+
+
+_SMILE = None
+_YUNET = None
+
+
+def detect_faces(rgb):
+    """人臉框 [(x, y, w, h), …]（大的在前）。有 YuNet 模型（data/face_yunet.onnx）用它，準很多；否則用 Haar。"""
+    global _YUNET
+    import numpy as np
+    if _YUNET is None:
+        _YUNET = False
+        try:
+            from .media import _app_dir
+            for d in (os.path.join(_app_dir(), "data"),
+                      os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")):
+                p = os.path.join(d, "face_yunet.onnx")
+                if os.path.exists(p) and hasattr(cv2, "FaceDetectorYN"):
+                    buf = np.frombuffer(open(p, "rb").read(), np.uint8)      # 用記憶體載入：中文路徑也可以
+                    _YUNET = cv2.FaceDetectorYN.create("onnx", buf, np.array([], np.uint8), (320, 320), 0.85, 0.3, 50)
+                    break
+        except Exception:
+            _YUNET = False
+    if rgb.ndim == 2:
+        rgb = cv2.cvtColor(rgb, cv2.COLOR_GRAY2RGB)
+    if _YUNET:
+        try:
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            _YUNET.setInputSize((bgr.shape[1], bgr.shape[0]))
+            _, fs = _YUNET.detect(bgr)
+            if fs is None:
+                return []
+            out = [tuple(int(v) for v in f[:4]) for f in fs if f[2] >= 16 and f[3] >= 16]
+            return sorted(out, key=lambda r: -r[2] * r[3])
+        except Exception:
+            pass
+    det = _face_detector()
+    if det is None:
+        return []
+    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    fs = det.detectMultiScale(g, 1.15, 5, minSize=(24, 24))
+    return sorted([tuple(int(v) for v in r) for r in fs], key=lambda r: -r[2] * r[3])
+
+
+def smile_detector():
+    global _SMILE
+    if _SMILE is None:
+        _SMILE = _cascade("haarcascade_smile.xml") or False
+    return _SMILE or None
+
+
+def _cascade(fname):
     if not hasattr(cv2, "CascadeClassifier"):   # 有些 OpenCV 版本沒有人臉辨識：就不算人臉分數
         return None
-    names = ["haarcascade_frontalface_default.xml"]
+    names = [fname]
     dirs = []
     try:
         dirs.append(cv2.data.haarcascades)

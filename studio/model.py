@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "2.1.0"
+VERSION = "3.0.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -164,6 +165,11 @@ class Clip:
     photo3d_amount: float = 1.0
     person_fx: str = "無"             # AI 人物特效（描邊 / 霓虹 / 背景黑白 …）
     person_color: str = "#FFFFFF"
+    # ---- v3.0 招牌鏡頭（signature.py）
+    sig: str = "無"                   # 字在人物後面 / 定格人物介紹 / 拍立得掉落 / 雜誌封面 / 手機畫面框 / 分屏卡點 / 人物分身 / 寬銀幕開場
+    sig_text: str = ""                # 招牌鏡頭上的字（空白 = 預設字）
+    sig_t: float = 0.45               # 定格的位置（片段長度的比例）
+    sig_n: int = 3                    # 分屏卡點的分格數
 
     @property
     def end(self) -> float:
@@ -217,6 +223,8 @@ class Project:
     media: list[str] = field(default_factory=list)      # 素材庫
     mode: str = "video"           # video / audio（只剪音樂）
     master_volume: float = 1.0
+    note: str = ""                # 專案說明（Claude 做的專案會寫做法、用了哪些素材）
+    made_by: str = ""             # "Claude" = Claude 在對話裡做的
     path: str = ""
 
     # ---------------------------------------------------------- 建立
@@ -340,8 +348,13 @@ class Project:
         d["version"] = VERSION
         return d
 
-    def to_json(self) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=1)
+    def to_json(self, base: str | None = None) -> str:
+        """base = 專案檔所在資料夾：裡面的檔案存成 "./相對路徑"（資料夾搬家、換磁碟機都打得開）。"""
+        d = self.to_dict()
+        if base:
+            d = _rel_paths(d, os.path.abspath(base))
+            d.pop("path", None)
+        return json.dumps(d, ensure_ascii=False, indent=1)
 
     @staticmethod
     def from_dict(d: dict) -> "Project":
@@ -355,8 +368,11 @@ class Project:
         return p
 
     @staticmethod
-    def from_json(text: str) -> "Project":
-        return Project.from_dict(json.loads(text))
+    def from_json(text: str, base: str | None = None) -> "Project":
+        d = json.loads(text)
+        if base:
+            d = _abs_paths(d, os.path.abspath(base))
+        return Project.from_dict(d)
 
     def copy(self) -> "Project":
         return copy.deepcopy(self)
@@ -493,3 +509,68 @@ def interp_keyframes(c: Clip, lt: float) -> dict:
             f = _ease(f, a.get("ease", "慢進慢出"))
             return {k: a.get(k, base[k]) + (b.get(k, base[k]) - a.get(k, base[k])) * f for k in base}
     return base
+
+
+def _sym_path(o):
+    """App 自己的檔案（內附字型、音效）存成名稱：換一台電腦、裝在別的地方也找得到。
+    "data:fonts/x.ttf#700"、"sfx:咻短"。"""
+    import re
+    p = o.replace("\\", "/")
+    m = re.search(r"/sfx_v\d+/\d+_(.+)\.wav$", p)
+    if m:
+        return "sfx:" + m.group(1)
+    m = re.search(r"/data/((?:fonts|demo_photos|luts?)/.+)$", p)
+    if m:
+        return "data:" + m.group(1)
+    return None
+
+
+def _resolve_sym(o):
+    if o.startswith("sfx:"):
+        try:
+            from .sfx import sfx_path
+            return sfx_path(o[4:])
+        except Exception:
+            return o
+    if o.startswith("data:"):
+        rel, _, w = o[5:].partition("#")
+        try:
+            from .ai_local import data_file
+            parts = rel.split("/")
+            d = data_file(parts[0])
+            if d:
+                return os.path.join(d, *parts[1:]) + (("#" + w) if w else "")
+        except Exception:
+            pass
+    return o
+
+
+def _rel_paths(o, base):
+    """把 base 底下的絕對路徑換成 "./a/b.jpg"；App 內附的檔案換成名稱。"""
+    if isinstance(o, dict):
+        return {k: _rel_paths(v, base) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_rel_paths(v, base) for v in o]
+    if isinstance(o, str) and len(o) > 3 and os.path.isabs(o.split("#")[0]):
+        sym = _sym_path(o)
+        if sym:
+            return sym
+        try:
+            r = os.path.relpath(o, base)
+        except ValueError:          # Windows 不同磁碟機
+            return o
+        if not r.startswith(".."):
+            return "./" + r.replace("\\", "/")
+    return o
+
+
+def _abs_paths(o, base):
+    if isinstance(o, dict):
+        return {k: _abs_paths(v, base) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_abs_paths(v, base) for v in o]
+    if isinstance(o, str) and (o.startswith("./") or o.startswith(".\\")):
+        return os.path.normpath(os.path.join(base, o[2:]))
+    if isinstance(o, str) and (o.startswith("sfx:") or o.startswith("data:")):
+        return _resolve_sym(o)
+    return o

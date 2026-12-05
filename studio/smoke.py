@@ -71,6 +71,11 @@ def run_smoke(app, w):
                         "\n".join(report + [f"FAIL timeout at step {state['name']}"]))
                 except Exception:
                     pass
+                try:
+                    import faulthandler
+                    faulthandler.dump_traceback(all_threads=True)     # 卡在哪裡印出來
+                except Exception:
+                    pass
                 os._exit(3)
     threading.Thread(target=watchdog, daemon=True).start()
 
@@ -969,7 +974,7 @@ def run_smoke(app, w):
                 bad.append("rows")
             if sp.form.set_value(1, "value", "亂打") or not sp.form.set_value(1, "value", "中國風"):
                 bad.append("form")
-            if PRO_CATS[0] != "花俏系" or sum(1 for t in PRO.values() if t["cat"] == "花俏系") < 20:
+            if "花俏系" not in PRO_CATS[:2] or sum(1 for t in PRO.values() if t["cat"] == "花俏系") < 20:
                 bad.append("flashy")
             meds = [m for m in w.p.media if os.path.splitext(m)[1].lower() in (".jpg", ".png", ".mp4")][:5]
             build_pro(w.p, "人物跳出", meds, None, "測試")
@@ -986,6 +991,100 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v21")
 
+    def s_v3():
+        """v3.0：相對路徑專案檔、開啟 Claude 做的專案、免費寫歌、音樂分析、招牌鏡頭、新轉場、音效、自動成片。"""
+        import tempfile, shutil
+        import numpy as np
+        bad, res = [], []
+        w.confirm = lambda t: "歌詞" not in t and "下載" not in t      # 自動回答確認視窗
+        try:
+            from .model import Project, Clip
+            from . import songwriter as SW, music, signature, demo, autodirector as AD
+            from .engine import Engine
+            from .tpl2 import PRO, build_pro
+            song0 = next((m for m in w.p.media if m.lower().endswith(".mp3")), None)
+            meds0 = [m for m in w.p.media if os.path.splitext(m)[1].lower() in (".jpg", ".png", ".mp4")][:6]
+            # 1) 相對路徑 + 開啟 Claude 做的專案
+            d = tempfile.mkdtemp(prefix="avclaude_")
+            ph = os.path.join(d, "照片", "a.jpg")
+            os.makedirs(os.path.dirname(ph))
+            shutil.copyfile(demo.samples_all()[0], ph)
+            p = Project.new("16:9")
+            p.media = [ph]
+            p.clips.append(Clip("photo", p.main_track().id, 0, 3, ph, sig="拍立得掉落"))
+            p.note, p.made_by = "Claude 做的測試", "Claude"
+            proj = os.path.join(d, "成品.avproj")
+            open(proj, "w", encoding="utf-8").write(p.to_json(d))
+            if '"./照片/a.jpg"' not in open(proj, encoding="utf-8").read():
+                bad.append("relpath")
+            moved = d + "_搬家"
+            shutil.move(d, moved)
+            w.open_claude_project(moved)
+            if not w.p.clips or not os.path.exists(w.p.clips[0].path):
+                bad.append("open_claude")
+            # 2) 免費寫歌：貼回來的格式
+            sg = SW.parse_any("歌名：測試\n風格：folk\n歌詞：\n[Verse]\n第一句")
+            if sg["title"] != "測試" or "第一句" not in sg["lyrics"]:
+                bad.append("parse_song")
+            # 3) 音樂分析
+            song = song0
+            mus = None
+            if song:
+                mus = music.analyze(song)
+                res.append(f"bpm={mus.bpm} sections={len(mus.sections)} downbeats={len(mus.downbeats)}")
+                if not mus.sections or not mus.downbeats:
+                    bad.append("music")
+            # 4) 招牌鏡頭與新轉場都畫得出來、而且真的有變化
+            real = demo.real_photos()
+            res.append(f"real_photos={len(real)}")
+            if os.environ.get("AV_REQUIRE_FONTS") and len(real) < 16:
+                bad.append("real_photos")
+            src = (real or demo.samples_all())[0]
+            for nm in signature.NAMES[1:]:
+                q = Project.new("16:9")
+                q.clips.append(Clip("photo", q.main_track().id, 0, 3, src, sig=nm))
+                e = Engine(q, 320, 180, 30, True)
+                tt = 0.4 if nm == "分屏卡點" else 2.5
+                f1 = e.frame(tt)
+                q.clips[0].sig = "無"
+                f0 = e.frame(tt)
+                e.close()
+                if float(np.abs(f1.astype(int) - f0.astype(int)).mean()) < 0.5 and nm not in signature.NEEDS_PERSON:
+                    bad.append("sig:" + nm)
+            for tr in signature.TRANSITIONS:
+                q = Project.new("16:9")
+                m = q.main_track().id
+                q.clips += [Clip("photo", m, 0, 2, src), Clip("photo", m, 2, 2, demo.samples_all()[1], trans=tr,
+                                                              trans_dur=1.0)]
+                e = Engine(q, 320, 180, 30, True)
+                e.frame(2.5)
+                e.close()
+            # 5) 招牌範本：有招牌鏡頭、有音效
+            meds = meds0
+            build_pro(w.p, "招牌大秀", meds + real[:6], song, "測試", beats=mus.beats if mus else None, mus=mus)
+            n_sig = sum(1 for c in w.p.clips if c.sig not in ("", "無"))
+            n_sfx = sum(1 for c in w.p.clips if c.name.startswith("音效"))
+            res.append(f"sig={n_sig} sfx={n_sfx}")
+            if n_sig < 1 or n_sfx < 3:
+                bad.append("sig_tpl")
+            w.after_edit()
+            w.render_sync()
+            # 6) 自動成片 3.0
+            if PRO.get(AD.pick_template(mus, False, "自動（依音樂挑）", {}, 1)) is None:
+                bad.append("pick")
+            w.p.media = meds0 + ([song0] if song0 else [])
+            w.auto_film("招牌鏡頭", "約 30 秒", "自動測試")
+            dur = w.p.duration()
+            res.append(f"auto_dur={dur:.1f}")
+            if not w.p.clips or dur > 31.5:
+                bad.append("auto_film")
+            w.render_sync()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v3 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v3")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1000,7 +1099,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

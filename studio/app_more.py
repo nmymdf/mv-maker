@@ -311,7 +311,11 @@ class MoreActions:
                 return
         self._pro_film(name)
 
-    def _pro_film(self, name):
+    def auto_film(self, style="自動（依音樂挑）", length="跟歌一樣長", title=""):
+        """自動成片 3.0：電腦看音樂和素材，自己挑範本、排好、統一色調、副歌放精華（不用 AI 金鑰）。"""
+        self._pro_film(None, auto={"style": style, "length": length, "title": title or self.p.name or "我們的故事"})
+
+    def _pro_film(self, name, auto=None):
         from .tpl2 import PRO, build_pro, smart_analyze, smart_order
         from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
@@ -321,12 +325,15 @@ class MoreActions:
             return
         music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
                                                                                      ".aac", ".ogg")), None)
-        title, ok = QInputDialog.getText(self, f"專業範本：{name}",
-                                         f"用 {len(media)} 個素材做成「{name}」（{PRO[name]['desc']}）。\n"
-                                         + (f"配樂：{os.path.basename(music)}（會跟著節拍剪）\n" if music
-                                            else "（素材裡沒有音樂：用範本預設的節奏）\n")
-                                         + "會自動挑影片最精彩的段落、依拍攝時間排好、對準人臉。\n\n影片標題：",
-                                         text=self.p.name or "我們的故事")
+        if auto:
+            title, ok = auto["title"], True
+        else:
+            title, ok = QInputDialog.getText(self, f"專業範本：{name}",
+                                             f"用 {len(media)} 個素材做成「{name}」（{PRO[name]['desc']}）。\n"
+                                             + (f"配樂：{os.path.basename(music)}（會跟著節拍剪）\n" if music
+                                                else "（素材裡沒有音樂：用範本預設的節奏）\n")
+                                             + "會自動挑影片最精彩的段落、依拍攝時間排好、對準人臉。\n\n影片標題：",
+                                             text=self.p.name or "我們的故事")
         if not ok:
             return
         if self.p.clips and not self.confirm("會重新排好整條時間軸（現在的內容可以按復原找回）。要繼續嗎？"):
@@ -361,14 +368,20 @@ class MoreActions:
             log("看每個素材，找最精彩的片段…")
             smart = smart_analyze(items, lambda f: progress(0.75 * f), cancelled, log)
             beats = None
+            mus = None
             if music:
                 try:
-                    from .ai_local import detect_beats
-                    log("找音樂的節拍…")
-                    r = detect_beats(music)
-                    beats = r[1] if isinstance(r, tuple) else r
+                    from .music import analyze as _analyze_music
+                    log("分析音樂：節拍、強拍、副歌…")
+                    mus = _analyze_music(music)
+                    beats = mus.beats
                 except Exception:
-                    beats = None
+                    try:
+                        from .ai_local import detect_beats
+                        r = detect_beats(music)
+                        beats = r[1] if isinstance(r, tuple) else r
+                    except Exception:
+                        beats = None
             rows = None
             if lyric_file and music and _plain_lyrics(lyric_file):
                 # 只有歌詞、沒有時間（例如 Claude 寫的歌）：用 AI 聽歌，把每一句對到唱的時間
@@ -398,21 +411,36 @@ class MoreActions:
                     log(f"聽歌詞失敗：{ex}")
                     rows = None
             progress(1.0)
-            return durs, beats, smart, rows
+            return durs, beats, smart, rows, mus
 
         def done(res):
-            durs, beats, smart, rows = res
+            nonlocal name
+            durs, beats, smart, rows, mus = res
             order = smart_order(items, smart)
             self.checkpoint()
+            if auto:
+                from .autodirector import pick_template
+                name = pick_template(mus, bool(rows), auto["style"], smart or {}, seed=len(items))
             n = build_pro(self.p, name, order, music, title.strip(), beats=beats, durations=durs, smart=smart,
-                          subs=rows)
+                          subs=rows, mus=mus)
+            # ---- 導演的收尾（每個範本都做）：副歌放精華、統一色調、跨天加章節
+            from . import autodirector as AD
+            n_sw = AD.chorus_best(self.p, smart or {}, mus)
+            n_col = AD.unify_color(self.p, smart or {})
+            n_day = AD.day_chapters(self.p, smart or {})
+            if auto and auto["length"] != "跟歌一樣長":
+                AD.trim_to(self.p, AD.target_length(auto["length"], self.p.duration()))
+            extra = "、".join(x for x in [f"副歌換上 {n_sw} 張精華" if n_sw else "",
+                                          f"統一 {n_col} 段色調" if n_col else "",
+                                          f"加了 {n_day} 個「第幾天」章節" if n_day else ""] if x)
             self.sel = []
             self.after_edit()
             self.timeline.zoom_fit()
             skipped = len(items) - len(order)
-            self.say(f"「{name}」做好了：用了 {n} 個素材"
+            self.say((f"自動挑了「{name}」範本：" if auto else f"「{name}」做好了：") + f"用了 {n} 個素材"
                      + (f"（跳過 {skipped} 張重複或太糊的）" if skipped > 0 else "")
                      + (f"，加了 {len(rows)} 句字幕" if rows else "")
+                     + (f"，{extra}" if extra else "")
                      + f"，長度 {fmt_tc(self.p.duration())}。按空白鍵播放；每一段都可以再改。", "ok")
 
         self.jobs.run("專業範本", job, on_done=done)
@@ -467,7 +495,7 @@ class MoreActions:
             self.center_stack.setCurrentIndex(1 if self.p.mode == "audio" else 0)
             self.render_now()
 
-    FX_KEYS = {"photo3d": "photo3d", "person": "person_fx", "trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
+    FX_KEYS = {"sig": "sig", "photo3d": "photo3d", "person": "person_fx", "trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
                "anim_in": "anim_in", "anim_out": "anim_out", "text_in": "text_in", "text_out": "text_out",
                "text_loop": "text_loop"}
 
@@ -527,6 +555,8 @@ class MoreActions:
             return "✓ 套用到選取的照片", "只對照片有效。沒選照片時，套用到播放位置那一張。"
         if kind == "person":
             return "✓ 套用到選取的片段", "照片和影片都可以，畫面裡要有人。"
+        if kind == "sig":
+            return "✓ 套用到選取的片段", "照片和影片都可以；右邊屬性可以改上面的字。"
         if kind == "media":
             return "＋ 加到播放位置", "雙擊素材也可以加入，或直接拖到時間軸上想放的位置。"
         if kind in ("trans", "filter", "effect", "motion", "anim_in", "anim_out"):
@@ -548,7 +578,7 @@ class MoreActions:
         text = kind in ("text_in", "text_out", "text_loop", "style")
         if kind == "photo3d":
             ok = lambda c: c.kind == "photo"
-        elif kind == "person":
+        elif kind in ("person", "sig"):
             ok = lambda c: c.kind in ("video", "photo")
         elif text:
             ok = lambda c: c.kind == "text"
@@ -573,6 +603,14 @@ class MoreActions:
         """左邊格子雙擊 / 示範畫面的「套用」/ 拖到時間軸。"""
         if t is not None:
             self.set_playhead(t)
+        if kind == "sig":
+            from .signature import NEEDS_PERSON
+            if name in NEEDS_PERSON and not getattr(self, "_model_ok", {}).get("person"):
+                def go_sig():
+                    self._model_ok = dict(getattr(self, "_model_ok", {}), person=True)
+                    self.fx_apply(kind, name, None, track, clip)
+                self.ensure_model("u2netp", go_sig, "AI 人物去背")
+                return
         if kind in ("photo3d", "person") and not getattr(self, "_model_ok", {}).get(kind):
             need = "midas" if kind == "photo3d" else "u2netp"
             lab = "AI 3D 照片" if kind == "photo3d" else "AI 人物特效"

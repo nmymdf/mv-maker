@@ -97,7 +97,8 @@ class SongPanel(QWidget):
         # ---- 二、請 Claude 寫歌
         v.addSpacing(6)
         v.addWidget(heading("請 Claude 寫歌"))
-        tip2 = QLabel("填好主題（點一下格子開始輸入，Enter 確定），按「寫歌詞」。寫好複製到 Suno 產生。")
+        tip2 = QLabel("填好主題（點一下格子開始輸入，Enter 確定）→ 按 ① 複製請求，貼到 Claude 對話（用 Pro，不另外付錢）"
+                      "→ 把 Claude 寫好的整段歌複製 → 按 ② 貼上。")
         tip2.setObjectName("muted")
         tip2.setWordWrap(True)
         v.addWidget(tip2)
@@ -105,12 +106,15 @@ class SongPanel(QWidget):
         v.addWidget(self.form)
         g2 = QGridLayout()
         g2.setSpacing(4)
-        self.b_write = btn("✎ 寫歌詞", self.write, "gold", "請 Claude 依照上面的條件寫一首歌")
-        g2.addWidget(self.b_write, 0, 0, 1, 2)
-        g2.addWidget(btn("複製歌詞", lambda: self.copy("lyrics"), tip="貼到 Suno 的 Lyrics 欄"), 1, 0)
-        g2.addWidget(btn("複製風格", lambda: self.copy("style"), tip="貼到 Suno 的 Style of Music 欄"), 1, 1)
-        g2.addWidget(btn("複製歌名", lambda: self.copy("title"), tip="貼到 Suno 的 Title 欄"), 2, 0)
-        g2.addWidget(btn("開 Suno", lambda: QDesktopServices.openUrl(QUrl(SW.SUNO_URL)), tip="打開 Suno 網站的產生頁"), 2, 1)
+        g2.addWidget(btn("① 複製給 Claude 的請求", self.copy_request, "gold", "貼到 Claude 對話，請 Claude 寫歌"), 0, 0, 1, 2)
+        g2.addWidget(btn("② 貼上 Claude 寫好的歌", self.paste_song, "gold", "在 Claude 對話裡複製整段歌，再按這裡"), 1, 0, 1, 2)
+        self.b_write = btn("✎ 用 API 直接寫（付費）", self.write, None, "設定裡有填 Claude API 金鑰才會出現")
+        g2.addWidget(self.b_write, 2, 0, 1, 2)
+        self.b_write.setVisible(bool(getattr(self.app.cfg, "api_key", "")))
+        g2.addWidget(btn("複製歌詞", lambda: self.copy("lyrics"), tip="貼到 Suno 的 Lyrics 欄"), 3, 0)
+        g2.addWidget(btn("複製風格", lambda: self.copy("style"), tip="貼到 Suno 的 Style of Music 欄"), 3, 1)
+        g2.addWidget(btn("複製歌名", lambda: self.copy("title"), tip="貼到 Suno 的 Title 欄"), 4, 0)
+        g2.addWidget(btn("開 Suno", lambda: QDesktopServices.openUrl(QUrl(SW.SUNO_URL)), tip="打開 Suno 網站的產生頁"), 4, 1)
         v.addLayout(g2)
         self.out = QPlainTextEdit()
         self.out.setReadOnly(True)
@@ -199,6 +203,27 @@ class SongPanel(QWidget):
             return s
 
         self.app.jobs.run("Claude 寫歌", job, on_done=self.show_song)
+
+    def copy_request(self):
+        form = dict(self.form.form)
+        if not form.get("topic"):
+            self.app.say("先在「主題」那一格寫這首歌要講什麼（例如：家人一起去桂林旅行）。", "warn")
+            self.form.setCurrentCell(0, 1)
+            self.form.setFocus()
+            return
+        QGuiApplication.clipboard().setText(SW.request_text(form))
+        self.app.say("已複製請求：到 Claude 對話貼上（Ctrl+V）送出。寫好後複製整段歌，回來按 ② 貼上。")
+
+    def paste_song(self):
+        try:
+            s = SW.parse_any(QGuiApplication.clipboard().text())
+        except Exception as ex:
+            self.app.say(str(ex), "warn")
+            return
+        s["form"] = dict(self.form.form)
+        SW.save_song(s)
+        self.show_song(s)
+        self.app.say(f"已收到「{s['title']}」。按「複製歌詞」「複製風格」貼到 Suno；下載後會自動配上歌詞。")
 
     def show_song(self, s):
         if not s:

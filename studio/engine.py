@@ -254,6 +254,9 @@ class Engine:
                     lay = self.clip_layer(c, t)
                     if lay is None:
                         continue
+                    if c.sig and c.sig != "無":
+                        from .signature import apply as _sig
+                        lay = _sig(self, c, t, lay)
                     lt = t - c.start
                     if c.trans and c.trans != "無" and lt < c.trans_dur:
                         prev = p.prev_adjacent(c)
@@ -342,7 +345,8 @@ class Engine:
             src[:] = fx.hex_rgb(c.fill_color)
             base = max(W, H) / 32
         else:
-            src, base = self._picture(c, lt)
+            from .signature import freeze_time
+            src, base = self._picture(c, freeze_time(c, lt))
         if src is None:
             return None
         if c.kind in ("video", "photo", "color") and (c.anim_in != "無" or c.anim_out != "無"):

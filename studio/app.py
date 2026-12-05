@@ -991,6 +991,10 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             self.timeline.viewport().update()
         elif key == "font_size":
             self.set_font_size(self.cfg.font_size, save=False)
+        elif key == "api_key":
+            on = bool(self.cfg.api_key)
+            for b in getattr(self.library, "api_buttons", []) + [self.library.song_panel.b_write]:
+                b.setVisible(on)
         elif key == "ui_zoom":
             self.say(f"介面縮放改成 {self.cfg.ui_zoom}：關掉再重新開啟影音工坊後生效", "ok")
         elif key == "ui_scale":

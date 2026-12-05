@@ -11,7 +11,10 @@ build_pro(p, name, media, music, title, beats, durations, music_dur) 會把時�
 from __future__ import annotations
 
 import os
+import math
 import random
+
+import numpy as np
 
 from .model import Clip, Project
 
@@ -93,7 +96,8 @@ _P3D_MOVES = {"3D推近": "3D推近", "慢推": "3D推近", "推近": "3D推近"
 def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, overlays=(), frame="",
       pre=(), title="大標題淡入", outro="謝謝觀看", words=None, word_style="綜藝大字", word_in="逐字從大落下",
       word_every=0, chapter="", bpm=100, collage=0, flash="#FFFFFF", title_over=True,
-      pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False, person=None, p3d=None):
+      pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False, person=None, p3d=None, sig=None,
+      sig_open=""):
     """pulse=(節拍特效清單, 每幾拍一次)；mblur 動態模糊強度（None = 依範本節奏自動）；
     sub_style / sub_anim 自動字幕的樣式與動畫；lyric=True 歌詞大字置中（歌詞 MV）。"""
     fast = min([x if isinstance(x, (int, float)) else x[1] for x in slots]) <= 2
@@ -104,7 +108,8 @@ def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, o
                 title=title, outro=outro, words=list(words or []), word_style=word_style, word_in=word_in,
                 word_every=word_every, chapter=chapter, bpm=bpm, collage=collage, flash=flash, title_over=title_over,
                 pulse=pulse, mblur=mblur, sub_style=sub_style, sub_anim=sub_anim, lyric=lyric,
-                **({"person": person} if person else {}), **({"p3d": p3d} if p3d is not None else {}))
+                **({"person": person} if person else {}), **({"p3d": p3d} if p3d is not None else {}),
+                sig=sig, sig_open=sig_open)
 
 
 G = dict  # 調色
@@ -498,6 +503,66 @@ PRO.clear()
 PRO.update(_FLASHY)          # 花俏系放最前面（分類「全部」時也先看到）
 PRO.update(_rest)
 
+
+# ================================================================ v3.0 招牌鏡頭範本（每支都有讓人「哇」的設計瞬間）
+_SIGNATURE = {
+    "主角介紹": P("招牌鏡頭", "畫面突然定格、人物描邊放大、名字跳出來（每 3 段一次）", [2, 2, 3],
+              ["衝擊推近", "甩入左", "慢推"], [("閃白", 0.2), ("相機快門", 0.4)], hits=("閃白", "震動", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.6, contrast=0.12), title="分割揭示標題",
+              sig=[("定格人物介紹", 3, ["主角登場", "最佳笑容", "隊長", "今日之星"])], pulse=(["節拍縮放"], 4), bpm=112),
+    "字在人後": P("招牌鏡頭", "大字放在人物後面，人擋住一部分字，雜誌感", [3, 2, 2, 3],
+              ["慢推", "3D推近", "呼吸"], [("穿越照片", 0.5), ("亮度溶解", 0.6)],
+              grade=G(lut="電影青橙", lut_amount=0.5, contrast=0.1, vignette=0.25),
+              sig=[("字在人物後面", 2, ["SUMMER", "TRAVEL", "ME", "DREAM", "HAPPY"])], title="字距收縮標題", bpm=96),
+    "拍立得回憶": P("招牌鏡頭", "一張張拍立得從上面掉下來，下面寫著手寫字", [3, 3, 3],
+               ["慢推", "左飄", "右飄"], [("撕紙", 0.6), ("淡入淡出", 0.6)],
+               grade=G(lut="柯達暖調", lut_amount=0.6, vignette=0.3), overlays=[("灰塵粒子", 0.35, "濾色")],
+               sig=[("拍立得掉落", 2, ["那年夏天", "我們", "最美的一天", "還記得嗎"])], title="手寫底線標題", bpm=84),
+    "雜誌大片": P("招牌鏡頭", "雜誌封面：刊名在人物後面、側邊標題、條碼，時尚感", [3, 2, 3],
+              ["慢推", "衝擊推近", "3D推近"], [("閃白", 0.2), ("相機快門", 0.4)], hits=("閃白", "無"),
+              grade=G(filter="柔光人像", filter_amount=0.6, contrast=0.12),
+              sig=[("雜誌封面", 3, ["VOGUE", "STYLE", "ICON"])], title="雙線框標題", bpm=104),
+    "社群貼文": P("招牌鏡頭", "畫面放進手機裡、愛心一直飄，像在滑社群", [3, 2, 2],
+              ["慢推", "彈出", "衝擊推近"], [("條帶分屏", 0.5), ("推擠縮放", 0.4)],
+              grade=G(filter="鮮豔", filter_amount=0.6), sig=[("手機畫面框", 3, ["今天的心情", "打卡", "必去景點"])],
+              title="圓形徽章標題", words=["LIKE", "讚"], word_style="可愛粉紅", word_every=4, bpm=110),
+    "分屏節奏": P("招牌鏡頭", "畫面切成直條一條條跳出，跟著節拍合成一張", [2, 2, 2, 2],
+              ["衝擊推近", "衝擊拉遠", "3D推近"], [("條帶分屏", 0.4), ("閃白", 0.2)], hits=("閃白", "震動"),
+              grade=G(filter="高對比", filter_amount=0.6, contrast=0.15), sig=[("分屏卡點", 2)],
+              pulse=(["節拍閃光"], 4), title="疊影衝擊標題", bpm=120),
+    "分身舞者": P("招牌鏡頭", "人物左右多出兩個分身，節拍殘影，適合跳舞運動", [2, 2, 2],
+              ["衝擊推近", "甩入左", "甩入右"], [("縮放模糊", 0.3), ("閃白", 0.2)], hits=("震動", "閃白"),
+              grade=G(lut="賽博霓虹", lut_amount=0.5, contrast=0.15), sig=[("人物分身", 2)],
+              pulse=(["節拍殘影"], 2), title="霓虹標題", bpm=124),
+    "電影開場": P("招牌鏡頭", "黑幕打開成寬銀幕、片名字距收攏，接著立體照片與漏光", [5, 4, 4, 4],
+              ["3D推近", "慢推", "斜推"], [("相機快門", 0.5), ("漏光過渡", 0.8)],
+              grade=G(lut="電影青橙", lut_amount=0.7, contrast=0.12, vignette=0.35),
+              overlays=[("漏光金色", 0.25, "濾色")], frame="電影黑邊", sig_open="寬銀幕開場", title="", p3d=2,
+              outro="片尾畫面縮小名單", bpm=80),
+    "撕紙手帳": P("招牌鏡頭", "撕紙轉場、拍立得、手寫字，像在翻旅行手帳", [3, 3, 3, 3],
+              ["左飄", "慢推", "右飄"], [("撕紙", 0.6)], grade=G(filter="日系清新", filter_amount=0.7),
+              sig=[("拍立得掉落", 3, ["Day 1", "Day 2", "Day 3"])], title="手寫底線標題",
+              words=["出發", "好好玩"], word_style="文青手寫", word_every=4, bpm=92),
+    "穿越旅行": P("招牌鏡頭", "鏡頭一張一張穿越照片進到下一個地方，立體推鏡", [3, 3, 3],
+              ["3D推近", "3D推近", "斜推"], [("穿越照片", 0.7)], speeds=("英雄時刻",),
+              grade=G(lut="夏日", lut_amount=0.6), overlays=[("太陽光束", 0.25, "濾色")], p3d=1,
+              sig_open="寬銀幕開場", title="", words=["EXPLORE", "GO"], word_style="英文窄體", word_every=4, bpm=100),
+    "快門瞬間": P("招牌鏡頭", "相機快門轉場、閃光、定格，像在拍照", [2, 2, 3],
+              ["衝擊推近", "慢推"], [("相機快門", 0.4)], hits=("閃白", "無"), grade=G(filter="鮮豔", filter_amount=0.5),
+              sig=[("定格人物介紹", 3, ["咔嚓", "這一刻", "笑一個"])], title="字距收縮標題", bpm=108),
+    "招牌大秀": P("招牌鏡頭", "所有招牌鏡頭輪流出場：字在人後、定格、拍立得、分屏、分身", [3, 2, 3, 2],
+              ["慢推", "衝擊推近", "3D推近", "甩入右"], [("穿越照片", 0.5), ("撕紙", 0.5), ("條帶分屏", 0.4),
+                                                    ("相機快門", 0.4)], hits=("閃白", "震動", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.6, contrast=0.12),
+              sig=[("字在人物後面", 5, ["WOW"]), ("定格人物介紹", 5, ["主角"]), ("拍立得掉落", 5, ["回憶"]),
+                   ("分屏卡點", 5), ("人物分身", 5)],
+              pulse=(["節拍縮放", "節拍色差"], 4), title="疊影衝擊標題", bpm=116),
+}
+_rest2 = {k: v for k, v in PRO.items() if k not in _SIGNATURE}
+PRO.clear()
+PRO.update(_SIGNATURE)       # 招牌鏡頭放最前面
+PRO.update(_rest2)
+
 # AI 3D 照片：這些類別每 2 張照片用一次立體推鏡（電影、旅行、回憶、婚禮、簡約、歌詞）
 for _n, _t in PRO.items():
     _t.setdefault("p3d", 2 if _t["cat"] in ("電影感", "旅行 Vlog", "回憶溫馨", "婚禮浪漫", "簡約質感", "歌詞 MV",
@@ -514,8 +579,9 @@ PRO["動作大片"]["pulse"] = (["節拍震動", "節拍晃動模糊"], 2)
 PRO["好萊塢預告"]["pulse"] = (["節拍暗角"], 4)
 
 PRO_CATS = list(dict.fromkeys(t["cat"] for t in PRO.values()))
-PRO_CATS.remove("花俏系")
-PRO_CATS.insert(0, "花俏系")        # 最新、最花俏的放最前面
+for _c in ("花俏系", "招牌鏡頭"):
+    PRO_CATS.remove(_c)
+    PRO_CATS.insert(0, _c)          # 最新、最花俏的放最前面（招牌鏡頭第一）
 
 
 def _word_anim(name):
@@ -570,14 +636,26 @@ def smart_analyze(media: list[str], progress=None, cancelled=lambda: False, log=
                     from .engine import load_picture
                     img = load_picture(m, 640)[:, :, :3]
                     g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-                    if det is None:
-                        det = _face_detector() or False
-                    if det:
-                        fs = det.detectMultiScale(g, 1.15, 5, minSize=(24, 24))
+                    from mvmaker.autopick import detect_faces
+                    fs = detect_faces(img)
+                    if True:
                         if len(fs):
-                            x, y, fw, fh = max(fs, key=lambda r: r[2] * r[3])
+                            x, y, fw, fh = fs[0]
+                            x, y = max(0, x), max(0, y)
                             d["face"] = ((x + fw / 2) / g.shape[1], (y + fh / 2) / g.shape[0])
+                            d["faces"] = int(len(fs))
+                            # 笑臉：臉的下半部找笑容
+                            from mvmaker.autopick import smile_detector
+                            sd = smile_detector()
+                            if sd is not None:
+                                roi = g[y + fh // 2:y + fh, x:x + fw]
+                                if roi.size and len(sd.detectMultiScale(roi, 1.7, 20, minSize=(fw // 4, fh // 8))):
+                                    d["smile"] = True
                     d["aspect"] = g.shape[1] / g.shape[0]
+                    # 色調（統一色調用）：亮度、暖冷
+                    sm = cv2.resize(img, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+                    d["lum"] = float(sm.mean() / 255)
+                    d["warm"] = float((sm[..., 0].mean() - sm[..., 2].mean()) / 255)
                 except Exception:
                     pass
         except Exception:
@@ -622,6 +700,76 @@ def best_window(d: dict, need: float) -> float | None:
 
 
 # ---------------------------------------------------------------- 排片
+_SFX_SETS = {
+    # 類別 → (轉場短, 轉場長, 重擊, 大字, 片頭, 爆點)
+    "default": ("咻短", "咻長", "重擊", "啵", "電影重低音", "電影重低音"),
+    "電影感": ("咻低沉", "咻長", "大鼓", "鈸", "電影重低音", "電影重低音"),
+    "搞笑趣味": ("卡通跳", "滑哨上升", "咕咚落下", "啵", "歡樂號角", "搞笑喇叭"),
+    "可愛童趣": ("啾啾", "魔法閃亮", "啵", "叮", "魔法閃亮", "歡樂號角"),
+    "回憶溫馨": ("掃過", "咻長", "小鼓", "叮", "魔法閃亮", "鈸"),
+    "婚禮浪漫": ("掃過", "魔法閃亮", "小鼓", "叮", "魔法閃亮", "鈸"),
+}
+_SFX_VOL = {"咻短": 0.45, "咻長": 0.45, "咻低沉": 0.5, "重擊": 0.55, "大鼓": 0.55, "啵": 0.5, "電影重低音": 0.65,
+            "掃過": 0.35, "小鼓": 0.4, "叮": 0.4, "魔法閃亮": 0.4, "鈸": 0.4}
+
+
+def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title):
+    from .sfx import sfx_path
+    st = _SFX_SETS.get(tp["cat"], _SFX_SETS["default"])
+    tr_s, tr_l, hit_s, word_s, title_s, drop_s = st
+    at = p.add_track("audio")
+    at.name = "音效"
+    ev = []
+    if has_title:
+        ev.append((start_media, title_s))
+    for a, tr in trans_at:
+        ev.append((a - 0.12, tr_l if tr in ("光速線", "縮放模糊", "推擠縮放", "鏡頭甩動左", "鏡頭甩動上") else tr_s))
+    for a, h in hits_at:
+        if h in ("閃白", "震動", "閃黑"):
+            ev.append((a, hit_s))
+    for w in words:
+        ev.append((w.start, word_s))
+    for d in drops:
+        ev.append((d, drop_s))
+    # 招牌鏡頭的音效：定格「咔嚓」、拍立得「咻」、手機「叮」、分屏「啵」、字在人後「重擊」
+    for c in p.clips:
+        sg = getattr(c, "sig", "無")
+        if sg == "定格人物介紹":
+            ev.append((c.start + c.dur * c.sig_t, "相機快門"))
+        elif sg == "拍立得掉落":
+            ev.append((c.start, "咻長"))
+        elif sg == "手機畫面框":
+            ev.append((c.start + 0.3, "通知音"))
+        elif sg == "分屏卡點":
+            ev.append((c.start, "啵"))
+        elif sg in ("字在人物後面", "雜誌封面"):
+            ev.append((c.start + 0.05, "重擊"))
+        elif sg == "寬銀幕開場":
+            ev.append((c.start + 0.2, "電影重低音"))
+    ev.sort()
+    last = -9.0
+    n = 0
+    for t, name in ev:
+        if t < 0 or t > end - 0.2 or t - last < 0.45:     # 太密就跳過，不要吵
+            continue
+        try:
+            path = sfx_path(name)
+        except Exception:
+            continue
+        from mvmaker.media import probe
+        try:
+            d = float(probe(path)["duration"] or 0.6)
+        except Exception:
+            d = 0.6
+        c = Clip("audio", at.id, round(max(0.0, t), 3), round(min(d, 3.0), 3), path, name=f"音效：{name}", src_len=d,
+                 volume=_SFX_VOL.get(name, 0.45))
+        c.auto = "專業範本"
+        p.clips.append(c)
+        last = t
+        n += 1
+    return n
+
+
 def _beat_grid(beats, start, bpm):
     """回傳節拍時間（從 start 開始）。沒有音樂就用 bpm 產生。"""
     if beats and len(beats) > 4:
@@ -791,8 +939,10 @@ def add_subtitles(p: Project, rows: list, tp: dict):
 
 def build_pro(p: Project, name: str, media: list[str], music: str | None = None, title: str = "",
               beats: list[float] | None = None, durations: dict | None = None, music_dur: float = 0.0,
-              seed: int = 7, smart: dict | None = None, subs: list | None = None) -> int:
-    """照分鏡劇本排出一整支影片（會清掉原本的時間軸）。回傳用到的素材數。"""
+              seed: int = 7, smart: dict | None = None, subs: list | None = None, mus=None,
+              sfx: bool = True) -> int:
+    """照分鏡劇本排出一整支影片（會清掉原本的時間軸）。回傳用到的素材數。
+    mus = music.Music（強拍、段落）：副歌剪快、前奏剪慢、重擊只放在強拍、爆點大爆發。sfx = 自動配音效。"""
     from . import cards
     from .speed import PRESETS as SPEEDS
     from .templates import _card, prune_empty_tracks
@@ -833,6 +983,7 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     slot_i = 0
     used = 0
     slots_made = []
+    hits_at, trans_at = [], []
     max_slots = 400
     while mi < len(vis) and slot_i < max_slots:
         spec = tp["slots"][slot_i % len(tp["slots"])]
@@ -850,6 +1001,37 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                     layout = tok
         else:
             nb = spec
+        # ---- 招牌鏡頭：sig=[(名稱, 每幾段, [字…]), …]；第一段可以用 sig_open（寬銀幕開場…）
+        slot_sig, slot_sig_text = "", ""
+        if not (collage_n or layout):
+            if slot_i == 0 and tp.get("sig_open"):
+                slot_sig, slot_sig_text = tp["sig_open"], title or ""
+            for sg in (tp.get("sig") or []):
+                nm_, every_, words_ = sg[0], sg[1], (sg[2] if len(sg) > 2 else [])
+                if slot_i % every_ == every_ - 1 and not slot_sig:
+                    from .signature import NEEDS_PERSON
+                    if nm_ in NEEDS_PERSON and smart:
+                        def _has_person(pth):
+                            return bool(smart.get(pth, {}).get("face")) or os.path.splitext(pth)[1].lower() in VIDEO_EXT
+                        if not _has_person(vis[mi]):
+                            # 往後找最近一張有人的，換到這一段來
+                            j_ = next((j for j in range(mi + 1, min(len(vis), mi + 8)) if _has_person(vis[j])), None)
+                            if j_ is None:
+                                continue        # 附近都沒有人：不用人物類的招牌鏡頭
+                            vis = list(vis)
+                            vis[mi], vis[j_] = vis[j_], vis[mi]
+                    slot_sig = nm_
+                    k_ = slot_i // every_
+                    slot_sig_text = words_[k_ % len(words_)] if words_ else ""
+            if slot_sig:
+                nb = max(nb, int(math.ceil(2.6 / (60.0 / tp["bpm"]))))    # 招牌鏡頭至少 2.6 秒
+        if mus is not None and gi < len(grid):
+            e_ = mus.energy_at(grid[gi])
+            sec_ = mus.section_at(grid[gi])
+            if sec_ in ("前奏", "尾奏") or e_ < 0.3:
+                nb = int(round(nb * 1.6)) if not (collage_n or layout) else nb
+            elif sec_ == "副歌" and e_ > 0.7 and not (collage_n or layout):
+                nb = max(1, int(round(nb * 0.6)))
         a = grid[gi] if gi < len(grid) else t
         b = grid[min(gi + nb, len(grid) - 1)]
         if b <= a + 0.2:
@@ -941,6 +1123,12 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                     for k_ in ks:
                         k_["x"] = round(k_.get("x", 0.0) + dx, 4)
                         k_["y"] = round(k_.get("y", 0.0) + dy, 4)
+            if slot_sig:
+                c.sig, c.sig_text = slot_sig, slot_sig_text
+                if slot_sig in ("拍立得掉落", "手機畫面框", "分屏卡點", "雜誌封面", "字在人物後面"):
+                    ox = ks[0].get("x", 0.0) if ks else 0.0           # 保留對準人臉的位移
+                    oy = ks[0].get("y", 0.0) if ks else 0.0
+                    ks = [_kf(0, scale=1.0, x=ox, y=oy), _kf(d, scale=1.06, x=ox, y=oy)]   # 招牌鏡頭本身就有動作，運鏡放輕
             c.keyframes = ks
             c.motion_blur = tp["mblur"]
             # AI 3D 照片：慢的運鏡改成真的立體推鏡（每隔幾張一次；沒有模型就只是一般運鏡）
@@ -959,7 +1147,14 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             mi += 1
             used += 1
             slots_made.append((a, d, c))
-        # ---- 節拍重擊
+        # ---- 節拍重擊（有音樂分析時：只放在強拍或副歌；前奏不放）
+        if mus is not None and hit not in ("無",):
+            if mus.section_at(a) in ("前奏", "尾奏") or not (mus.is_downbeat(a, 0.12) or mus.section_at(a) == "副歌"):
+                hit = "無"
+        if hit != "無":
+            hits_at.append((a, hit))
+        if slot_i and tr_name != "無":
+            trans_at.append((a, tr_name))
         if slot_i and hit not in ("無", "震動"):
             ov = track("video", 6)
             if hit in ("閃白", "閃黑"):
@@ -1062,12 +1257,29 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         pd = round(min(0.35, iv * 0.8), 3)
         k = 0
         for j, g in enumerate(beats_in):
-            if j % every:
+            ev = every
+            if mus is not None:
+                sec_ = mus.section_at(g)
+                if sec_ in ("前奏", "尾奏", "橋段"):
+                    continue
+                if sec_ == "副歌":
+                    ev = max(1, every // 2)
+            if j % ev:
                 continue
             if g + pd > end:
                 break
             ad = _add(p, "adjust", pt, g, pd, name="節拍特效", effect=effs[k % len(effs)])
             k += 1
+    # ---- 爆點（能量突然升高）：閃白 + 放射模糊 + 重低音
+    drops = [d_ for d_ in (mus.drops if mus is not None else []) if start_media + 1 < d_ < end - 1]
+    for d_ in drops:
+        fc = _add(p, "color", track("video", 6), d_, 0.3, fill_color="#FFFFFF", name="爆點閃白")
+        fc.keyframes = [_kf(0, E_OUT, opacity=1.0), _kf(0.3, opacity=0.0)]
+        _add(p, "adjust", track("video", 5), d_, 0.45, name="爆點", effect="節拍放射模糊")
+    # ---- 自動音效：轉場「咻」、重擊「碰」、大字「啵」、片頭重低音、爆點
+    if sfx:
+        _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end,
+                 [c for c in p.clips if c.name == "大字"], bool(tp["title"]))
     # ---- 自動字幕（歌詞 / 語音）
     if subs:
         add_subtitles(p, subs, tp)

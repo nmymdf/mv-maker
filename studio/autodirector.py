@@ -1,0 +1,155 @@
+"""自動成片 3.0（不用 AI 金鑰）：電腦自己當導演。
+
+1. 看音樂（music.analyze）：速度、能量、副歌 → 自動挑最合適的範本（也可以指定風格）。
+2. 看素材（tpl2.smart_analyze）：清晰度、人臉、笑臉、拍攝時間、色調。
+3. 依拍攝時間排、拿掉重複與太糊的；不同天的素材自動加「第幾天」章節卡。
+4. 照範本排好以後：副歌放最好的畫面（笑臉、有人、清楚），前後畫面的亮度與冷暖調一致。
+"""
+from __future__ import annotations
+
+import datetime
+import os
+
+STYLES = ["自動（依音樂挑）", "招牌鏡頭", "花俏系", "節拍卡點", "電影感", "旅行 Vlog", "回憶溫馨", "婚禮浪漫",
+          "簡約質感", "歌詞 MV", "復古懷舊"]
+LENGTHS = ["跟歌一樣長", "約 1 分鐘", "約 30 秒", "約 15 秒"]
+
+
+def pick_template(mus, has_lyrics: bool, style: str, info: dict, seed: int = 0) -> str:
+    """依音樂和素材挑範本名稱。"""
+    from .tpl2 import PRO
+    import random
+    rnd = random.Random(seed)
+    if style and not style.startswith("自動"):
+        names = [n for n, t in PRO.items() if t["cat"] == style]
+        return rnd.choice(names) if names else next(iter(PRO))
+    bpm = mus.bpm if mus is not None else 100
+    energy = (sum(mus.energy) / len(mus.energy)) if (mus is not None and mus.energy) else 0.5
+    people = sum(1 for d in info.values() if d.get("face"))
+    ratio = people / max(1, len(info))
+    if has_lyrics:
+        cands = ["歌詞閃耀", "歌詞MV 卡拉OK", "歌詞MV 抒情"] if bpm < 110 else ["歌詞MV 卡點", "歌詞閃耀"]
+    elif bpm >= 122 and energy > 0.45:
+        cands = ["電音節拍", "霓虹卡點", "分屏節奏", "光速轉場"] + (["分身舞者", "主角介紹"] if ratio > 0.3 else [])
+    elif bpm >= 105:
+        cands = ["招牌大秀", "旅行大片", "派對彩帶"] + (["主角介紹", "字在人後", "人物跳出"] if ratio > 0.3 else
+                                                     ["穿越旅行", "撕紙手帳"])
+    elif bpm >= 88:
+        cands = ["拍立得回憶", "撕紙手帳", "穿越旅行", "3D 立體相簿"] + (["雜誌大片", "人物發光"] if ratio > 0.3 else [])
+    else:
+        cands = ["電影開場", "雪夜溫柔", "3D 立體相簿", "拍立得回憶"]
+    cands = [c for c in cands if c in PRO] or list(PRO)
+    return rnd.choice(cands)
+
+
+def target_length(choice: str, music_dur: float) -> float:
+    return {"約 1 分鐘": 60.0, "約 30 秒": 30.0, "約 15 秒": 15.0}.get(choice, music_dur or 0.0)
+
+
+def trim_to(p, end: float):
+    """把整支影片剪到 end 秒（片尾淡出）。"""
+    if end <= 0:
+        return
+    keep = []
+    for c in p.clips:
+        if c.start >= end - 0.05:
+            continue
+        if c.start + c.dur > end:
+            c.dur = round(end - c.start, 3)
+            if c.kind == "audio":
+                c.fade_out = min(2.0, c.dur / 3)
+        keep.append(c)
+    p.clips = keep
+
+
+def unify_color(p, info: dict, strength: float = 0.7):
+    """每段的亮度、冷暖往全部素材的中間值靠一點（不同相機、不同時間拍的看起來才一致）。"""
+    lums = [d["lum"] for d in info.values() if "lum" in d]
+    warms = [d["warm"] for d in info.values() if "warm" in d]
+    if len(lums) < 3:
+        return 0
+    lums.sort()
+    warms.sort()
+    tl, tw = lums[len(lums) // 2], warms[len(warms) // 2]
+    n = 0
+    for c in p.clips:
+        if c.kind not in ("photo", "video") or c.path not in info:
+            continue
+        d = info[c.path]
+        if "lum" not in d:
+            continue
+        db = max(-0.15, min(0.15, (tl - d["lum"]) * strength))
+        dt = max(-0.2, min(0.2, (tw - d["warm"]) * strength * 2.0))
+        if abs(db) > 0.01 or abs(dt) > 0.01:
+            c.brightness = round(c.brightness + db, 3)
+            c.temperature = round(c.temperature + dt, 3)
+            n += 1
+    return n
+
+
+def _score(d: dict) -> float:
+    s = float(d.get("score", 1.0) or 0)
+    if d.get("face"):
+        s += 0.6
+    if d.get("smile"):
+        s += 0.8
+    s += 0.1 * min(3, d.get("faces", 0))
+    return s
+
+
+def chorus_best(p, info: dict, mus, max_dist: int = 6):
+    """副歌裡的照片，和附近（前後 6 段內）副歌外更好的照片交換：副歌一到就是最精彩的畫面。"""
+    if mus is None or not mus.chorus_ranges():
+        return 0
+    main = p.main_track().id
+    photos = sorted([c for c in p.clips if c.track == main and c.kind == "photo" and c.path in info
+                     and c.sig in ("", "無")], key=lambda c: c.start)
+    inch = [i for i, c in enumerate(photos) if mus.section_at(c.start + c.dur / 2) == "副歌"]
+    outch = [i for i in range(len(photos)) if i not in inch]
+    swaps = 0
+    used = set()
+    for i in sorted(inch, key=lambda i: _score(info[photos[i].path])):
+        ci = photos[i]
+        best, bj = _score(info[ci.path]), None
+        for j in outch:
+            if j in used or abs(j - i) > max_dist:
+                continue
+            sj = _score(info[photos[j].path])
+            if sj > best + 0.3:
+                best, bj = sj, j
+        if bj is not None:
+            cj = photos[bj]
+            ci.path, cj.path = cj.path, ci.path
+            ci.name, cj.name = os.path.basename(ci.path), os.path.basename(cj.path)
+            used.add(bj)
+            swaps += 1
+    return swaps
+
+
+def day_chapters(p, info: dict, start_media: float = 0.0):
+    """素材跨好幾天：每一天第一段加「章節大編號」字卡（01 第一天…）。"""
+    from .templates import _card
+    main = p.main_track().id
+    clips = sorted([c for c in p.clips if c.track == main and c.kind in ("photo", "video") and c.path in info],
+                   key=lambda c: c.start)
+    days = []
+    for c in clips:
+        t = info[c.path].get("time")
+        if not t:
+            continue
+        day = datetime.date.fromtimestamp(t)
+        if not days or day != days[-1][0]:
+            days.append((day, c))
+    if len(days) < 2 or len(days) > 12:
+        return 0
+    zh = "一二三四五六七八九十"
+    n = 0
+    for k, (day, c) in enumerate(days):
+        if c.start < start_media + 1.0 and k == 0:
+            continue            # 第一天的開頭通常已經有片頭標題
+        label = f"第{zh[k] if k < 10 else k + 1}天"
+        cc = _card(p, "章節大編號", c.start, round(min(3.0, max(1.6, c.dur)), 2),
+                   f"{k + 1:02d}\n{label}　{day.month}/{day.day}")
+        cc.auto = "專業範本"
+        n += 1
+    return n

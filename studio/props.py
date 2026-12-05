@@ -62,7 +62,10 @@ R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILT
            ("blur", "模糊", "number", N(0, 100, 0, 100)), ("vignette", "暗角", "number", N(0, 100, 0, 100)),
            ("grain", "顆粒", "number", N(0, 100, 0, 100))]
 from .ai3d import PHOTO3D as _P3D, PERSON_FX as _PFX
-R_EFFECT = [("§", "AI 特效"), ("photo3d", "3D 照片（照片才有）", "combo", _P3D),
+from .signature import NAMES as _SIG
+R_EFFECT = [("§", "招牌鏡頭"), ("sig", "招牌鏡頭", "combo", _SIG), ("sig_text", "上面的字", "text"),
+            ("sig_t", "定格位置", "number", N(10, 90, 0, 100, "%")), ("sig_n", "分屏格數", "number", N(2, 6, 0, 1)),
+            ("§", "AI 特效"), ("photo3d", "3D 照片（照片才有）", "combo", _P3D),
             ("photo3d_amount", "3D 強度", "number", N(0, 200, 0, 100, "%")),
             ("person_fx", "人物特效", "combo", _PFX), ("person_color", "描邊顏色", "color"),
             ("§", "特效與去背"), ("effect", "特效", "combo", fx.EFFECTS), ("chroma", "綠幕去背", "bool"),

@@ -22,7 +22,7 @@ from .model import Clip, Project
 _lock = threading.Lock()
 _SAMPLES: list[str] = []
 
-KIND_NAMES = {"media": "素材", "pro": "專業範本", "photo3d": "AI 3D 照片", "pack": "素材包", "person": "AI 人物特效", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
+KIND_NAMES = {"media": "素材", "pro": "專業範本", "photo3d": "AI 3D 照片", "pack": "素材包", "sig": "招牌鏡頭", "person": "AI 人物特效", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
               "template": "風格範本", "quick": "一鍵成片"}
@@ -143,8 +143,49 @@ def _scene(i, W=1280, H=720):
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
+_REAL_ORDER = ["p_woman_smile", "l_moraine", "c_seoul_neon", "p_man_sunset", "l_lake_sunrise", "f_pizza",
+               "p_woman_forest", "l_palm_sunset", "p_woman_curly", "l_alpine", "c_prague_night", "p_hiker_sunrise",
+               "p_woman_park", "l_tropical", "f_dish", "l_blossom_lake"]
+
+
+# 示範照片裡人臉的位置（寬、高的比例）：讓範本對準人臉、人物類招牌鏡頭只用在有人的照片
+_FACES = {"p_woman_smile": (0.45, 0.3), "p_man_sunset": (0.55, 0.18), "p_woman_forest": (0.5, 0.3),
+          "p_woman_curly": (0.45, 0.33), "p_woman_park": (0.5, 0.3), "p_hiker_sunrise": (0.6, 0.45)}
+
+
+def _demo_smart(media):
+    out = {}
+    for m in media:
+        n = os.path.splitext(os.path.basename(m))[0]
+        info = {}
+        try:
+            from PIL import Image
+            with Image.open(m) as im:
+                info["aspect"] = im.width / im.height
+        except Exception:
+            pass
+        if n in _FACES:
+            info["face"] = _FACES[n]
+        out[m] = info
+    return out
+
+
+def real_photos() -> list[str]:
+    """內附的真實示範照片（data/demo_photos，Pexels 免費授權）；沒有就回傳空清單。"""
+    try:
+        from .ai_local import data_file
+        d = data_file("demo_photos")
+    except Exception:
+        return []
+    out = [os.path.join(d, n + ".jpg") for n in _REAL_ORDER]
+    return [p for p in out if os.path.exists(p)]
+
+
 def samples_all() -> list[str]:
-    """八張示範照片（專業範本示範用）。"""
+    """八張示範照片（專業範本示範用）。有真實照片就用真實照片。"""
+    real = real_photos()
+    if len(real) >= 8:
+        return real[:8]
     s = samples()
     from .proxy import cache_dir
     d = os.path.join(cache_dir(), "demo_v1")
@@ -161,6 +202,9 @@ def samples_all() -> list[str]:
 def samples() -> list[str]:
     """三張示範照片（第一次用時畫好存起來）。"""
     global _SAMPLES
+    real = real_photos()
+    if len(real) >= 3:
+        return real[:3]
     with _lock:
         if _SAMPLES and all(os.path.exists(p) for p in _SAMPLES):
             return _SAMPLES
@@ -214,6 +258,13 @@ def build(kind: str, name: str):
             return p, 0.0, span
         _photo(p, name, 0, 3.0)
         return p, 0.0, 3.0
+    if kind == "sig":
+        from .signature import DEMO
+        ph, y = DEMO.get(name, ("p_woman_smile", 0.2))
+        real = [x for x in real_photos() if ph in x]
+        path = real[0] if real else samples_all()[3]
+        _photo(p, path, 0, 3.2, sig=name, y=y if real else 0.0)
+        return p, 0.0, 3.2
     if kind == "pack":
         from . import packs
         path = packs.by_label(name)
@@ -312,7 +363,7 @@ def build(kind: str, name: str):
                 rows.append({"start": a, "end": a + 2.9, "text": t,
                              "words": [{"start": a + k * 0.35, "end": a + k * 0.35 + 0.3, "word": ch}
                                        for k, ch in enumerate(t)]})
-        build_pro(p, name, media, None, "我們的故事", subs=rows)
+        build_pro(p, name, media, None, "我們的故事", subs=rows, smart=_demo_smart(media))
         D = p.duration()
         return p, 0.0, min(D, 16.0)
     if kind == "quick":
@@ -419,10 +470,25 @@ _person_cache: dict = {}
 
 
 def _person_sample(W, H):
-    """示範用：風景 + 一個人的剪影（遮罩是畫出來的，不用 AI 模型）。"""
+    """示範用：有真實人像照片和 AI 去背模型時用真人；否則風景 + 畫出來的剪影。"""
     k = (W, H)
     if k in _person_cache:
         return _person_cache[k]
+    real = [p for p in real_photos() if "p_woman_curly" in p]
+    try:
+        from .ai_local import has_model, PersonSegmenter
+        if real and has_model("u2netp"):
+            from .engine import load_picture
+            from mvmaker.media import fit_cover
+            img = fit_cover(np.ascontiguousarray(load_picture(real[0], max(W, H) * 2)[:, :, :3]), W, H).copy()
+            a = PersonSegmenter().mask(img)
+            if a is not None and a.max() > 40:
+                if a.shape[:2] != img.shape[:2]:
+                    a = cv2.resize(a, (W, H))
+                _person_cache[k] = (img, a)
+                return img, a
+    except Exception:
+        pass
     from .engine import load_picture
     from mvmaker.media import fit_cover
     bg = fit_cover(np.ascontiguousarray(load_picture(samples_all()[4], max(W, H) * 2)[:, :, :3]), W, H).copy()
