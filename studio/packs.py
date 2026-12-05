@@ -109,3 +109,16 @@ def overlay_clips(track_id: str, path: str, start: float, dur: float, opacity=1.
         if len(out) > 400:
             break
     return out
+
+
+# 推薦下載（都是免費素材網站的搜尋頁；下載後檔名保留英文關鍵字，範本才找得到）
+RECOMMEND = [
+    ("漏光 light leak", "https://mixkit.co/free-stock-video/light-leak/", "https://www.pexels.com/search/videos/light%20leak/"),
+    ("灰塵底片 film dust", "https://mixkit.co/free-stock-video/film/", "https://www.pexels.com/search/videos/film%20dust/"),
+    ("光斑 bokeh", "https://mixkit.co/free-stock-video/bokeh/", "https://www.pexels.com/search/videos/bokeh/"),
+    ("金粉粒子 particles", "https://mixkit.co/free-stock-video/particles/", "https://www.pexels.com/search/videos/gold%20particles/"),
+    ("燒片轉場 film burn", "https://mixkit.co/free-stock-video/film-burn/", "https://www.pexels.com/search/videos/film%20burn/"),
+    ("煙霧 smoke", "https://mixkit.co/free-stock-video/smoke/", "https://www.pexels.com/search/videos/smoke%20black%20background/"),
+    ("下雪 snow", "https://mixkit.co/free-stock-video/snow/", "https://www.pexels.com/search/videos/snow%20overlay/"),
+    ("火花 sparks", "https://mixkit.co/free-stock-video/sparks/", "https://www.pexels.com/search/videos/sparks%20black%20background/"),
+]

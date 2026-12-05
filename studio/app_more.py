@@ -26,6 +26,42 @@ SPLIT_LAYOUTS = {
 }
 
 
+def _plain_lyrics(path):
+    """純文字歌詞（沒有時間標記）→ 句子清單；有時間標記或不是 txt 就回傳 None。"""
+    if not path.lower().endswith(".txt"):
+        return None
+    try:
+        text = open(path, encoding="utf-8-sig").read()
+    except Exception:
+        return None
+    import re as _re
+    if _re.search(r"\d+:\d{2}", text):
+        return None
+    from .songwriter import singable_lines
+    lines = singable_lines(text)
+    return lines or None
+
+
+def _rows_from_starts(lines, starts, total):
+    known = [(i, t) for i, t in enumerate(starts) if t is not None]
+    if not known:
+        return None
+    st = list(starts)
+    # 沒對到的句子：在前後對到的句子之間平均分
+    for i in range(len(st)):
+        if st[i] is None:
+            prev = max([k for k in known if k[0] < i], default=(-1, 0.0), key=lambda k: k[0])
+            nxt = min([k for k in known if k[0] > i], default=(len(st), total), key=lambda k: k[0])
+            st[i] = prev[1] + (nxt[1] - prev[1]) * (i - prev[0]) / max(1, nxt[0] - prev[0])
+    rows = []
+    for i, t in enumerate(st):
+        end = st[i + 1] if i + 1 < len(st) else min(total, t + 6)
+        end = min(end, t + 8)
+        if end - t > 0.3:
+            rows.append({"start": float(t), "end": float(end), "text": lines[i]})
+    return rows or None
+
+
 class MoreActions:
     # ---------------------------------------------------------------- 顯示卡加速（語音辨識）
     def offer_cuda(self, then) -> bool:
@@ -302,6 +338,12 @@ class MoreActions:
         if not lyric_file:
             lyric_file = next((m for m in self.p.media if m.lower().endswith(".txt")
                                and music and os.path.splitext(os.path.basename(m))[0] in os.path.basename(music)), None)
+        if not lyric_file and music:
+            # 歌旁邊的同名歌詞檔（音樂頁加入 Suno 新歌時會存一份 .txt）
+            for ext in (".lrc", ".srt", ".vtt", ".ass", ".txt"):
+                if os.path.exists(os.path.splitext(music)[0] + ext):
+                    lyric_file = os.path.splitext(music)[0] + ext
+                    break
         want_ai_subs = False
         if music and not lyric_file:
             want_ai_subs = self.confirm("要讓 AI 聽配樂裡的歌詞，自動加上會跟著歌聲變色的字幕嗎？\n"
@@ -328,7 +370,20 @@ class MoreActions:
                 except Exception:
                     beats = None
             rows = None
-            if lyric_file:
+            if lyric_file and music and _plain_lyrics(lyric_file):
+                # 只有歌詞、沒有時間（例如 Claude 寫的歌）：用 AI 聽歌，把每一句對到唱的時間
+                try:
+                    from .ai_local import auto_lyrics
+                    from mvmaker.media import probe as _pb
+                    lines = _plain_lyrics(lyric_file)
+                    log("AI 正在把歌詞對準歌聲（可以先去喝杯茶）…")
+                    starts = auto_lyrics(music, lines, "small", True, None, cancelled, log)
+                    total = _pb(music)["duration"] or 0
+                    rows = _rows_from_starts(lines, starts, total)
+                except Exception as ex:
+                    log(f"歌詞對時間失敗，改成平均排：{ex}")
+                    rows = None
+            if lyric_file and rows is None:
                 try:
                     from .subs import parse
                     rows = [{"start": a, "end": b, "text": t} for a, b, t in parse(lyric_file)]

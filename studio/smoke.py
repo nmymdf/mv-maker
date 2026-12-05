@@ -938,6 +938,54 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v2pack")
 
+    def s_v21_song():
+        """v2.1：音樂頁（下載資料夾新歌 + 寫過的歌詞配對）、花俏系範本、素材包推薦清單。"""
+        import tempfile, shutil
+        bad = []
+        try:
+            from . import songwriter as SW, packs
+            from .tpl2 import PRO, PRO_CATS, build_pro
+            from .app_more import _plain_lyrics, _rows_from_starts
+            d = tempfile.mkdtemp(prefix="avdl_")
+            os.environ["AV_DOWNLOADS"] = d
+            src = next(m for m in w.p.media if m.lower().endswith(".mp3"))
+            dst = os.path.join(d, "測試好歌 (1).mp3")
+            shutil.copyfile(src, dst)
+            SW.save_song({"title": "測試好歌", "style": "folk", "lyrics": "[Verse 1]\n第一句歌詞\n第二句歌詞\n[Chorus]\n副歌"})
+            if not SW.match_song(dst):
+                bad.append("match")
+            sp = w.library.song_panel
+            sp.scan()
+            if sp.new_list.count() != 1:
+                bad.append(f"list={sp.new_list.count()}")
+            sp.add_selected()
+            txt = os.path.splitext(dst)[0] + ".txt"
+            if dst not in w.p.media or not os.path.exists(txt):
+                bad.append("add")
+            if _plain_lyrics(txt) != ["第一句歌詞", "第二句歌詞", "副歌"]:
+                bad.append("plain")
+            rows = _rows_from_starts(["a", "b", "c"], [1.0, None, 5.0], 10.0)
+            if not rows or abs(rows[1]["start"] - 3.0) > 0.01:
+                bad.append("rows")
+            if sp.form.set_value(1, "value", "亂打") or not sp.form.set_value(1, "value", "中國風"):
+                bad.append("form")
+            if PRO_CATS[0] != "花俏系" or sum(1 for t in PRO.values() if t["cat"] == "花俏系") < 20:
+                bad.append("flashy")
+            meds = [m for m in w.p.media if os.path.splitext(m)[1].lower() in (".jpg", ".png", ".mp4")][:5]
+            build_pro(w.p, "人物跳出", meds, None, "測試")
+            if not any(c.person_fx not in ("", "無") for c in w.p.clips):
+                bad.append("person_slot")
+            w.after_edit()
+            w.render_sync()
+            if len(packs.RECOMMEND) < 6:
+                bad.append("recommend")
+            os.environ.pop("AV_DOWNLOADS", None)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-400:])
+        report.append(f"v21 bad={bad}")
+        if bad:
+            report.append("FAIL v21")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -952,7 +1000,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}

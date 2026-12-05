@@ -93,7 +93,7 @@ _P3D_MOVES = {"3D推近": "3D推近", "慢推": "3D推近", "推近": "3D推近"
 def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, overlays=(), frame="",
       pre=(), title="大標題淡入", outro="謝謝觀看", words=None, word_style="綜藝大字", word_in="逐字從大落下",
       word_every=0, chapter="", bpm=100, collage=0, flash="#FFFFFF", title_over=True,
-      pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False):
+      pulse=None, mblur=None, sub_style="", sub_anim="逐字跳色", lyric=False, person=None, p3d=None):
     """pulse=(節拍特效清單, 每幾拍一次)；mblur 動態模糊強度（None = 依範本節奏自動）；
     sub_style / sub_anim 自動字幕的樣式與動畫；lyric=True 歌詞大字置中（歌詞 MV）。"""
     fast = min([x if isinstance(x, (int, float)) else x[1] for x in slots]) <= 2
@@ -103,7 +103,8 @@ def P(cat, desc, slots, moves, trans, hits=("無",), speeds=("",), grade=None, o
                 speeds=list(speeds), grade=grade or {}, overlays=list(overlays), frame=frame, pre=list(pre),
                 title=title, outro=outro, words=list(words or []), word_style=word_style, word_in=word_in,
                 word_every=word_every, chapter=chapter, bpm=bpm, collage=collage, flash=flash, title_over=title_over,
-                pulse=pulse, mblur=mblur, sub_style=sub_style, sub_anim=sub_anim, lyric=lyric)
+                pulse=pulse, mblur=mblur, sub_style=sub_style, sub_anim=sub_anim, lyric=lyric,
+                **({"person": person} if person else {}), **({"p3d": p3d} if p3d is not None else {}))
 
 
 G = dict  # 調色
@@ -394,6 +395,109 @@ PRO.update({
                  title="大標題淡入", outro="引號引言", bpm=66),
 })
 
+
+# ================================================================ v2.1 花俏系（對標剪映熱門款）
+_FLASHY = {
+    "霓虹卡點": P("花俏系", "人物霓虹外框 + 一拍一張 + 霓虹大字", [1, 1, 2, 1, 1, 2],
+              ["衝擊推近", "甩入左", "衝擊拉遠", "甩入右"], [("無", 0), ("RGB分離", 0.25)],
+              hits=("閃白", "RGB", "震動"), grade=G(lut="賽博霓虹", lut_amount=0.7, contrast=0.15, saturation=0.2),
+              overlays=[("掃描網格", 0.25, "濾色")], title="霓虹標題", words=["NEON", "LET'S GO", "炸裂", "YEAH"],
+              word_style="霓虹粉", word_every=4, pulse=(["節拍色差", "節拍光暈"], 2), person=(["人物霓虹"], 2, "#FF3EC8"),
+              bpm=128),
+    "大字震撼": P("花俏系", "滿版大字砸下來、震動閃白、高對比", [2, 1, 1, 2, 2],
+              ["衝擊推近", "旋轉推近", "衝擊拉遠"], [("閃白", 0.2), ("無", 0)], hits=("震動", "閃白", "震動"),
+              grade=G(filter="高對比", filter_amount=0.8, contrast=0.2, vignette=0.35),
+              words=["燃", "BOOM", "就是現在", "衝"], word_style="標題特粗", word_in="逐字從大落下", word_every=3,
+              title="疊影衝擊標題", pulse=(["節拍震動", "節拍縮放"], 2), bpm=120),
+    "3D 立體相簿": P("花俏系", "每張照片都是 AI 立體推鏡，光斑慢慢飄", [4, 4, 4, 4],
+               ["3D推近", "呼吸", "斜推", "3D推近"], [("亮度溶解", 0.8), ("漏光過渡", 0.8)],
+               grade=G(lut="柯達暖調", lut_amount=0.5, vignette=0.25), overlays=[("散景光斑暖", 0.35, "濾色")],
+               title="光線掃過金字", outro="謝謝觀看", p3d=1, bpm=84),
+    "人物跳出": P("花俏系", "背景變暗、人物放大跳出畫面，搭配描邊", [2, 2, 2, 2],
+              ["衝擊推近", "彈出", "3D推近"], [("縮放模糊", 0.35), ("閃白", 0.2)], hits=("閃白", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.6, contrast=0.12),
+              person=(["人物放大跳出", "人物描邊", "背景變暗"], 1, "#FFFFFF"), title="分割揭示標題",
+              words=["WOW", "主角登場"], word_style="綜藝大字", word_every=4, bpm=110),
+    "故障炫光": P("花俏系", "故障條、色差、數位雨，賽博感", [2, 1, 1, 2],
+              ["衝擊推近", "甩入右", "衝擊拉遠"], [("故障過渡", 0.3), ("色彩扭曲", 0.3)], hits=("故障", "RGB", "閃白"),
+              grade=G(lut="賽博霓虹", lut_amount=0.6, contrast=0.2), overlays=[("數位雨", 0.25, "濾色")],
+              title="懸疑故障標題", pulse=(["節拍故障條", "節拍色差"], 2), words=["ERROR", "SYSTEM ON"],
+              word_style="霓虹藍", word_every=4, bpm=126),
+    "光速轉場": P("花俏系", "每一次換畫面都是光速穿越、縮放模糊", [2, 2, 2, 2, 2],
+              ["3D推近", "衝擊推近", "旋轉推近"], [("光速線", 0.4), ("縮放模糊", 0.4), ("推擠縮放", 0.4)],
+              hits=("光速線", "閃白"), speeds=("閃進", "英雄時刻"), grade=G(filter="霓虹夜", filter_amount=0.6),
+              overlays=[("光速隧道", 0.2, "濾色")], title="科技掃描標題", pulse=(["節拍放射模糊"], 4), bpm=124),
+    "漫畫分格": P("花俏系", "畫面切成二格三格四格，一格一格跳出", [("S2", 4), ("S3", 4), ("G4", 4), 2],
+              ["彈出", "衝擊推近", "掉落"], [("向左推", 0.3), ("閃白", 0.2)], hits=("閃白", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.7, saturation=0.2), title="圓形徽章標題",
+              words=["哇", "太好玩", "下一格"], word_style="麥克筆", word_every=4, bpm=112),
+    "歌詞閃耀": P("花俏系", "歌詞大字置中，金粉、光斑、AI 3D 照片", [6, 6, 6, 6],
+              ["3D推近", "呼吸", "右飄"], [("光暈過渡", 0.8), ("亮度溶解", 0.8)],
+              grade=G(lut="日落", lut_amount=0.5, vignette=0.3), overlays=[("金粉", 0.4, "濾色"), ("散景光斑暖", 0.3, "濾色")],
+              title="光線掃過金字", lyric=True, sub_style="金字宋體", sub_anim="逐字模糊聚焦", p3d=1, bpm=80),
+    "人物發光": P("花俏系", "人物周圍一圈光、背景模糊，像電影海報", [4, 4, 4],
+              ["慢推", "3D推近", "呼吸"], [("光暈過渡", 0.6), ("漏光過渡", 0.6)],
+              grade=G(lut="電影青橙", lut_amount=0.6, vignette=0.3), overlays=[("漏光金色", 0.25, "濾色")],
+              person=(["人物發光", "背景模糊"], 1, "#FFE08A"), title="電影主標題", outro="劇終", bpm=90),
+    "黑白焦點": P("花俏系", "背景變黑白、只有人物有顏色，重拍閃光", [2, 2, 4],
+              ["衝擊推近", "慢推", "3D推近"], [("閃黑", 0.2), ("黑場過渡", 0.4)], hits=("閃白", "無"),
+              grade=G(contrast=0.15, vignette=0.4), person=(["背景黑白"], 1), title="字距收縮標題",
+              words=["FOCUS", "就是你"], word_style="英文電影", word_every=4, pulse=(["節拍閃光"], 4), bpm=100),
+    "殘影舞步": P("花俏系", "人物殘影 + 節拍殘影，跳舞運動最合適", [1, 1, 2, 1, 1, 2],
+              ["衝擊推近", "甩入左", "甩入右"], [("無", 0), ("縮放模糊", 0.3)], hits=("震動", "閃白"),
+              speeds=("閃進", "子彈時間"), grade=G(filter="鮮豔", filter_amount=0.7, contrast=0.15),
+              person=(["人物殘影"], 2), pulse=(["節拍殘影", "節拍縮放"], 2), title="疊影衝擊標題",
+              words=["DANCE", "動起來"], word_style="綜藝大字", word_every=4, bpm=128),
+    "復古港風": P("花俏系", "港風色調、底片框、手寫字，九十年代", [4, 4, 4, 4],
+              ["慢推", "左飄", "右飄"], [("膠片燒毀", 0.6), ("淡入淡出", 0.6)],
+              grade=G(filter="港風", filter_amount=0.8, vignette=0.3), overlays=[("灰塵粒子", 0.45, "濾色")],
+              frame="底片框", title="年代時間字卡", words=["那年夏天", "我們"], word_style="文青手寫", word_every=4,
+              p3d=2, bpm=88),
+    "派對彩帶": P("花俏系", "彩帶、煙火、彩色閃，生日派對", [2, 2, ("C3", 4), 2],
+              ["彈出", "衝擊推近", "掉落"], [("圓點轉場", 0.4), ("星形展開", 0.4)], hits=("閃白", "無"),
+              grade=G(filter="鮮豔", filter_amount=0.7, saturation=0.2), overlays=[("彩帶", 0.6, "濾色"), ("煙火", 0.4, "濾色")],
+              title="圓形徽章標題", words=["生日快樂", "PARTY", "乾杯"], word_style="粉圓可愛", word_every=3,
+              pulse=(["節拍彩色閃"], 4), bpm=118),
+    "旅行大片": P("花俏系", "英文大標、立體照片、光束，旅遊宣傳片", [4, 2, 2, 4, 4],
+              ["3D推近", "甩入左", "甩入右", "斜推"], [("鏡頭甩動左", 0.35), ("漏光過渡", 0.6)],
+              speeds=("英雄時刻",), grade=G(lut="夏日", lut_amount=0.6, contrast=0.1), overlays=[("太陽光束", 0.3, "濾色")],
+              title="史詩標題", words=["EXPLORE", "TRAVEL", "WANDER"], word_style="英文窄體", word_every=4, p3d=2, bpm=108),
+    "浪漫愛心": P("花俏系", "粉色柔光、愛心飄落、人物描邊白光", [4, 4, 4],
+              ["慢推", "呼吸", "3D推近"], [("愛心展開", 0.6), ("亮度溶解", 0.6)],
+              grade=G(filter="粉彩", filter_amount=0.7), overlays=[("愛心飄落", 0.5, "濾色"), ("漏光粉紅", 0.3, "濾色")],
+              person=(["人物描邊"], 2, "#FFFFFF"), title="手寫底線標題", words=["LOVE", "永遠"], word_style="英文草寫",
+              word_every=4, p3d=2, bpm=86),
+    "電音節拍": P("花俏系", "一拍一閃、拉伸、放射模糊，電音舞曲", [1, 1, 1, 1, 2, 2],
+              ["衝擊推近", "衝擊拉遠", "旋轉推近"], [("無", 0), ("閃白", 0.2)], hits=("閃白", "RGB", "震動", "光速線"),
+              grade=G(lut="賽博霓虹", lut_amount=0.7, saturation=0.2), overlays=[("速度線", 0.3, "濾色")],
+              pulse=(["節拍拉伸", "節拍放射模糊", "節拍彩色閃"], 1), title="霓虹標題", words=["DROP", "BASS"],
+              word_style="霓虹藍", word_every=4, bpm=132),
+    "雪夜溫柔": P("花俏系", "飄雪、冷藍、3D 照片，冬天回憶", [5, 5, 5],
+              ["3D推近", "呼吸", "左飄"], [("亮度溶解", 0.8)], grade=G(lut="冬日冷藍", lut_amount=0.6, vignette=0.3),
+              overlays=[("飄雪", 0.6, "濾色"), ("散景光斑冷", 0.3, "濾色")], title="模糊聚焦標題",
+              words=["冬天", "想念"], word_style="電影宋體", word_every=4, p3d=1, bpm=76),
+    "美食快剪": P("花俏系", "美食色調、快切、彈出，餐廳探店", [1, 1, 2, ("C2", 4), 2],
+              ["衝擊推近", "彈出", "衝擊拉遠"], [("推擠縮放", 0.3), ("閃白", 0.2)], hits=("閃白", "震動"),
+              grade=G(filter="美食", filter_amount=0.8, saturation=0.15), title="分割揭示標題",
+              words=["好吃", "YUMMY", "必點"], word_style="可愛粉紅", word_every=3, pulse=(["節拍縮放"], 2), bpm=116),
+    "金色典禮": P("花俏系", "金粉、金字、漏光，畢業典禮頒獎", [4, 4, 4, 4],
+              ["慢推", "3D推近", "斜推"], [("光暈過渡", 0.6), ("漏光過渡", 0.6)],
+              grade=G(lut="柯達暖調", lut_amount=0.6, contrast=0.1, vignette=0.3),
+              overlays=[("金粉", 0.5, "濾色"), ("漏光金色", 0.3, "濾色")], title="光線掃過金字",
+              words=["榮耀", "恭喜"], word_style="金字宋體", word_every=4, person=(["人物發光"], 3, "#FFD36A"),
+              p3d=2, bpm=92),
+    "運動熱血": P("花俏系", "子彈時間慢動作、震動、速度線", [2, 1, 1, 3, 1],
+              ["衝擊推近", "甩入左", "甩入右", "3D推近"], [("鏡頭甩動左", 0.3), ("縮放模糊", 0.3)],
+              hits=("震動", "閃白", "光速線"), speeds=("子彈時間", "英雄時刻", "閃進"),
+              grade=G(filter="動作片", filter_amount=0.8, contrast=0.2), overlays=[("速度線", 0.35, "濾色")],
+              person=(["人物描邊"], 3, "#FFB020"), title="疊影衝擊標題", words=["FIGHT", "全力以赴"],
+              word_style="標題特粗", word_every=4, pulse=(["節拍晃動模糊"], 2), bpm=124),
+}
+_rest = {k: v for k, v in PRO.items() if k not in _FLASHY}
+PRO.clear()
+PRO.update(_FLASHY)          # 花俏系放最前面（分類「全部」時也先看到）
+PRO.update(_rest)
+
 # AI 3D 照片：這些類別每 2 張照片用一次立體推鏡（電影、旅行、回憶、婚禮、簡約、歌詞）
 for _n, _t in PRO.items():
     _t.setdefault("p3d", 2 if _t["cat"] in ("電影感", "旅行 Vlog", "回憶溫馨", "婚禮浪漫", "簡約質感", "歌詞 MV",
@@ -410,6 +514,8 @@ PRO["動作大片"]["pulse"] = (["節拍震動", "節拍晃動模糊"], 2)
 PRO["好萊塢預告"]["pulse"] = (["節拍暗角"], 4)
 
 PRO_CATS = list(dict.fromkeys(t["cat"] for t in PRO.values()))
+PRO_CATS.remove("花俏系")
+PRO_CATS.insert(0, "花俏系")        # 最新、最花俏的放最前面
 
 
 def _word_anim(name):
@@ -841,6 +947,12 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             if c.kind == "photo" and tp.get("p3d") and move in _P3D_MOVES and (slot_i % tp["p3d"] == 0):
                 c.photo3d = _P3D_MOVES[move]
                 c.photo3d_amount = 1.2
+            # AI 人物特效：person=(效果清單, 每幾張一次, 顏色)
+            if tp.get("person") and c.kind in ("photo", "video") and slot_i % tp["person"][1] == tp["person"][1] - 1:
+                fxs = tp["person"][0]
+                c.person_fx = fxs[(slot_i // tp["person"][1]) % len(fxs)]
+                if len(tp["person"]) > 2:
+                    c.person_color = tp["person"][2]
             if slot_i and tr_name != "無":
                 c.trans = tr_name
                 c.trans_dur = round(min(d / 2.5, max(0.15, tr_beats * 60.0 / tp["bpm"] * 2)), 2)

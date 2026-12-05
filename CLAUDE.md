@@ -87,4 +87,9 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   AI 人物特效(u2netp/RVM 遮罩,Clip.person_fx/person_color);特效頁兩個新分段(kind photo3d/person,demo 人物用畫的剪影),第一次用 ensure_model 下載;
   tpl2 範本 p3d(電影/旅行/回憶/婚禮/簡約/歌詞/復古 每 2 張照片一次 3D);`packs.py` 素材包(預設 %LOCALAPPDATA%\影音工坊\素材包,QSettings pack_dir),
   元素頁「我的素材包」(kind pack),tpl2 overlays 檔名關鍵字相符就改用真實影片(濾色、靜音、太短就重複接)。smoke s_v2_ai / s_v2_pack。
+- v2.1.0:音樂頁 `songpanel.py`(SongPanel/SongForm Excel 式)+ `songwriter.py`:請 Claude 寫歌(JSON title/style/lyrics,存 %LOCALAPPDATA%\影音工坊\songs.json)、
+  下載資料夾新歌(QStandardPaths Download,AV_DOWNLOADS 測試用,每 5 秒掃,最近 7 天),加入時寫過的歌詞存成歌旁同名 .txt。
+  **不從 Suno 背後抓 MP3**:Suno 無公開 API,2026/9/3 起下載有次數限制,繞過會違反條款。pro_film 會找歌旁同名 .lrc/.srt/.vtt/.ass/.txt,
+  純文字歌詞用 ai_local.auto_lyrics 對時間(_plain_lyrics/_rows_from_starts)。tpl2 花俏系 20 個(_FLASHY,PRO_CATS 第一個),P(person=(效果, 每幾張, 顏色), p3d=);
+  packs.RECOMMEND 推薦下載選單。smoke s_v21_song。
 
