@@ -28,6 +28,9 @@ def _session():
     return _sess
 
 
+LAST_ERROR = [""]
+
+
 def has_depth_model() -> bool:
     from .ai_local import has_model
     return has_model("midas")
@@ -79,9 +82,13 @@ def depth_for(path: str, rgb: np.ndarray) -> np.ndarray | None:
     if d is None:
         try:
             d = depth_of(rgb)
-            np.save(f, cv2.resize(d, (min(1024, d.shape[1]), int(min(1024, d.shape[1]) * d.shape[0] / d.shape[1]))))
-        except Exception:
+        except Exception as ex:
+            LAST_ERROR[0] = f"depth: {type(ex).__name__}: {ex}"[:300]
             return None
+        try:
+            np.save(f, cv2.resize(d, (min(1024, d.shape[1]), int(min(1024, d.shape[1]) * d.shape[0] / d.shape[1]))))
+        except Exception as ex:
+            LAST_ERROR[0] = f"depth save: {ex}"[:300]
     if d.shape[:2] != rgb.shape[:2]:
         d = cv2.resize(d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_LINEAR)
     _depths[k2] = d

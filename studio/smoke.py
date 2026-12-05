@@ -856,7 +856,17 @@ def run_smoke(app, w):
                 img, a = demo._person_sample(320, 180)
                 outs = [ai3d.person_fx(img, a, m, 0.5) for m in ai3d.PERSON_FX[1:]]
                 pdiff = min(float(np.abs(o.astype(int) - img.astype(int)).mean()) for o in outs)
-                res.append(f"photo3d_diff={diff3d:.1f} person_min_diff={pdiff:.2f}")
+                res.append(f"photo3d_diff={diff3d:.1f} person_min_diff={pdiff:.2f} err={ai3d.LAST_ERROR[0]!r}")
+                if diff3d < 1.0:
+                    try:
+                        import cv2 as _cv
+                        dd = ai3d.depth_of(np.zeros((200, 300, 3), np.uint8) + 128)
+                        res.append(f"direct_depth={dd.shape}")
+                    except Exception as ex:
+                        res.append(f"direct_err={type(ex).__name__}:{str(ex)[:200]}")
+                    from .ai_local import model_path as _mp
+                    _p = _mp("midas")
+                    res.append(f"model={os.path.getsize(_p)} {open(_p, 'rb').read(16)!r}")
                 if diff3d < 1.0:
                     bad.append("photo3d")
                 if pdiff <= 0.0:

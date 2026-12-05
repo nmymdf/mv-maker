@@ -403,8 +403,9 @@ class Engine:
                     dep = depth_for(source_path(c), rgb)
                     if dep is not None:
                         rgb = photo3d(rgb, dep, c.photo3d, lt / max(0.05, c.dur), c.photo3d_amount)
-                except Exception:
-                    pass
+                except Exception as ex:
+                    from . import ai3d as _a3
+                    _a3.LAST_ERROR[0] = f"photo3d: {type(ex).__name__}: {ex}"[:300]
             # ---- AI 人物特效
             if c.person_fx and c.person_fx != "無" and c.kind in ("video", "photo"):
                 try:
