@@ -8,6 +8,8 @@ kind：trans 轉場、filter 濾鏡、effect 特效、motion 動態、anim_in / 
 """
 from __future__ import annotations
 
+from .proxy import imwrite_u as _imwrite_u
+
 import os
 import threading
 from collections import OrderedDict
@@ -151,7 +153,7 @@ def samples_all() -> list[str]:
         for i in range(3, 8):
             p = os.path.join(d, f"scene{i}.jpg")
             if not os.path.exists(p):
-                cv2.imwrite(p, cv2.cvtColor(_scene(i), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+                _imwrite_u(p, cv2.cvtColor(_scene(i), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
             out.append(p)
     return out
 
@@ -170,7 +172,7 @@ def samples() -> list[str]:
             p = os.path.join(d, f"scene{i}.jpg")
             if not os.path.exists(p):
                 img = _scene(i)
-                cv2.imwrite(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+                _imwrite_u(p, cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
             out.append(p)
         _SAMPLES = out
         return out

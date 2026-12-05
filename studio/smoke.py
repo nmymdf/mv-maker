@@ -831,6 +831,16 @@ def run_smoke(app, w):
             from .text import TEXT_STYLES
             nf = len(bundled())
             res.append(f"fonts={nf}")
+            # 示範照片真的存在而且不是一片黑（Windows 中文路徑 cv2.imwrite 會靜靜失敗）
+            from . import demo as _demo
+            from .engine import load_picture as _lp
+            stds = [float(_lp(pth, 200).std()) for pth in _demo.samples_all()]
+            res.append(f"demo_std_min={min(stds):.1f}")
+            if min(stds) < 8:
+                bad.append("demo_samples")
+            from mvmaker.autopick import _face_detector
+            if _face_detector() is None:
+                bad.append("face_detector")
             if os.environ.get("AV_REQUIRE_FONTS") and nf < 15:
                 bad.append("fonts")
             if os.environ.get("AV_AI_TEST"):

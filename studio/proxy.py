@@ -9,6 +9,19 @@ import sys
 from mvmaker.media import tool, run, probe
 
 
+def imwrite_u(path: str, bgr, params=None) -> bool:
+    """cv2.imwrite 在 Windows 遇到中文路徑（例如「影音工坊」資料夾）會失敗而且不報錯，改用 imencode 自己寫檔。"""
+    import cv2
+    ok, buf = cv2.imencode(os.path.splitext(path)[1] or ".png", bgr, params or [])
+    if not ok:
+        return False
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as fp:
+        fp.write(buf.tobytes())
+    os.replace(tmp, path)
+    return True
+
+
 def cache_dir() -> str:
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     d = os.path.join(base, "影音工坊", "cache")

@@ -34,6 +34,20 @@ def _face_detector():
                 return None
             if not det.empty():
                 return det
+            # Windows：OpenCV 讀不了中文路徑（例如解壓到「影音工坊」資料夾），複製到英文路徑再讀
+            import shutil
+            import tempfile
+            for tmpd in (tempfile.gettempdir(), os.environ.get("PUBLIC", ""), os.environ.get("ProgramData", "")):
+                if not tmpd:
+                    continue
+                try:
+                    q = os.path.join(tmpd, "avstudio_" + names[0])
+                    shutil.copyfile(p, q)
+                    det = cv2.CascadeClassifier(q)
+                    if not det.empty():
+                        return det
+                except Exception:
+                    continue
     return None
 
 

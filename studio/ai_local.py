@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from .proxy import imwrite_u as _imwrite_u
+
 import difflib
 import math
 import os
@@ -334,9 +336,9 @@ def enhance_photo(path: str, target_long=2560) -> str:
     big = Upscaler().upscale(np.ascontiguousarray(rgb), target_long)
     if img.shape[2] == 4:
         a = cv2.resize(img[:, :, 3], (big.shape[1], big.shape[0]))
-        cv2.imwrite(out, cv2.cvtColor(np.dstack([big, a]), cv2.COLOR_RGBA2BGRA))
+        _imwrite_u(out, cv2.cvtColor(np.dstack([big, a]), cv2.COLOR_RGBA2BGRA))
     else:
-        cv2.imwrite(out, cv2.cvtColor(big, cv2.COLOR_RGB2BGR))
+        _imwrite_u(out, cv2.cvtColor(big, cv2.COLOR_RGB2BGR))
     return out
 
 
@@ -507,7 +509,7 @@ def cutout_photo(path: str) -> str:
     img = load_picture(path, 2000)[:, :, :3]
     m = PersonSegmenter().mask(img)
     rgba = np.dstack([img, m])
-    cv2.imwrite(out, cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
+    _imwrite_u(out, cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
     return out
 
 
