@@ -1,0 +1,27 @@
+name: fetch-test-media
+on:
+  push:
+    branches: [fetch-testmedia]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install imageio-ffmpeg
+      - run: python tools/get_test_media.py out
+      - name: push to testmedia branch
+        run: |
+          cd out
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout -q -b testmedia
+          git add -A
+          git commit -qm "test media"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" testmedia
