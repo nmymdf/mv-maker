@@ -974,7 +974,7 @@ def run_smoke(app, w):
                 bad.append("rows")
             if sp.form.set_value(1, "value", "亂打") or not sp.form.set_value(1, "value", "中國風"):
                 bad.append("form")
-            if "花俏系" not in PRO_CATS[:2] or sum(1 for t in PRO.values() if t["cat"] == "花俏系") < 20:
+            if "花俏系" not in PRO_CATS[:3] or sum(1 for t in PRO.values() if t["cat"] == "花俏系") < 20:
                 bad.append("flashy")
             meds = [m for m in w.p.media if os.path.splitext(m)[1].lower() in (".jpg", ".png", ".mp4")][:5]
             build_pro(w.p, "人物跳出", meds, None, "測試")

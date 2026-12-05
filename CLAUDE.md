@@ -102,4 +102,10 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   `autodirector.py`(pick_template/chorus_best/unify_color/day_chapters/trim_to)+`autopanel.py` 範本頁「★ 自動成片」;所有專業範本都會做收尾。
   人臉改 YuNet(data/face_yunet.onnx,用記憶體載入避中文路徑)+笑臉 data/haarcascade_smile.xml;示範改真實照片 data/demo_photos(Pexels 16 張,
   由一次性 workflow assets.yml 在 fetch-assets 分支下載)。smoke s_v3;看門狗逾時會印出各執行緒卡在哪。
+- v3.1.0(爸爸:「這次厲害很多」):tpl2「爆款卡點」12 款(_HOT,PRO_CATS 第一):P(**extra) 新增 velocity=True(影片閃進/閃出/子彈時間輪流+動態模糊)、
+  restart=True(色彩重啟:黑白調整圖層到第一次副歌/爆點)、intro="旋轉進入";pulse 每拍一次。build_pro 素材不夠時輪流再用到歌結束
+  (fill_to,影片重複用換段落 reuse),素材多時跟歌一起結束;沒標題不放片頭字卡。`accel.py` 硬體自動分工:hwplan.json(CPU/RAM/DXGI 顯示卡、
+  OpenCL 與 CPU 實測模糊縮放變形、u2netp DirectML vs CPU 實測、輸出段數 workers);engine/fx/fx2/fx3/signature/ai3d/color 的
+  GaussianBlur/resize/warpAffine/warpPerspective/remap 改走 _acc(出錯自動退回 CPU);export 子行程也讀同一份;說明視窗顯示分工。
+  測試素材:tools/get_test_media.py(Mixkit 影片 36 段+音樂 10 首,只做測試與示範,不放進 App)在 fetch-testmedia 分支 → testmedia 分支。smoke s_v31。
 
