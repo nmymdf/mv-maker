@@ -121,6 +121,21 @@ def chorus_best(p, info: dict, mus, max_dist: int = 6):
             cj = photos[bj]
             ci.path, cj.path = cj.path, ci.path
             ci.name, cj.name = os.path.basename(ci.path), os.path.basename(cj.path)
+            # 對準人臉的位移跟著照片走（運鏡的縮放留在原來的位置）
+            for a_, b_ in ((ci, cj),):
+                oa = [(k.get("x", 0.0), k.get("y", 0.0)) for k in a_.keyframes]
+                ob = [(k.get("x", 0.0), k.get("y", 0.0)) for k in b_.keyframes]
+                ma = oa[0] if oa else (0.0, 0.0)
+                mb = ob[0] if ob else (0.0, 0.0)
+                for k in a_.keyframes:
+                    k["x"], k["y"] = round(k.get("x", 0.0) - ma[0] + mb[0], 4), round(k.get("y", 0.0) - ma[1] + mb[1], 4)
+                for k in b_.keyframes:
+                    k["x"], k["y"] = round(k.get("x", 0.0) - mb[0] + ma[0], 4), round(k.get("y", 0.0) - mb[1] + ma[1], 4)
+                if not a_.keyframes and mb != (0.0, 0.0):
+                    a_.keyframes = [{"t": 0.0, "x": mb[0], "y": mb[1]}, {"t": a_.dur, "x": mb[0], "y": mb[1]}]
+                if not b_.keyframes and ma != (0.0, 0.0):
+                    b_.keyframes = [{"t": 0.0, "x": ma[0], "y": ma[1]}, {"t": b_.dur, "x": ma[0], "y": ma[1]}]
+            ci.photo3d, cj.photo3d = cj.photo3d, ci.photo3d
             used.add(bj)
             swaps += 1
     return swaps
