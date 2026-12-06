@@ -622,13 +622,16 @@ def _collage(x: Ctx):
     rnd = random.Random(x.seed)
     n = min(5, max(3, len(x.media)))
     spots = [(0.24, 0.36, -8), (0.73, 0.33, 6), (0.5, 0.58, -2), (0.2, 0.72, 5), (0.8, 0.72, -6)][:n]
+    if H > W:          # 直式：上下排
+        spots = [(0.32, 0.3, -8), (0.7, 0.42, 6), (0.36, 0.56, -3), (0.68, 0.7, 5), (0.4, 0.84, -6)][:n]
+    S = min(W, H)
     step = min(x.beat, x.dur * 0.6 / n)
     for j, (sx, sy, ang) in enumerate(spots):
         t0 = j * step
         if x.lt < t0:
             continue
         p = min(1.0, (x.lt - t0) / 0.35)
-        ph = int(H * (0.42 if j != 2 else 0.5))
+        ph = int(S * (0.42 if j != 2 else 0.5))
         pw = int(ph * (1.35 if j % 2 == 0 else 0.85))
         card = _card_img(x.img(j, pw, ph), max(4, H // 70))
         s = 1.6 - 0.6 * _back(p, 1.4)
@@ -660,7 +663,7 @@ def _polaroid_stack(x: Ctx):
         if x.lt < t0:
             continue
         p = min(1.0, (x.lt - t0) / 0.5)
-        ph = int(H * 0.52)
+        ph = int(min(H * 0.52, W * 0.62))
         pw = int(ph * 0.95)
         b = int(ph * 0.05)
         card = _card_img(x.img(j, pw, ph), b, int(ph * 0.2))
@@ -1358,7 +1361,7 @@ def _scatter(x: Ctx):
         if x.lt < t0:
             continue
         p = _out(min(1.0, (x.lt - t0) / 0.4))
-        ph = int(H * 0.38)
+        ph = int(min(H, W) * 0.38)
         pw = int(ph * (1.4 if j % 2 else 0.8))
         card = _card_img(x.img(j, pw, ph), max(3, H // 80))
         cx = side[0] * W + (tx - side[0] * W) * p
@@ -1436,8 +1439,8 @@ def _heart(x: Ctx):
     if x.lt > t_all:
         p = _out((x.lt - t_all) / 0.5)
         im = _pil(out)
-        size = _fit(lab, _k(lab, "title"), W * 0.5, H * 0.16)
         kind = "script" if _latin(lab) else "title"
+        size = _fit(lab, kind, min(W, H) * 0.62, H * 0.16)
         _text(im, (W / 2, H / 2), lab, int(size * (0.8 + 0.2 * p)), (255, 255, 255), kind,
               stroke=max(2, size // 20), stroke_fill=(220, 60, 100), alpha=int(255 * p))
         out = _np(im)
@@ -1543,12 +1546,12 @@ def _burst(x: Ctx):
         ang = j / n * math.tau + 0.3
         rad = (0.1 + 0.32 * p) * min(W, H) * (1.2 if W > H else 1.0)
         cx, cy = W / 2 + math.cos(ang) * rad * (W / H if W > H else 1), H / 2 + math.sin(ang) * rad
-        ph = int(H * (0.18 + 0.1 * p))
+        ph = int(min(H, W) * (0.18 + 0.1 * p))
         pw = int(ph * 1.3)
         card = _card_img(x.img(j + 1, pw, ph), max(2, H // 140))
         _drop(im, card, cx, cy, math.degrees(ang) * 0.1 + rnd.uniform(-8, 8), 0.4)
     # 中間那張最大
-    ph = int(H * (0.4 + 0.08 * _out(x.u)))
+    ph = int(min(H, W) * (0.4 + 0.08 * _out(x.u)))
     card = _card_img(x.img(0, int(ph * 1.33), ph), max(3, H // 90))
     _drop(im, card, W / 2, H / 2, 0, 0.6)
     return _np(im)
