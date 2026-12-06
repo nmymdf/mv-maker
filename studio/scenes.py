@@ -49,6 +49,10 @@ SCENES = {
     "年份翻牌": (2, "2026|2027", "翻牌時鐘，年份翻到下一年"),
     "時光軸": (6, "", "時間線上的照片一張張滑過，標上日期"),
     "照片放射": (6, "", "照片從中心一圈一圈放射出去"),
+    "漫畫分格": (4, "哇！|這就是我們|超開心", "漫畫格子一格一格出現，網點、對話框"),
+    "報紙頭條": (2, "號外|我們的大新聞", "報紙頭版：大標題、照片、日期，轉著飛進來"),
+    "音樂播放器": (4, "我們的歌|ArchieKUO", "音樂播放器畫面：照片當封面、進度條跟著走、歌名"),
+    "聊天對話": (3, "今天去哪裡玩？|海邊！|好啊 走吧", "聊天畫面：對話一句一句跳出來，最後跳出照片"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -1554,4 +1558,213 @@ def _burst(x: Ctx):
     ph = int(min(H, W) * (0.4 + 0.08 * _out(x.u)))
     card = _card_img(x.img(0, int(ph * 1.33), ph), max(3, H // 90))
     _drop(im, card, W / 2, H / 2, 0, 0.6)
+    return _np(im)
+
+
+# -------- 29 漫畫分格
+def _halftone(img, cell=6):
+    H, W = img.shape[:2]
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+    small = cv2.resize(g, (max(1, W // cell), max(1, H // cell)), interpolation=cv2.INTER_AREA)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx = (xx % cell) - cell / 2
+    cy = (yy % cell) - cell / 2
+    r = (1 - cv2.resize(small, (W, H), interpolation=cv2.INTER_NEAREST)) * cell * 0.62
+    dots = (cx * cx + cy * cy) < r * r
+    out = img.astype(np.float32) * 1.15 + 20
+    out[dots] *= 0.35
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+@_sc("漫畫分格")
+def _comic(x: Ctx):
+    W, H = x.W, x.H
+    im = Image.new("RGBA", (W, H), (250, 248, 240, 255))
+    d = ImageDraw.Draw(im)
+    g = max(6, int(min(W, H) * 0.025))
+    lines = _parts(x.text, "哇！|這就是我們|超開心")
+    if W >= H:
+        panels = [(g, g, W * 0.55 - g / 2, H * 0.5 - g / 2), (W * 0.55 + g / 2, g, W - g, H * 0.5 - g / 2),
+                  (g, H * 0.5 + g / 2, W * 0.4 - g / 2, H - g), (W * 0.4 + g / 2, H * 0.5 + g / 2, W - g, H - g)]
+    else:
+        panels = [(g, g, W - g, H * 0.32 - g / 2), (g, H * 0.32 + g / 2, W * 0.5 - g / 2, H * 0.62 - g / 2),
+                  (W * 0.5 + g / 2, H * 0.32 + g / 2, W - g, H * 0.62 - g / 2), (g, H * 0.62 + g / 2, W - g, H - g)]
+    step = min(x.beat * 2, x.dur * 0.7 / 4)
+    for k, (x0, y0, x1, y1) in enumerate(panels):
+        t0 = k * step
+        if x.lt < t0:
+            continue
+        p = _out(min(1.0, (x.lt - t0) / 0.3))
+        w, h = int(x1 - x0), int(y1 - y0)
+        pic = _halftone(x.img(k, w, h), max(4, int(min(W, H) / 110)))
+        s = 0.85 + 0.15 * _back(p)
+        pw, ph = max(2, int(w * s)), max(2, int(h * s))
+        pic = Image.fromarray(cv2.resize(pic, (pw, ph))).convert("RGBA")
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        _ac(im, pic, int(cx - pw / 2), int(cy - ph / 2))
+        d.rectangle([cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2], outline=(20, 20, 20, 255), width=max(3, g // 2))
+        if k < len(lines) and p > 0.6:
+            txt = lines[k]
+            f = _font(_k(txt, "marker"), int(min(w, h) * 0.13))
+            tb = d.textbbox((0, 0), txt, font=f)
+            bw, bh = tb[2] - tb[0] + min(w, h) * 0.12, tb[3] - tb[1] + min(w, h) * 0.1
+            bx, by = x0 + w * 0.06, y0 + h * 0.06
+            d.ellipse([bx, by, bx + bw, by + bh], fill=(255, 255, 255, 255), outline=(20, 20, 20, 255), width=3)
+            d.polygon([(bx + bw * 0.3, by + bh * 0.85), (bx + bw * 0.42, by + bh * 0.9), (bx + bw * 0.25, by + bh * 1.3)],
+                      fill=(255, 255, 255, 255), outline=(20, 20, 20, 255))
+            d.text((bx + bw / 2, by + bh / 2), txt, font=f, fill=(20, 20, 20, 255), anchor="mm")
+    return _np(im)
+
+
+# -------- 30 報紙頭條
+@_sc("報紙頭條")
+def _newspaper(x: Ctx):
+    W, H = x.W, x.H
+    bg = _grade(_blur_bg(x.m(1), W, H, 0.6), "暗")
+    im = _pil(bg)
+    ps = _parts(x.text, "號外|我們的大新聞", 2)
+    S = min(W, H)
+    pw, ph = int(S * 0.78 * (1.2 if W > H else 1.0)), int(S * 0.95)
+    paper = Image.fromarray(_paper(pw, ph, (236, 230, 214), x.seed, 5)).convert("RGBA")
+    d = ImageDraw.Draw(paper)
+    m = int(pw * 0.05)
+    _text(paper, (pw / 2, m + ph * 0.06), "影音日報", int(ph * 0.08), (20, 20, 20), "serif", shadow=False)
+    d.line([(m, m + ph * 0.12), (pw - m, m + ph * 0.12)], fill=(20, 20, 20, 255), width=max(2, ph // 200))
+    import datetime
+    dt = datetime.date.today()
+    _text(paper, (pw / 2, m + ph * 0.145), f"{dt.year} 年 {dt.month} 月 {dt.day} 日　第 1 版", int(ph * 0.025), (60, 60, 60),
+          "title", shadow=False)
+    head = ps[1]
+    size = _fit(head, _k(head), pw - m * 2, ph * 0.11)
+    _text(paper, (pw / 2, m + ph * 0.25), head, size, (15, 15, 15), shadow=False)
+    pic = _grade(x.img(0, pw - m * 2, int(ph * 0.45)), "黑白")
+    paper.paste(Image.fromarray(pic), (m, int(m + ph * 0.33)))
+    for k in range(5):
+        yy = m + ph * 0.82 + k * ph * 0.028
+        d.line([(m, yy), (pw - m - (k == 4) * pw * 0.3, yy)], fill=(120, 120, 120, 255), width=max(1, ph // 300))
+    # 轉著飛進來
+    p = _out(min(1.0, x.lt / 0.9))
+    s = 0.15 + 0.85 * p
+    ang = (1 - p) * 720 + 4
+    card = paper.resize((max(2, int(pw * s)), max(2, int(ph * s))), Image.BILINEAR)
+    _drop(im, card, W / 2, H / 2, ang, 0.5)
+    if x.lt > 1.0:      # 「號外」紅章
+        k = _out(min(1.0, (x.lt - 1.0) / 0.25))
+        tag = ps[0]
+        _text(im, (W / 2 + pw * 0.3, H / 2 - ph * 0.38), tag, int(S * 0.09 * (1.6 - 0.6 * k)), (210, 30, 30),
+              _k(tag), stroke=max(2, S // 150), stroke_fill=(255, 255, 255), alpha=int(255 * k))
+    return _np(im)
+
+
+# -------- 31 音樂播放器
+@_sc("音樂播放器")
+def _player(x: Ctx):
+    W, H = x.W, x.H
+    per = x.dur / max(1, min(4, len(x.media)))
+    i = int(x.lt / per)
+    bg = _blur_bg(x.m(i), W, H, 0.45)
+    im = _pil(bg)
+    d = ImageDraw.Draw(im)
+    ps = _parts(x.text, "我們的歌|ArchieKUO", 2)
+    S = min(W, H)
+    cw = int(S * 0.62)
+    port = H > W
+    cx = W / 2 if port else W * 0.33
+    cy = H * 0.36 if port else H / 2
+    art = x.img(i, cw, cw)
+    mask = Image.new("L", (cw, cw), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw - 1, cw - 1], radius=cw // 14, fill=255)
+    art_im = Image.fromarray(art).convert("RGBA")
+    art_im.putalpha(mask)
+    s = 1.0 + 0.015 * math.sin(x.lt * math.tau / x.beat / 2)        # 跟著拍子輕輕跳
+    art_im = art_im.resize((int(cw * s), int(cw * s)), Image.BILINEAR)
+    _drop(im, art_im, cx, cy, 0, 0.45)
+    tx = W / 2 if port else W * 0.62
+    ty = cy + cw * 0.62 if port else H * 0.38
+    anc = "mm" if port else "lm"
+    _text(im, (tx, ty), ps[0], int(S * 0.075), (255, 255, 255), anchor=anc)
+    _text(im, (tx, ty + S * 0.075), ps[1], int(S * 0.045), (210, 210, 210), anchor=anc)
+    bw = cw * (1.0 if port else 1.1)
+    if not port:
+        bw = min(bw, W * 0.94 - tx)
+    bx = tx - bw / 2 if port else tx
+    by = ty + S * 0.16
+    d.rounded_rectangle([bx, by, bx + bw, by + S * 0.012], radius=S * 0.006, fill=(255, 255, 255, 90))
+    prog = x.u
+    d.rounded_rectangle([bx, by, bx + bw * prog, by + S * 0.012], radius=S * 0.006, fill=(255, 255, 255, 255))
+    d.ellipse([bx + bw * prog - S * 0.015, by - S * 0.009, bx + bw * prog + S * 0.015, by + S * 0.021],
+              fill=(255, 255, 255, 255))
+    fsm = _font("latin", int(S * 0.035))
+    cur = int(x.lt + 32)
+    d.text((bx, by + S * 0.05), f"{cur // 60}:{cur % 60:02d}", font=fsm, fill=(220, 220, 220, 255), anchor="lm")
+    d.text((bx + bw, by + S * 0.05), "3:45", font=fsm, fill=(220, 220, 220, 255), anchor="rm")
+    # 播放鍵列
+    yb = by + S * 0.14
+    mid = bx + bw / 2
+    r = S * 0.05
+    d.ellipse([mid - r, yb - r, mid + r, yb + r], fill=(255, 255, 255, 255))
+    q = r * 0.35
+    d.rectangle([mid - q, yb - q * 1.2, mid - q * 0.3, yb + q * 1.2], fill=(30, 30, 30, 255))
+    d.rectangle([mid + q * 0.3, yb - q * 1.2, mid + q, yb + q * 1.2], fill=(30, 30, 30, 255))
+    for sgn in (-1, 1):
+        ox = mid + sgn * bw * 0.3
+        d.polygon([(ox - sgn * q, yb - q), (ox + sgn * q * 0.6, yb), (ox - sgn * q, yb + q)], fill=(255, 255, 255, 230))
+        d.polygon([(ox + sgn * q * 0.2, yb - q), (ox + sgn * q * 1.8, yb), (ox + sgn * q * 0.2, yb + q)],
+                  fill=(255, 255, 255, 230))
+    return _np(im)
+
+
+# -------- 32 聊天對話
+@_sc("聊天對話")
+def _chat(x: Ctx):
+    W, H = x.W, x.H
+    im = Image.new("RGBA", (W, H), (236, 229, 221, 255))
+    d = ImageDraw.Draw(im)
+    S = min(W, H)
+    lines = _parts(x.text, "今天去哪裡玩？|海邊！|好啊 走吧")
+    top = int(H * 0.11)
+    d.rectangle([0, 0, W, top], fill=(40, 46, 56, 255))
+    _text(im, (W / 2, top / 2), "家人群組（4）", int(top * 0.36), (255, 255, 255), "title", shadow=False)
+    f = _font("title", int(S * 0.068))
+    step = min(x.beat * 2, x.dur * 0.55 / max(1, len(lines) + 1))
+    y = top + S * 0.06
+    maxw = W * (0.62 if W > H else 0.72)
+    for k, txt in enumerate(lines):
+        t0 = 0.3 + k * step
+        if x.lt < t0:
+            break
+        p = _back(min(1.0, (x.lt - t0) / 0.25))
+        right = k % 2 == 1
+        tb = d.textbbox((0, 0), txt, font=f)
+        bw = min(maxw, tb[2] - tb[0] + S * 0.06)
+        bh = tb[3] - tb[1] + S * 0.05
+        bx = W - S * 0.05 - bw if right else S * 0.05 + S * 0.09
+        col = (149, 236, 105, 255) if right else (255, 255, 255, 255)
+        sc = max(0.05, p)
+        box = Image.new("RGBA", (int(bw), int(bh)), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(box)
+        bd.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=bh * 0.35, fill=col)
+        bd.text((bw / 2, bh / 2), txt, font=f, fill=(25, 25, 25, 255), anchor="mm")
+        box = box.resize((max(2, int(bw * sc)), max(2, int(bh * sc))), Image.BILINEAR)
+        ox = bx + (bw - box.width if right else 0)
+        _ac(im, box, int(ox), int(y + (bh - box.height) / 2))
+        if not right:
+            r = S * 0.04
+            d.ellipse([S * 0.05, y, S * 0.05 + r * 2, y + r * 2], fill=(120, 160, 220, 255))
+        y += bh + S * 0.04
+    # 最後傳一張照片
+    t_ph = 0.3 + len(lines) * step
+    if x.lt > t_ph:
+        p = _out(min(1.0, (x.lt - t_ph) / 0.35))
+        pw = int(min(maxw, S * 0.7))
+        ph = int(pw * 0.75)
+        if y + ph > H - S * 0.03:
+            ph = int(max(S * 0.2, H - S * 0.03 - y))
+            pw = int(ph / 0.75)
+        pic = Image.fromarray(x.img(0, pw, ph)).convert("RGBA")
+        m = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=S * 0.03, fill=255)
+        pic.putalpha(m)
+        pic = pic.resize((max(2, int(pw * p)), max(2, int(ph * p))), Image.BILINEAR)
+        _ac(im, pic, int(W - S * 0.05 - pic.width), int(y))
     return _np(im)
