@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def main():
-    from studio import fx, text, cards, elements, stickers, sfx, speed, tpl2, ai3d, textanim, color, signature
+    from studio import fx, text, cards, elements, stickers, sfx, speed, tpl2, ai3d, textanim, color, signature, scenes, hot
     from studio.model import Clip
     out = ["# 影音工坊 名稱表（自動產生，不要手改）", ""]
 
@@ -40,7 +40,11 @@ def main():
     sec("AI 3D 照片 Clip.photo3d", ai3d.PHOTO3D)
     sec("AI 人物特效 Clip.person_fx", ai3d.PERSON_FX)
     sec("招牌鏡頭 Clip.sig（v3.0）", signature.NAMES)
-    sec("專業範本（一鍵成片）", list(tpl2.PRO))
+    sec("爆款場景 Clip.scene（v3.2，scene_media 放素材清單、scene_text 用 | 分段、scene_beat 一拍秒數）",
+        [f"{n}（{v[0]} 張；{v[2]}；預設字：{v[1] or '無'}）" for n, v in scenes.SCENES.items()])
+    sec("爆款範本（v3.2，tools/claude_build.py --template 也能用）",
+        [f"{n}【{t['cat']}】{t['desc']}" for n, t in hot.HOT.items()])
+    sec("專業範本（一鍵成片）", [n for n, t in tpl2.PRO.items() if not t.get("hot")])
     out.append("## Clip 欄位")
     for f in Clip.__dataclass_fields__.values():
         out.append(f"- `{f.name}`")

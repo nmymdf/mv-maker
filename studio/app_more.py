@@ -312,6 +312,11 @@ class MoreActions:
                 return
         self._pro_film(name)
 
+    def hot_film(self, name, media=None):
+        """爆款範本：media = 剪同款格子裡排好的素材（照格子順序，不重新排）；None = 用全部素材。"""
+        self._hot_media = list(media) if media else None
+        self.pro_film(name)
+
     def auto_film(self, style="自動（依音樂挑）", length="跟歌一樣長", title=""):
         """自動成片 3.0：電腦看音樂和素材，自己挑範本、排好、統一色調、副歌放精華（不用 AI 金鑰）。"""
         self._pro_film(None, auto={"style": style, "length": length, "title": title or self.p.name or "我們的故事"})
@@ -320,6 +325,10 @@ class MoreActions:
         from .tpl2 import PRO, build_pro, smart_analyze, smart_order
         from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
+        fixed = getattr(self, "_hot_media", None)        # 剪同款：照格子順序
+        self._hot_media = None
+        if fixed:
+            sel = fixed
         media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
         if not media:
             self.say("先在左邊「素材」匯入照片或影片（可以先選取要用的），再點專業範本", "warn")
@@ -417,7 +426,7 @@ class MoreActions:
         def done(res):
             nonlocal name
             durs, beats, smart, rows, mus = res
-            order = smart_order(items, smart)
+            order = list(items) if fixed else smart_order(items, smart)
             self.checkpoint()
             if auto:
                 from .autodirector import pick_template
@@ -579,6 +588,8 @@ class MoreActions:
             return "＋ 加到播放位置", "也可以把左邊的格子拖到時間軸上想放的位置。"
         if kind == "template":
             return "✓ 套用這個範本", "會套用到時間軸上全部的照片影片，並加上片頭片尾（可以按復原）。"
+        if kind == "hot":
+            return "✦ 用我的素材做這一款", "用「素材」裡的照片影片和音樂做成這一款；左邊下面「剪同款」可以自己排每一格放哪張。"
         if kind in ("quick", "pro"):
             return "✦ 用我的素材做這支影片", "用「素材」裡的照片影片和音樂自動排好整支影片：挑精彩片段、跟著節拍、對準人臉。"
         return "✓ 套用", ""
@@ -674,6 +685,8 @@ class MoreActions:
             self.apply_template(name)
         elif kind == "quick":
             self.quick_film(name)
+        elif kind == "hot":
+            self.hot_film(name)
         elif kind == "pro":
             self.pro_film(name)
         elif kind == "media":

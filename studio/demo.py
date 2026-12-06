@@ -11,6 +11,7 @@ from __future__ import annotations
 from .proxy import imwrite_u as _imwrite_u
 
 import os
+import random
 import threading
 from collections import OrderedDict
 
@@ -25,7 +26,7 @@ _SAMPLES: list[str] = []
 KIND_NAMES = {"media": "素材", "pro": "專業範本", "photo3d": "AI 3D 照片", "pack": "素材包", "sig": "招牌鏡頭", "person": "AI 人物特效", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
-              "template": "風格範本", "quick": "一鍵成片"}
+              "template": "風格範本", "quick": "一鍵成片", "hot": "爆款範本"}
 
 
 # ---------------------------------------------------------------- 示範用照片（程式畫，不用外部檔案）
@@ -150,7 +151,8 @@ _REAL_ORDER = ["p_woman_smile", "l_moraine", "c_seoul_neon", "p_man_sunset", "l_
 
 # 示範照片裡人臉的位置（寬、高的比例）：讓範本對準人臉、人物類招牌鏡頭只用在有人的照片
 _FACES = {"p_woman_smile": (0.45, 0.3), "p_man_sunset": (0.55, 0.18), "p_woman_forest": (0.5, 0.3),
-          "p_woman_curly": (0.45, 0.33), "p_woman_park": (0.5, 0.3), "p_hiker_sunrise": (0.6, 0.45)}
+          "p_woman_curly": (0.45, 0.33), "p_woman_park": (0.5, 0.3), "p_hiker_sunrise": (0.6, 0.45),
+          "p_graduation_1": (0.5, 0.3), "p_graduation_2": (0.5, 0.25), "p_graduation_3": (0.7, 0.25)}
 
 
 def _demo_smart(media):
@@ -168,6 +170,59 @@ def _demo_smart(media):
             info["face"] = _FACES[n]
         out[m] = info
     return out
+
+
+# 主題 → 示範照片檔名裡的關鍵字（h_主題_編號.jpg 是 WordPress 免費照片庫 CC0；p_/l_/c_/f_ 是 Pexels）
+_TAGS = {
+    "人物": ["p_woman", "p_man", "p_hiker", "p_two", "p_graduation"], "自拍": ["p_woman"], "時尚": ["p_woman", "p_two"],
+    "旅行": ["w_travel", "l_", "w_beach", "w_mountain", "w_temple"], "風景": ["l_", "w_mountain", "w_autumn", "w_snow"],
+    "海邊": ["w_beach", "l_tropical", "l_palm"], "山": ["w_mountain", "l_alpine", "l_moraine"], "夕陽": ["sunset", "sunrise"],
+    "城市": ["c_", "w_city", "w_night"], "夜景": ["w_night", "c_", "w_concert"], "汽車": ["w_vintage"],
+    "朋友": ["p_two", "w_concert", "p_graduation"], "派對": ["w_newyear", "w_concert", "w_birthday"],
+    "煙火": ["w_newyear", "w_night"], "家庭": ["p_family", "w_couple"], "孩子": ["p_family"],
+    "baby": ["p_family"], "回憶": ["w_vintage", "p_family"], "爺爺奶奶": ["p_family"],
+    "情侶": ["w_couple", "w_wedding", "l_palm"], "couple": ["w_couple", "w_wedding"], "婚禮": ["w_wedding", "w_couple", "w_flowers"],
+    "美食": ["f_", "w_food", "w_dessert"], "甜點": ["w_dessert", "w_birthday"], "咖啡": ["w_cafe", "w_dessert"],
+    "生活": ["w_cafe", "w_flowers", "w_market", "w_city"], "居家": ["p_family", "w_cafe"],
+    "四季": ["w_autumn", "w_snow", "w_flowers", "l_blossom"],
+    "運動": ["p_hiker", "w_beach", "w_mountain"], "跳舞": ["w_concert", "p_woman"], "寵物": ["w_dog", "w_cat", "h_dog"],
+    "狗": ["w_dog", "h_dog"], "貓": ["w_cat"], "聖誕": ["w_xmas", "w_snow"], "生日": ["w_birthday", "w_dessert"],
+    "蛋糕": ["w_birthday", "w_dessert"], "畢業": ["p_graduation", "w_graduation"],
+}
+
+
+def all_photos() -> list[str]:
+    try:
+        from .ai_local import data_file
+        d = data_file("demo_photos")
+    except Exception:
+        return []
+    if not d or not os.path.isdir(d):
+        return []
+    return sorted(os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(".jpg"))
+
+
+def themed(tags, key: str, n: int) -> list[str]:
+    """照主題挑示範照片；每個範本名稱打亂的順序都不同，所以每一款示範素材都不一樣。"""
+    import zlib
+    allp = all_photos()
+    if len(allp) < 4:
+        sa = samples_all()
+        return [sa[i % len(sa)] for i in range(n)]
+    rnd = random.Random(zlib.crc32(key.encode("utf-8")))
+    pick = []
+    for tg in tags or []:
+        kws = _TAGS.get(tg, ["_" + tg])
+        m = [p for p in allp if any(k in os.path.basename(p) for k in kws)]
+        rnd.shuffle(m)
+        pick += [p for p in m if p not in pick]
+    rest = [p for p in allp if p not in pick]
+    rnd.shuffle(rest)
+    pick += rest
+    # 主題照片放前面，但每一款的開頭不一樣
+    head = pick[:max(4, min(len(pick), n))]
+    out = head + [p for p in pick if p not in head]
+    return [out[i % len(out)] for i in range(n)]
 
 
 def real_photos() -> list[str]:
@@ -241,6 +296,16 @@ def _photo(p, path, start, dur, **kw):
     c = Clip("photo", v.id, start, dur, path, name=os.path.basename(path), **kw)
     p.clips.append(c)
     return c
+
+
+def _demo_lyrics():
+    rows = []
+    for i, t in enumerate(["回到此刻", "聽心如初", "風輕輕吹過", "我們的歌"]):
+        a = 2.5 + i * 3.2
+        rows.append({"start": a, "end": a + 2.9, "text": t,
+                     "words": [{"start": a + k * 0.35, "end": a + k * 0.35 + 0.3, "word": ch}
+                               for k, ch in enumerate(t)]})
+    return rows
 
 
 def build(kind: str, name: str):
@@ -350,19 +415,27 @@ def build(kind: str, name: str):
         outro = [c.start for c in p.clips if c.auto == "範本" and c.kind == "card" and c.start > 0.5]
         # 示範重點放在風格本身：片尾名單只看開頭一點
         return p, 0.0, min(end, (min(outro) + 2.0) if outro else end)
+    if kind == "hot":
+        from . import hot as _hot
+        from .tpl2 import build_pro, PRO
+        t = PRO[name]
+        need = max(6, min(24, _hot.slot_count(name)))
+        media = themed(t.get("theme"), name, need)
+        rows = None
+        if t.get("lyric"):
+            rows = _demo_lyrics()
+        build_pro(p, name, media, None, "ARCHIE" if "名字" in name else "我們的故事", subs=rows,
+                  smart=_demo_smart(media), beats=None)
+        D = p.duration()
+        return p, 0.0, min(D, 18.0)
     if kind == "pro":
         from .tpl2 import build_pro
-        sa = samples_all()
-        media = [sa[i % len(sa)] for i in (0, 1, 3, 4, 2, 5, 6, 7, 1, 3, 0, 4)]
         from .tpl2 import PRO
-        rows = None
-        if PRO[name]["cat"] == "歌詞 MV":
-            rows = []
-            for i, t in enumerate(["回到此刻", "聽心如初", "風輕輕吹過", "我們的歌"]):
-                a = 2.5 + i * 3.2
-                rows.append({"start": a, "end": a + 2.9, "text": t,
-                             "words": [{"start": a + k * 0.35, "end": a + k * 0.35 + 0.3, "word": ch}
-                                       for k, ch in enumerate(t)]})
+        _CAT_THEME = {"婚禮浪漫": ["婚禮", "情侶"], "旅行 Vlog": ["旅行", "海邊"], "美食": ["美食"], "回憶溫馨": ["家庭", "回憶"],
+                      "運動活力": ["運動"], "節慶派對": ["派對", "生日"], "時尚潮流": ["時尚", "人物"],
+                      "科技未來": ["城市", "夜景"], "電影感": ["風景", "城市"]}
+        media = themed(_CAT_THEME.get(PRO[name]["cat"], ["人物", "旅行"]), name, 12)
+        rows = _demo_lyrics() if PRO[name]["cat"] == "歌詞 MV" else None
         build_pro(p, name, media, None, "我們的故事", subs=rows, smart=_demo_smart(media))
         D = p.duration()
         return p, 0.0, min(D, 16.0)

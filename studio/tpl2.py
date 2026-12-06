@@ -1011,6 +1011,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     tp = PRO[name]
     if not (title or "").strip():
         tp = dict(tp, title="")        # 沒有標題：不放片頭字卡（不要出現範例字）
+    if tp["slots"] and isinstance(tp["slots"][0], tuple) and str(tp["slots"][0][0]).startswith("SC:"):
+        tp = dict(tp, title="")        # 第一段就是爆款場景（場景自己有字）：不再疊片頭字卡
     rnd = random.Random(seed)
     durations = durations or {}
     p.clips = []
@@ -1073,8 +1075,19 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         spec = tp["slots"][slot_i % len(tp["slots"])]
         collage_n = 0
         layout = ""
-        if isinstance(spec, tuple):
-            tok, nb = spec
+        scene_name = ""
+        if isinstance(spec, tuple) and str(spec[0]).startswith("SC:"):
+            from .scenes import ONCE as _ONCE
+            if slot_i >= len(tp["slots"]) and spec[0][3:] in _ONCE:
+                spec = 2            # 倒數、翻牌、進度條只在第一輪出現；之後換成一般卡點
+                nb = 2
+            else:
+                scene_name = spec[0][3:]
+                nb = spec[1]
+        if scene_name:
+            pass
+        elif isinstance(spec, tuple):
+            tok, nb = spec[0], spec[1]
             if tok.startswith("C"):
                 collage_n = int(tok[1:])
                 if not tp["collage"] or len(vis) - mi < collage_n:
@@ -1087,7 +1100,7 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             nb = spec
         # ---- 招牌鏡頭：sig=[(名稱, 每幾段, [字…]), …]；第一段可以用 sig_open（寬銀幕開場…）
         slot_sig, slot_sig_text = "", ""
-        if not (collage_n or layout):
+        if not (collage_n or layout or scene_name):
             if slot_i == 0 and tp.get("sig_open"):
                 slot_sig, slot_sig_text = tp["sig_open"], title or ""
             for sg in (tp.get("sig") or []):
@@ -1113,10 +1126,12 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             e_ = mus.energy_at(grid[gi])
             sec_ = mus.section_at(grid[gi])
             if sec_ in ("前奏", "尾奏") or e_ < 0.3:
-                nb = int(round(nb * 1.6)) if not (collage_n or layout) else nb
-            elif sec_ == "副歌" and e_ > 0.7 and not (collage_n or layout):
+                nb = int(round(nb * 1.6)) if not (collage_n or layout or scene_name) else nb
+            elif sec_ == "副歌" and e_ > 0.7 and not (collage_n or layout or scene_name):
                 nb = max(1, int(round(nb * 0.6)))
         a = grid[gi] if gi < len(grid) else t
+        if slot_i == 0:
+            a = start_media          # 第一段從頭開始（不要在第一拍之前留黑畫面）
         b = grid[min(gi + nb, len(grid) - 1)]
         if b <= a + 0.2:
             b = a + nb * 60.0 / tp["bpm"]
@@ -1128,7 +1143,32 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         move = tp["moves"][slot_i % len(tp["moves"])]
         hit = tp["hits"][slot_i % len(tp["hits"])]
         tr_name, tr_beats = tp["trans"][slot_i % len(tp["trans"])]
-        if layout:
+        if scene_name:
+            # ---- 爆款場景：一段用好幾張素材排出整個畫面（照片牆、九宮格、取景框、今昔對比…）
+            from . import scenes as _scn
+            need_n = spec[2] if len(spec) > 2 else _scn.SCENES.get(scene_name, (4,))[0]
+            group = [vis0[(mi + k) % len(vis0)] if mi + k >= len(vis) else vis[mi + k] for k in range(need_n)]
+            first_img = next((g for g in group if os.path.splitext(g)[1].lower() in IMAGE_EXT), group[0])
+            txt = spec[3] if len(spec) > 3 else (tp.get("scene_text") or {}).get(scene_name, "")
+            txt = txt.replace("{title}", title or "我們的故事")
+            if "{" in txt:
+                import datetime as _dt
+                y_ = _dt.date.today().year
+                txt = txt.replace("{year}", str(y_)).replace("{next}", str(y_ + 1)).replace("{then}", str(y_ - 10)).replace("{prev}", str(y_ - 1))
+            beat_s = (b - a) / max(1, nb)
+            c = _add(p, "photo", main, a, d, path=first_img, name=f"{scene_name}（{len(group)} 張）",
+                     scene=scene_name, scene_media=list(group), scene_text=txt, scene_beat=round(beat_s, 4))
+            if smart:
+                c.scene_faces = [list(smart.get(g, {}).get("face") or []) for g in group]
+            _grade(c, tp["grade"])
+            if slot_i and tr_name != "無":
+                c.trans = tr_name
+                c.trans_dur = round(min(d / 4, max(0.15, tr_beats * 60.0 / tp["bpm"] * 2)), 2)
+            take = min(need_n, max(0, len(vis) - mi))
+            mi += max(1, take)
+            used += take
+            slots_made.append((a, d, c))
+        elif layout:
             n_used, first = _layout_slot(p, layout, vis[mi:], a, d, tp, track, durations, slot_i, tr_name, tr_beats)
             mi += n_used
             used += n_used
@@ -1411,3 +1451,7 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         p.clips.append(mc)
     prune_empty_tracks(p)
     return used
+
+
+# v3.2 爆款範本（hot.py）也登記到 PRO（放最後，避免循環匯入）
+from . import hot as _hot_register  # noqa: E402,F401

@@ -130,7 +130,7 @@ class Library(QWidget):
         self.stack = QStackedWidget()
         self.group = QButtonGroup(self)
         self.pages = {}
-        tabs = [("素材", self._page_media), ("音樂", self._page_audio), ("音效", self._page_sfx), ("文字", self._page_text),
+        tabs = [("素材", self._page_media), ("爆款", self._page_hot), ("音樂", self._page_audio), ("音效", self._page_sfx), ("文字", self._page_text),
                 ("字卡", self._page_cards), ("轉場", self._page_trans), ("濾鏡", self._page_filter),
                 ("特效", self._page_effect), ("元素", self._page_elements), ("貼圖", self._page_sticker),
                 ("範本", self._page_template), ("一鍵\nAI", self._page_ai)]
@@ -252,9 +252,11 @@ class Library(QWidget):
         from .templates import TEMPLATES, TEMPLATE_CATS, QUICK
         from .tpl2 import PRO, PRO_CATS
         cats = {c: [n for n, t in TEMPLATES.items() if t["cat"] == c] for c in TEMPLATE_CATS if c != "全部"}
-        pcats = {c: [n for n, t in PRO.items() if t["cat"] == c] for c in PRO_CATS}
+        pro_names = [n for n, t in PRO.items() if not t.get("hot")]      # 爆款範本在自己的頁
+        pcats = {c: [n for n in pro_names if PRO[n]["cat"] == c] for c in PRO_CATS}
+        pcats = {c: v for c, v in pcats.items() if v}
         w = self._fx_page("範本", [
-            ("一鍵成片", "pro", list(PRO), pcats,
+            ("一鍵成片", "pro", pro_names, pcats,
              "像剪映、Filmora 的範本：每一段都有運鏡、變速、節拍重擊、拼貼、大字。"
              "用「素材」裡的照片影片和音樂自動做成整支影片。先點一下看示範，滿意就雙擊。"),
             ("風格範本", "template", list(TEMPLATES), cats,
@@ -265,6 +267,19 @@ class Library(QWidget):
         from . import autopanel
         self.auto_card = autopanel.build(self.app, btn, heading)
         w.layout().insertWidget(1, self.auto_card)
+        return w
+
+    # ------------------------------------------------------------ 爆款
+    def _page_hot(self):
+        from .hot import HOT, HOT_CATS, need_text
+        cats = {c: [n for n, t in HOT.items() if t["cat"] == c] for c in HOT_CATS}
+        w = self._fx_page("爆款範本", [
+            ("爆款", "hot", list(HOT), cats,
+             "照剪映、CapCut、抖音、Filmora 最紅的格式做的：照片牆、九宮格、取景框、日記本、今昔對比、倒數、速度卡點…"
+             "每一款都有自己的示範素材。點一下看示範，示範下面「剪同款」放素材、做成影片。")])
+        self.hot_grid = w.grids[0]
+        for n, it in self.hot_grid._items.items():
+            it.setToolTip(f"{n}\n{HOT[n]['desc']}\n{need_text(n)}\n點一下看示範，雙擊用全部素材做")
         return w
 
     # ------------------------------------------------------------ 會動的格子頁（共用）

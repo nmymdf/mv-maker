@@ -109,3 +109,15 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   GaussianBlur/resize/warpAffine/warpPerspective/remap 改走 _acc(出錯自動退回 CPU);export 子行程也讀同一份;說明視窗顯示分工。
   測試素材:tools/get_test_media.py(Mixkit 影片 36 段+音樂 10 首,只做測試與示範,不放進 App)在 fetch-testmedia 分支 → testmedia 分支。smoke s_v31。
 
+- v3.2.0(爸爸:「範本要全面、每款素材不同、要有爆款單元」):左邊新頁「爆款」(library._page_hot,FxGrid kind="hot")。
+  `scenes.py` 28 種爆款場景(一段用好幾張素材畫整個畫面:照片牆滾動/九宮格卡點/照片牆拉近/雜誌拼貼/拍立得相簿/相機取景框/日記本/VHS/
+  停格動畫/照片翻書/今昔對比/變身對比/年度進度條/倒數計時/十二個月/文字快閃/多重宇宙/名字速度/底片膠卷/手機相簿/三格分屏/雙重曝光/
+  照片散落/回憶倒帶/心形拼貼/年份翻牌/時光軸/照片放射),Clip.scene/scene_media/scene_text(| 分段)/scene_beat/scene_faces,
+  engine.clip_layer 遇到 scene 呼叫 scenes.render(照片調色快取要跳過場景);隨機用 crc32(c.id) 不用 hash(多核心輸出要一致)。
+  `hot.py` 67 款 13 類(HOT/HOT_CATS,H(...) = tpl2.P + theme 示範主題),slots 新語法 ("SC:場景", 拍數[, 張數[, 字]]),
+  字裡 {title}{year}{next}{prev}{then} 會換掉;scenes.ONCE(倒數/翻牌/進度條…)只在第一輪;第一段是場景就不疊片頭字卡;第一段從 0 秒開始。
+  原本爆款卡點 12 款也列在爆款頁(PRO 裡類別不動,smoke 檢查 PRO_CATS[0]=="爆款卡點")。範本頁不再列 hot 範本。
+  剪同款 `hotpanel.py`:示範畫面下面(fxgrid.DemoView.hot_panel)格子可拖素材、自動放素材、★ 做成影片 → app_more.hot_film(照格子順序,不 smart_order)。
+  示範素材:data/demo_photos 新增 w_主題_N.jpg 75 張(WordPress 免費照片庫 CC0,官方 REST API,tools/get_demo_media2.py + assets2.yml → assets2 分支,
+  人工挑過改名,960px)+ Pexels 家人/畢業(get_demo_media.py);demo.themed(theme, 名稱, n) 每款打亂順序都不同,專業範本示範也依類別挑主題。
+  屬性表 R_SCENE 可改場景與字。smoke s_v32。

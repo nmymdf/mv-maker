@@ -1130,6 +1130,79 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v31")
 
+    def s_v32():
+        """v3.2：爆款範本（13 類、場景引擎、剪同款）。"""
+        bad, res = [], []
+        w.confirm = lambda t: "歌詞" not in t and "下載" not in t
+        try:
+            from . import hot, scenes
+            from .tpl2 import PRO, build_pro
+            from .engine import Engine
+            from .model import Project, Clip
+            from mvmaker.media import probe
+            res.append(f"hot={len(hot.HOT)} cats={len(hot.HOT_CATS)} scenes={len(scenes.SCENES)}")
+            if len(hot.HOT) < 60 or len(hot.HOT_CATS) < 13:
+                bad.append("count")
+            imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            vids = [m for m in w.p.media if m.lower().endswith(".mp4")]
+            song = next((m for m in w.p.media if m.lower().endswith(".mp3")), None)
+            media = (imgs + vids) or imgs
+            # 每個場景都畫得出來（橫式、直式、很小的縮圖）
+            for (W_, H_) in ((320, 180), (180, 320), (96, 54)):
+                for nm in scenes.SCENES:
+                    pp = Project()
+                    pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, media[0], scene=nm, scene_media=media,
+                                         scene_beat=0.4))
+                    e = Engine(pp, W_, H_, 30, preview=True)
+                    for t_ in (0.1, 1.9, 3.9):
+                        if scenes._FX[nm] is None or e.frame(t_).max() < 10:
+                            bad.append(f"scene_black {nm} {W_}x{H_}")
+                            break
+            # 每一款都做得出來
+            durs = {v: probe(v)["duration"] for v in vids}
+            n_ok = 0
+            for k, nm in enumerate(hot.HOT):
+                pp = Project.new("16:9")
+                n = build_pro(pp, nm, media, song if k % 3 == 0 else None, "測試", durations=durs)
+                if n <= 0 or pp.duration() < 2:
+                    bad.append("build " + nm)
+                    continue
+                if k % 9 == 0:
+                    e = Engine(pp, 320, 180, 30, preview=True)
+                    e.frame(min(3.0, pp.duration() / 2))
+                n_ok += 1
+            res.append(f"built={n_ok}")
+            # 專案存檔：場景素材用相對路徑，讀回來一樣
+            pp = Project.new("16:9")
+            build_pro(pp, "九宮格卡點", media, None, "")
+            base = os.path.dirname(media[0])
+            txt = pp.to_json(base)
+            if '"./' not in txt and '"data:' not in txt:
+                bad.append("relpath")
+            p2 = Project.from_json(txt, base)
+            sc = [c for c in p2.clips if c.scene not in ("", "無")]
+            if not sc or not all(os.path.exists(m) for m in sc[0].scene_media):
+                bad.append("roundtrip")
+            # 介面：爆款頁、示範、剪同款
+            w.library.show_page("爆款")
+            g = w.library.hot_grid
+            it = g._items["跨年倒數"]
+            g.itemClicked.emit(it)
+            hp = w.demo_view.hot_panel
+            if not hp.isVisible() or hp.name != "跨年倒數":
+                bad.append("panel")
+            hp.auto_fill()
+            filled = sum(1 for x in hp.slots if x)
+            res.append(f"slots={filled}/{len(hp.slots)}")
+            if filled < 2:
+                bad.append("auto_fill")
+            hp.swap(0, 1)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v32 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v32")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1144,7 +1217,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

@@ -342,6 +342,10 @@ class Engine:
                     src = src.copy()
                     src[:, :cut] = hi[:, :cut]
             base = 1.0
+        elif c.kind in ("photo", "video") and c.scene and c.scene != "無":
+            from . import scenes
+            src = scenes.render(self, c, lt)
+            base = 1.0
         elif c.kind == "color":
             src = np.empty((32, 32, 3), np.uint8)
             src[:] = fx.hex_rgb(c.fill_color)
@@ -386,7 +390,7 @@ class Engine:
             from . import color as _color
             # 照片（畫面不會變）：調色結果算一次就記住，不用每一格重算
             ckey = None
-            if c.kind == "photo" and not c.keyframes and not c.grain:
+            if c.kind == "photo" and not c.keyframes and not c.grain and c.scene in ("", "無"):
                 ckey = (c.id, rgb.shape, repr(prm), c.sky, repr(c.curves), repr(c.hsl), repr(c.wheels), c.lut,
                         round(c.lut_amount, 3), repr(c.match), round(c.beauty_smooth, 3), round(c.beauty_white, 3),
                         source_path(c), self.preview)

@@ -63,6 +63,9 @@ R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILT
            ("grain", "顆粒", "number", N(0, 100, 0, 100))]
 from .ai3d import PHOTO3D as _P3D, PERSON_FX as _PFX
 from .signature import NAMES as _SIG
+from .scenes import NAMES as _SCN
+R_SCENE = [("§", "爆款場景"), ("scene", "場景（一段用好幾張素材）", "combo", _SCN),
+           ("scene_text", "場景的字（用 | 分段）", "text")]
 R_EFFECT = [("§", "招牌鏡頭"), ("sig", "招牌鏡頭", "combo", _SIG), ("sig_text", "上面的字", "text"),
             ("sig_t", "定格位置", "number", N(10, 90, 0, 100, "%")), ("sig_n", "分屏格數", "number", N(2, 6, 0, 1)),
             ("§", "AI 特效"), ("photo3d", "3D 照片（照片才有）", "combo", _P3D),
@@ -133,9 +136,9 @@ AUDIO_KEYS = {"volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denois
 
 def rows_for(kind: str) -> list:
     if kind == "video":
-        return R_BASIC + R_SPEED + R_AUDIO + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_EFFECT
+        return R_BASIC + R_SPEED + R_AUDIO + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_SCENE + R_EFFECT
     if kind == "photo":
-        return R_BASIC + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_EFFECT
+        return R_BASIC + R_TRANSFORM + R_MOTION + R_ANIM + R_COLOR + R_GRADE + R_SCENE + R_EFFECT
     if kind == "adjust":
         return (R_BASIC + [("§", "調整圖層（下面所有畫面一起套用）"), ("opacity", "強度", "number", N(0, 100, 0, 100, "%")),
                            ("anim_in", "進場動畫", "combo", ["無", "淡入"]), ("anim_out", "出場動畫", "combo", ["無", "淡出"])]

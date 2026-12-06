@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -170,6 +170,12 @@ class Clip:
     sig_text: str = ""                # 招牌鏡頭上的字（空白 = 預設字）
     sig_t: float = 0.45               # 定格的位置（片段長度的比例）
     sig_n: int = 3                    # 分屏卡點的分格數
+    # ---- v3.2 爆款場景（scenes.py）：一個片段用好幾張素材排出整個畫面
+    scene: str = "無"                 # 照片牆滾動 / 九宮格卡點 / 相機取景框 / 日記本 / VHS 錄影帶 / 今昔對比 …
+    scene_media: list = field(default_factory=list)   # 場景用的素材（照片、影片）
+    scene_text: str = ""              # 場景上的字（用 | 分段）
+    scene_beat: float = 0.5           # 一拍幾秒（跟著音樂換張）
+    scene_faces: list = field(default_factory=list)   # 每個素材的人臉位置 [x, y]（0~1，裁切時對準）
 
     @property
     def end(self) -> float:

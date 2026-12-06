@@ -344,6 +344,12 @@ class DemoView(QFrame):
         v.addLayout(top)
         self.screen = _Screen()
         v.addWidget(self.screen, 1)
+        # 爆款範本：示範下面放「剪同款」格子
+        from .hotpanel import HotPanel
+        from .library import btn as _btn
+        self.hot_panel = HotPanel(app, _btn)
+        self.hot_panel.hide()
+        v.addWidget(self.hot_panel)
         bot = QHBoxLayout()
         self.info = QLabel("")
         self.info.setObjectName("muted")
@@ -377,6 +383,12 @@ class DemoView(QFrame):
         lab, tip = self.app.fx_apply_label(kind)
         self.b_apply.setText(lab)
         self.info.setText(tip)
+        hot = kind == "hot"
+        self.hot_panel.setVisible(hot)
+        self.info.setVisible(not hot)
+        self.b_apply.setVisible(not hot)
+        if hot:
+            self.hot_panel.set_template(name)
         self.screen.set_image(None, "準備示範…")
         self.timer.start(int(1000 / DEMO_FPS))
 
