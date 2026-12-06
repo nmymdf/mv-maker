@@ -1177,7 +1177,11 @@ def run_smoke(app, w):
             build_pro(pp, "九宮格卡點", media, None, "")
             base = os.path.dirname(media[0])
             txt = pp.to_json(base)
-            if '"./' not in txt and '"data:' not in txt:
+            import json as _json
+            sm = [c for c in _json.loads(txt)["clips"] if c.get("scene") not in (None, "", "無")]
+            first = (sm[0].get("scene_media") or ["?"])[0] if sm else "?"
+            res.append(f"scene_media0={first[:40]}")
+            if os.path.isabs(first) and os.path.dirname(first) == base:
                 bad.append("relpath")
             p2 = Project.from_json(txt, base)
             sc = [c for c in p2.clips if c.scene not in ("", "無")]
