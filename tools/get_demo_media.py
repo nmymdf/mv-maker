@@ -14,6 +14,10 @@ PHOTOS = {
     "l_lake_sunrise": 2437296, "l_moraine": 4555893, "l_alpine": 2918595, "l_blossom_lake": 3380604,
     "l_palm_sunset": 2016068, "l_tropical": 1867660, "c_prague_night": 3079712, "c_seoul_neon": 2128042,
     "f_pizza": 6223229, "f_dish": 6605784,
+    # v3.2 爆款示範：家人、畢業、狗
+    "p_family_1": 36731559, "p_family_2": 36731557, "p_family_3": 36731497, "p_family_4": 36731532,
+    "p_graduation_1": 38395597, "p_graduation_2": 32067327, "p_graduation_3": 32787072, "p_graduation_4": 34787376,
+    "h_dog_9": 2836734,
 }
 
 
