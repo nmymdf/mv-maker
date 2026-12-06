@@ -51,13 +51,13 @@ class SlotStrip(QListWidget):
         self.setToolTip("把左邊「素材」裡的照片影片拖進格子（可以一次拖好幾個）；格子之間可以拖曳換順序；選一格按 Delete 清空")
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasFormat(MIME) or e.source() is self:
+        if e.mimeData().hasFormat(MIME) or e.mimeData().hasUrls() or e.source() is self:
             e.acceptProposedAction()
         else:
             e.ignore()
 
     def dragMoveEvent(self, e):
-        if e.mimeData().hasFormat(MIME) or e.source() is self:
+        if e.mimeData().hasFormat(MIME) or e.mimeData().hasUrls() or e.source() is self:
             e.acceptProposedAction()
         else:
             e.ignore()
@@ -72,7 +72,15 @@ class SlotStrip(QListWidget):
                 self.panel.swap(src, at)
             e.acceptProposedAction()
             return
-        paths = bytes(e.mimeData().data(MIME)).decode("utf-8").split("\n")
+        if e.mimeData().hasFormat(MIME):
+            paths = bytes(e.mimeData().data(MIME)).decode("utf-8").split("\n")
+        else:       # 從檔案總管直接拖進來：順便加到素材
+            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            app = self.panel.app
+            new = [p for p in paths if p not in app.p.media]
+            if new:
+                app.p.media.extend(new)
+                app.library.refresh_media()
         self.panel.drop(paths, at)
         e.acceptProposedAction()
 

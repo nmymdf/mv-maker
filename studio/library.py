@@ -281,6 +281,18 @@ class Library(QWidget):
              "照剪映、CapCut、抖音、Filmora 最紅的格式做的：照片牆、九宮格、取景框、日記本、今昔對比、倒數、速度卡點…"
              "每一款都有自己的示範素材。點一下看示範，示範下面「剪同款」放素材、做成影片。")])
         self.hot_grid = w.grids[0]
+        # 搜尋：打字就篩選（例如：生日、九宮格、慢動作）
+        from PySide6.QtWidgets import QLineEdit
+        self.hot_search = QLineEdit()
+        self.hot_search.setPlaceholderText("搜尋範本，例如：生日、九宮格、慢動作")
+        self.hot_search.setClearButtonEnabled(True)
+
+        def _filt(txt):
+            t = txt.strip()
+            self.hot_grid.filter_names(None if not t else
+                                       {n for n, h in HOT.items() if t in n or t in h["desc"] or t in h["cat"]})
+        self.hot_search.textChanged.connect(_filt)
+        w.layout().insertWidget(1, self.hot_search)
         for n, it in self.hot_grid._items.items():
             it.setToolTip(f"{n}\n{HOT[n]['desc']}\n{need_text(n)}\n點一下看示範，雙擊用全部素材做")
         return w
@@ -348,7 +360,8 @@ class Library(QWidget):
             v.addLayout(seg)
         v.addWidget(cat_stack)
         cat_stack.setFixedHeight(cat_stack.currentWidget().sizeHint().height() if sections[0][3] else 0)
-        how = QLabel("點一下看示範・雙擊套用・可拖到時間軸")
+        how = QLabel("點一下看示範・示範下面「剪同款」做成影片" if sections[0][1] == "hot"
+                     else "點一下看示範・雙擊套用・可拖到時間軸")
         how.setObjectName("gold_note")
         how.setWordWrap(True)
         how.setToolTip(tips[0] if tips else "")
