@@ -27,12 +27,16 @@ jobs:
           if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg-bin; then
             git clone -q --depth 1 -b ffmpeg-bin "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg
             rm -rf ffmpeg/.git
+            # 超過 100MB 的檔案存的時候切開了（xxx.dll.part00、part01…），這裡接回來
+            for f in ffmpeg/*.part00; do [ -e "$f" ] || continue; b="${f%.part00}"; cat "$b".part* > "$b"; rm -f "$b".part*; done
           else
             curl -sSL -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
             unzip -q ff.zip -d ffx
             mkdir -p ffmpeg
             cp ffx/*/bin/ffmpeg.exe ffx/*/bin/ffprobe.exe ffx/*/bin/ffplay.exe ffx/*/bin/*.dll ffmpeg/
-            (cd ffmpeg && git init -q && git config user.name "github-actions" && git config user.email "actions@github.com" \
+            mkdir -p ffstore && cp ffmpeg/* ffstore/
+            for f in ffstore/*; do if [ $(stat -c%s "$f") -gt 94000000 ]; then split -b 90m -d -a 2 "$f" "$f.part"; rm -f "$f"; fi; done
+            (cd ffstore && git init -q && git config user.name "github-actions" && git config user.email "actions@github.com" \
               && git checkout -q -b ffmpeg-bin && git add . && git commit -qm "ffmpeg" \
               && git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ffmpeg-bin; \
               rm -rf .git) || true
