@@ -137,3 +137,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.4.1:爆款頁搜尋(library.hot_search)、剪同款接受檔案總管拖放、產生的配樂(檔名「配樂_」開頭)不問 AI 歌詞、_style_for 依說明字更準、
   latest.json 加 notes(tools/write_latest.py 從 app_actions 說明文字抓「【vX.Y 新功能】」)更新前顯示、ffmpeg-bin 大檔切 90MB 存、
   claude_build --gen-music。v3.3→v3.4 實測一鍵更新只下載約 12MB(AVStudio.exe 11MB)。
+- v3.5.0:scenes 再加 6 種(漫畫分格 _halftone 網點+對話框、報紙頭條、音樂播放器、聊天對話、旅行路線(程式畫地圖+二次曲線航線+飛機,ONCE)、拼圖),
+  共 34 種;hot 範本 73 款;musicgen 副歌主旋律(五聲音階 2 小節動機、強拍對齊和弦音);updater 先測安裝資料夾能不能寫(Program Files 會失敗)。
