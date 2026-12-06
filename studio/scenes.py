@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import zlib
 from functools import lru_cache
 
 import cv2
@@ -187,22 +188,39 @@ def _np(im):
 
 def _text(im, xy, text, size, fill=(255, 255, 255), kind=None, anchor="mm", stroke=0, stroke_fill=(0, 0, 0),
           shadow=True, alpha=255):
-    """在 PIL RGBA 圖上寫字（含柔和陰影）。"""
-    if not text:
+    """在 PIL RGBA 圖上寫字（含柔和陰影）。只在字的範圍內畫（比整張畫面快很多）。"""
+    if not text or alpha <= 0:
         return
     kind = kind or _k(text)
     f = _font(kind, size)
-    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
+    probe = ImageDraw.Draw(Image.new("L", (4, 4)))
+    l, t, r, b = probe.textbbox(xy, text, font=f, anchor=anchor, stroke_width=stroke)
+    m = int(size * 0.25) + stroke + 4
+    x0, y0 = int(l) - m, int(t) - m
+    w, h = int(r - l) + m * 2, int(b - t) + m * 2
+    if w <= 2 or h <= 2:
+        return
+    oxy = (xy[0] - x0, xy[1] - y0)
     if shadow:
-        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
-        ImageDraw.Draw(sh).text((xy[0] + size * 0.04, xy[1] + size * 0.06), text, font=f, fill=(0, 0, 0, int(alpha * 0.55)),
-                                anchor=anchor, stroke_width=stroke, stroke_fill=(0, 0, 0, int(alpha * 0.55)))
+        sh = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(sh).text((oxy[0] + size * 0.04, oxy[1] + size * 0.06), text, font=f, fill=int(alpha * 0.55),
+                                anchor=anchor, stroke_width=stroke, stroke_fill=int(alpha * 0.55))
         sh = sh.filter(ImageFilter.GaussianBlur(max(1, size * 0.05)))
-        im.alpha_composite(sh)
-    d.text(xy, text, font=f, fill=tuple(fill[:3]) + (alpha,), anchor=anchor, stroke_width=stroke,
-           stroke_fill=tuple(stroke_fill[:3]) + (alpha,))
-    im.alpha_composite(layer)
+        shl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        shl.putalpha(sh)
+        im.alpha_composite(shl, (x0, y0)) if x0 >= 0 and y0 >= 0 else _ac(im, shl, x0, y0)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).text(oxy, text, font=f, fill=tuple(fill[:3]) + (alpha,), anchor=anchor, stroke_width=stroke,
+                               stroke_fill=tuple(stroke_fill[:3]) + (alpha,))
+    im.alpha_composite(layer, (x0, y0)) if x0 >= 0 and y0 >= 0 else _ac(im, layer, x0, y0)
+
+
+def _ac(im, layer, x, y):
+    """alpha_composite 但允許貼在畫面外（負的座標）。"""
+    sx, sy = max(0, -x), max(0, -y)
+    if sx >= layer.width or sy >= layer.height:
+        return
+    im.alpha_composite(layer.crop((sx, sy, layer.width, layer.height)), (max(0, x), max(0, y)))
 
 
 def _fit(text, kind, max_w, max_h):
@@ -218,20 +236,49 @@ def _card_img(img, border, bottom=0, color=(250, 248, 242)):
     return card
 
 
+_DROP_CACHE: dict = {}
+
+
 def _drop(canvas_im, card, cx, cy, ang, shadow=0.5, sh_off=None):
-    """把卡片（RGBA）轉角度、加陰影，貼到中心 (cx, cy)。"""
-    r = card.rotate(ang, expand=True, resample=Image.BICUBIC)
-    if shadow:
-        H = canvas_im.size[1]
-        sh = Image.new("RGBA", r.size, (0, 0, 0, 0))
-        sh.paste((0, 0, 0, int(255 * shadow)), mask=r.split()[3])
-        sh = sh.filter(ImageFilter.GaussianBlur(max(2, H * 0.012)))
+    """把卡片（RGBA）轉角度、加陰影，貼到中心 (cx, cy)。同一張卡片同一個角度會記住（停住以後就不用重算）。"""
+    H = canvas_im.size[1]
+    key = (zlib.crc32(card.tobytes()), card.size, round(ang, 1), round(shadow, 2), H)
+    hit = _DROP_CACHE.get(key)
+    if hit is None:
+        r = card.rotate(ang, expand=True, resample=Image.BILINEAR)
+        sh = None
+        if shadow:
+            # 陰影在小圖上模糊再放大（快很多，看起來一樣）
+            q = 4
+            small = r.split()[3].resize((max(1, r.width // q), max(1, r.height // q)), Image.BILINEAR)
+            pad = max(2, int(H * 0.012 / q) * 3)
+            canvas_s = Image.new("L", (small.width + pad * 2, small.height + pad * 2), 0)
+            canvas_s.paste(small, (pad, pad))
+            canvas_s = canvas_s.filter(ImageFilter.GaussianBlur(max(1, H * 0.012 / q)))
+            canvas_s = canvas_s.point(lambda v: int(v * shadow))
+            big = canvas_s.resize((canvas_s.width * q, canvas_s.height * q), Image.BILINEAR)
+            sh = Image.new("RGBA", big.size, (0, 0, 0, 0))
+            sh.putalpha(big)
+            sh = (sh, pad * q)
+        hit = (r, sh)
+        if len(_DROP_CACHE) > 80:
+            _DROP_CACHE.clear()
+        _DROP_CACHE[key] = hit
+    r, sh = hit
+    if sh is not None:
+        img, pad = sh
         o = sh_off or (int(H * 0.01), int(H * 0.016))
-        canvas_im.alpha_composite(sh, (int(cx - r.width / 2 + o[0]), int(cy - r.height / 2 + o[1])))
-    canvas_im.alpha_composite(r, (int(cx - r.width / 2), int(cy - r.height / 2)))
+        _ac(canvas_im, img, int(cx - r.width / 2 + o[0] - pad), int(cy - r.height / 2 + o[1] - pad))
+    _ac(canvas_im, r, int(cx - r.width / 2), int(cy - r.height / 2))
 
 
 def _paper(W, H, color=(244, 238, 226), seed=1, noise=7):
+    out = _paper_c(W, H, tuple(color), seed, noise)
+    return out.copy()
+
+
+@lru_cache(maxsize=12)
+def _paper_c(W, H, color, seed, noise):
     rng = np.random.default_rng(seed)
     base = np.empty((H, W, 3), np.float32)
     base[:] = color
@@ -247,6 +294,11 @@ def _paper(W, H, color=(244, 238, 226), seed=1, noise=7):
 
 
 def _wood(W, H, seed=3):
+    return _wood_c(W, H, seed).copy()
+
+
+@lru_cache(maxsize=8)
+def _wood_c(W, H, seed):
     rng = np.random.default_rng(seed)
     y = np.arange(H, dtype=np.float32)[:, None]
     x = np.arange(W, dtype=np.float32)[None, :]
