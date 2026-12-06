@@ -68,6 +68,8 @@ def _style_for(t: dict) -> str:
     desc = t.get("desc", "")
     if any(k in desc for k in ("跨年", "生日", "聖誕", "畢業", "煙火")):
         return "輕快流行"
+    if any(k in desc for k in ("Glow", "換裝", "換一套", "Phonk")):
+        return "電子卡點"
     if any(k in desc for k in ("日記", "拍立得", "咖啡")):
         return "復古 Lo-fi"
     if any(k in cat for k in ("慢動作", "回憶", "婚禮", "復古", "節日", "今昔")):
