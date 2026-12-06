@@ -53,10 +53,12 @@ SCENES = {
     "報紙頭條": (2, "號外|我們的大新聞", "報紙頭版：大標題、照片、日期，轉著飛進來"),
     "音樂播放器": (4, "我們的歌|ArchieKUO", "音樂播放器畫面：照片當封面、進度條跟著走、歌名"),
     "聊天對話": (3, "今天去哪裡玩？|海邊！|好啊 走吧", "聊天畫面：對話一句一句跳出來，最後跳出照片"),
+    "旅行路線": (4, "台北|首爾|釜山|東京", "地圖上的飛行路線：飛機沿虛線飛，每到一站跳出那站的照片"),
+    "拼圖": (1, "", "照片切成拼圖，一塊一塊飛進來拼好"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
-ONCE = {"倒數計時", "年份翻牌", "年度進度條", "名字速度", "回憶倒帶", "十二個月"}
+ONCE = {"倒數計時", "年份翻牌", "年度進度條", "名字速度", "回憶倒帶", "十二個月", "旅行路線"}
 
 
 # ---------------------------------------------------------------- 小工具
@@ -1768,3 +1770,126 @@ def _chat(x: Ctx):
         pic = pic.resize((max(2, int(pw * p)), max(2, int(ph * p))), Image.BILINEAR)
         _ac(im, pic, int(W - S * 0.05 - pic.width), int(y))
     return _np(im)
+
+
+# -------- 33 旅行路線
+@_sc("旅行路線")
+def _route(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    base = np.empty((H, W, 3), np.float32)
+    base[:] = (24, 44, 70)
+    rng = np.random.default_rng(x.seed)
+    # 程式畫的「地圖」：柔和的陸地斑塊
+    land = np.zeros((H // 8 + 1, W // 8 + 1), np.float32)
+    for _ in range(6):
+        cx_, cy_ = rng.uniform(0, land.shape[1]), rng.uniform(0, land.shape[0])
+        r_ = rng.uniform(0.06, 0.16) * max(land.shape)
+        yy, xx = np.ogrid[0:land.shape[0], 0:land.shape[1]]
+        land += np.exp(-(((xx - cx_) ** 2 + (yy - cy_) ** 2) / (2 * r_ * r_)))
+    land = cv2.resize(land, (W, H)) > 0.6
+    base[land] = (58, 92, 78)
+    im = _pil(np.clip(base, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    names = _parts(x.text, "台北|首爾|釜山|東京")
+    n = max(2, len(names))
+    rnd = random.Random(x.seed)
+    pts = []
+    for k in range(n):
+        fx = 0.12 + 0.76 * k / (n - 1)
+        fy = 0.5 + rnd.uniform(-0.28, 0.28)
+        pts.append((W * fx, H * fy) if W >= H else (W * (0.5 + rnd.uniform(-0.3, 0.3)), H * (0.12 + 0.76 * k / (n - 1))))
+    leg = x.dur * 0.8 / (n - 1)
+    seg = min(n - 2, int(x.lt / leg))
+    q = min(1.0, (x.lt - seg * leg) / (leg * 0.6))
+    # 走過的路線（虛線）
+    def path_pt(a, b, u):
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - S * 0.12
+        return ((1 - u) ** 2 * a[0] + 2 * (1 - u) * u * mx + u * u * b[0],
+                (1 - u) ** 2 * a[1] + 2 * (1 - u) * u * my + u * u * b[1])
+    lw = max(2, S // 160)
+    for k in range(seg + 1):
+        upto = 1.0 if k < seg else _e(q)
+        steps = 40
+        for j in range(int(steps * upto)):
+            if j % 2:
+                continue
+            p1 = path_pt(pts[k], pts[k + 1], j / steps)
+            p2 = path_pt(pts[k], pts[k + 1], min(upto, (j + 1) / steps))
+            d.line([p1, p2], fill=(255, 220, 120, 255), width=lw)
+    # 站點與名字
+    for k, (px, py) in enumerate(pts):
+        reached = k <= seg or (k == seg + 1 and q >= 1.0)
+        r = S * (0.018 if reached else 0.012)
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 90, 90, 255) if reached else (220, 220, 220, 180),
+                  outline=(255, 255, 255, 255), width=2)
+        _text(im, (px, py + S * 0.06), names[k % len(names)], int(S * 0.05), (255, 255, 255))
+    # 飛機
+    a, b = pts[seg], pts[seg + 1]
+    ppos = path_pt(a, b, _e(q))
+    nxt = path_pt(a, b, min(1.0, _e(q) + 0.02))
+    ang = math.degrees(math.atan2(nxt[1] - ppos[1], nxt[0] - ppos[0]))
+    plane = Image.new("RGBA", (int(S * 0.1), int(S * 0.1)), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(plane)
+    w_ = plane.width
+    pd.polygon([(w_ * 0.95, w_ * 0.5), (w_ * 0.1, w_ * 0.4), (w_ * 0.1, w_ * 0.6)], fill=(255, 255, 255, 255))
+    pd.polygon([(w_ * 0.55, w_ * 0.5), (w_ * 0.35, w_ * 0.05), (w_ * 0.25, w_ * 0.05), (w_ * 0.35, w_ * 0.5)],
+               fill=(255, 255, 255, 255))
+    pd.polygon([(w_ * 0.55, w_ * 0.5), (w_ * 0.35, w_ * 0.95), (w_ * 0.25, w_ * 0.95), (w_ * 0.35, w_ * 0.5)],
+               fill=(255, 255, 255, 255))
+    _drop(im, plane, ppos[0], ppos[1], -ang, 0.4)
+    # 到站：那一站的照片跳出來
+    if q >= 1.0:
+        k = seg + 1
+        t_arr = seg * leg + leg * 0.6
+        pp = _back(min(1.0, (x.lt - t_arr) / 0.3))
+        ph = int(S * 0.34 * max(0.05, pp))
+        pw = int(ph * 1.3)
+        card = _card_img(x.img(k, max(2, pw), max(2, ph)), max(3, S // 120))
+        px, py = pts[k]
+        cy_ = py - S * 0.25 if py > H * 0.35 else py + S * 0.28
+        cx_ = px - pw * 0.55 if px > W * 0.5 else px + pw * 0.55
+        cx_ = min(max(cx_, pw * 0.6), W - pw * 0.6)
+        cy_ = min(max(cy_, ph * 0.62), H - ph * 0.62)
+        _drop(im, card, cx_, cy_, -3, 0.5)
+    return _np(im)
+
+
+# -------- 34 拼圖
+@_sc("拼圖")
+def _puzzle(x: Ctx):
+    W, H = x.W, x.H
+    cols, rows = (4, 3) if W >= H else (3, 4)
+    cw, ch = W / cols, H / rows
+    full = x.img(0, W, H)
+    out = (full.astype(np.float32) * 0.18).astype(np.uint8)
+    im = _pil(out)
+    rnd = random.Random(x.seed)
+    order = list(range(cols * rows))
+    rnd.shuffle(order)
+    step = min(x.beat * 0.5, x.dur * 0.6 / len(order))
+    for k, idx in enumerate(order):
+        t0 = k * step
+        if x.lt < t0:
+            continue
+        p = _out(min(1.0, (x.lt - t0) / 0.45))
+        r, c = divmod(idx, cols)
+        x0, y0 = int(c * cw), int(r * ch)
+        x1, y1 = int((c + 1) * cw), int((r + 1) * ch)
+        piece = Image.fromarray(full[y0:y1, x0:x1]).convert("RGBA")
+        dd = ImageDraw.Draw(piece)
+        dd.rectangle([0, 0, piece.width - 1, piece.height - 1], outline=(255, 255, 255, 120), width=max(1, W // 600))
+        sx, sy = rnd.uniform(-0.5, 1.5) * W, rnd.choice([-0.4, 1.4]) * H
+        tx, ty = (x0 + x1) / 2, (y0 + y1) / 2
+        cx_, cy_ = sx + (tx - sx) * p, sy + (ty - sy) * p
+        ang = (1 - p) * rnd.uniform(-90, 90)
+        _drop(im, piece, cx_, cy_, ang, 0.35 * (1 - p) + 0.05)
+    out = _np(im)
+    t_done = len(order) * step + 0.45
+    if x.lt > t_done:      # 拼好：閃一下，整張變清楚
+        k = (x.lt - t_done) / 0.3
+        if k < 1:
+            out = _flash(out, 0.5 * (1 - k))
+        else:
+            out = full.copy()
+    return out
