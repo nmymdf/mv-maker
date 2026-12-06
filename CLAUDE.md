@@ -134,3 +134,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   音樂頁「♪ 產生配樂」(app_more.make_music,存 %LOCALAPPDATA%\影音工坊\配樂),pro_film 沒音樂時問一次(_style_for 依範本類別選風格);
   tpl2.pick_best + 素材頁「★ 挑最好的照片」(選取起來);scenes 直式版面(min(W,H) 當尺寸)、加速(_paper/_wood 快取、_drop 依 crc 快取旋轉+小圖陰影、
   _text 只畫字的範圍、_ac 允許負座標);ffmpeg 固定在 ffmpeg-bin 分支(一鍵更新不重抓);素材頁按鈕改 grid。開發中途改推 dev 分支(main 才會打包)。smoke s_v34。
+- v3.4.1:爆款頁搜尋(library.hot_search)、剪同款接受檔案總管拖放、產生的配樂(檔名「配樂_」開頭)不問 AI 歌詞、_style_for 依說明字更準、
+  latest.json 加 notes(tools/write_latest.py 從 app_actions 說明文字抓「【vX.Y 新功能】」)更新前顯示、ffmpeg-bin 大檔切 90MB 存、
+  claude_build --gen-music。v3.3→v3.4 實測一鍵更新只下載約 12MB(AVStudio.exe 11MB)。
