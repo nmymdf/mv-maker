@@ -65,6 +65,11 @@ def _rows_from_starts(lines, starts, total):
 def _style_for(t: dict) -> str:
     """範本 → 配樂風格"""
     cat = t.get("cat", "")
+    desc = t.get("desc", "")
+    if any(k in desc for k in ("跨年", "生日", "聖誕", "畢業", "煙火")):
+        return "輕快流行"
+    if any(k in desc for k in ("日記", "拍立得", "咖啡")):
+        return "復古 Lo-fi"
     if any(k in cat for k in ("慢動作", "回憶", "婚禮", "復古", "節日", "今昔")):
         return "感人鋼琴"
     if any(k in cat for k in ("電影", "史詩")):
@@ -562,7 +567,7 @@ class MoreActions:
                     lyric_file = os.path.splitext(music)[0] + ext
                     break
         want_ai_subs = False
-        if music and not lyric_file:
+        if music and not lyric_file and not os.path.basename(music).startswith("配樂_"):   # 產生的配樂沒有人聲
             want_ai_subs = self.confirm("要讓 AI 聽配樂裡的歌詞，自動加上會跟著歌聲變色的字幕嗎？\n"
                                         "（第一次要下載語音模型；整首歌大約 1~3 分鐘）")
 
