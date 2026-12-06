@@ -336,6 +336,20 @@ class Timeline(QAbstractScrollArea):
                     p.setPen(QPen(QColor(C["border"]), 1))
                     p.drawLine(QPointF(xs, RULER_H - 6), QPointF(xs, RULER_H - 1))
             t += step
+        # 節拍點：金色小點（強拍比較大），拖片段時會吸到拍子上
+        bm = self.beat_marks()
+        if len(bm) > 1 and (bm[1][0] - bm[0][0]) * self.pps >= 5:
+            p.setPen(Qt.NoPen)
+            gold = QColor(C["gold"])
+            x_end = self.viewport().width()
+            for t, strong in bm:
+                x = self.t2x(t)
+                if x < HEADER_W or x > x_end:
+                    continue
+                r_ = 3.2 if strong else 1.8
+                gold.setAlpha(255 if strong else 170)
+                p.setBrush(gold)
+                p.drawEllipse(QPointF(x, RULER_H - 4.5), r_, r_)
         for m in self.p.markers:
             x = self.t2x(m.t)
             if x >= HEADER_W:
@@ -427,7 +441,18 @@ class Timeline(QAbstractScrollArea):
             k0 = int(max(0, (vis_l - r.left()) // tw))
             x = r.left() + k0 * tw
             while x < r.right() and x < self.viewport().width():
-                if c.kind == "photo":
+                if c.kind == "photo" and c.scene not in ("", "無") and c.scene_media:
+                    # 爆款場景：一格一張，看得出用了哪些素材
+                    k_ = int(round((x - r.left()) / tw)) % len(c.scene_media)
+                    sp_ = c.scene_media[k_]
+                    from mvmaker.core import VIDEO_EXT as _VX
+                    if os.path.splitext(sp_)[1].lower() in _VX:
+                        key = ("v", sp_, 1.0, ih)
+                        img = self.thumbs.get(key, lambda sp_=sp_, ih=ih: _video_thumb(sp_, 1.0, ih))
+                    else:
+                        key = ("p", sp_, ih)
+                        img = self.thumbs.get(key, lambda sp_=sp_, ih=ih: _photo_thumb(sp_, ih))
+                elif c.kind == "photo":
                     key = ("p", c.path, ih)
                     img = self.thumbs.get(key, lambda c=c, ih=ih: _photo_thumb(c.path, ih))
                 else:
@@ -835,9 +860,49 @@ class Timeline(QAbstractScrollArea):
         elif x < HEADER_W + 10 and hs.value() > 0:
             hs.setValue(hs.value() - 20)
 
+    # ------------------------------------------------------------ 節拍點（音樂分析，背景算好才畫）
+    def beat_marks(self) -> list:
+        """時間軸上的節拍 [(秒數, 是否強拍), …]：來自時間軸上 8 秒以上的音樂。"""
+        if not hasattr(self, "_beat_cache"):
+            self._beat_cache = {}
+        out = []
+        for c in self.p.clips:
+            if c.kind != "audio" or c.dur < 8 or not c.path or c.mute:
+                continue
+            tr_ = next((t for t in self.p.tracks if t.id == c.track), None)
+            if tr_ is not None and any(k in tr_.name for k in ("旁白", "音效", "配音")):
+                continue
+            m = self._beat_cache.get(c.path)
+            if m is None:
+                self._beat_cache[c.path] = "…"
+                import threading
+
+                def bg(path=c.path):
+                    try:
+                        from .music import analyze
+                        self._beat_cache[path] = analyze(path)
+                    except Exception:
+                        self._beat_cache[path] = "x"
+                    from PySide6.QtCore import QMetaObject
+                    QMetaObject.invokeMethod(self.viewport(), "update", Qt.QueuedConnection)
+                threading.Thread(target=bg, daemon=True).start()
+                continue
+            if isinstance(m, str):
+                continue
+            sp = max(0.01, c.speed)
+            down = set(round(x, 2) for x in (m.downbeats or []))
+            for b in m.beats:
+                t = c.start + (b - c.src_in) / sp
+                if c.start <= t <= c.end:
+                    out.append((t, round(b, 2) in down))
+        return out
+
     # ------------------------------------------------------------ 拖曳細節
     def _snap_points(self, exclude: set) -> list[float]:
         pts = [0.0, self.app.playhead] + [m.t for m in self.p.markers]
+        bm = self.beat_marks()
+        if len(bm) > 1 and (bm[1][0] - bm[0][0]) * self.pps >= 8:
+            pts += [t for t, _ in bm]           # 拍子夠寬才吸（拉太遠時不吸，免得到處亂黏）
         for c in self.p.clips:
             if c.id not in exclude:
                 pts += [c.start, c.end]

@@ -1,3 +1,27 @@
 示範用照片，全部來自 Pexels（https://www.pexels.com/license/），免費可商用、不需標示來源。
 只當作左邊效果示範的底圖，不會出現在您的影片裡。
 p_family_1/2、p_graduation_1~3、w_dog_6：Pexels 36731559、36731497、38395597、32067327、34787376、2836734
+p_fashion_1.jpg	Pexels 1004642
+p_fashion_2.jpg	Pexels 1055691
+p_fashion_3.jpg	Pexels 1187822
+p_fashion_4.jpg	Pexels 16243972
+p_fashion_5.jpg	Pexels 1727015
+p_fashion_6.jpg	Pexels 27101021
+p_fashion_7.jpg	Pexels 3310695
+p_fashion_8.jpg	Pexels 3496542
+p_fashion_9.jpg	Pexels 4380970
+p_fashion_10.jpg	Pexels 1622817
+p_fashion_11.jpg	Pexels 1580273
+p_selfie_1.jpg	Pexels 1072036
+p_selfie_2.jpg	Pexels 2836486
+p_selfie_3.jpg	Pexels 944002
+p_selfie_4.jpg	Pexels 5821482
+p_selfie_5.jpg	Pexels 2422287
+p_man_1.jpg	Pexels 1486064
+p_man_2.jpg	Pexels 1496647
+p_man_3.jpg	Pexels 1553783
+p_man_4.jpg	Pexels 2380795
+p_kids_1.jpg	Pexels 2884572
+p_kids_2.jpg	Pexels 3277188
+p_kids_3.jpg	Pexels 6372640
+p_bride_1.jpg	Pexels 916361

@@ -599,8 +599,11 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         else:
             left = max(400, int(W * 0.28))
             right = max(320, int(W * 0.22))
+            if W < 1250:            # 小螢幕（1366 寬）：兩邊窄一點，預覽才不會太小
+                left, right = max(330, int(W * 0.26)), max(270, int(W * 0.2))
+            top = 0.66 if H < 720 else 0.56     # 矮螢幕（768 高）：上面大一點
             self.hsplit.setSizes([left, W - left - right, right])
-            self.vsplit.setSizes([int(H * 0.56), H - int(H * 0.56)])
+            self.vsplit.setSizes([int(H * top), H - int(H * top)])
         self.timeline.zoom_fit()
         self._save_layout()
 
@@ -1242,5 +1245,6 @@ def main():
         from .smoke import run_smoke
         run_smoke(app, w)
     else:
+        QTimer.singleShot(8000, w.auto_check_update)
         w.showMaximized()
     sys.exit(app.exec())

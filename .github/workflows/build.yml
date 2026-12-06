@@ -104,6 +104,7 @@ jobs:
           Z=$(ls AVStudio_v*.zip)
           if [ $(stat -c%s "$Z") -gt 95000000 ]; then split -b 90m -d "$Z" "out/$Z.part"; else cp "$Z" out/; fi
           sha256sum "$Z" > out/SHA256.txt
+          python tools/write_latest.py "$Z" out
           cd out
           git init -q
           git config user.name "github-actions"

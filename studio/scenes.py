@@ -124,6 +124,17 @@ def cover(path, w, h, fx=0.5, fy=0.4):
     return _cover(path, w, h, round(fx, 2), round(fy, 2))
 
 
+def _cover_arr(src, w, h, fx=0.5, fy=0.4):
+    w, h = max(2, int(w)), max(2, int(h))
+    ih, iw = src.shape[:2]
+    s = max(w / iw, h / ih)
+    nw, nh = max(w, int(round(iw * s))), max(h, int(round(ih * s)))
+    rs = _acc.resize(src, (nw, nh), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
+    x0 = int(max(0, min(nw - w, nw * fx - w / 2)))
+    y0 = int(max(0, min(nh - h, nh * fy - h / 2)))
+    return np.ascontiguousarray(rs[y0:y0 + h, x0:x0 + w])
+
+
 @lru_cache(maxsize=256)
 def _cover(path, w, h, fx, fy):
     src = _raw(path, max(320, min(1600, int(max(w, h) * 1.15))))
@@ -308,7 +319,51 @@ def _zoom(img, s, cx=0.5, cy=0.5):
 
 
 # ---------------------------------------------------------------- 場景本體
+_MAX_LIVE = 6      # 一個場景最多幾段影片同時播放（其他用靜止畫面，免得電腦太累）
+
+
+def _is_video(path):
+    from mvmaker.core import VIDEO_EXT
+    return os.path.splitext(path)[1].lower() in VIDEO_EXT
+
+
+def _live_frame(eng, c, path, lt):
+    """場景裡的影片：照時間播放（每段影片一個讀取器，放在引擎的來源表裡，片段結束會自動關掉）。"""
+    from .engine import VideoSource
+    from mvmaker.media import probe
+    try:
+        info = probe(path)
+        d = float(info.get("duration") or 0)
+        vw, vh = int(info.get("width") or 0), int(info.get("height") or 0)
+    except Exception:
+        return None
+    if d <= 0.3 or vw <= 0 or vh <= 0:
+        return None
+    side = 480 if eng.preview else 960
+    s = min(1.0, side / max(vw, vh))
+    w, h = max(2, int(vw * s) // 2 * 2), max(2, int(vh * s) // 2 * 2)
+    key = f"{c.id}|scene|{path}"
+    start0 = min(d * 0.25, max(0.0, d - 1.0))          # 從前面四分之一開始（片頭常常是黑的）
+    loop = max(0.5, d - start0 - 0.1)
+    k_loop = int(lt // loop)
+    llt = lt - k_loop * loop
+    sig = (path, w, h, k_loop)
+    ent = eng.sources.get(key)
+    if ent and (ent[0] != sig or llt < ent[1].pos() - 0.25):
+        eng.sources.pop(key)[1].close()
+        ent = None
+    if not ent:
+        src = VideoSource(path, start0 + llt, 1.0, eng.fps, w, h, llt)
+        eng.sources[key] = (sig, src)
+        ent = eng.sources[key]
+    eng.used.add(key)
+    return ent[1].get(llt)
+
+
 class Ctx:
+    eng = None
+    clip = None
+
     def __init__(self, media, W, H, lt, dur, beat, text, seed, faces=None):
         self.media = media or []
         self.W, self.H = W, H
@@ -325,7 +380,21 @@ class Ctx:
     def img(self, i, w, h):
         p = self.m(i)
         fx, fy = self.faces.get(p, (0.5, 0.4))
+        if self.eng is not None and _is_video(p) and p in self._live:
+            fr = _live_frame(self.eng, self.clip, p, self.lt)
+            if fr is not None:
+                return _cover_arr(fr, int(w), int(h), fx, fy)
         return cover(p, w, h, fx, fy)
+
+    @property
+    def _live(self):
+        if not hasattr(self, "_live_set"):
+            vids = []
+            for m in self.media:
+                if _is_video(m) and m not in vids:
+                    vids.append(m)
+            self._live_set = set(vids[:_MAX_LIVE])
+        return self._live_set
 
     @property
     def nb(self):
@@ -368,6 +437,7 @@ def render(eng, c, lt):
     seed = zlib.crc32((c.id or "x").encode()) & 0xFFFF
     ctx = Ctx(media, W, H, lt, c.dur, getattr(c, "scene_beat", 0.5), getattr(c, "scene_text", "")
               or SCENES[name][1], seed, _faces(media, getattr(c, "scene_faces", None)))
+    ctx.eng, ctx.clip = eng, c
     try:
         out = fn(ctx)
     except Exception:

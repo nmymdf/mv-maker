@@ -174,18 +174,19 @@ def _demo_smart(media):
 
 # 主題 → 示範照片檔名裡的關鍵字（h_主題_編號.jpg 是 WordPress 免費照片庫 CC0；p_/l_/c_/f_ 是 Pexels）
 _TAGS = {
-    "人物": ["p_woman", "p_man", "p_hiker", "p_two", "p_graduation"], "自拍": ["p_woman"], "時尚": ["p_woman", "p_two"],
+    "人物": ["p_selfie", "p_man", "p_fashion", "p_woman", "p_hiker", "p_two"], "自拍": ["p_selfie", "p_woman"],
+    "時尚": ["p_fashion", "p_selfie"],
     "旅行": ["w_travel", "l_", "w_beach", "w_mountain", "w_temple"], "風景": ["l_", "w_mountain", "w_autumn", "w_snow"],
     "海邊": ["w_beach", "l_tropical", "l_palm"], "山": ["w_mountain", "l_alpine", "l_moraine"], "夕陽": ["sunset", "sunrise"],
     "城市": ["c_", "w_city", "w_night"], "夜景": ["w_night", "c_", "w_concert"], "汽車": ["w_vintage"],
-    "朋友": ["p_two", "w_concert", "p_graduation"], "派對": ["w_newyear", "w_concert", "w_birthday"],
-    "煙火": ["w_newyear", "w_night"], "家庭": ["p_family", "w_couple"], "孩子": ["p_family"],
-    "baby": ["p_family"], "回憶": ["w_vintage", "p_family"], "爺爺奶奶": ["p_family"],
-    "情侶": ["w_couple", "w_wedding", "l_palm"], "couple": ["w_couple", "w_wedding"], "婚禮": ["w_wedding", "w_couple", "w_flowers"],
+    "朋友": ["p_two", "p_kids", "w_concert", "p_graduation"], "派對": ["w_newyear", "w_concert", "w_birthday"],
+    "煙火": ["w_newyear", "w_night"], "家庭": ["p_family", "p_kids", "w_couple"], "孩子": ["p_kids", "p_family"],
+    "baby": ["p_kids", "p_family"], "回憶": ["w_vintage", "p_family"], "爺爺奶奶": ["p_family"],
+    "情侶": ["w_couple", "w_wedding", "l_palm"], "couple": ["w_couple", "w_wedding"], "婚禮": ["p_bride", "w_wedding", "w_couple", "w_flowers"],
     "美食": ["f_", "w_food", "w_dessert"], "甜點": ["w_dessert", "w_birthday"], "咖啡": ["w_cafe", "w_dessert"],
     "生活": ["w_cafe", "w_flowers", "w_market", "w_city"], "居家": ["p_family", "w_cafe"],
     "四季": ["w_autumn", "w_snow", "w_flowers", "l_blossom"],
-    "運動": ["p_hiker", "w_beach", "w_mountain"], "跳舞": ["w_concert", "p_woman"], "寵物": ["w_dog", "w_cat", "h_dog"],
+    "運動": ["p_hiker", "w_beach", "w_mountain"], "跳舞": ["w_concert", "p_fashion"], "寵物": ["w_dog", "w_cat", "h_dog"],
     "狗": ["w_dog", "h_dog"], "貓": ["w_cat"], "聖誕": ["w_xmas", "w_snow"], "生日": ["w_birthday", "w_dessert"],
     "蛋糕": ["w_birthday", "w_dessert"], "畢業": ["p_graduation", "w_graduation"],
 }

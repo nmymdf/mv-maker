@@ -1158,6 +1158,7 @@ def run_smoke(app, w):
                         if scenes._FX[nm] is None or e.frame(t_).max() < 10:
                             bad.append(f"scene_black {nm} {W_}x{H_}")
                             break
+                    e.close()
             # 每一款都做得出來
             durs = {v: probe(v)["duration"] for v in vids}
             n_ok = 0
@@ -1170,6 +1171,7 @@ def run_smoke(app, w):
                 if k % 9 == 0:
                     e = Engine(pp, 320, 180, 30, preview=True)
                     e.frame(min(3.0, pp.duration() / 2))
+                    e.close()
                 n_ok += 1
             res.append(f"built={n_ok}")
             # 專案存檔：場景素材用相對路徑，讀回來一樣
@@ -1207,6 +1209,114 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v32")
 
+    def s_v33():
+        """v3.3：場景裡的影片會動、屬性表換場景素材、一鍵更新（只下載有改的檔案）、自動存檔不怕當機。"""
+        bad, res = [], []
+        try:
+            import tempfile, zipfile
+            from . import updater, scenes
+            from .engine import Engine
+            from .model import Project, Clip
+            vids = [m for m in w.p.media if m.lower().endswith(".mp4")]
+            imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            if vids:
+                pp = Project()
+                pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, vids[0], scene="九宮格卡點",
+                                     scene_media=vids + imgs, scene_beat=0.3))
+                e = Engine(pp, 320, 180, 30, preview=False)
+                a = e.frame(3.0).astype(int)
+                b = e.frame(3.5).astype(int)
+                live = sum(1 for k in e.sources if "|scene|" in k)
+                e.close()
+                res.append(f"live={live} diff={abs(a - b).mean():.1f}")
+                if live < 1:
+                    bad.append("live_video")
+            # 屬性表：場景素材一列一張，可以換
+            c = next((c for c in w.p.clips if c.kind in ("photo", "video")), None)
+            if c and imgs:
+                w.checkpoint()
+                c.scene, c.scene_media = "九宮格卡點", list(imgs[:2])
+                w.sel = [c.id]
+                w.after_edit()
+                w.show_right("props") if hasattr(w, "show_right") else None
+                w.refresh_props()
+                pt = w.props
+                if pt is not None:
+                    keys = [r[0] for r in pt.rows]
+                    if "scene_m:0" not in keys or "scene_m:new" not in keys:
+                        bad.append("scene_rows")
+                    i = keys.index("scene_m:new")
+                    pt.set_value(i, "value", os.path.basename(imgs[-1]))
+                    if len(c.scene_media) != 3:
+                        bad.append("scene_add")
+                w.undo()
+            # 一鍵更新：自己做一個「新版」zip，用假的下載測只抓有改的檔案
+            tmp = tempfile.mkdtemp()
+            inst = os.path.join(tmp, "inst")
+            os.makedirs(os.path.join(inst, "_internal"))
+            for n, txt in (("a.txt", "same"), ("_internal/b.txt", "old"), ("c.txt", "same2")):
+                open(os.path.join(inst, n), "w").write(txt)
+            zp = os.path.join(tmp, "AVStudio_v9.9.9.zip")
+            with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("AVStudio/a.txt", "same")
+                z.writestr("AVStudio/_internal/b.txt", "new content")
+                z.writestr("AVStudio/c.txt", "same2")
+                z.writestr("AVStudio/d.txt", "brand new")
+            data = open(zp, "rb").read()
+            half = len(data) // 2
+            parts = {"p0": data[:half], "p1": data[half:]}
+            old_get = updater._get
+            updater._get = lambda url, rng=None, timeout=60: (parts[url.rsplit("/", 1)[1]][rng[0]:rng[1] + 1]
+                                                               if rng else b"")
+            try:
+                rem = updater.Remote({"version": "9.9.9", "parts": [["p0", half], ["p1", len(data) - half]]})
+                ents = updater.central_dir(rem)
+                need = updater.plan(ents, inst)
+                names = sorted(updater._rel(x["name"]) for x in need)
+                st = os.path.join(tmp, "stage")
+                updater.download(rem, need, st)
+                ok = (names == ["_internal/b.txt", "d.txt"]
+                      and open(os.path.join(st, "_internal", "b.txt")).read() == "new content")
+                res.append(f"update_need={names}")
+                if not ok:
+                    bad.append("update")
+                ps = updater.apply_script(st, inst, os.getpid())
+                if not os.path.exists(ps):
+                    bad.append("ps1")
+            finally:
+                updater._get = old_get
+            if not updater.is_newer({"version": "10.0.0"}, "3.3.0") or updater.is_newer({"version": "3.2.9"}, "3.3.0"):
+                bad.append("vcompare")
+            # 封面圖
+            try:
+                from .cover import make_cover
+                cp = os.path.join(tmp, "封面.jpg")
+                if w.p.clips:
+                    make_cover(w.p, cp, None, "測試封面")
+                    if not os.path.exists(cp) or os.path.getsize(cp) < 5000:
+                        bad.append("cover")
+            except Exception:
+                bad.append("cover " + traceback.format_exc()[-200:])
+            # 時間軸節拍點（背景分析好以後才有）
+            import time as _tm
+            t_end = _tm.time() + 30
+            bm = w.timeline.beat_marks()
+            while not bm and _tm.time() < t_end and any(c.kind == "audio" and c.dur >= 8 for c in w.p.clips):
+                _tm.sleep(0.5)
+                bm = w.timeline.beat_marks()
+            res.append(f"beats={len(bm)}")
+            # 自動存檔：先寫暫存檔再換（寫到一半當機也不會壞）
+            sp = os.path.join(tmp, "x.avproj")
+            w._safe_write(sp, "1")
+            w._safe_write(sp, "2", keep_bak=True)
+            if open(sp).read() != "2" or open(sp + ".bak").read() != "1":
+                bad.append("safe_write")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v33 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v33")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1221,7 +1331,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

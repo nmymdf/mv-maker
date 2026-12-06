@@ -312,6 +312,91 @@ class MoreActions:
                 return
         self._pro_film(name)
 
+    # ---------------------------------------------------------------- 一鍵更新
+    def auto_check_update(self):
+        """開程式 8 秒後在背景看有沒有新版（一天最多一次）；有的話只在下面狀態列說一聲。"""
+        import time as _t
+        last = float(self.qs.value("update_checked", 0) or 0)
+        if _t.time() - last < 20 * 3600:
+            return
+        self.qs.setValue("update_checked", _t.time())
+        import threading
+        from . import updater
+        from .model import VERSION
+
+        def bg():
+            info = updater.latest()
+            if updater.is_newer(info, VERSION):
+                self._new_version = info
+                QTimer.singleShot(0, lambda: self.say(f"有新版 v{info['version']}：按左上「檔案 ▾ → ★ 更新到新版」，"
+                                                      "只下載有改的部分，好了會自動重開。", "ok"))
+        threading.Thread(target=bg, daemon=True).start()
+
+    def check_update(self):
+        from . import updater
+        from .model import VERSION
+        inst = updater.install_dir()
+
+        def job(progress, cancelled, log):
+            log("看網路上的最新版…")
+            info = updater.latest()
+            if not updater.is_newer(info, VERSION):
+                return {"none": info}
+            if not inst:
+                return {"info": info, "src": True}
+            rem = updater.Remote(info)
+            log("讀新版的檔案清單…")
+            ents = updater.central_dir(rem)
+            log("比對電腦裡的檔案…")
+            need = updater.plan(ents, inst, lambda f: progress(0.2 * f), cancelled)
+            return {"info": info, "need": need, "rem": rem}
+
+        def done(r):
+            if "none" in r:
+                if r["none"] is None:
+                    self.say("連不上更新網站，請確認網路後再試", "warn")
+                else:
+                    self.say(f"已經是最新版 v{VERSION}", "ok")
+                return
+            info = r["info"]
+            self._new_version = info
+            if r.get("src"):
+                self.say(f"有新版 v{info['version']}（用原始碼執行時不能自動更新）", "warn")
+                return
+            need = r["need"]
+            mb = sum(e["csize"] for e in need) / 1e6
+            if not need:
+                self.say("檔案都已經是最新的", "ok")
+                return
+            if not self.confirm(f"有新版 v{info['version']}（現在是 v{VERSION}）。\n\n"
+                                f"要更新 {len(need)} 個檔案，下載大約 {mb:.0f} MB。\n"
+                                "下載好會自動關掉影音工坊、換上新版、再重新打開（專案會先存好）。\n\n要更新嗎？"):
+                return
+            self._download_update(r["rem"], need, info)
+
+        self.jobs.run("檢查新版本", job, on_done=done)
+
+    def _download_update(self, rem, need, info):
+        import shutil
+        from . import updater
+        st = updater.staging_dir()
+
+        def job(progress, cancelled, log):
+            if os.path.isdir(st):
+                shutil.rmtree(st, ignore_errors=True)
+            os.makedirs(st, exist_ok=True)
+            updater.download(rem, need, st, progress, cancelled, log)
+            return st
+
+        def done(st_):
+            self.autosave()
+            ps = updater.apply_script(st_, updater.install_dir(), os.getpid())
+            self.say(f"新版 v{info['version']} 下載好了，馬上重新打開…", "ok")
+            updater.run_script(ps)
+            QTimer.singleShot(600, self.close)
+
+        self.jobs.run(f"下載新版 v{info['version']}", job, on_done=done)
+
     def hot_film(self, name, media=None):
         """爆款範本：media = 剪同款格子裡排好的素材（照格子順序，不重新排）；None = 用全部素材。"""
         self._hot_media = list(media) if media else None

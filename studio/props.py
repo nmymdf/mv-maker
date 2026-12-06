@@ -1,6 +1,8 @@
 """右邊的屬性面板：依選取的東西（片段 / 軌道 / 專案）列出可調整的項目，用 Excel 式表格輸入。"""
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap, QIcon, QBrush, QFont
 from PySide6.QtWidgets import QColorDialog
@@ -183,6 +185,9 @@ def color_name(h: str) -> str:
     return h or "（沒有）"
 
 
+SCENE_PICK = "📁 選其他檔案…"
+
+
 class PropTable(ExcelTable):
     def __init__(self, app):
         super().__init__([Col("label", "項目", "label", 118), Col("value", "設定", "text", stretch=True)], row_height=42)
@@ -197,6 +202,7 @@ class PropTable(ExcelTable):
     def set_targets(self, kind: str, targets: list):
         self.kind, self.targets = kind, targets
         self.rows = rows_for(kind)
+        self._scene_rows()
         self.errors.clear()
         self.clearSpans()
         self.refresh()
@@ -204,6 +210,28 @@ class PropTable(ExcelTable):
             if r[0] == "§":
                 self.setSpan(i, 0, 1, 2)
         self.scrollToTop()
+
+    def _scene_rows(self):
+        """爆款場景：字的欄位顯示範例；用到的每張素材一列（選素材裡的檔案就換掉）。"""
+        t = self.targets[0] if len(self.targets) == 1 else None
+        if t is None or getattr(t, "scene", "無") in ("", "無"):
+            return
+        from .scenes import SCENES
+        try:
+            i = next(k for k, r in enumerate(self.rows) if r[0] == "scene_text")
+        except StopIteration:
+            return
+        ex = SCENES.get(t.scene, (0, "", ""))[1]
+        self.rows[i] = ("scene_text", f"場景的字（例：{ex}）" if ex else "場景的字（用 | 分段）", "text")
+        media = list(t.scene_media or ([t.path] if t.path else []))
+        extra = [(f"scene_m:{k}", f"　素材 {k + 1}", "combo", None) for k in range(len(media))]
+        extra.append(("scene_m:new", "　＋ 加一張素材", "combo", None))
+        self.rows[i + 1:i + 1] = extra
+
+    def _scene_choices(self):
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        ms = [m for m in self.app.p.media if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+        return ms
 
     # ---- 表格介面
     def focus_key(self, key):
@@ -241,6 +269,9 @@ class PropTable(ExcelTable):
 
     def options_for(self, r, col):
         row = self.rows[r]
+        if str(row[0]).startswith("scene_m:"):
+            names = [os.path.basename(m) for m in self._scene_choices()]
+            return names + [SCENE_PICK] + (["（拿掉這張）"] if row[0] != "scene_m:new" else [])
         if row[2] == "color":
             return (["預設"] if row[0] == "accent" else []) + list(COLORS) + [CUSTOM]
         if row[2] == "font":
@@ -251,6 +282,12 @@ class PropTable(ExcelTable):
         t = self.targets[0] if self.targets else None
         if t is None:
             return None
+        if str(key).startswith("scene_m:"):
+            if key == "scene_m:new":
+                return "（點一下選）"
+            media = list(t.scene_media or ([t.path] if t.path else []))
+            k = int(key.split(":")[1])
+            return os.path.basename(media[k]) if k < len(media) else ""
         if key == "kf_ease":
             kfs = getattr(t, "keyframes", None) or []
             return kfs[-1].get("ease", "慢進慢出") if kfs else "慢進慢出"
@@ -334,6 +371,8 @@ class PropTable(ExcelTable):
     def set_value(self, r, key, text):
         row = self.rows[r]
         k, kind = row[0], row[2]
+        if str(k).startswith("scene_m:"):
+            return self._set_scene_media(k, text)
         if k in ("fmt", "resolution", "fps", "quality", "bitrate", "abitrate") and self.kind == "export":
             # 自己改了就變成「自訂」
             for t in self.targets:
@@ -373,7 +412,13 @@ class PropTable(ExcelTable):
             for t in self.targets:
                 t.preset = text
                 for kk, vv in PRESETS[text].items():
+                    if kk.startswith("_"):
+                        continue
                     setattr(t, kk, int(vv) if kk == "fps" else vv)
+            want = PRESETS[text].get("_ratio")
+            if want and self.app.p.ratio != want:
+                QTimer.singleShot(0, lambda: self.app.say(f"這個平台用直式 {want}：上面比例按「{want}」改成直式"
+                                                          "（照片影片會自動重新排），再輸出", "warn"))
             QTimer.singleShot(0, lambda: self.app.settings_changed("preset"))
             return True
         elif k == "card":
@@ -468,8 +513,64 @@ class PropTable(ExcelTable):
                 setattr(t, k, type(cur)(v) if cur is not None and not isinstance(cur, bool) else v)
             except (TypeError, ValueError):
                 setattr(t, k, v)
-        QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur")))
+        QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur", "scene")))
         return True
+
+    def _set_scene_media(self, k, text):
+        t = self.targets[0] if self.targets else None
+        if t is None:
+            return False
+        if text == SCENE_PICK:
+            QTimer.singleShot(0, lambda: self._pick_scene_file(k))
+            return True
+        media = list(t.scene_media or ([t.path] if t.path else []))
+        if text == "（拿掉這張）":
+            if k == "scene_m:new" or len(media) <= 1:
+                return False
+            path = None
+        else:
+            path = next((m for m in self._scene_choices() if os.path.basename(m) == text), None)
+            if not path:
+                return False
+        self._apply_scene_media(k, path, media)
+        return True
+
+    def _apply_scene_media(self, k, path, media):
+        t = self.targets[0]
+        self.app.checkpoint()
+        faces = list(t.scene_faces or [])
+        if k == "scene_m:new":
+            media.append(path)
+        else:
+            i = int(k.split(":")[1])
+            if path is None:
+                media.pop(i)
+                if i < len(faces):
+                    faces.pop(i)
+            else:
+                media[i] = path
+                if i < len(faces):
+                    faces[i] = []
+        t.scene_media = media
+        t.scene_faces = faces
+        if media and not t.path:
+            t.path = media[0]
+        QTimer.singleShot(0, lambda: self.app.after_edit(audio=False, refresh_props=True))
+
+    def _pick_scene_file(self, k):
+        from PySide6.QtWidgets import QFileDialog
+        fn, _ = QFileDialog.getOpenFileName(self, "選擇照片或影片", "",
+                                            "照片影片 (*.jpg *.jpeg *.png *.webp *.heic *.mp4 *.mov *.mkv *.avi *.m4v)")
+        if not fn:
+            return
+        t = self.targets[0]
+        if fn not in self.app.p.media:
+            self.app.p.media.append(fn)
+            try:
+                self.app.library.refresh_media()
+            except Exception:
+                pass
+        self._apply_scene_media(k, fn, list(t.scene_media or ([t.path] if t.path else [])))
 
     def _pick_file(self, key):
         from PySide6.QtWidgets import QFileDialog

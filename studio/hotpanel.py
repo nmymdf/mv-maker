@@ -100,6 +100,8 @@ class HotPanel(QFrame):
         top.addWidget(self.title)
         self.need = QLabel("點一下範本看示範，素材拖進格子")
         self.need.setObjectName("muted")
+        self.need.setWordWrap(True)
+        self.need.setMinimumWidth(60)
         top.addWidget(self.need, 1)
         top.addWidget(btn("⇣ 自動放素材", self.auto_fill, tip="照拍攝時間，把「素材」裡的照片影片放進格子（有選取就用選取的）"))
         top.addWidget(btn("清空", self.clear_all, tip="把格子清空（不會刪掉素材）"))
@@ -121,7 +123,7 @@ class HotPanel(QFrame):
         n = max(2, min(30, hot.slot_count(name)))
         self.slots = (keep + [""] * n)[:max(n, len(keep))]
         self.title.setText(f"剪同款「{name}」")
-        self.need.setText(hot.need_text(name).replace("（有音樂就跟著歌重複到結束）", ""))
+        self.need.setText(hot.need_text(name).replace("（有音樂就跟著歌重複到結束）", "") + "　" + hot.need_hint(name))
         self.need.setToolTip(hot.HOT[name]["desc"] + "\n有音樂就跟著歌重複到結束")
         self.refresh()
 

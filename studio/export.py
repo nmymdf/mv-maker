@@ -37,6 +37,8 @@ PRESETS = {
                    "bitrate": "40 Mbps（4K）", "abitrate": "320 kbps（最好）"},
     "手機 / LINE 分享（小檔案）": {"fmt": "MP4（H.264，最通用）", "resolution": "720p", "fps": "30", "quality": "標準",
                             "bitrate": "4 Mbps（小）", "abitrate": "128 kbps"},
+    "抖音 / Shorts / Reels（直式）": {"fmt": "MP4（H.264，最通用）", "resolution": "1080p", "fps": "30", "quality": "高",
+                                 "bitrate": "8 Mbps", "abitrate": "256 kbps", "_ratio": "9:16"},
     "Facebook / IG": {"fmt": "MP4（H.264，最通用）", "resolution": "1080p", "fps": "30", "quality": "高",
                       "bitrate": "8 Mbps", "abitrate": "256 kbps"},
     "高畫質保存": {"fmt": "MP4（H.265，檔案較小）", "resolution": "1080p", "fps": "30", "quality": "最高",

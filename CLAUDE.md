@@ -121,3 +121,12 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   示範素材:data/demo_photos 新增 w_主題_N.jpg 75 張(WordPress 免費照片庫 CC0,官方 REST API,tools/get_demo_media2.py + assets2.yml → assets2 分支,
   人工挑過改名,960px)+ Pexels 家人/畢業(get_demo_media.py);demo.themed(theme, 名稱, n) 每款打亂順序都不同,專業範本示範也依類別挑主題。
   屬性表 R_SCENE 可改場景與字。smoke s_v32。
+- v3.3.0(爸爸:「歸類、自己慢慢增加修正、做到限制就停、下次自己再開始」→ docs/TODO.md 待辦清單,照順序做):
+  場景影片會動(scenes._live_frame:VideoSource 放在 eng.sources key "id|scene|path",一個場景最多 6 段 _MAX_LIVE;**Engine 用完一定要 close**,
+  不然 ffmpeg 行程會一直累積到記憶體爆掉);屬性表 PropTable._scene_rows 動態列 scene_m:N / scene_m:new(選素材、📁 選其他檔案、拿掉這張);
+  hot.need_hint 建議素材;一鍵更新 `updater.py`(exe 分支 latest.json ← tools/write_latest.py;Range 讀 zip 目錄比 CRC,只抓有改的檔案,
+  %LOCALAPPDATA%\影音工坊\更新暫存,套用更新.ps1 等 App 關掉再 Copy-Item、重開;auto_check_update 一天一次只在狀態列說);
+  autosave _safe_write(暫存檔 + os.replace,每 5 分鐘 .bak,restore_session 壞了改讀 .bak);小螢幕 apply_layout 預設 top 0.66;
+  時間軸 beat_marks(背景 music.analyze,8 秒以上音樂,不含旁白/音效軌)畫在尺規下緣並加入吸附點;場景片段縮圖一格一張素材;
+  `cover.py` 封面圖(挑最清楚+人臉的一格、標題大字);輸出預設「抖音 / Shorts / Reels（直式）」(_ratio 只提醒不自動改比例);
+  示範照片再補 Pexels 人像 p_fashion/p_selfie/p_man/p_kids/p_bride。smoke s_v33。

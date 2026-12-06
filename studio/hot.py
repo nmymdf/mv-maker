@@ -285,6 +285,20 @@ def need_text(name: str) -> str:
     return f"一輪 {n} 段素材、約 {secs:.0f} 秒（有音樂就跟著歌重複到結束）"
 
 
+_TAG_WORDS = {"couple": "情侶", "baby": "寶寶"}
+
+
+def need_hint(name: str) -> str:
+    """建議放什麼素材（給剪同款看）。"""
+    t = HOT[name]
+    tags = [_TAG_WORDS.get(x, x) for x in t.get("theme", [])]
+    video = bool(t.get("velocity") or any(sp for sp in t.get("speeds", []) if sp))
+    tail = "；影片效果最好" if video else ""
+    if any("今昔對比" in str(s) or "變身對比" in str(s) or "雙重曝光" in str(s) for s in t["slots"]):
+        tail += "；照片兩兩一組（前、後）"
+    return "建議素材：" + "、".join(tags[:3]) + tail if tags else tail.lstrip("；")
+
+
 def slot_count(name: str) -> int:
     import re
     return int(re.search(r"一輪 (\d+)", need_text(name)).group(1))

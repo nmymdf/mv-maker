@@ -765,7 +765,10 @@ class Actions:
         m.addAction("加入調整圖層", self.add_adjustment_layer)
         m.addAction("輸出…　Ctrl+E", lambda: self.show_right("export"))
         m.addAction("截圖目前畫面", self.snapshot)
+        m.addAction("做封面圖（YouTube 縮圖）…", self.make_cover)
         m.addSeparator()
+        nv = getattr(self, "_new_version", None)
+        m.addAction(f"★ 更新到新版 v{nv['version']}…" if nv else "檢查新版本…", self.check_update)
         m.addAction("使用說明", self.show_help)
         m.addAction("鍵盤快速鍵說明", self.show_keys)
         m.exec(self.b_file.mapToGlobal(QPoint(0, self.b_file.height())))
@@ -949,6 +952,18 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v3.3 新功能】",
+            "‧ 一鍵更新：左上「檔案 ▾ → 檢查新版本」，有新版只下載有改的檔案，下載好自動關掉、換新、重新打開。",
+            "  開程式時也會自己看一下（一天一次），有新版在下面狀態列告訴您。",
+            "‧ 爆款場景裡的影片會動（照片牆、九宮格、取景框…格子裡的影片照常播放）。",
+            "‧ 點場景片段，右邊屬性表會列出它用的每一張素材，可以換、可以加、可以拿掉；字的欄位有範例。",
+            "‧ 剪同款會告訴您建議放什麼素材（例如：照片兩兩一組、影片效果最好）。",
+            "‧ 時間軸上方有金色小點＝音樂的節拍（大點是強拍），拖片段會自動吸到拍子上，手動卡點更容易。",
+            "‧ 檔案 →「做封面圖（YouTube 縮圖）」：自動挑最好看的一格，加上專案名稱大字。",
+            "‧ 輸出新增「抖音 / Shorts / Reels（直式）」設定。",
+            "‧ 自動存檔更安全：先寫暫存檔再換，每 5 分鐘多留一份備份；當機、停電也救得回來。",
+            "‧ 小螢幕（1366×768）預設版面：預覽畫面比較大。示範照片再補人像、孩子、時尚。",
+            "",
             "【v3.2 新功能】",
             "‧ 左邊新頁「爆款」：照剪映、CapCut、抖音、Filmora 最紅的格式，13 類 67 款：",
             "  熱門卡點、速度卡點、慢動作、照片牆、復古介面、今昔對比、停格翻頁、年度回顧、節日祝福、生活 Vlog、文字快閃、電影大片、蒙版變裝。",
@@ -1064,26 +1079,54 @@ class Actions:
     def autosave_path(self):
         return os.path.join(os.path.dirname(proxy.cache_dir()), "自動存檔.avproj")
 
+    @staticmethod
+    def _safe_write(path, data, keep_bak=False):
+        """先寫到暫存檔再換掉（寫到一半當機或停電，原本的檔案不會壞）。"""
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(data)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        if keep_bak and os.path.exists(path):
+            try:
+                os.replace(path, path + ".bak")
+            except OSError:
+                pass
+        os.replace(tmp, path)
+
     def autosave(self):
         try:
             data = self.p.to_json()
-            with open(self.autosave_path(), "w", encoding="utf-8") as f:
-                f.write(data)
+            if self.p.clips or not os.path.exists(self.autosave_path()):
+                import time as _t
+                # 每 5 分鐘留一份上一版（萬一這一版有問題還能找回）
+                bak = self.autosave_path() + ".bak"
+                old = not os.path.exists(bak) or _t.time() - os.path.getmtime(bak) > 300
+                self._safe_write(self.autosave_path(), data, keep_bak=old)
             if self.p.path and self.cfg.autosave:
-                with open(self.p.path, "w", encoding="utf-8") as f:
-                    f.write(data)
+                base = os.path.dirname(self.p.path)
+                self._safe_write(self.p.path, self.p.to_json(base) if self.p.path.endswith(".avproj") else data)
         except OSError:
             pass
 
     def restore_session(self):
         path = self.autosave_path()
-        if os.path.exists(path) and not os.environ.get("AV_SMOKE"):
+        if os.environ.get("AV_SMOKE"):
+            return
+        for cand in (path, path + ".bak"):
+            if not os.path.exists(cand):
+                continue
             try:
-                self.p = Project.from_json(open(path, encoding="utf-8").read())
-                if self.p.path and os.path.exists(self.p.path):
-                    pass
+                self.p = Project.from_json(open(cand, encoding="utf-8").read())
+                if cand.endswith(".bak"):
+                    self._restored_from_bak = True
+                return
             except Exception:
-                self.p = Project.new()
+                continue
+        self.p = Project.new()
 
     def new_project(self):
         if self.p.clips and not self.confirm("開新專案？目前的專案已自動存檔，可以從「最近的專案」或自動存檔找回。"):
@@ -1271,6 +1314,34 @@ class Actions:
             self.last_out = path
             self.b_open.show()
             self.say(f"已存圖片：{os.path.basename(path)}", "ok")
+
+    def make_cover(self):
+        """自動挑最好看的一格＋專案名稱大字，存成封面圖（播放頭停在想要的畫面就用那一格）。"""
+        if not self.p.clips:
+            self.say("時間軸上還沒有東西", "warn")
+            return
+        name = (self.p.name or "").strip()
+        if name in ("", "未命名專案"):
+            name = ""
+        path, _ = QFileDialog.getSaveFileName(self, "存封面圖", unique(os.path.join(self._start_dir("out_dir"),
+                                                                                   f"{name or '影片'}_封面.jpg")),
+                                              "圖片 (*.jpg)")
+        if not path:
+            return
+        use_head = 0.05 < self.playhead < self.p.duration() - 0.05 and getattr(self, "_cover_from_head", False)
+
+        def job(progress, cancelled, log):
+            from .cover import make_cover
+            log("挑最好看的一格…" if not use_head else "用播放頭的畫面…")
+            return make_cover(self.p, path, self.playhead if use_head else None, name)
+
+        def done(t):
+            self.last_out = path
+            self.b_open.show()
+            self.say(f"封面圖存好了：{os.path.basename(path)}（用 {fmt_time(t)} 的畫面"
+                     + ("，標題用專案名稱" if name else "；專案名稱填了會自動放大字標題") + "）", "ok")
+
+        self.jobs.run("做封面圖", job, on_done=done)
 
     # ================================================================ 背景工作狀態
     def _job_started(self, title):
