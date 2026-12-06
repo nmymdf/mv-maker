@@ -397,6 +397,38 @@ class MoreActions:
 
         self.jobs.run(f"下載新版 v{info['version']}", job, on_done=done)
 
+    def pick_best_media(self):
+        """照片挑選助手：一大堆照片影片裡，挑出最好的幾張（選取起來，範本、剪同款就會用選取的）。"""
+        from PySide6.QtWidgets import QInputDialog
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        media = [m for m in self.p.media if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+        if len(media) < 4:
+            self.say("素材太少（4 個以上才需要挑）。先在「素材」匯入照片影片或整個資料夾。", "warn")
+            return
+        n, ok = QInputDialog.getInt(self, "挑最好的照片", f"素材共 {len(media)} 個，要挑幾個？", min(30, len(media)),
+                                    2, len(media), 1)
+        if not ok:
+            return
+
+        def job(progress, cancelled, log):
+            from .tpl2 import smart_analyze
+            log("一張一張看：清不清楚、亮度、有沒有人臉和笑臉、有沒有連拍重複…")
+            return smart_analyze(media, progress, cancelled, log)
+
+        def done(info):
+            from .tpl2 import pick_best
+            best = pick_best(media, info, n)
+            lst = self.library.media_list
+            lst.clearSelection()
+            for i in range(lst.count()):
+                it = lst.item(i)
+                if it.data(Qt.UserRole) in best:
+                    it.setSelected(True)
+            self.library.show_page("素材")
+            self.say(f"挑好了 {len(best)} 個（已經選取起來）：現在點範本、爆款或剪同款「自動放素材」，就只用這些。", "ok")
+
+        self.jobs.run("挑最好的照片", job, on_done=done)
+
     def hot_film(self, name, media=None):
         """爆款範本：media = 剪同款格子裡排好的素材（照格子順序，不重新排）；None = 用全部素材。"""
         self._hot_media = list(media) if media else None

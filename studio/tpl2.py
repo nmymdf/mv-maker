@@ -727,6 +727,33 @@ def smart_analyze(media: list[str], progress=None, cancelled=lambda: False, log=
     return info
 
 
+def pick_best(media: list[str], info: dict, n: int) -> list[str]:
+    """照片挑選助手：清楚、亮度好、有人臉（笑臉更好）加分，幾乎一樣的只留最好的一張，挑 n 張，照拍攝時間排。"""
+    def score(m):
+        d = info.get(m, {})
+        s = float(d.get("score", 0.0))
+        if d.get("face"):
+            s *= 1.25
+        if d.get("smile"):
+            s *= 1.2
+        if d.get("kind") == "video":
+            s *= 1.1
+        return s
+    ranked = sorted(media, key=score, reverse=True)
+    keep, hashes = [], []
+    for m in ranked:
+        h = info.get(m, {}).get("hash")
+        if h is not None and any(bin(h ^ x).count("1") <= 6 for x in hashes):
+            continue                    # 幾乎一樣（連拍）：已經有更好的那張
+        if h is not None:
+            hashes.append(h)
+        keep.append(m)
+        if len(keep) >= n:
+            break
+    keep.sort(key=lambda m: info.get(m, {}).get("time", 0.0))
+    return keep
+
+
 def smart_order(media: list[str], info: dict, by_time=True, drop_bad=True) -> list[str]:
     """依拍攝時間排、拿掉幾乎一樣的照片和太糊太暗的照片（素材多的時候）。"""
     out = list(media)
