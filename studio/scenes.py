@@ -1626,7 +1626,11 @@ def _newspaper(x: Ctx):
     im = _pil(bg)
     ps = _parts(x.text, "號外|我們的大新聞", 2)
     S = min(W, H)
-    pw, ph = int(S * 0.78 * (1.2 if W > H else 1.0)), int(S * 0.95)
+    if W > H:
+        pw, ph = int(S * 0.94), int(S * 0.95)
+    else:       # 直式：報紙放大，幾乎佔滿寬
+        pw = int(W * 0.88)
+        ph = int(min(H * 0.78, pw * 1.3))
     paper = Image.fromarray(_paper(pw, ph, (236, 230, 214), x.seed, 5)).convert("RGBA")
     d = ImageDraw.Draw(paper)
     m = int(pw * 0.05)
