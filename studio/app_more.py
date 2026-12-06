@@ -376,6 +376,13 @@ class MoreActions:
                 return {"none": info}
             if not inst:
                 return {"info": info, "src": True}
+            try:            # 安裝資料夾能不能寫（放在 Program Files 之類的要系統管理員權限，蓋不過去）
+                tp = os.path.join(inst, "_寫入測試.tmp")
+                with open(tp, "w") as f:
+                    f.write("1")
+                os.remove(tp)
+            except OSError:
+                return {"info": info, "ro": True}
             rem = updater.Remote(info)
             log("讀新版的檔案清單…")
             ents = updater.central_dir(rem)
@@ -392,6 +399,10 @@ class MoreActions:
                 return
             info = r["info"]
             self._new_version = info
+            if r.get("ro"):
+                self.say(f"有新版 v{info['version']}，但影音工坊放在不能寫入的資料夾（例如 Program Files），沒辦法自動更新。"
+                         "把整個影音工坊資料夾搬到 D:\\ 或「文件」裡再更新，或下載新版 zip。", "warn")
+                return
             if r.get("src"):
                 self.say(f"有新版 v{info['version']}（用原始碼執行時不能自動更新）", "warn")
                 return
