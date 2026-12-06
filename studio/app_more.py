@@ -400,8 +400,12 @@ class MoreActions:
             if not need:
                 self.say("檔案都已經是最新的", "ok")
                 return
+            notes = "\n".join(info.get("notes") or [])
+            if len(notes) > 600:
+                notes = notes[:600] + "…"
             if not self.confirm(f"有新版 v{info['version']}（現在是 v{VERSION}）。\n\n"
-                                f"要更新 {len(need)} 個檔案，下載大約 {mb:.0f} MB。\n"
+                                + (f"新版有什麼：\n{notes}\n\n" if notes else "")
+                                + f"要更新 {len(need)} 個檔案，下載大約 {max(1, round(mb))} MB。\n"
                                 "下載好會自動關掉影音工坊、換上新版、再重新打開（專案會先存好）。\n\n要更新嗎？"):
                 return
             self._download_update(r["rem"], need, info)
