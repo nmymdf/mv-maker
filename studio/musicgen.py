@@ -153,6 +153,19 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
     # 段落：前奏 2 小節、主歌、副歌（後半首）、尾奏 2 小節
     intro, outro = 2, 2
     chorus_from = intro + max(2, (n_bars - intro - outro) // 2)
+    # 主旋律：用五聲音階做一個 2 小節的小動機，副歌重複（有記憶點），每 4 小節變化一次
+    scale = [0, 2, 4, 7, 9]
+    rhythms = [[0, 1, 1.5, 2, 3], [0, 0.5, 1, 2, 2.5, 3], [0, 1.5, 2, 3, 3.5], [0, 1, 2, 2.5, 3.5]]
+    motifs = []
+    for _ in range(2):
+        rh = rnd.choice(rhythms)
+        deg_ = rnd.randint(2, 6)
+        notes = []
+        for k_, pos in enumerate(rh):
+            deg_ = max(0, min(9, deg_ + rnd.choice([-2, -1, -1, 1, 1, 2, 0])))
+            notes.append((pos, deg_))
+        motifs.append(notes)
+    lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano"}.get(timbre, "pluck")
     for b in range(n_bars):
         t0 = b * bar
         deg = prog[b % len(prog)]
@@ -178,6 +191,17 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                               0.22 * energy * (1.0 if k % 2 == 0 else 0.75)), t0 + tt)
             tt += step
             k += 1
+        # ---- 主旋律（副歌，尾奏不放）
+        if sec == "chorus" or (sec == "verse" and timbre in ("piano", "epiano", "guitar") and b % 2 == 1):
+            mot = motifs[(b // 2) % 2] if sec == "chorus" else motifs[1]
+            shift = 0 if (b // 4) % 2 == 0 else 1
+            for pos, dg in mot:
+                octv, idx = divmod(dg + shift, 5)
+                m = root + 24 + 12 * octv + scale[idx] + 0
+                # 對齊和弦：落在強拍時選最近的和弦音
+                if pos in (0, 2):
+                    m = min([c_ + 24 + 12 * octv for c_ in ch], key=lambda c_: abs(c_ - m))
+                _add(M, _note(_hz(m), beat * 0.9, lead_timbre, rnd, 0.3 * energy), t0 + pos * beat)
         # ---- 貝斯
         if sec != "intro" or drums == "edm":
             for i_ in range(4 if drums in ("pop", "edm") else 2):
