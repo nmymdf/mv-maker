@@ -130,3 +130,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   時間軸 beat_marks(背景 music.analyze,8 秒以上音樂,不含旁白/音效軌)畫在尺規下緣並加入吸附點;場景片段縮圖一格一張素材;
   `cover.py` 封面圖(挑最清楚+人臉的一格、標題大字);輸出預設「抖音 / Shorts / Reels（直式）」(_ratio 只提醒不自動改比例);
   示範照片再補 Pexels 人像 p_fashion/p_selfie/p_man/p_kids/p_bride。smoke s_v33。
+- v3.4.0(自己照 TODO 做):`musicgen.py` 配樂產生器 6 種風格(和弦+合成鼓+貝斯+鋪底+琶音,前奏/主歌/副歌/尾奏,seed 固定)，
+  音樂頁「♪ 產生配樂」(app_more.make_music,存 %LOCALAPPDATA%\影音工坊\配樂),pro_film 沒音樂時問一次(_style_for 依範本類別選風格);
+  tpl2.pick_best + 素材頁「★ 挑最好的照片」(選取起來);scenes 直式版面(min(W,H) 當尺寸)、加速(_paper/_wood 快取、_drop 依 crc 快取旋轉+小圖陰影、
+  _text 只畫字的範圍、_ac 允許負座標);ffmpeg 固定在 ffmpeg-bin 分支(一鍵更新不重抓);素材頁按鈕改 grid。開發中途改推 dev 分支(main 才會打包)。smoke s_v34。

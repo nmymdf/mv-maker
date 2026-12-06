@@ -1317,6 +1317,44 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v33")
 
+    def s_v34():
+        """v3.4：配樂產生器、照片挑選助手、直式場景。"""
+        bad, res = [], []
+        try:
+            import tempfile
+            from . import musicgen, scenes
+            from .tpl2 import pick_best, smart_analyze
+            from .engine import Engine
+            from .model import Project, Clip
+            tmp = tempfile.mkdtemp()
+            for st in musicgen.NAMES:
+                out = musicgen.write(st, 12, os.path.join(tmp, f"{len(res)}.wav"), 3)
+                from mvmaker.media import probe
+                d = probe(out)["duration"]
+                res.append(f"{st}:{d:.0f}s")
+                if not (11 <= d <= 15):
+                    bad.append("music " + st)
+            imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            if len(imgs) >= 3:
+                info = smart_analyze(imgs)
+                best = pick_best(imgs, info, 2)
+                res.append(f"best={len(best)}")
+                if len(best) != 2:
+                    bad.append("pick_best")
+            for nm in scenes.SCENES:          # 直式不出錯、不全黑
+                pp = Project.new("9:16")
+                pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,
+                                     scene_beat=0.4))
+                e = Engine(pp, 180, 320, 30, preview=True)
+                if e.frame(3.0).max() < 10:
+                    bad.append("v_black " + nm)
+                e.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v34 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v34")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1331,7 +1369,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

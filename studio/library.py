@@ -417,8 +417,11 @@ class Library(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        h = QHBoxLayout()
-        h.addWidget(btn("＋ 匯入音樂", self.app.import_media, "gold"), 1)
+        h = QGridLayout()
+        h.setSpacing(4)
+        h.addWidget(btn("＋ 匯入音樂", self.app.import_media, "gold"), 0, 0)
+        h.addWidget(btn("♪ 產生配樂", self.app.make_music,
+                        tip="沒有音樂時：電腦自己產生一首背景音樂（6 種風格，長度跟影片一樣，沒有版權問題）"), 0, 1)
         v.addLayout(h)
         self.audio_list = MediaList(icon_mode=False)
         self.audio_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))

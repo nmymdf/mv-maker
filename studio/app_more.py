@@ -62,6 +62,22 @@ def _rows_from_starts(lines, starts, total):
     return rows or None
 
 
+def _style_for(t: dict) -> str:
+    """範本 → 配樂風格"""
+    cat = t.get("cat", "")
+    if any(k in cat for k in ("慢動作", "回憶", "婚禮", "復古", "節日", "今昔")):
+        return "感人鋼琴"
+    if any(k in cat for k in ("電影", "史詩")):
+        return "電影史詩"
+    if any(k in cat for k in ("速度", "卡點", "爆款", "派對", "運動", "花俏", "科技")):
+        return "電子卡點"
+    if any(k in cat for k in ("Vlog", "生活", "停格")):
+        return "溫馨木吉他"
+    if "日記" in t.get("desc", ""):
+        return "復古 Lo-fi"
+    return "輕快流行"
+
+
 class MoreActions:
     # ---------------------------------------------------------------- 顯示卡加速（語音辨識）
     def offer_cuda(self, then) -> bool:
@@ -257,6 +273,15 @@ class MoreActions:
             return
         music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
                                                                                      ".aac", ".ogg")), None)
+        if not music and not getattr(self, "_music_asked", False) and not auto:
+            self._music_asked = True
+            from .tpl2 import PRO
+            st = _style_for(PRO[name]) if name in PRO else "輕快流行"
+            if self.confirm(f"素材裡沒有音樂。要先自動產生一首「{st}」配樂嗎？\n（電腦自己做的，沒有版權問題；選否就用範本預設的節奏，沒有聲音）"):
+                self._hot_media = fixed
+                self.make_music(st, then=lambda _p: self._pro_film(name, auto),
+                                secs=min(240.0, max(45.0, len(media) * 2.2)))
+                return
         title, ok = QInputDialog.getText(self, f"一鍵成片：{name}", f"用 {len(media)} 個素材做成「{name}」。\n"
                                          + (f"配樂：{os.path.basename(music)}\n" if music else "（素材裡沒有音樂，不加配樂）\n")
                                          + "\n影片標題：", text=self.p.name or "我們的故事")
@@ -397,6 +422,55 @@ class MoreActions:
 
         self.jobs.run(f"下載新版 v{info['version']}", job, on_done=done)
 
+    # ---------------------------------------------------------------- 配樂產生器
+    def _music_path(self, style, secs, seed):
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "影音工坊", "配樂", f"配樂_{style.replace(' ', '')}_{int(secs)}秒_{seed}.wav")
+
+    def make_music(self, style=None, then=None, secs=None):
+        """產生一首背景音樂，加到素材；時間軸上還沒有音樂就直接放上去。"""
+        from PySide6.QtWidgets import QInputDialog
+        from . import musicgen
+        if style is None:
+            items = [f"{n}　（{musicgen.STYLES[n][5]}）" for n in musicgen.NAMES]
+            pick, ok = QInputDialog.getItem(self, "產生配樂", "選一種風格：", items, 0, False)
+            if not ok:
+                return
+            style = musicgen.NAMES[items.index(pick)]
+        if secs is None:
+            secs = max(30.0, self.p.duration() + 1.0 if self.p.clips else 60.0)
+        import random as _r
+        seed = _r.randint(1, 9999)
+        path = self._music_path(style, secs, seed)
+
+        def job(progress, cancelled, log):
+            log(f"產生「{style}」配樂（{int(secs)} 秒）…")
+            return musicgen.write(style, secs, path, seed)
+
+        def done(p_):
+            if p_ not in self.p.media:
+                self.p.media.append(p_)
+            self.library.refresh_media()
+            if then:
+                then(p_)
+                return
+            if not any(c.kind == "audio" and c.dur >= 8 for c in self.p.clips):
+                self.checkpoint()
+                at = next((t for t in self.p.tracks if t.kind == "audio" and not any(k in t.name for k in ("旁白", "音效"))),
+                          None) or self.p.add_track("audio")
+                from mvmaker.media import probe
+                d = probe(p_)["duration"] or secs
+                from .model import Clip
+                self.p.clips.append(Clip("audio", at.id, 0.0, round(min(d, max(self.p.duration(), 1.0)) if self.p.clips
+                                                                    else d, 3), p_, name=os.path.basename(p_),
+                                         src_len=d, fade_out=2.0))
+                self.after_edit()
+                self.say(f"配樂「{style}」做好了，已經放到時間軸（不喜歡按復原，再產生一首會不一樣）", "ok")
+            else:
+                self.say(f"配樂「{style}」做好了，在左邊「音樂」清單裡（時間軸上已經有音樂，沒有放上去）", "ok")
+
+        self.jobs.run("產生配樂", job, on_done=done)
+
     def pick_best_media(self):
         """照片挑選助手：一大堆照片影片裡，挑出最好的幾張（選取起來，範本、剪同款就會用選取的）。"""
         from PySide6.QtWidgets import QInputDialog
@@ -452,6 +526,15 @@ class MoreActions:
             return
         music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
                                                                                      ".aac", ".ogg")), None)
+        if not music and not getattr(self, "_music_asked", False) and not auto:
+            self._music_asked = True
+            from .tpl2 import PRO
+            st = _style_for(PRO[name]) if name in PRO else "輕快流行"
+            if self.confirm(f"素材裡沒有音樂。要先自動產生一首「{st}」配樂嗎？\n（電腦自己做的，沒有版權問題；選否就用範本預設的節奏，沒有聲音）"):
+                self._hot_media = fixed
+                self.make_music(st, then=lambda _p: self._pro_film(name, auto),
+                                secs=min(240.0, max(45.0, len(media) * 2.2)))
+                return
         if auto:
             title, ok = auto["title"], True
         else:

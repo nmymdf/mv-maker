@@ -1,0 +1,251 @@
+"""配樂產生器（v3.4）：程式即時合成背景音樂，沒有版權問題（自己產生的）。
+
+風格：輕快流行、感人鋼琴、電子卡點、電影史詩、復古 Lo-fi、溫馨木吉他。
+做法：和弦進行 + 鼓（大鼓/小鼓/鈸，全部用聲音合成）+ 貝斯 + 鋪底 + 旋律琶音；
+有前奏、主歌、副歌、尾奏，長度跟著影片。同一個種子每次產生的都一樣。
+"""
+from __future__ import annotations
+
+import os
+import random
+
+import numpy as np
+
+SR = 44100
+
+STYLES = {
+    #  名稱: (bpm, 調, 和弦進行, 鼓型, 音色, 說明)
+    "輕快流行": (118, 0, ["I", "V", "vi", "IV"], "pop", "pluck", "明亮、有朝氣，旅行、日常 Vlog"),
+    "感人鋼琴": (72, 5, ["I", "vi", "IV", "V"], "none", "piano", "溫柔鋼琴，回憶、家人、婚禮"),
+    "電子卡點": (128, 9, ["vi", "IV", "I", "V"], "edm", "saw", "重拍明顯，卡點、速度、派對"),
+    "電影史詩": (90, 2, ["vi", "IV", "I", "V"], "epic", "pad", "大氣磅礡，電影開場、旅行大片"),
+    "復古 Lo-fi": (82, 7, ["ii", "V", "I", "vi"], "lofi", "epiano", "慵懶放鬆，咖啡、日記、雨天"),
+    "溫馨木吉他": (96, 4, ["I", "IV", "vi", "V"], "soft", "guitar", "溫暖輕鬆，生日、寵物、生活"),
+}
+NAMES = list(STYLES)
+
+_DEG = {"I": (0, "maj"), "ii": (2, "min"), "iii": (4, "min"), "IV": (5, "maj"), "V": (7, "maj"), "vi": (9, "min")}
+
+
+def _hz(midi):
+    return 440.0 * 2 ** ((midi - 69) / 12)
+
+
+def _chord(root_midi, q):
+    return [root_midi, root_midi + (4 if q == "maj" else 3), root_midi + 7]
+
+
+def _env(n, a, d_, s, r):
+    """ADSR（秒）"""
+    t = np.arange(n, dtype=np.float32) / SR
+    total = n / SR
+    e = np.ones(n, np.float32) * s
+    e[t < a] = t[t < a] / max(a, 1e-4)
+    m = (t >= a) & (t < a + d_)
+    e[m] = 1 - (1 - s) * (t[m] - a) / max(d_, 1e-4)
+    rel = t > total - r
+    e[rel] *= np.clip((total - t[rel]) / max(r, 1e-4), 0, 1)
+    return e
+
+
+def _osc(freq, n, kind, rnd):
+    t = np.arange(n, dtype=np.float32) / SR
+    ph = 2 * np.pi * freq * t + rnd.uniform(0, 6.28)
+    if kind == "sine":
+        return np.sin(ph)
+    if kind == "saw":
+        x = (freq * t + rnd.random()) % 1.0
+        return (2 * x - 1).astype(np.float32)
+    if kind == "square":
+        return np.sign(np.sin(ph)).astype(np.float32) * 0.6
+    if kind == "tri":
+        x = (freq * t) % 1.0
+        return (4 * np.abs(x - 0.5) - 1).astype(np.float32)
+    return np.sin(ph)
+
+
+def _lp(x, cutoff):
+    a = 1 - np.exp(-2 * np.pi * cutoff / SR)
+    y = np.empty_like(x)
+    acc = 0.0
+    # 一階低通（用 lfilter 等效的向量化：分段累積太慢，這裡用 FFT）
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    X = np.fft.rfft(x)
+    X *= 1 / np.sqrt(1 + (f / max(20.0, cutoff)) ** 4)
+    y = np.fft.irfft(X, len(x)).astype(np.float32)
+    return y
+
+
+def _note(freq, dur, timbre, rnd, vel=1.0):
+    n = max(1, int(dur * SR))
+    if timbre == "piano":
+        x = sum(_osc(freq * h, n, "sine", rnd) * (0.6 / h ** 1.3) for h in (1, 2, 3, 4, 5))
+        t = np.arange(n, dtype=np.float32) / SR
+        x = x * np.exp(-t * 2.2) * _env(n, 0.004, 0.1, 1.0, 0.08)
+    elif timbre == "epiano":
+        t = np.arange(n, dtype=np.float32) / SR
+        mod = np.sin(2 * np.pi * freq * 2 * t) * 1.2 * np.exp(-t * 3)
+        x = np.sin(2 * np.pi * freq * t + mod) * np.exp(-t * 1.6) * _env(n, 0.005, 0.1, 1.0, 0.1)
+    elif timbre == "pluck":
+        t = np.arange(n, dtype=np.float32) / SR
+        x = (_osc(freq, n, "saw", rnd) * 0.5 + _osc(freq * 2, n, "tri", rnd) * 0.3)
+        x = _lp(x, 2500) * np.exp(-t * 6) * _env(n, 0.003, 0.05, 1.0, 0.05)
+    elif timbre == "guitar":
+        t = np.arange(n, dtype=np.float32) / SR
+        x = sum(_osc(freq * h, n, "sine", rnd) * (0.5 / h) for h in (1, 2, 3, 4, 6))
+        x = x * np.exp(-t * 3.2) * _env(n, 0.002, 0.05, 1.0, 0.06)
+    elif timbre == "saw":
+        x = _osc(freq, n, "saw", rnd) + _osc(freq * 1.005, n, "saw", rnd)
+        x = _lp(x * 0.4, 3200) * _env(n, 0.005, 0.1, 0.7, 0.05)
+    else:   # pad
+        x = sum(_osc(freq * dt, n, "saw", rnd) for dt in (0.995, 1.0, 1.006)) * 0.25
+        x = _lp(x, 1400) * _env(n, min(0.6, dur * 0.3), 0.3, 0.8, min(0.6, dur * 0.3))
+    return (x * vel).astype(np.float32)
+
+
+def _kick(n_dur=0.35, punch=1.0):
+    n = int(n_dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    f = 50 + 120 * np.exp(-t * 35)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 9) * punch
+    return x.astype(np.float32)
+
+
+def _snare(rng, dur=0.22, soft=False):
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    noise = rng.normal(0, 1, n).astype(np.float32)
+    noise = noise - _lp(noise, 1500) * 0.8
+    body = np.sin(2 * np.pi * 190 * t) * np.exp(-t * 25)
+    x = (noise * np.exp(-t * (18 if not soft else 28)) * 0.55 + body * 0.5)
+    return (x * (0.5 if soft else 1.0)).astype(np.float32)
+
+
+def _hat(rng, dur=0.06, open_=False):
+    n = int((0.25 if open_ else dur) * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    noise = rng.normal(0, 1, n).astype(np.float32)
+    noise = noise - _lp(noise, 7000)
+    return (noise * np.exp(-t * (12 if open_ else 60)) * 0.25).astype(np.float32)
+
+
+def _add(buf, x, at):
+    i = int(at * SR)
+    if i >= len(buf):
+        return
+    j = min(len(buf), i + len(x))
+    buf[i:j] += x[:j - i]
+
+
+def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
+    """回傳 (n, 2) float32 立體聲。"""
+    bpm, key, prog, drums, timbre, _ = STYLES.get(style, STYLES["輕快流行"])
+    rnd = random.Random(seed)
+    rng = np.random.default_rng(seed)
+    beat = 60.0 / bpm
+    bar = beat * 4
+    n_bars = max(4, int(round(seconds / bar)))
+    total = n_bars * bar + 2.0
+    N = int(total * SR)
+    L = np.zeros(N, np.float32)          # 鼓 + 貝斯（置中）
+    M = np.zeros(N, np.float32)          # 和弦 / 旋律
+    root = 48 + key                     # C3 + 調
+    # 段落：前奏 2 小節、主歌、副歌（後半首）、尾奏 2 小節
+    intro, outro = 2, 2
+    chorus_from = intro + max(2, (n_bars - intro - outro) // 2)
+    for b in range(n_bars):
+        t0 = b * bar
+        deg = prog[b % len(prog)]
+        off, q = _DEG[deg]
+        ch = _chord(root + off, q)
+        sec = "intro" if b < intro else ("outro" if b >= n_bars - outro else ("chorus" if b >= chorus_from else "verse"))
+        energy = {"intro": 0.5, "verse": 0.75, "chorus": 1.0, "outro": 0.45}[sec]
+        # ---- 和弦鋪底
+        if timbre in ("pad", "piano", "epiano") or sec in ("chorus", "intro"):
+            for m in ch:
+                M_note = _note(_hz(m + 12), bar * 0.98, "pad" if timbre not in ("piano", "epiano") else timbre, rnd,
+                               0.16 * energy)
+                _add(M, M_note, t0)
+        # ---- 分解和弦 / 刷弦（每半拍或每拍）
+        step = beat / 2 if bpm < 110 else beat / 4 if drums == "edm" else beat / 2
+        k = 0
+        tt = 0.0
+        pattern = [0, 1, 2, 1, 2, 1, 0, 2]
+        while tt < bar - 1e-6:
+            m = ch[pattern[k % len(pattern)]] + 12 + (12 if (k // 4) % 2 and sec == "chorus" else 0)
+            if timbre != "pad" or k % 2 == 0:
+                _add(M, _note(_hz(m), step * 1.8, timbre if timbre != "pad" else "pluck", rnd,
+                              0.22 * energy * (1.0 if k % 2 == 0 else 0.75)), t0 + tt)
+            tt += step
+            k += 1
+        # ---- 貝斯
+        if sec != "intro" or drums == "edm":
+            for i_ in range(4 if drums in ("pop", "edm") else 2):
+                bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm") else 2))
+                bn = _note(_hz(root + off - 12), beat * 0.9, "pluck", rnd, 0.0)
+                tb = np.arange(len(bn), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12) * tb) * np.exp(-tb * 3) * 0.45 * energy).astype(np.float32)
+                _add(L, bn, bt)
+        # ---- 鼓
+        if drums == "none" or (sec == "intro" and drums not in ("edm",)):
+            continue
+        for i_ in range(4):
+            bt = t0 + i_ * beat
+            if drums == "edm":
+                _add(L, _kick(0.35, 1.0 * energy), bt)
+                _add(L, _hat(rng, open_=True) * 0.8, bt + beat / 2)
+                if i_ in (1, 3) and sec != "outro":
+                    _add(L, _snare(rng) * 0.6, bt)
+            elif drums == "pop":
+                if i_ in (0, 2):
+                    _add(L, _kick(0.3, 0.9 * energy), bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng) * 0.55 * energy, bt)
+                _add(L, _hat(rng) * 0.9, bt)
+                _add(L, _hat(rng) * 0.6, bt + beat / 2)
+            elif drums == "epic":
+                if i_ == 0 or (sec == "chorus" and i_ == 2):
+                    _add(L, _kick(0.6, 1.2 * energy), bt)
+                if sec == "chorus" and i_ == 3:
+                    _add(L, _snare(rng, 0.4) * 0.7, bt)
+            elif drums == "lofi":
+                swing = beat * 0.08
+                if i_ in (0, 2):
+                    _add(L, _kick(0.25, 0.7), bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, soft=True) * 0.6, bt)
+                _add(L, _hat(rng) * 0.5, bt + beat / 2 + swing)
+            elif drums == "soft":
+                if i_ == 0:
+                    _add(L, _kick(0.25, 0.55), bt)
+                if i_ == 2:
+                    _add(L, _snare(rng, soft=True) * 0.45, bt)
+                _add(L, _hat(rng) * 0.35, bt + beat / 2)
+    # ---- 混音：旋律稍微左右分開、加一點殘響
+    rev = np.zeros_like(M)
+    for dly, g in ((0.031, 0.35), (0.047, 0.28), (0.071, 0.2), (0.113, 0.14)):
+        d = int(dly * SR)
+        rev[d:] += M[:-d] * g
+    left = L + M * 0.9 + rev * 0.8
+    right = L + M * 0.8 + np.roll(rev, int(0.013 * SR)) * 0.8
+    st = np.stack([left, right], 1)
+    # 頭尾淡入淡出、音量標準化
+    fade = int(min(2.0, total / 6) * SR)
+    st[-fade:] *= np.linspace(1, 0, fade, dtype=np.float32)[:, None]
+    st[:int(0.02 * SR)] *= np.linspace(0, 1, int(0.02 * SR), dtype=np.float32)[:, None]
+    peak = float(np.abs(st).max()) or 1.0
+    st = np.tanh(st / peak * 1.3) * 0.85
+    return st[:int(min(total, seconds + 2.0) * SR)].astype(np.float32)
+
+
+def write(style: str, seconds: float, out_path: str, seed: int = 1) -> str:
+    import wave
+    st = generate(style, seconds, seed)
+    data = (np.clip(st, -1, 1) * 32767).astype("<i2")
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    with wave.open(out_path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+    return out_path
