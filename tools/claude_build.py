@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--lyrics", default="auto", choices=["auto", "none"])
     ap.add_argument("--note", default="")
     ap.add_argument("--out", default="")
+    ap.add_argument("--gen-music", default="", help="資料夾沒有音樂時產生配樂：輕快流行/感人鋼琴/電子卡點/電影史詩/復古 Lo-fi/溫馨木吉他/auto")
     a = ap.parse_args()
 
     from mvmaker.core import IMAGE_EXT, VIDEO_EXT
@@ -50,6 +51,16 @@ def main():
         print("資料夾裡沒有照片或影片")
         return 1
     music = songs[0] if songs else None
+    if not music and a.gen_music:
+        # 產生配樂（存在同一個資料夾裡：只動爸爸給的路徑）
+        from studio import musicgen
+        st = a.gen_music
+        if st == "auto" or st not in musicgen.STYLES:
+            from studio.app_more import _style_for
+            st = _style_for(PRO[a.template]) if a.template in PRO else "輕快流行"
+        secs = min(240.0, max(45.0, len(vis) * 2.2))
+        music = musicgen.write(st, secs, os.path.join(folder, f"配樂_{st.replace(' ', '')}.wav"), 1)
+        print(f"沒有音樂：產生配樂「{st}」{secs:.0f} 秒")
     print(f"素材 {len(vis)} 個，配樂：{os.path.basename(music) if music else '（沒有）'}")
 
     from mvmaker.media import probe
@@ -58,7 +69,7 @@ def main():
     order = smart_order(vis, smart)
     mus = MU.analyze(music) if music else None
     rows = None
-    if music:
+    if music and not os.path.basename(music).startswith("配樂_"):     # 產生的配樂沒有人聲
         side = next((os.path.splitext(music)[0] + e for e in (".lrc", ".srt", ".vtt", ".ass", ".txt")
                      if os.path.exists(os.path.splitext(music)[0] + e)), None)
         if side and _plain_lyrics(side):
