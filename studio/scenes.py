@@ -83,6 +83,8 @@ SCENES = {
     "獎狀": (1, "獎狀|最可愛獎|特頒此狀 以資鼓勵", "金邊獎狀：照片、獎項名稱，最後蓋上金色印章"),
     "生日派對": (3, "生日快樂", "彩旗掛起來、氣球飄上來、彩紙落下，中間一張張照片"),
     "玩具積木": (2, "寶貝", "照片變成一塊塊積木從上面掉下來疊好，下面字母積木一個個跳出來"),
+    "登機證": (3, "台北|東京|大阪|首爾", "登機證一張張滑進來：出發地 → 目的地、班機、座位、條碼，旁邊是那裡的照片"),
+    "行李箱貼紙": (6, "東京|首爾|曼谷|巴黎|紐約|雪梨", "行李箱上一拍貼一張旅行貼紙，每張貼紙裡是一張照片和地名"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -524,6 +526,9 @@ def render(eng, c, lt):
     ctx = Ctx(media, W, H, lt, c.dur, getattr(c, "scene_beat", 0.5), getattr(c, "scene_text", "")
               or SCENES[name][1], seed, _faces(media, getattr(c, "scene_faces", None)))
     ctx.eng, ctx.clip = eng, c
+    if "{places:" in ctx.text:
+        from .tpl2 import fill_places
+        ctx.text = fill_places(ctx.text, media)
     if "{dates}" in ctx.text:
         from .tpl2 import date_labels
         ctx.text = ctx.text.replace("{dates}", date_labels(media))
@@ -3555,4 +3560,175 @@ def _blocks(x: Ctx):
             if q < 0.999:
                 blk = blk.resize((max(2, int(cs * q)), max(2, int(cs * q))), Image.BILINEAR)
             _drop(im, blk, bx, by + math.sin(x.lt * 3 + k) * S * 0.006, (k % 3 - 1) * 4, 0.45)
+    return _np(im)
+
+
+def _plane(d, cx, cy, r, col):
+    """小飛機（往右飛）。"""
+    pts = [(1.0, 0), (0.55, 0.12), (0.1, 0.75), (-0.1, 0.75), (0.15, 0.12), (-0.55, 0.12), (-0.75, 0.4), (-0.9, 0.4),
+           (-0.8, 0), (-0.9, -0.4), (-0.75, -0.4), (-0.55, -0.12), (0.15, -0.12), (-0.1, -0.75), (0.1, -0.75),
+           (0.55, -0.12)]
+    d.polygon([(cx + px * r, cy + py * r) for px, py in pts], fill=col)
+
+
+def _barcode(d, x0, y0, w, h, seed):
+    rng = random.Random(seed)
+    x = x0
+    while x < x0 + w:
+        bw = rng.choice((1, 1, 2, 3)) * max(1, w / 160)
+        if rng.random() < 0.6:
+            d.rectangle([x, y0, min(x0 + w, x + bw), y0 + h], fill=(30, 30, 30, 255))
+        x += bw * 1.6
+
+
+# -------- 63 登機證
+@_sc("登機證")
+def _boarding(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    yy = np.linspace(0, 1, H)[:, None, None]
+    bg = np.array([40, 110, 190], np.float32) * (1 - yy) + np.array([120, 190, 240], np.float32) * yy
+    im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    rng = random.Random(x.seed)
+    for k in range(5):                                     # 雲
+        cx_ = (rng.uniform(0, 1) * W - x.lt * S * 0.05 * (1 + k % 2)) % (W * 1.3) - W * 0.15
+        cy_ = rng.uniform(0.05, 0.95) * H
+        r = S * rng.uniform(0.05, 0.09)
+        for dx, dy, rr in ((0, 0, 1), (0.9, 0.15, 0.75), (-0.9, 0.2, 0.7)):
+            d.ellipse([cx_ + dx * r - r * rr, cy_ + dy * r - r * rr * 0.7, cx_ + dx * r + r * rr, cy_ + dy * r + r * rr * 0.7],
+                      fill=(255, 255, 255, 70))
+    ps = _parts(x.text, "台北|東京|大阪|首爾")
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    fr, to = ps[i % len(ps)], ps[(i + 1) % len(ps)]
+    land = W >= H
+    bw, bh = (S * 1.3, S * 0.6) if land else (W * 0.9, H * 0.58)
+    card = Image.new("RGBA", (int(bw), int(bh)), (252, 252, 250, 255))
+    cd = ImageDraw.Draw(card)
+    top = bh * (0.16 if land else 0.1)
+    cd.rectangle([0, 0, bw, top], fill=(235, 90, 60, 255))
+    _text(card, (bw * 0.04, top / 2), "BOARDING PASS", int(top * 0.45), (255, 255, 255), "latin", anchor="lm", shadow=False)
+    _plane(cd, bw * 0.95, top / 2, top * 0.32, (255, 255, 255, 255))
+    if land:
+        stub = bw * 0.74
+        ph_box = (bw * 0.03, top + bh * 0.06, bw * 0.3, bh * 0.94)
+        info_x = bw * 0.34
+    else:
+        stub = None
+        ph_box = (bw * 0.05, top + bh * 0.04, bw * 0.95, bh * 0.5)
+        info_x = bw * 0.06
+    pw_, ph_ = int(ph_box[2] - ph_box[0]), int(ph_box[3] - ph_box[1])
+    card.paste(Image.fromarray(x.img(i, pw_, ph_)), (int(ph_box[0]), int(ph_box[1])))
+    gy = top + bh * 0.08 if land else bh * 0.54
+    lab = (130, 130, 140)
+    _text(card, (info_x, gy), "FROM", int(bh * 0.04), lab, "latin", anchor="lt", shadow=False)
+    mid = (stub if land else bw) * 0.5 + (info_x * 0.5 if land else 0)
+    tx2 = (stub - bw * 0.05) if land else bw * 0.94
+    _text(card, (tx2, gy), "TO", int(bh * 0.04), lab, "latin", anchor="rt", shadow=False)
+    big = bh * (0.15 if land else 0.09)
+    wmax = ((stub if land else bw) - info_x) * 0.4
+    _text(card, (info_x, gy + bh * 0.07), fr, _fit(fr, _k(fr), wmax, big), (30, 40, 60), anchor="lt", shadow=False)
+    _text(card, (tx2, gy + bh * 0.07), to, _fit(to, _k(to), wmax, big), (30, 40, 60), anchor="rt", shadow=False)
+    # 中間小飛機沿虛線飛
+    ly = gy + bh * 0.07 + big * 0.55
+    lx0, lx1 = info_x + wmax + bh * 0.03, tx2 - wmax - bh * 0.03
+    if lx1 > lx0:
+        for k in range(int((lx1 - lx0) / (bh * 0.03))):
+            xx = lx0 + k * bh * 0.03
+            cd.line([xx, ly, xx + bh * 0.015, ly], fill=(180, 180, 190, 255), width=max(1, int(bh * 0.006)))
+        px = lx0 + (lx1 - lx0) * _e(min(1.0, lt / max(0.4, seg * 0.6)))
+        _plane(cd, px, ly, bh * 0.035, (235, 90, 60, 255))
+    fy = gy + bh * (0.33 if land else 0.2)
+    fields = [("FLIGHT", f"AK {2026 + i:04d}"[-6:]), ("GATE", f"{12 + i * 3}"), ("SEAT", f"{7 + i}A"),
+              ("BOARDING", f"{9 + i}:30")]
+    fw_ = ((stub if land else bw) - info_x - bw * 0.04) / 4
+    for k, (a, b) in enumerate(fields):
+        fx = info_x + k * fw_
+        _text(card, (fx, fy), a, int(bh * 0.035), lab, "latin", anchor="lt", shadow=False)
+        _text(card, (fx, fy + bh * 0.05), b, int(bh * 0.065), (30, 40, 60), "latin", anchor="lt", shadow=False)
+    if land:
+        for yy_ in range(int(top), int(bh), max(6, int(bh * 0.03))):        # 撕線
+            cd.line([stub, yy_, stub, yy_ + bh * 0.012], fill=(170, 170, 170, 255), width=2)
+        _barcode(cd, stub + bw * 0.03, top + bh * 0.12, bw * 0.2, bh * 0.5, x.seed + i)
+        _text(card, (stub + bw * 0.13, bh * 0.82), f"{fr} → {to}", _fit(f"{fr} → {to}", "title", bw * 0.2, bh * 0.08),
+              (30, 40, 60), "title", shadow=False)
+    else:
+        _barcode(cd, bw * 0.08, bh * 0.86, bw * 0.84, bh * 0.1, x.seed + i)
+    p_in = _out(min(1.0, lt / 0.35))
+    p_out = _e(max(0.0, (lt - (seg - 0.3)) / 0.3)) if i < n - 1 else 0.0
+    cx = W / 2 + (1 - p_in) * W * 0.8 - p_out * W * 1.0
+    _drop(im, card, cx, H / 2, (-2 if i % 2 else 2), 0.5)
+    return _np(im)
+
+
+# -------- 64 行李箱貼紙
+@_sc("行李箱貼紙")
+def _suitcase(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H, 11))
+    land = W >= H
+    sw, sh = (S * 1.25, S * 0.82) if land else (W * 0.86, H * 0.66)
+    cx, cy = W / 2, H * (0.53 if land else 0.54)
+    case = Image.new("RGBA", (int(sw), int(sh + S * 0.12)), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(case)
+    hy = S * 0.12
+    cd.rounded_rectangle([sw * 0.38, 0, sw * 0.62, hy * 1.2], radius=int(hy * 0.4), outline=(60, 60, 70, 255),
+                         width=max(4, int(S * 0.018)))
+    cd.rounded_rectangle([0, hy, sw, hy + sh], radius=int(S * 0.06), fill=(46, 120, 150, 255), outline=(30, 80, 100, 255),
+                         width=max(3, int(S * 0.008)))
+    for k in range(1, 6):                                   # 箱子的直條紋
+        xx = sw * k / 6
+        cd.line([xx, hy + sh * 0.04, xx, hy + sh * 0.96], fill=(38, 104, 132, 255), width=max(2, int(S * 0.006)))
+    for xx in (sw * 0.12, sw * 0.88):                       # 皮帶
+        cd.rectangle([xx - S * 0.02, hy, xx + S * 0.02, hy + sh], fill=(120, 80, 50, 255))
+    _drop(im, case, cx, cy - hy / 2, 0, 0.5)
+    ps = _parts(x.text, "東京|首爾|曼谷|巴黎|紐約|雪梨")
+    n = max(1, min(len(x.media), 8))
+    rng = random.Random(x.seed)
+    cols = [(240, 200, 60), (235, 90, 80), (90, 180, 120), (250, 250, 245), (180, 120, 220), (80, 160, 240)]
+    gc, gr = (4, 2) if land else (2, 4)
+    if n <= 6:
+        gc, gr = (3, 2) if land else (2, 3)
+    cw_, ch_ = sw / gc, sh / gr
+    for i in range(n):
+        t0 = i * x.beat
+        if x.lt < t0:
+            break
+        q = min(1.0, (x.lt - t0) / 0.22)
+        sc = 1.6 - 0.6 * _out(q)
+        c_, r_ = i % gc, (i // gc) % gr
+        px = cx - sw / 2 + cw_ * (c_ + 0.5) + rng.uniform(-0.08, 0.08) * cw_
+        py = cy - sh / 2 + ch_ * (r_ + 0.5) + rng.uniform(-0.08, 0.08) * ch_
+        size = min(cw_, ch_) * 0.86
+        shape = i % 3
+        st = Image.new("RGBA", (int(size), int(size)), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(st)
+        col = cols[i % len(cols)]
+        e = size * 0.06
+        inner = int(size - 2 * e)
+        ph = Image.fromarray(x.img(i, inner, int(inner * (0.72 if shape != 0 else 1.0)))).convert("RGBA")
+        if shape == 0:                                     # 圓形貼紙
+            sd.ellipse([0, 0, size - 1, size - 1], fill=col + (255,))
+            m = Image.new("L", ph.size, 0)
+            ImageDraw.Draw(m).ellipse([0, 0, ph.width - 1, ph.height - 1], fill=255)
+            ph.putalpha(m)
+            st.alpha_composite(ph, (int(e), int(e)))
+            lab_y = size * 0.82
+        else:                                              # 方形 / 圓角
+            sd.rounded_rectangle([0, 0, size - 1, size - 1], radius=int(size * (0.04 if shape == 1 else 0.16)),
+                                 fill=col + (255,))
+            st.alpha_composite(ph, (int(e), int(e)))
+            lab_y = e + ph.height + (size - e - ph.height) / 2
+        t = ps[i % len(ps)]
+        bg_dark = sum(col) < 450
+        _text(st, (size / 2, lab_y), t, _fit(t, _k(t), size * 0.8, size * 0.16), (255, 255, 255) if bg_dark or shape == 0
+              else (40, 40, 50), stroke=max(2, int(size * 0.02)) if shape == 0 else 0, stroke_fill=(40, 40, 50),
+              shadow=False)
+        if sc > 1.001:
+            st = st.resize((int(st.width * sc), int(st.height * sc)), Image.BILINEAR)
+        _drop(im, st, px, py, rng.uniform(-12, 12), 0.35, sh_off=(S * 0.004, S * 0.006))
     return _np(im)

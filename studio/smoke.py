@@ -1485,7 +1485,7 @@ def run_smoke(app, w):
             from . import scenes, hot
             from .engine import Engine
             res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
-            if len(scenes.SCENES) < 62 or len(hot.HOT) < 101:
+            if len(scenes.SCENES) < 64 or len(hot.HOT) < 103:
                 bad.append("count")
             from . import sfx, musicgen
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
@@ -1512,6 +1512,9 @@ def run_smoke(app, w):
                 if not os.path.getsize(sfx.sfx_path(n_)) > 10000:
                     bad.append("sfx " + n_)
             imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            lost_ = [n_ for n_, t_ in hot.HOT.items() if t_["cat"] not in hot.HOT_CATS]
+            if lost_:
+                bad.append("cat missing " + ",".join(lost_))
             if "寶貝成長" not in hot.HOT_CATS or len([n_ for n_, t_ in hot.HOT.items() if t_["cat"] == "寶貝成長"]) < 4:
                 bad.append("kids cat")
             import tempfile as _tf
@@ -1532,9 +1535,14 @@ def run_smoke(app, w):
             if smile_ends(list("abcd"), inf_) != ["b", "a", "c", "d"] or not wants_smile_ends(_PRO["泡泡寶貝"]) \
                     or wants_smile_ends(_PRO["長高了"]):
                 bad.append("smile_ends")
+            from .places import nearest as _near
+            from .tpl2 import fill_places
+            if _near(35.68, 139.76) != "東京" or _near(25.03, 121.56) != "台北" or _near(0.0, -30.0) is not None \
+                    or fill_places("{places:甲|乙}", ps_) != "甲|乙":
+                bad.append("places")
             if date_labels(ps_) != "2019 年|2021 年":
                 bad.append("date_labels " + date_labels(ps_))
-            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀", "生日派對", "玩具積木"):
+            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀", "生日派對", "玩具積木", "登機證", "行李箱貼紙"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     pp = Project()
                     pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,

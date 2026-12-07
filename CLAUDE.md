@@ -160,3 +160,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   HOT_CATS 加「寶貝成長」(泡泡、蠟筆塗鴉、身高尺、獎狀、生日派對、玩具積木 場景共 62,hot 101);P(grow=True) build_pro 依 _shot_time 排序,
   場景字 {dates} → tpl2.date_labels(跨年「2019 年」、同年「3 月」,讀不到用「1 歲|2 歲…」);
   孩子/家庭範本 tpl2.smile_ends(笑臉最好的放第一張、第二好的放最後,app_more._pro_film 不是剪同款時才套)。smoke s_v40。
+  旅行:`places.py`(照片 EXIF GPS → 最近城市,內建 CITIES 約 190 個,80 公里內才算),場景字 {places:預設}(tpl2.fill_places,
+  build_pro 和 scenes.render 都換),autodirector.day_chapters 章節寫城市;HOT_CATS 加「旅行回憶」(登機證、行李箱貼紙 場景共 64,hot 103);
+  smoke 檢查每款爆款的類別都在 HOT_CATS 裡(之前「相框牆」類別不在清單裡,改到照片牆)。

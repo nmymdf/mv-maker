@@ -163,8 +163,14 @@ def day_chapters(p, info: dict, start_media: float = 0.0):
         if c.start < start_media + 1.0 and k == 0:
             continue            # 第一天的開頭通常已經有片頭標題
         label = f"第{zh[k] if k < 10 else k + 1}天"
+        place = ""
+        try:
+            from .places import place_of
+            place = place_of(c.path) or ""
+        except Exception:
+            pass
         cc = _card(p, "章節大編號", c.start, round(min(3.0, max(1.6, c.dur)), 2),
-                   f"{k + 1:02d}\n{label}　{day.month}/{day.day}")
+                   f"{k + 1:02d}\n{label}　{place or f'{day.month}/{day.day}'}")
         cc.auto = "專業範本"
         n += 1
     return n

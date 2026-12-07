@@ -669,6 +669,13 @@ def _shot_time(path):
         return 0.0
 
 
+def fill_places(txt: str, paths) -> str:
+    """{places:預設} → 照片 GPS 找到的城市（至少 2 個不同城市），找不到就用預設。"""
+    import re
+    from .places import places_text
+    return re.sub(r"\{places:([^}]*)\}", lambda m: places_text(paths, m.group(1)), txt)
+
+
 def date_labels(paths, fallback="1 歲|2 歲|3 歲|4 歲|5 歲|6 歲|7 歲|8 歲") -> str:
     """成長紀錄的字：照片拍攝時間 → 「2019 年」（跨好幾年）或「3 月」（同一年）。讀不到時間就用 fallback。"""
     import datetime
@@ -1228,6 +1235,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             txt = txt.replace("{title}", title or "我們的故事")
             if "{dates}" in txt:
                 txt = txt.replace("{dates}", date_labels(group))
+            if "{places:" in txt:
+                txt = fill_places(txt, list(dict.fromkeys(vis0)) if scene_name in ("旅行路線", "護照蓋章") else group)
             if "{" in txt:
                 import datetime as _dt
                 y_ = _dt.date.today().year
