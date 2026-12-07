@@ -45,6 +45,18 @@ def GaussianBlur(img, *a, **k):
     return _run(cv2.GaussianBlur, img, *a, **k)
 
 
+def big_blur(img, sigma: float):
+    """很大的高斯模糊：先縮小再模糊再放大（看起來一樣，快 5~20 倍）。sigma 小的時候直接模糊。"""
+    if sigma < 6:
+        return GaussianBlur(img, (0, 0), max(0.1, sigma))
+    h, w = img.shape[:2]
+    f = min(8.0, sigma / 3.0)
+    sw, sh = max(2, int(w / f)), max(2, int(h / f))
+    small = resize(img, (sw, sh), interpolation=cv2.INTER_AREA)
+    small = GaussianBlur(small, (0, 0), sigma / f)
+    return resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
 def resize(img, *a, **k):
     return _run(cv2.resize, img, *a, **k)
 

@@ -34,15 +34,11 @@ def _affine(img, a, M, W, H, border=cv2.BORDER_REFLECT):
 
 
 def _mblur(img, k, horiz):
+    """方向模糊（盒狀，速度跟模糊多大無關）。"""
     k = int(k)
     if k < 3:
         return img
-    ker = np.zeros((k, k), np.float32)
-    if horiz:
-        ker[k // 2, :] = 1.0 / k
-    else:
-        ker[:, k // 2] = 1.0 / k
-    return cv2.filter2D(img, -1, ker)
+    return cv2.blur(img, (k, 1) if horiz else (1, k))
 
 
 @_t("拉伸過渡")

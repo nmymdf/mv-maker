@@ -188,7 +188,7 @@ def _bloom(A, aA, B, aB, p, W, H):
     rgb, al = _mix(A, aA, B, aB, np.full((H, W), _ease(p), np.float32))
     k = 1 - abs(p - 0.5) * 2
     if k > 0.02:
-        bl = _acc.GaussianBlur(rgb, (0, 0), max(1, W / 30 * k))
+        bl = _acc.big_blur(rgb, max(1, W / 30 * k))
         rgb = cv2.addWeighted(rgb, 1, bl, 1.2 * k, 30 * k)
     return rgb, al
 

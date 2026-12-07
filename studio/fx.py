@@ -513,7 +513,7 @@ def transition(name: str, A, B, p: float, W: int, H: int):
             z = 1 + (1 - abs(p - 0.5) * 2) * 0.15
             M = cv2.getRotationMatrix2D((W / 2, H / 2), 0, z)
             r = _acc.warpAffine(r, M, (W, H), borderMode=cv2.BORDER_REFLECT)
-        return _acc.GaussianBlur(r, (0, 0), k), al
+        return _acc.big_blur(r, k), al
     if name == "百葉窗":
         n = 10
         yy = (np.arange(H, dtype=np.float32) % (H / n)) / (H / n)
