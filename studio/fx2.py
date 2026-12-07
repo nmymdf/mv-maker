@@ -811,7 +811,8 @@ def _colorpencil(img, lt, dur):
 @_e("水彩")
 def _watercolor(img, lt, dur):
     h, w = img.shape[:2]
-    small = _acc.resize(img, (w // 2, h // 2))
+    k = 2 if w <= 960 else 3                     # 大畫面在小一點的圖上算（水彩本來就糊，看不出差別）
+    small = _acc.resize(img, (w // k, h // k), interpolation=cv2.INTER_AREA)
     st = cv2.stylization(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), sigma_s=60, sigma_r=0.45)
     return _acc.resize(cv2.cvtColor(st, cv2.COLOR_BGR2RGB), (w, h))
 

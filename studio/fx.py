@@ -239,7 +239,7 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         out[:, :, 2] *= 1.05
         return np.clip(out, 0, 255).astype(np.uint8)
     if name == "夢幻光暈":
-        bl = _acc.GaussianBlur(img, (0, 0), max(2, w / 80))
+        bl = _acc.big_blur(img, max(2, w / 80))
         return cv2.addWeighted(img, 0.75, cv2.max(img, bl), 0.45, 0)
     if name == "素描":
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)

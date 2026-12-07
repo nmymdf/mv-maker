@@ -67,7 +67,7 @@ def apply_effect3(img, name, lt, dur):
     if name == "節拍光暈":
         f = img.astype(np.float32)
         br = np.clip(f - 150, 0, 255)
-        bl = _acc.GaussianBlur(br, (0, 0), max(2, w / 60))
+        bl = _acc.big_blur(br, max(2, w / 60))
         return np.clip(f + bl * 1.6 * e, 0, 255).astype(np.uint8)
     if name == "節拍震動":
         rng = np.random.default_rng(int(lt * 60) + 3)
