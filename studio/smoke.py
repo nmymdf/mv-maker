@@ -1143,6 +1143,18 @@ def run_smoke(app, w):
             res.append(f"hot={len(hot.HOT)} cats={len(hot.HOT_CATS)} scenes={len(scenes.SCENES)}")
             if len(hot.HOT) < 60 or len(hot.HOT_CATS) < 13:
                 bad.append("count")
+            # 範本用到的 LUT、濾鏡、元素、轉場、場景名稱都要存在（打錯字就會默默沒效果）
+            from . import color as _c, fx as _fx, elements as _el
+            for n_, t_ in hot.HOT.items():
+                g_ = t_["grade"]
+                if g_.get("lut") and g_["lut"] not in _c.BUILTIN_LUTS:
+                    bad.append(f"lut {n_}")
+                if g_.get("filter") and g_["filter"] not in _fx.FILTERS:
+                    bad.append(f"filter {n_}")
+                bad += [f"el {n_}" for e_, _, _ in t_["overlays"] if e_ not in _el.ELEMENTS]
+                bad += [f"tr {n_}" for tr_, _ in t_["trans"] if tr_ not in _fx.TRANSITIONS]
+                bad += [f"sc {n_}" for s_ in t_["slots"] if isinstance(s_, tuple) and str(s_[0]).startswith("SC:")
+                        and s_[0][3:] not in scenes.SCENES]
             imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
             vids = [m for m in w.p.media if m.lower().endswith(".mp4")]
             song = next((m for m in w.p.media if m.lower().endswith(".mp3")), None)

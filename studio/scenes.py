@@ -55,6 +55,12 @@ SCENES = {
     "聊天對話": (3, "今天去哪裡玩？|海邊！|好啊 走吧", "聊天畫面：對話一句一句跳出來，最後跳出照片"),
     "旅行路線": (4, "台北|首爾|釜山|東京", "地圖上的飛行路線：飛機沿虛線飛，每到一站跳出那站的照片"),
     "拼圖": (1, "", "照片切成拼圖，一塊一塊飛進來拼好"),
+    "月曆翻頁": (4, "", "桌曆一頁一頁往上翻，每頁一張照片和日期"),
+    "放大鏡": (1, "就是你！", "放大鏡在照片上移動，最後停在主角身上放大"),
+    "電影票根": (3, "我們的電影|{year}.12.24|第 7 廳 · 5 排 12 號", "電影票撕開，票上是照片、片名、日期座位"),
+    "霓虹招牌": (2, "OPEN|我們的夜晚", "夜晚牆上的霓虹燈字一閃一閃亮起來"),
+    "照片堆疊": (6, "", "一疊照片，最上面那張一拍抽走一張，露出下一張"),
+    "明信片": (2, "來自遠方的問候|寄給最愛的家人", "明信片翻面：正面照片，背面手寫字、郵票、郵戳"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -496,6 +502,11 @@ def render(eng, c, lt):
     ctx = Ctx(media, W, H, lt, c.dur, getattr(c, "scene_beat", 0.5), getattr(c, "scene_text", "")
               or SCENES[name][1], seed, _faces(media, getattr(c, "scene_faces", None)))
     ctx.eng, ctx.clip = eng, c
+    if "{" in ctx.text:
+        import datetime as _dt
+        y_ = _dt.date.today().year
+        ctx.text = (ctx.text.replace("{year}", str(y_)).replace("{next}", str(y_ + 1)).replace("{prev}", str(y_ - 1))
+                    .replace("{then}", str(y_ - 10)).replace("{title}", "我們的故事"))
     try:
         out = fn(ctx)
     except Exception:
@@ -1897,3 +1908,256 @@ def _puzzle(x: Ctx):
         else:
             out = full.copy()
     return out
+
+
+# -------- 35 月曆翻頁
+@_sc("月曆翻頁")
+def _calendar(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H, x.seed + 4))
+    n = max(2, min(6, len(x.media)))
+    per = x.dur / n
+    i = min(n - 1, int(x.lt / per))
+    lp = (x.lt - i * per) / per
+    cw, chh = int(S * (1.05 if W > H else 0.85)), int(S * 0.9)
+    import datetime
+    base = datetime.date.today()
+
+    def page(k):
+        pg = Image.new("RGBA", (cw, chh), (250, 248, 242, 255))
+        d = ImageDraw.Draw(pg)
+        dt = base - datetime.timedelta(days=(n - 1 - k) * 29)
+        d.rectangle([0, 0, cw, int(chh * 0.16)], fill=(200, 50, 50, 255))
+        f = _font("title", int(chh * 0.09))
+        d.text((cw / 2, chh * 0.08), f"{dt.year} 年 {dt.month} 月", font=f, fill=(255, 255, 255, 255), anchor="mm")
+        pic = x.img(k, int(cw * 0.9), int(chh * 0.56))
+        pg.paste(Image.fromarray(pic), (int(cw * 0.05), int(chh * 0.2)))
+        fb = _font("latin", int(chh * 0.16))
+        d.text((cw * 0.08, chh * 0.92), f"{dt.day:02d}", font=fb, fill=(40, 40, 40, 255), anchor="ls")
+        wk = "一二三四五六日"[dt.weekday()]
+        d.text((cw * 0.92, chh * 0.9), f"星期{wk}", font=_font("title", int(chh * 0.06)), fill=(90, 90, 90, 255),
+               anchor="rs")
+        # 上面的線圈
+        for k2 in range(8):
+            cx_ = cw * (0.12 + 0.76 * k2 / 7)
+            d.ellipse([cx_ - chh * 0.015, chh * 0.01, cx_ + chh * 0.015, chh * 0.04], fill=(60, 60, 60, 255))
+        return pg
+
+    cur = page(min(n - 1, i + 1)) if lp > 0.7 and i < n - 1 else page(i)
+    _drop(im, cur, W / 2, H / 2, 0, 0.5)
+    if i < n - 1 and lp > 0.7:       # 這一頁往上翻走
+        q = _e((lp - 0.7) / 0.3)
+        top = page(i)
+        hh = max(2, int(chh * (1 - q)))
+        sq = top.resize((cw, hh), Image.BILINEAR)
+        shade = Image.new("RGBA", sq.size, (0, 0, 0, int(120 * q)))
+        sq.alpha_composite(shade)
+        _ac(im, sq, int(W / 2 - cw / 2), int(H / 2 - chh / 2))
+    return _np(im)
+
+
+# -------- 36 放大鏡
+@_sc("放大鏡")
+def _magnifier(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    fx, fy = x.faces.get(x.m(0), (0.55, 0.4))
+    img = x.img(0, W, H)
+    dim = _grade(img, "暗")
+    # 路徑：從左下繞一圈，最後停在人臉
+    u = x.u
+    pts = [(0.2, 0.75), (0.75, 0.7), (0.3, 0.3), (fx, fy)]
+    seg = min(2, int(u * 3 / 0.85)) if u < 0.85 else 3
+    if u >= 0.85:
+        cx_, cy_ = fx, fy
+    else:
+        k = u * 3 / 0.85 - seg
+        a, b = pts[seg], pts[seg + 1]
+        cx_, cy_ = a[0] + (b[0] - a[0]) * _e(k), a[1] + (b[1] - a[1]) * _e(k)
+    r = int(S * (0.2 + 0.08 * _e((u - 0.85) / 0.15)))
+    zoom = 2.0
+    px, py = int(cx_ * W), int(cy_ * H)
+    big = _zoom(img, zoom, cx_, cy_)
+    mask = np.zeros((H, W), np.uint8)
+    cv2.circle(mask, (px, py), r, 255, -1, cv2.LINE_AA)
+    m = mask.astype(np.float32)[:, :, None] / 255
+    out = (dim.astype(np.float32) * (1 - m) + big.astype(np.float32) * m).astype(np.uint8)
+    im = _pil(out)
+    d = ImageDraw.Draw(im)
+    lw = max(4, S // 45)
+    d.ellipse([px - r, py - r, px + r, py + r], outline=(40, 40, 40, 255), width=lw)
+    d.ellipse([px - r + lw, py - r + lw, px + r - lw, py + r - lw], outline=(200, 200, 200, 255), width=max(1, lw // 3))
+    ang = math.radians(45)
+    hx0, hy0 = px + math.cos(ang) * r, py + math.sin(ang) * r
+    hx1, hy1 = px + math.cos(ang) * r * 1.9, py + math.sin(ang) * r * 1.9
+    d.line([(hx0, hy0), (hx1, hy1)], fill=(80, 50, 30, 255), width=lw * 2)
+    if u > 0.88:
+        lab = _parts(x.text, "就是你！")[0]
+        a_ = int(255 * _e((u - 0.88) / 0.08))
+        ty = py - r - S * 0.08 if py > H * 0.3 else py + r + S * 0.1
+        _text(im, (min(max(px, W * 0.2), W * 0.8), ty), lab, int(S * 0.09), (255, 230, 120), stroke=max(2, S // 150),
+              stroke_fill=(0, 0, 0), alpha=a_)
+    return _np(im)
+
+
+# -------- 37 電影票根
+@_sc("電影票根")
+def _ticket(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_grade(_blur_bg(x.m(1), W, H, 0.7), "暗"))
+    ps = _parts(x.text, "我們的電影|2026.12.24|第 7 廳 · 5 排 12 號", 3)
+    tw = int(min(W * 0.9, S * 1.5)) if W > H else int(W * 0.9)
+    th = int(tw * 0.42)
+    stub_w = int(tw * 0.26)
+    tk = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tk)
+    d.rounded_rectangle([0, 0, tw - 1, th - 1], radius=th // 12, fill=(244, 214, 120, 255))
+    pic = x.img(0, int(tw * 0.34), int(th * 0.82))
+    tk.paste(Image.fromarray(pic), (int(th * 0.09), int(th * 0.09)))
+    tx = int(th * 0.09) + int(tw * 0.34) + int(tw * 0.03)
+    _text(tk, (tx, th * 0.3), ps[0], _fit(ps[0], _k(ps[0], "serif"), tw - stub_w - tx - tw * 0.03, th * 0.18), (60, 30, 10),
+          _k(ps[0], "serif"), anchor="lm", shadow=False)
+    _text(tk, (tx, th * 0.55), ps[1], int(th * 0.1), (90, 50, 20), anchor="lm", shadow=False)
+    _text(tk, (tx, th * 0.72), ps[2], int(th * 0.08), (90, 50, 20), anchor="lm", shadow=False)
+    sx = tw - stub_w
+    for yy in range(int(th * 0.06), th, max(6, th // 16)):
+        d.line([(sx, yy), (sx, yy + max(3, th // 32))], fill=(120, 80, 30, 255), width=2)
+    _text(tk, (sx + stub_w / 2, th * 0.3), "ADMIT", int(th * 0.1), (120, 60, 20), "latin", shadow=False)
+    _text(tk, (sx + stub_w / 2, th * 0.45), "ONE", int(th * 0.14), (120, 60, 20), "latin", shadow=False)
+    no = f"No.{(x.seed % 9000) + 1000}"
+    _text(tk, (sx + stub_w / 2, th * 0.75), no, int(th * 0.07), (120, 60, 20), "latin", shadow=False)
+    # 進場 → 撕開
+    u = x.u
+    p_in = _out(min(1.0, x.lt / 0.6))
+    cx_, cy_ = W / 2, H / 2 + (1 - p_in) * H * 0.7
+    tear = _e((u - 0.6) / 0.25)
+    main = tk.crop((0, 0, sx, th))
+    stub = tk.crop((sx, 0, tw, th))
+    _drop(im, main, cx_ - tw / 2 + sx / 2 - tear * S * 0.03, cy_, -4 * p_in - 3 * tear, 0.5)
+    _drop(im, stub, cx_ - tw / 2 + sx + stub_w / 2 + tear * S * 0.12, cy_ + tear * S * 0.08, -4 * p_in + 18 * tear, 0.5)
+    return _np(im)
+
+
+# -------- 38 霓虹招牌
+@_sc("霓虹招牌")
+def _neon(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    bg = (_paper(W, H, (40, 34, 44), x.seed, 10).astype(np.float32) * 0.8).astype(np.uint8)
+    # 磚牆紋
+    for yy in range(0, H, max(8, S // 16)):
+        bg[yy:yy + 2] = (bg[yy:yy + 2].astype(np.float32) * 0.6).astype(np.uint8)
+    ps = _parts(x.text, "OPEN|我們的夜晚", 2)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    cols = [(255, 60, 160), (60, 220, 255), (255, 200, 60)]
+    lines = [(ps[0], H * 0.36, int(S * 0.22)), (ps[1], H * 0.62, int(S * 0.12))]
+    on_total = 0
+    for k, (txt, y, size) in enumerate(lines):
+        kind = _k(txt, "round")
+        size = min(size, _fit(txt, kind, W * 0.86, S * 0.3))
+        f = _font(kind, size)
+        # 開機閃爍：先亂閃再穩定
+        t0 = 0.3 + k * 0.6
+        if x.lt < t0:
+            continue
+        fl = x.lt - t0
+        on = fl > 0.5 or int(fl * 18) % 3 != 0
+        if on:
+            on_total += 1
+            col = cols[k % len(cols)]
+            d.text((W / 2, y), txt, font=f, fill=col + (255,), anchor="mm")
+    # 光暈在小圖上模糊再放大（快很多）
+    q4 = 4
+    small = lay.resize((max(1, W // q4), max(1, H // q4)), Image.BILINEAR)
+    glow = small.filter(ImageFilter.GaussianBlur(S * 0.03 / q4)).resize((W, H), Image.BILINEAR)
+    glow2 = small.filter(ImageFilter.GaussianBlur(S * 0.009 / q4)).resize((W, H), Image.BILINEAR)
+    base = _pil(bg)
+    # 牆面照片（像貼在牆上的海報，霓虹打亮）
+    pw = int(S * 0.36)
+    ph = int(pw * 1.3)
+    if x.u > 0.45:
+        q = _out((x.u - 0.45) / 0.2)
+        card = _card_img(x.img(0, pw, ph), max(3, S // 120))
+        _drop(base, card, W * (0.84 if W > H else 0.5), H * (0.5 if W > H else 0.84) + (1 - q) * H * 0.4, 6, 0.5)
+    for _ in range(3):
+        base.alpha_composite(glow)
+    base.alpha_composite(glow2)
+    base.alpha_composite(glow2)
+    # 字心白一點（燈管感）
+    core = lay.copy()
+    core_px = np.asarray(core).copy()
+    core_px[:, :, :3] = np.minimum(255, core_px[:, :, :3].astype(np.int32) + 120).astype(np.uint8)
+    base.alpha_composite(Image.fromarray(core_px))
+    return _np(base)
+
+
+# -------- 39 照片堆疊
+@_sc("照片堆疊")
+def _stack(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H, x.seed + 7))
+    n = max(2, min(8, len(x.media)))
+    step = min(x.beat * 2, x.dur * 0.85 / n)
+    top = min(n - 1, int(x.lt / step))
+    lp = (x.lt - top * step) / step
+    rnd = random.Random(x.seed)
+    angs = [rnd.uniform(-8, 8) for _ in range(n)]
+    ph = int(S * 0.7)
+    pw = int(ph * (1.3 if W > H else 0.8))
+    for k in range(n - 1, top - 1, -1):        # 下面的先畫
+        card = _card_img(x.img(k, pw, ph), max(4, S // 70))
+        cx_, cy_ = W / 2, H / 2
+        ang = angs[k]
+        if k == top and top < n - 1 and lp > 0.65:   # 抽走
+            q = _e((lp - 0.65) / 0.35)
+            cx_ += q * W * 0.9 * (1 if top % 2 == 0 else -1)
+            cy_ -= q * H * 0.15
+            ang += q * 25 * (1 if top % 2 == 0 else -1)
+        _drop(im, card, cx_, cy_, ang, 0.45)
+    return _np(im)
+
+
+# -------- 40 明信片
+@_sc("明信片")
+def _postcard(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_grade(_blur_bg(x.m(1), W, H, 0.65), "暖"))
+    ps = _parts(x.text, "來自遠方的問候|寄給最愛的家人", 2)
+    cw = int(min(W * 0.86, S * 1.45)) if W > H else int(W * 0.88)
+    chh = int(cw * 0.66)
+    front = _card_img(x.img(0, cw - 16, chh - 16), 8, color=(255, 255, 255))
+    back = Image.new("RGBA", front.size, (250, 245, 232, 255))
+    d = ImageDraw.Draw(back)
+    bw, bh = back.size
+    d.line([(bw * 0.55, bh * 0.1), (bw * 0.55, bh * 0.9)], fill=(160, 150, 130, 255), width=2)
+    _text(back, (bw * 0.06, bh * 0.25), ps[0], int(bh * 0.08), (40, 50, 110), "hand", anchor="lm", shadow=False)
+    _text(back, (bw * 0.06, bh * 0.45), ps[1], int(bh * 0.07), (40, 50, 110), "hand", anchor="lm", shadow=False)
+    _text(back, (bw * 0.06, bh * 0.82), "— ArchieKUO", int(bh * 0.06), (40, 50, 110), "hand", anchor="lm", shadow=False)
+    for k in range(3):
+        yy = bh * (0.5 + k * 0.13)
+        d.line([(bw * 0.6, yy), (bw * 0.94, yy)], fill=(160, 150, 130, 255), width=2)
+    # 郵票（用第二張照片）＋郵戳
+    sw = int(bw * 0.17)
+    stamp = Image.fromarray(x.img(1, sw, int(sw * 1.2))).convert("RGBA")
+    sd = ImageDraw.Draw(stamp)
+    sd.rectangle([0, 0, stamp.width - 1, stamp.height - 1], outline=(255, 255, 255, 255), width=max(3, sw // 14))
+    back.alpha_composite(stamp, (int(bw * 0.78), int(bh * 0.08)))
+    d.ellipse([bw * 0.66, bh * 0.1, bw * 0.84, bh * 0.36], outline=(150, 40, 40, 200), width=3)
+    import datetime
+    dt = datetime.date.today()
+    _text(back, (bw * 0.75, bh * 0.23), f"{dt.year}.{dt.month:02d}.{dt.day:02d}", int(bh * 0.04), (150, 40, 40), "latin",
+          shadow=False)
+    # 翻面動畫
+    u = x.u
+    p_in = _out(min(1.0, x.lt / 0.5))
+    flip = _e((u - 0.45) / 0.2)
+    showing = front if flip < 0.5 else back
+    sq = abs(math.cos(flip * math.pi))
+    card = showing.resize((max(2, int(bw * max(0.02, sq))), bh), Image.BILINEAR)
+    _drop(im, card, W / 2, H / 2 + (1 - p_in) * H * 0.6, -3 + 6 * flip, 0.5)
+    return _np(im)
