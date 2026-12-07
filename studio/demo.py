@@ -26,7 +26,7 @@ _SAMPLES: list[str] = []
 KIND_NAMES = {"media": "素材", "pro": "專業範本", "photo3d": "AI 3D 照片", "pack": "素材包", "sig": "招牌鏡頭", "person": "AI 人物特效", "trans": "轉場", "filter": "濾鏡", "effect": "特效", "motion": "動態", "anim_in": "進場動畫",
               "anim_out": "出場動畫", "style": "文字樣式", "text_in": "文字進場", "text_out": "文字出場",
               "text_loop": "文字循環", "sticker": "貼圖", "card": "字卡", "element": "元素",
-              "template": "風格範本", "quick": "一鍵成片", "hot": "爆款範本"}
+              "template": "風格範本", "quick": "一鍵成片", "hot": "爆款範本", "hotmy": "用我的照片預覽"}
 
 
 # ---------------------------------------------------------------- 示範用照片（程式畫，不用外部檔案）
@@ -416,6 +416,22 @@ def build(kind: str, name: str):
         outro = [c.start for c in p.clips if c.auto == "範本" and c.kind == "card" and c.start > 0.5]
         # 示範重點放在風格本身：片尾名單只看開頭一點
         return p, 0.0, min(end, (min(outro) + 2.0) if outro else end)
+    if kind == "hotmy":
+        # 剪同款：用爸爸放進格子的照片預覽（name = "範本名|編號"，素材在 MY_MEDIA）
+        from .tpl2 import build_pro
+        tname = name.split("|")[0]
+        media = list(MY_MEDIA.get(name) or [])
+        if not media:
+            return build("hot", tname)
+        smart = None
+        try:
+            from .tpl2 import smart_analyze
+            smart = smart_analyze(media)
+        except Exception:
+            smart = None
+        build_pro(p, tname, media, None, MY_TITLE or "我們的故事", smart=smart, beats=None)
+        D = p.duration()
+        return p, 0.0, min(D, 20.0)
     if kind == "hot":
         from . import hot as _hot
         from .tpl2 import build_pro, PRO
@@ -449,6 +465,10 @@ def build(kind: str, name: str):
 
 
 # ---------------------------------------------------------------- 算畫面
+MY_MEDIA: dict = {}      # 剪同款預覽用：key → 素材清單
+MY_TITLE = ""
+
+
 class Renderer:
     """每個執行緒自己用一個（Engine 不能共用）。"""
 

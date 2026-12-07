@@ -138,6 +138,8 @@ class HotPanel(QFrame):
         top.addWidget(self.need, 1)
         top.addWidget(btn("⇣ 自動放素材", self.auto_fill, tip="照拍攝時間，把「素材」裡的照片影片放進格子（有選取就用選取的）"))
         top.addWidget(btn("清空", self.clear_all, tip="把格子清空（不會刪掉素材）"))
+        self.b_prev = btn("▶ 預覽", self.preview_mine, tip="用格子裡的照片先看看效果（不會改到時間軸）")
+        top.addWidget(self.b_prev)
         self.go = btn("★ 做成影片", self.make, "gold", tip="用格子裡的素材做成這一款（格子空著就用全部素材）")
         top.addWidget(self.go)
         v.addLayout(top)
@@ -242,6 +244,27 @@ class HotPanel(QFrame):
         n = len(self.slots)
         self.slots = list(media) + [""] * max(0, n - len(media))
         self.refresh()
+
+    def preview_mine(self):
+        """用格子裡的照片在上面的示範畫面播一次（不動時間軸）。"""
+        media = [s for s in self.slots if s]
+        if not self.name:
+            self.app.say("先點上面一款爆款範本", "warn")
+            return
+        if not media:
+            self.app.say("格子還是空的：把素材拖進格子，或按「⇣ 自動放素材」", "warn")
+            return
+        from . import demo
+        import zlib
+        key = f"{self.name}|{zlib.crc32(chr(10).join(media).encode('utf-8')) & 0xFFFFFF}"
+        demo.MY_MEDIA[key] = media
+        dv = self.app.demo_view
+        keep = self.name
+        dv.show_demo("hotmy", key)
+        dv.title.setText(f"用我的照片預覽：「{keep}」（{len(media)} 段素材，沒有聲音）")
+        self.name = keep
+        self.title.setText(f"剪同款「{keep}」")
+        self.setVisible(True)
 
     def make(self):
         if not self.name:

@@ -383,11 +383,11 @@ class DemoView(QFrame):
         lab, tip = self.app.fx_apply_label(kind)
         self.b_apply.setText(lab)
         self.info.setText(tip)
-        hot = kind == "hot"
+        hot = kind in ("hot", "hotmy")
         self.hot_panel.setVisible(hot)
         self.info.setVisible(not hot)
         self.b_apply.setVisible(not hot)
-        if hot:
+        if kind == "hot":
             self.hot_panel.set_template(name)
         self.screen.set_image(None, "準備示範…")
         self.timer.start(int(1000 / DEMO_FPS))
