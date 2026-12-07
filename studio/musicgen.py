@@ -1,6 +1,6 @@
 """配樂產生器（v3.4）：程式即時合成背景音樂，沒有版權問題（自己產生的）。
 
-風格：輕快流行、感人鋼琴、電子卡點、電影史詩、復古 Lo-fi、溫馨木吉他。
+風格：輕快流行、感人鋼琴、電子卡點、電影史詩、復古 Lo-fi、溫馨木吉他、熱血搖滾、可愛童趣、東方古風。
 做法：和弦進行 + 鼓（大鼓/小鼓/鈸，全部用聲音合成）+ 貝斯 + 鋪底 + 旋律琶音；
 有前奏、主歌、副歌、尾奏，長度跟著影片。同一個種子每次產生的都一樣。
 """
@@ -21,6 +21,9 @@ STYLES = {
     "電影史詩": (90, 2, ["vi", "IV", "I", "V"], "epic", "pad", "大氣磅礡，電影開場、旅行大片"),
     "復古 Lo-fi": (82, 7, ["ii", "V", "I", "vi"], "lofi", "epiano", "慵懶放鬆，咖啡、日記、雨天"),
     "溫馨木吉他": (96, 4, ["I", "IV", "vi", "V"], "soft", "guitar", "溫暖輕鬆，生日、寵物、生活"),
+    "熱血搖滾": (138, 4, ["vi", "IV", "I", "V"], "rock", "dist", "破音吉他、大鼓重擊，運動、比賽、熱血"),
+    "可愛童趣": (112, 0, ["I", "IV", "V", "I"], "bouncy", "bell", "鐘琴叮叮噹噹，孩子、寶寶、萌寵"),
+    "東方古風": (76, 2, ["vi", "IV", "V", "I"], "soft", "zheng", "古箏五聲音階，新年、古風、山水旅行"),
 }
 NAMES = list(STYLES)
 
@@ -94,6 +97,20 @@ def _note(freq, dur, timbre, rnd, vel=1.0):
         t = np.arange(n, dtype=np.float32) / SR
         x = sum(_osc(freq * h, n, "sine", rnd) * (0.5 / h) for h in (1, 2, 3, 4, 6))
         x = x * np.exp(-t * 3.2) * _env(n, 0.002, 0.05, 1.0, 0.06)
+    elif timbre == "dist":            # 破音吉他（強力和弦：根音＋五度，過載）
+        t = np.arange(n, dtype=np.float32) / SR
+        x = (_osc(freq, n, "saw", rnd) + _osc(freq * 1.4983, n, "saw", rnd) * 0.8 + _osc(freq * 0.5, n, "saw", rnd) * 0.6)
+        x = np.tanh(_lp(x, 2600) * 3.5) * 0.45 * _env(n, 0.003, 0.08, 0.75, 0.04)
+    elif timbre == "bell":            # 鐘琴（FM）
+        t = np.arange(n, dtype=np.float32) / SR
+        mod = 2.2 * np.exp(-t * 5) * np.sin(2 * np.pi * freq * 3.5 * t)
+        x = np.sin(2 * np.pi * freq * t + mod) * np.exp(-t * 3.0) * _env(n, 0.002, 0.05, 1.0, 0.05) * 0.8
+    elif timbre == "zheng":           # 古箏（撥弦、起音滑音、尾巴顫音）
+        t = np.arange(n, dtype=np.float32) / SR
+        f = freq * (1 + 0.012 * np.exp(-t * 25) + 0.004 * np.sin(2 * np.pi * 5.5 * t) * (1 - np.exp(-t * 3)))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        x = sum(np.sin(ph * h) * (0.55 / h ** 1.1) * np.exp(-t * (2.6 + h * 0.8)) for h in (1, 2, 3, 4))
+        x = x * _env(n, 0.002, 0.03, 1.0, 0.06)
     elif timbre == "saw":
         x = _osc(freq, n, "saw", rnd) + _osc(freq * 1.005, n, "saw", rnd)
         x = _lp(x * 0.4, 3200) * _env(n, 0.005, 0.1, 0.7, 0.05)
@@ -165,7 +182,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
             deg_ = max(0, min(9, deg_ + rnd.choice([-2, -1, -1, 1, 1, 2, 0])))
             notes.append((pos, deg_))
         motifs.append(notes)
-    lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano"}.get(timbre, "pluck")
+    lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano",
+                   "dist": "saw", "bell": "bell", "zheng": "zheng"}.get(timbre, "pluck")
     for b in range(n_bars):
         t0 = b * bar
         deg = prog[b % len(prog)]
@@ -184,6 +202,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         k = 0
         tt = 0.0
         pattern = [0, 1, 2, 1, 2, 1, 0, 2]
+        while timbre == "dist" and tt < bar - 1e-6:          # 搖滾：八分音符悶音刷強力和弦
+            if sec != "intro" or k % 4 == 0:
+                _add(M, _note(_hz(root + off), step * (0.55 if sec != "chorus" else 0.9), "dist", rnd,
+                              0.5 * energy * (1.0 if k % 2 == 0 else 0.8)), t0 + tt)
+            tt += step
+            k += 1
         while tt < bar - 1e-6:
             m = ch[pattern[k % len(pattern)]] + 12 + (12 if (k // 4) % 2 and sec == "chorus" else 0)
             if timbre != "pad" or k % 2 == 0:
@@ -239,6 +263,25 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 if i_ in (1, 3):
                     _add(L, _snare(rng, soft=True) * 0.6, bt)
                 _add(L, _hat(rng) * 0.5, bt + beat / 2 + swing)
+            elif drums == "rock":
+                if i_ in (0, 2) or (sec == "chorus" and i_ == 2):
+                    _add(L, _kick(0.32, 1.1 * energy), bt)
+                if sec == "chorus" and i_ == 1:
+                    _add(L, _kick(0.25, 0.8 * energy), bt + beat / 2)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.28) * 0.75 * energy, bt)
+                _add(L, _hat(rng) * 0.5, bt)
+                _add(L, _hat(rng) * 0.35, bt + beat / 2)
+                if i_ == 0 and sec == "chorus" and b % 4 == 0:
+                    _add(L, _hat(rng, open_=True) * 1.6, bt)       # 鈸
+            elif drums == "bouncy":
+                if i_ in (0, 2):
+                    _add(L, _kick(0.22, 0.7), bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.15, soft=True) * 0.7, bt)
+                _add(L, _hat(rng) * 0.45, bt + beat / 2)
+                if sec == "chorus":
+                    _add(L, _hat(rng, 0.03) * 0.35, bt + beat * 0.75)
             elif drums == "soft":
                 if i_ == 0:
                     _add(L, _kick(0.25, 0.55), bt)
