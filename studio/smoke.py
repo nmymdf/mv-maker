@@ -1491,6 +1491,19 @@ def run_smoke(app, w):
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
             if len(sfx.SFX) < 65 or len(musicgen.NAMES) < 9:
                 bad.append("sfx/music count")
+            import numpy as np
+            from . import fx as _fx
+            from .fx4 import TRANSITIONS4
+            A_ = np.zeros((90, 160, 3), np.uint8)
+            B_ = np.full((90, 160, 3), 200, np.uint8)
+            a_ = np.full((90, 160), 255, np.uint8)
+            for tr_ in TRANSITIONS4:
+                if tr_ not in _fx.TRANSITIONS:
+                    bad.append("tr list " + tr_)
+                r0, _a0 = _fx.transition(tr_, (A_, a_), (B_, a_), 0.02, 160, 90)
+                r1, _a1 = _fx.transition(tr_, (A_, a_), (B_, a_), 0.98, 160, 90)
+                if r0.shape != (90, 160, 3) or r1.mean() < r0.mean() + 50:
+                    bad.append("tr " + tr_)
             for n_ in ("倒帶", "定格重擊", "煙火", "升級音"):
                 if not os.path.getsize(sfx.sfx_path(n_)) > 10000:
                     bad.append("sfx " + n_)
