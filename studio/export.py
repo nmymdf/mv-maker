@@ -210,6 +210,33 @@ def _render_chunk(args):
         raise RuntimeError(enc.error())
 
 
+def export_video_safe(*a, progress=None, cancelled=lambda: False, log=None, **kw) -> str:
+    """輸出影片；失敗（不是按取消）會自動再試一次：改用 CPU 編碼、少一點核心（記憶體不夠、顯示卡驅動出錯時常常就好了）。
+    參數和 export_video 一樣（hw 是第 7 個位置參數或 hw=）。"""
+    try:
+        return export_video(*a, progress=progress, cancelled=cancelled, log=log, **kw)
+    except Cancelled:
+        raise
+    except Exception as ex:
+        if cancelled():
+            raise
+        if log:
+            log(f"輸出出了問題（{str(ex)[:80]}），自動改用比較穩的方式再試一次…")
+        a2 = list(a)
+        kw2 = dict(kw, workers=max(1, min(2, (os.cpu_count() or 2) // 2)))
+        if len(a2) >= 7:
+            a2[6] = "不使用"
+        else:
+            kw2["hw"] = "不使用"
+        out = a2[1] if len(a2) > 1 else kw2.get("out_path", "")
+        try:
+            if out and os.path.exists(out):
+                os.remove(out)
+        except Exception:
+            pass
+        return export_video(*a2, progress=progress, cancelled=cancelled, log=log, **kw2)
+
+
 def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用）", resolution: str | None = None,
                  fps: int | None = None, quality: str = "高", hw: str = HW_DEFAULT, start: float = 0.0,
                  end: float | None = None, workers: int | None = None, progress=None, cancelled=lambda: False,

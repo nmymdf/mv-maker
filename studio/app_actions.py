@@ -984,6 +984,7 @@ class Actions:
             "‧ 唱歌 MV：「卡拉OK填色」照每個字唱的時間一點一點填色（多行會一行一行填）；AI 聽歌詞做的字幕自動用 KTV 填色。",
             "‧ 字幕：預設字更大、黑邊更清楚；字幕表「工具 ▾」新增「★ 一鍵整理」（簡轉繁、去贅字、去句尾標點、",
             "  太長自動斷行、樣式統一）和「去掉贅字（嗯、呃、啊、那個…）」。",
+            "‧ 輸出更穩：萬一輸出失敗，會自動改用比較穩的方式（CPU、少用幾個核心）再試一次。",
             "",
             "【v3.9 新功能】",
             "‧ 再加 4 種爆款場景：拍貼機（閃光拍四格）、遊戲升級（像素化、分數、LEVEL UP!）、相框牆（對稱掛相框）、",
@@ -1396,7 +1397,7 @@ class Actions:
                 nm = {"9:16": "直式", "1:1": "方形", "16:9": "橫式"}.get(r, r.replace(":", "x"))
                 p2 = unique(os.path.splitext(path)[0] + f"_{nm}{ext}")
                 self.say(f"第 {len(outs)} 支好了，接著輸出{nm}版（{r}）…", "ok")
-                self.jobs.run(f"輸出{nm}版", ex.export_video, snap2, p2, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
+                self.jobs.run(f"輸出{nm}版", ex.export_video_safe, snap2, p2, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
                               self.exp.quality, self.exp.hw, a, b, on_done=done,
                               bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
                 return
@@ -1406,7 +1407,7 @@ class Actions:
         if audio:
             self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done)
         else:
-            self.jobs.run("輸出影片", ex.export_video, snap, path, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
+            self.jobs.run("輸出影片", ex.export_video_safe, snap, path, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
                           self.exp.quality, self.exp.hw, a, b, on_done=done,
                           bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
 

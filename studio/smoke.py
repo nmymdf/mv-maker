@@ -1541,6 +1541,22 @@ def run_smoke(app, w):
             kc_ = [_E._karaoke_chars(ck_, t_, 4) for t_ in (0.2, 0.9, 1.6, 3.9)]
             if not (kc_[0] == 0 and 0 < kc_[1] < 2 and 2 < kc_[2] < 4 and kc_[3] == 4):
                 bad.append(f"karaoke {kc_}")
+            from . import export as _ex
+            calls_ = []
+            real_ = _ex.export_video
+
+            def fake_(*a, **kw):
+                calls_.append((a[6] if len(a) > 6 else kw.get("hw"), kw.get("workers")))
+                if len(calls_) == 1:
+                    raise RuntimeError("測試：第一次失敗")
+                return "ok"
+            _ex.export_video = fake_
+            try:
+                r_ = _ex.export_video_safe(None, "", "MP4", "720p", 30, "高", "自動（有顯示卡就用）", 0, 1, log=lambda m: None)
+            finally:
+                _ex.export_video = real_
+            if r_ != "ok" or len(calls_) != 2 or calls_[1][0] != "不使用":
+                bad.append(f"export retry {calls_}")
             from . import subs as _subs
             cs_ = [Clip("text", "s", 0, 1, text=t_) for t_ in ("嗯，今天天氣很好", "我很開心，嗯，真的", "大家好啊")]
             _subs.remove_fillers(cs_)
