@@ -452,6 +452,8 @@ class Library(QWidget):
         h.addWidget(btn("＋ 匯入音樂", self.app.import_media, "gold"), 0, 0)
         h.addWidget(btn("♪ 產生配樂", self.app.make_music,
                         tip="沒有音樂時：電腦自己產生一首背景音樂（6 種風格，長度跟影片一樣，沒有版權問題）"), 0, 1)
+        h.addWidget(btn("♪ 剪接點對齊拍子", self.app.snap_cuts_to_beats,
+                        tip="主軌上每個剪接點移到最近的拍子上（自己剪的影片也能卡點），後面的片段跟著移"), 1, 0, 1, 2)
         v.addLayout(h)
         self.audio_list = MediaList(icon_mode=False)
         self.audio_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))

@@ -444,6 +444,50 @@ class MoreActions:
 
         self.jobs.run(f"下載新版 v{info['version']}", job, on_done=done)
 
+    # ---------------------------------------------------------------- 剪接點對齊拍子
+    def snap_cuts_to_beats(self):
+        """主軌上每一個剪接點，移到最近的音樂拍子（±0.45 秒內；強拍優先），後面的片段跟著移（波紋）。"""
+        bm = self.timeline.beat_marks()
+        if len(bm) < 4:
+            self.say("時間軸上要有一段 8 秒以上的音樂，而且節拍分析好了（上面尺規出現金色小點）才能對齊", "warn")
+            return
+        mt = self.p.main_track()
+        cs = sorted([c for c in self.p.clips if c.track == mt.id], key=lambda c: c.start)
+        if len(cs) < 2:
+            self.say("主軌（影片 1）上至少要有兩段才有剪接點", "warn")
+            return
+        self.checkpoint()
+        beats = [t for t, _ in bm]
+        strong = [t for t, s in bm if s]
+        moved = 0
+        shift = 0.0
+        for i, c in enumerate(cs):
+            c.start = round(c.start + shift, 4)
+            if i == len(cs) - 1:
+                break
+            cut = c.end
+            nxt = cs[i + 1]
+            if abs(nxt.start + shift - cut) > 0.05:      # 中間有空白就不動
+                continue
+            cand = [b for b in strong if abs(b - cut) <= 0.45] or [b for b in beats if abs(b - cut) <= 0.45]
+            if not cand:
+                continue
+            b = min(cand, key=lambda x: abs(x - cut))
+            d = b - cut
+            new_dur = c.dur + d
+            if new_dur < 0.3:
+                continue
+            if c.kind == "video" and c.src_len:
+                avail = c.src_len - c.src_in
+                if new_dur * c.speed > avail + 1e-3:
+                    continue                          # 影片後面沒有畫面了，不拉長
+            c.dur = round(new_dur, 4)
+            shift += d
+            if abs(d) > 0.01:
+                moved += 1
+        self.after_edit()
+        self.say(f"對齊好了：{moved} 個剪接點移到拍子上（後面的片段跟著移；不滿意按復原）", "ok")
+
     # ---------------------------------------------------------------- 配樂產生器
     def _music_path(self, style, secs, seed):
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
