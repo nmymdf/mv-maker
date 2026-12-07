@@ -163,3 +163,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   旅行:`places.py`(照片 EXIF GPS → 最近城市,內建 CITIES 約 190 個,80 公里內才算),場景字 {places:預設}(tpl2.fill_places,
   build_pro 和 scenes.render 都換),autodirector.day_chapters 章節寫城市;HOT_CATS 加「旅行回憶」(登機證、行李箱貼紙 場景共 64,hot 103);
   smoke 檢查每款爆款的類別都在 HOT_CATS 裡(之前「相框牆」類別不在清單裡,改到照片牆)。
+  卡拉OK填色:engine._karaoke_chars(依 c.words 算唱到第幾個字含小數)+_karaoke_fill(用 text.char_layout 每行每字位置填色);
+  add_subtitles 非歌詞範本有逐字時間時 逐字跳色→卡拉OK填色,字幕 86 號字、黑邊 0.09;subs.remove_fillers/tidy_all + 字幕表工具選單兩個新項目。

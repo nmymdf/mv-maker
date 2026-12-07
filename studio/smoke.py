@@ -1535,6 +1535,20 @@ def run_smoke(app, w):
             if smile_ends(list("abcd"), inf_) != ["b", "a", "c", "d"] or not wants_smile_ends(_PRO["泡泡寶貝"]) \
                     or wants_smile_ends(_PRO["長高了"]):
                 bad.append("smile_ends")
+            from .engine import Engine as _E
+            ck_ = Clip("text", "x", 0, 4, text="一二三四")
+            ck_.words = [[0.5, 2], [1.5, 4]]
+            kc_ = [_E._karaoke_chars(ck_, t_, 4) for t_ in (0.2, 0.9, 1.6, 3.9)]
+            if not (kc_[0] == 0 and 0 < kc_[1] < 2 and 2 < kc_[2] < 4 and kc_[3] == 4):
+                bad.append(f"karaoke {kc_}")
+            from . import subs as _subs
+            cs_ = [Clip("text", "s", 0, 1, text=t_) for t_ in ("嗯，今天天氣很好", "我很開心，嗯，真的", "大家好啊")]
+            _subs.remove_fillers(cs_)
+            if [c_.text for c_ in cs_] != ["今天天氣很好", "我很開心，真的", "大家好啊"]:
+                bad.append("fillers " + str([c_.text for c_ in cs_]))
+            r_ = _subs.tidy_all(cs_, 22)
+            if "斷行" not in r_:
+                bad.append("tidy")
             from .places import nearest as _near
             from .tpl2 import fill_places
             if _near(35.68, 139.76) != "東京" or _near(25.03, 121.56) != "台北" or _near(0.0, -30.0) is not None \

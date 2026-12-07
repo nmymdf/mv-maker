@@ -305,3 +305,58 @@ def to_traditional(cs: list[Clip]) -> int:
             c.text = t
             n += 1
     return n
+
+
+_FILLERS = r"(嗯+|呃+|額+|欸+|誒+|啊+|阿+|喔+|噢+|哦+|恩+|那個|就是說|然後呢|然後)"
+
+
+def remove_fillers(cs: list[Clip]) -> int:
+    """去掉口頭禪、贅字（嗯、呃、啊、欸、那個…）：只拿掉句子開頭、結尾、或單獨一個字的，不動句子中間的正常用字。"""
+    n = 0
+    for c in cs:
+        t0 = c.text
+        lines = []
+        for l in t0.split("\n"):
+            x = l.strip()
+            for _ in range(3):
+                x2 = re.sub(r"^" + _FILLERS + r"[，、,\s]*", "", x)
+                x2 = re.sub(r"[，、,\s]*(嗯+|呃+|額+|欸+|誒+|恩+)$", "", x2)
+                x2 = re.sub(r"[，、,\s]+(嗯+|呃+|額+|欸+|誒+|恩+)[，、,\s]+", "，", x2)
+                if x2 == x:
+                    break
+                x = x2
+            if x:
+                lines.append(x)
+        t = "\n".join(lines)
+        if t and t != t0:
+            c.text = t
+            if getattr(c, "words", None):
+                c.words = []            # 字變了，逐字時間對不上：改成平均填色
+            n += 1
+    return n
+
+
+def tidy_all(cs: list[Clip], max_chars: int) -> dict:
+    """一鍵整理：簡轉繁、去贅字、去句尾標點、太長自動斷行、樣式統一成第一句。回傳每一步改了幾句。"""
+    out = {}
+    try:
+        out["繁體"] = to_traditional(cs)
+    except Exception:
+        out["繁體"] = 0
+    out["贅字"] = remove_fillers(cs)
+    out["標點"] = strip_punct(cs)
+    out["斷行"] = auto_break(cs, max_chars)
+    if cs:
+        first = cs[0]
+        keys = ("font", "font_size", "color", "stroke_color", "stroke_w", "shadow", "box", "box_color", "box_opacity",
+                "bold", "italic", "align", "x", "y", "glow", "text_style")
+        k = 0
+        for c in cs[1:]:
+            ch = False
+            for key in keys:
+                if hasattr(first, key) and getattr(c, key, None) != getattr(first, key):
+                    setattr(c, key, getattr(first, key))
+                    ch = True
+            k += ch
+        out["樣式"] = k
+    return out

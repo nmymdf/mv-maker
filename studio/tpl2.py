@@ -1060,14 +1060,17 @@ def add_subtitles(p: Project, rows: list, tp: dict):
             c.text_out = "淡出"
             c.text_loop = "呼吸" if "呼吸" in TA.ALL_LOOP else "無"
         else:
-            c.font_size = 78
+            c.font_size = 86                     # 大一點、黑邊清楚（長輩看得清楚）
+            c.stroke_w = max(getattr(c, "stroke_w", 0.0) or 0.0, 0.09)
             c.y = 0.36
             c.text_in = tp.get("sub_anim") if tp.get("sub_anim") in TA.ALL_IN else "淡入"
             c.text_out = "淡出"
         if r.get("words"):
             from .app_ai import _word_marks
             c.words = _word_marks({"start": a, "words": r["words"]}, txt)
-            if c.text_in == "逐字跳色":
+            if not tp.get("lyric") and c.text_in == "逐字跳色":
+                c.text_in = "卡拉OK填色"         # 有逐字時間：像 KTV 一樣跟著歌聲一點一點填色
+            if c.text_in in ("逐字跳色", "卡拉OK填色"):
                 c.hl_color = "#FFD84A"
         c.auto = "專業範本"
         p.clips.append(c)

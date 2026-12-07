@@ -239,6 +239,9 @@ class SubPanel(QWidget):
 
     def tool_menu(self):
         m = QMenu(self)
+        m.addAction("★ 一鍵整理（簡轉繁、去贅字、去標點、斷行、樣式統一）", self.tidy)
+        m.addAction("去掉贅字（嗯、呃、啊、那個…）", self.fillers)
+        m.addSeparator()
         m.addAction("尋找取代", self.toggle_find)
         m.addAction("自動斷行（太長分兩行）", self.auto_break)
         m.addAction("去掉句尾標點", self.strip_punct)
@@ -250,6 +253,20 @@ class SubPanel(QWidget):
         m.addAction("語音轉字幕（AI）", self.app.ai_subtitles)
         m.addAction("歌詞自動對時間（AI）", self.app.ai_lyrics)
         m.exec(self.cursor().pos())
+
+    def tidy(self):
+        if not self.table.rows:
+            self.app.say("還沒有字幕", "warn")
+            return
+        self.app.checkpoint()
+        r = subs.tidy_all(self.targets_or_all(), 16 if self.app.p.ratio in ("9:16", "3:4") else 22)
+        self._done("整理好了：" + "、".join(f"{k} {v} 句" for k, v in r.items() if v) if any(r.values())
+                   else "字幕已經很整齊，不用改")
+
+    def fillers(self):
+        self.app.checkpoint()
+        n = subs.remove_fillers(self.targets_or_all())
+        self._done(f"{n} 句去掉贅字")
 
     def strip_punct(self):
         self.app.checkpoint()

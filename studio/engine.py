@@ -337,10 +337,7 @@ class Engine:
                 hi_col = c.hl_color if c.hl_color.upper() != c.color.upper() else "#FFFFFF"
                 hi = render_text(dataclasses.replace(c, color=hi_col, glow=c.glow), self.short)
                 if hi.shape == src.shape:
-                    prog = max(0.0, min(1.0, lt / max(0.3, c.dur * 0.92)))
-                    cut = int(src.shape[1] * prog)
-                    src = src.copy()
-                    src[:, :cut] = hi[:, :cut]
+                    src = self._karaoke_fill(c, lt, src, hi)
             base = 1.0
         elif c.kind in ("photo", "video") and c.scene and c.scene != "無":
             from . import scenes
@@ -591,6 +588,61 @@ class Engine:
         if m == "呼吸":
             return 1 + a * 0.3 * (1 + math.sin(lt * 2.5)) / 2, 0, 0, 0
         return 1.0, 0.0, 0.0, 0.0
+
+    @staticmethod
+    def _karaoke_chars(c: Clip, lt: float, n: int) -> float:
+        """卡拉OK填色：現在唱到第幾個字（含小數，字裡面也會一點一點填）。有逐字時間就照唱的時間走。"""
+        marks = sorted((float(t), int(k)) for t, k in (c.words or []))
+        if not marks:
+            return n * max(0.0, min(1.0, lt / max(0.3, c.dur * 0.92)))
+        prev_k = 0
+        for i, (t0, k) in enumerate(marks):
+            t1 = marks[i + 1][0] if i + 1 < len(marks) else min(c.dur, t0 + 0.8)
+            if lt < t0:
+                return float(prev_k)
+            if lt < t1:
+                span = max(0.08, min(t1 - t0, 1.2))      # 一個字最多填 1.2 秒（後面是換氣）
+                return prev_k + (k - prev_k) * min(1.0, (lt - t0) / span)
+            prev_k = k
+        return float(prev_k)
+
+    def _karaoke_fill(self, c: Clip, lt: float, src, hi):
+        """照每一行、每個字的位置往右填色（多行時一行唱完換下一行）。"""
+        from .text import char_layout
+        try:
+            Wt, Ht, size, chars = char_layout(c, self.short)
+        except Exception:
+            chars = []
+        out = src.copy()
+        if not chars or (Ht, Wt) != src.shape[:2]:
+            prog = max(0.0, min(1.0, lt / max(0.3, c.dur * 0.92)))
+            cut = int(src.shape[1] * prog)
+            out[:, :cut] = hi[:, :cut]
+            return out
+        prog = self._karaoke_chars(c, lt, len(chars))
+        H_, W_ = src.shape[:2]
+        lines = sorted({li for _, _, _, li in chars})
+        cys = {li: next(cy for _, _, cy, l2 in chars if l2 == li) for li in lines}
+        for idx, li in enumerate(lines):
+            y0 = 0 if idx == 0 else int((cys[lines[idx - 1]] + cys[li]) / 2)
+            y1 = H_ if idx == len(lines) - 1 else int((cys[li] + cys[lines[idx + 1]]) / 2)
+            js = [j for j, ch in enumerate(chars) if ch[3] == li]
+            cut = 0.0
+            for j in js:
+                f_ = max(0.0, min(1.0, prog - j))
+                if f_ <= 0:
+                    break
+                cx = chars[j][1]
+                nxt = chars[j + 1][1] if j + 1 < len(chars) and chars[j + 1][3] == li else None
+                w_ = (nxt - cx) if nxt is not None else size * 0.95
+                left = cx - w_ / 2
+                cut = left + w_ * f_ if f_ < 1 else (cx + w_ / 2 if nxt is None else (cx + nxt) / 2)
+                if f_ >= 1 and nxt is None:
+                    cut = W_
+            ci = int(max(0, min(W_, cut)))
+            if ci > 0:
+                out[y0:y1, :ci] = hi[y0:y1, :ci]
+        return out
 
     def _word_progress(self, c: Clip, lt: float) -> int:
         """逐字跳色：現在唱到第幾個字。"""
