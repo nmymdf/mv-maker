@@ -85,6 +85,8 @@ SCENES = {
     "玩具積木": (2, "寶貝", "照片變成一塊塊積木從上面掉下來疊好，下面字母積木一個個跳出來"),
     "登機證": (3, "台北|東京|大阪|首爾", "登機證一張張滑進來：出發地 → 目的地、班機、座位、條碼，旁邊是那裡的照片"),
     "行李箱貼紙": (6, "東京|首爾|曼谷|巴黎|紐約|雪梨", "行李箱上一拍貼一張旅行貼紙，每張貼紙裡是一張照片和地名"),
+    "火車票": (3, "台北|台中|台南|高雄", "每張照片配一張火車票：起站 → 到站、日期、車廂座位，最後「喀」剪票打洞"),
+    "底片樣張": (6, "", "攝影師的底片樣張：一排排底片，紅筆圈出最好的一張，鏡頭推進去"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -3732,3 +3734,118 @@ def _suitcase(x: Ctx):
             st = st.resize((int(st.width * sc), int(st.height * sc)), Image.BILINEAR)
         _drop(im, st, px, py, rng.uniform(-12, 12), 0.35, sh_off=(S * 0.004, S * 0.006))
     return _np(im)
+
+
+# -------- 65 火車票
+@_sc("火車票")
+def _train_ticket(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    base = _zoom(x.img(i, W, H), 1.0 + 0.06 * lt / max(0.5, seg))
+    im = _pil(base)
+    ps = _parts(x.text, "台北|台中|台南|高雄")
+    fr, to = ps[i % len(ps)], ps[(i + 1) % len(ps)]
+    tw, th = (S * 0.62, S * 0.3) if W >= H else (W * 0.82, W * 0.4)
+    tk = Image.new("RGBA", (int(tw), int(th)), (250, 232, 196, 255))
+    td = ImageDraw.Draw(tk)
+    for yy in range(0, int(th), max(3, int(th / 40))):        # 底紋
+        td.line([0, yy, tw, yy], fill=(242, 218, 176, 255), width=1)
+    td.rectangle([0, 0, tw, th * 0.2], fill=(214, 120, 60, 255))
+    _text(tk, (tw * 0.05, th * 0.1), "幸福列車", int(th * 0.12), (255, 255, 255), "title", anchor="lm", shadow=False)
+    _text(tk, (tw * 0.95, th * 0.1), f"No.{(x.seed + i * 37) % 9000 + 1000}", int(th * 0.09), (255, 240, 220), "latin",
+          anchor="rm", shadow=False)
+    big = th * 0.26
+    _text(tk, (tw * 0.27, th * 0.45), fr, _fit(fr, _k(fr), tw * 0.36, big), (60, 40, 30), shadow=False)
+    _text(tk, (tw * 0.73, th * 0.45), to, _fit(to, _k(to), tw * 0.36, big), (60, 40, 30), shadow=False)
+    td.polygon([(tw * 0.46, th * 0.41), (tw * 0.52, th * 0.41), (tw * 0.52, th * 0.37), (tw * 0.56, th * 0.45),
+                (tw * 0.52, th * 0.53), (tw * 0.52, th * 0.49), (tw * 0.46, th * 0.49)], fill=(214, 120, 60, 255))
+    import datetime as _dt
+    dd = _dt.date.today()
+    info = f"{dd.year}.{dd.month:02d}.{min(28, dd.day + i):02d}   {8 + i * 2:02d}:15 開   {3 + i} 車 {12 + i * 3} 號"
+    _text(tk, (tw / 2, th * 0.72), info, _fit(info, "title", tw * 0.9, th * 0.11), (90, 70, 50), "title", shadow=False)
+    td.line([tw * 0.05, th * 0.86, tw * 0.95, th * 0.86], fill=(200, 170, 130, 255), width=max(1, int(th * 0.01)))
+    _text(tk, (tw / 2, th * 0.93), "全票  NT$ 375", int(th * 0.08), (120, 90, 60), "title", shadow=False)
+    # 剪票：喀一聲打一個洞
+    punch_t = min(seg * 0.6, 0.9)
+    if lt >= punch_t:
+        r = th * 0.07
+        hx, hy = tw * 0.05, th * 0.45
+        tk_a = tk.split()[3]
+        ImageDraw.Draw(tk_a).ellipse([hx - r, hy - r * 0.7, hx + r, hy + r * 0.7], fill=0)
+        tk.putalpha(tk_a)
+    p_in = _out(min(1.0, lt / 0.4))
+    cx = W - tw * 0.55 - S * 0.04 + (1 - p_in) * tw * 1.2
+    cy = H - th * 0.62 - S * 0.04
+    if W < H:
+        cx, cy = W / 2 + (1 - p_in) * W, H * 0.8
+    shake = S * 0.008 * math.sin((lt - punch_t) * 80) * math.exp(-20 * (lt - punch_t)) if lt >= punch_t else 0
+    _drop(im, tk, cx, cy + shake, 4 if i % 2 else -3, 0.5)
+    return _np(im)
+
+
+# -------- 66 底片樣張
+@_sc("底片樣張")
+def _contact(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    paper = np.full((H, W, 3), 244, np.uint8)
+    n = max(1, min(len(x.media), 12))
+    cols, rows = (4, 3) if W >= H else (2, 5)
+    while cols * rows - cols >= n and rows > 1:
+        rows -= 1
+    fw = W * 0.9 / cols
+    fh = fw * 0.68
+    strip_h = fh * 1.32
+    tot_h = strip_h * rows + S * 0.02 * (rows - 1)
+    if tot_h > H * 0.9:
+        k = H * 0.9 / tot_h
+        fw, fh, strip_h, tot_h = fw * k, fh * k, strip_h * k, tot_h * k
+    x0 = (W - fw * cols) / 2
+    y0 = (H - tot_h) / 2
+    im = _pil(paper)
+    d = ImageDraw.Draw(im)
+    best = 0
+    for r in range(rows):
+        sy = y0 + r * (strip_h + S * 0.02)
+        d.rectangle([x0 - fw * 0.05, sy, x0 + fw * cols + fw * 0.05, sy + strip_h], fill=(26, 22, 20, 255))
+        for k in range(int(cols * 6)):                    # 齒孔
+            hx = x0 + k * fw / 6 + fw * 0.04
+            for hy in (sy + strip_h * 0.05, sy + strip_h * 0.89):
+                d.rounded_rectangle([hx, hy, hx + fw * 0.07, hy + strip_h * 0.06], radius=2, fill=(240, 236, 228, 255))
+        for c in range(cols):
+            i = r * cols + c
+            if i >= n:
+                continue
+            px, py = x0 + c * fw + fw * 0.04, sy + (strip_h - fh) / 2
+            ph = Image.fromarray(x.img(i, int(fw * 0.92), int(fh))).convert("RGBA")
+            im.alpha_composite(ph, (int(px), int(py)))
+            _text(im, (px + fw * 0.08, sy + strip_h * 0.965), f"{i + 1}A", max(8, int(strip_h * 0.05)),
+                  (230, 170, 60), "latin", shadow=False)
+    # 紅筆圈出最好的那張（第一張有臉的，沒有就第一張），最後推進去
+    if n > 1 and x.faces:
+        best = next((k for k in range(n) if x.m(k) in x.faces), 0)
+    r_, c_ = divmod(best, cols)
+    bx = x0 + c_ * fw + fw * 0.5
+    by = y0 + r_ * (strip_h + S * 0.02) + strip_h / 2
+    q = max(0.0, min(1.0, (x.u - 0.25) / 0.25))
+    if q > 0:
+        pts = []
+        for k in range(int(48 * q) + 1):
+            a = -math.pi * 0.6 + k / 48 * math.pi * 2.15
+            pts.append((bx + math.cos(a) * fw * 0.6, by + math.sin(a) * fh * 0.68))
+        if len(pts) > 1:
+            d = ImageDraw.Draw(im)
+            d.line(pts, fill=(220, 30, 40, 255), width=max(3, int(S * 0.008)), joint="curve")
+    out = _np(im)
+    zf = min(W / (fw * 0.92), H / fh) * 0.98
+    e = _e(max(0.0, (x.u - 0.62) / 0.33))
+    z = 1 + 0.06 * x.u + (zf - 1) * e                     # 一開始就慢慢推近一點點
+    if z > 1.001:                                          # 推進去，同時把那一格移到畫面正中間
+        tx, ty = bx + (W / 2 - bx) * e, by + (H / 2 - by) * e
+        M = np.float32([[z, 0, tx - z * bx], [0, z, ty - z * by]])
+        out = _acc.warpAffine(out, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return out

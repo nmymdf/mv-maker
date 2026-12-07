@@ -1084,6 +1084,8 @@ def add_subtitles(p: Project, rows: list, tp: dict, beat: float = 0.6):
             c.font_size = 86                     # 大一點、黑邊清楚（長輩看得清楚）
             c.stroke_w = max(getattr(c, "stroke_w", 0.0) or 0.0, 0.09)
             c.y = 0.31 if "\n" in txt else 0.36          # KTV 兩行：往上一點，不要貼到最下面
+            if p.ratio in ("9:16", "3:4"):
+                c.y -= 0.07                              # 直式：避開抖音／Reels 下面的按鈕和說明文字
             c.text_in = tp.get("sub_anim") if tp.get("sub_anim") in TA.ALL_IN else "淡入"
             c.text_out = "淡出"
         if r.get("words"):
@@ -1127,7 +1129,7 @@ def add_countdown(p: Project, rows: list, beat: float = 0.6, gap: float = 4.0) -
                 c.color = "#FFD84A"
                 c.stroke_w = 0.12
                 c.stroke_color = "#000000"
-                c.y = 0.18 if "\n" in r.get("text", "") else 0.24
+                c.y = (0.18 if "\n" in r.get("text", "") else 0.24) - (0.07 if p.ratio in ("9:16", "3:4") else 0)
                 c.text_in = "無"
                 c.text_out = "無"
                 c.auto = "專業範本"

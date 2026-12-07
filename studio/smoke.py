@@ -1485,7 +1485,7 @@ def run_smoke(app, w):
             from . import scenes, hot
             from .engine import Engine
             res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
-            if len(scenes.SCENES) < 64 or len(hot.HOT) < 103:
+            if len(scenes.SCENES) < 66 or len(hot.HOT) < 105:
                 bad.append("count")
             from . import sfx, musicgen
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
@@ -1584,7 +1584,7 @@ def run_smoke(app, w):
                 bad.append("places")
             if date_labels(ps_) != "2019 年|2021 年":
                 bad.append("date_labels " + date_labels(ps_))
-            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀", "生日派對", "玩具積木", "登機證", "行李箱貼紙"):
+            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀", "生日派對", "玩具積木", "登機證", "行李箱貼紙", "火車票", "底片樣張"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     pp = Project()
                     pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,
