@@ -87,6 +87,10 @@ SCENES = {
     "行李箱貼紙": (6, "東京|首爾|曼谷|巴黎|紐約|雪梨", "行李箱上一拍貼一張旅行貼紙，每張貼紙裡是一張照片和地名"),
     "火車票": (3, "台北|台中|台南|高雄", "每張照片配一張火車票：起站 → 到站、日期、車廂座位，最後「喀」剪票打洞"),
     "底片樣張": (6, "", "攝影師的底片樣張：一排排底片，紅筆圈出最好的一張，鏡頭推進去"),
+    "視訊通話": (3, "阿公 阿嬤|好想你們", "手機視訊：先響鈴撥號，接通後看到家人、右上角是自己，愛心一顆顆飄上來"),
+    "雜誌封面": (3, "{title}|特別企劃|最美的瞬間|獨家專訪", "照片變成雜誌封面：大標題、期數、標語一行行滑進來、條碼，一期換一張"),
+    "社群貼文": (4, "我們的日常|被你們的愛包圍 ♥", "社群貼文：照片左右滑、雙擊跳出大愛心、按讚數一直往上跳（字用 | 分兩行說明）"),
+    "新聞快報": (3, "快報|{title}全家出遊 現場直擊|天氣晴朗 心情超好 歡迎收看", "電視新聞：LIVE、標題條滑進來、下面跑馬燈（字：標籤|標題|跑馬燈）"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -3862,3 +3866,398 @@ def _contact(x: Ctx):
         M = np.float32([[z, 0, tx - z * bx], [0, z, ty - z * by]])
         out = _acc.warpAffine(out, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return out
+
+
+# ================================================================ v3.12 新場景
+def _heart_poly(cx, cy, s, n=40):
+    """愛心外框點（中心 cx, cy，寬約 2s）。"""
+    pts = []
+    for k in range(n):
+        t = k / n * 2 * math.pi
+        hx = 16 * math.sin(t) ** 3
+        hy = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((cx + hx / 16 * s, cy - hy / 16 * s))
+    return pts
+
+
+def _round_img(img, radius):
+    h, w = img.shape[:2]
+    pic = Image.fromarray(img).convert("RGBA")
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], radius=int(radius), fill=255)
+    pic.putalpha(m)
+    return pic
+
+
+def _circle_img(img):
+    h, w = img.shape[:2]
+    pic = Image.fromarray(img).convert("RGBA")
+    m = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, w * 2 - 1, h * 2 - 1], fill=255)
+    pic.putalpha(m.resize((w, h), Image.LANCZOS))
+    return pic
+
+
+def _seg(x: Ctx, n):
+    """把整段平均分給 n 張素材：回傳 (第幾張, 這張走了多少 0~1)。"""
+    n = max(1, n)
+    step = x.dur / n
+    i = min(n - 1, int(x.lt / step))
+    return i, (x.lt - i * step) / step
+
+
+# -------- 67 視訊通話
+@_sc("視訊通話")
+def _video_call(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "阿公 阿嬤|好想你們", 2)
+    n = max(1, len(x.media))
+    ring = min(1.6, x.dur * 0.22)
+    if x.lt < ring:                                       # 撥號中：模糊背景、頭像一圈一圈波紋
+        im = _pil(_blur_bg(x.m(0), W, H, 0.5, 24))
+        d = ImageDraw.Draw(im, "RGBA")
+        r = S * 0.13
+        cx, cy = W / 2, H * 0.4
+        for k in range(3):
+            q = ((x.lt / 1.2) + k / 3) % 1.0
+            rr = r * (1 + q * 0.9)
+            d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(255, 255, 255, int(160 * (1 - q))),
+                      width=max(2, int(S * 0.006)))
+        av = _circle_img(x.img(0, int(r * 2), int(r * 2)))
+        im.alpha_composite(av, (int(cx - r), int(cy - r)))
+        _text(im, (cx, cy + r * 1.55), ps[0], _fit(ps[0], "title", W * 0.8, S * 0.075), (255, 255, 255), "title")
+        dots = "．" * (1 + int(x.lt * 3) % 3)
+        _text(im, (cx, cy + r * 2.15), "視訊通話中" + dots, int(S * 0.04), (225, 225, 225), "title", shadow=False)
+        _call_buttons(im, W, H, S, hang=True)
+        return _np(im)
+    lt = x.lt - ring
+    span = max(0.1, x.dur - ring)
+    n = min(n, 4)
+    nr = max(1, n - 1)                                    # 最後一張是「自己」，其他輪流當家人畫面
+    main_i = min(nr - 1, int(lt / (span / nr)))
+    q = lt / span
+    z = 1.04 + 0.05 * q
+    base = x.img(main_i, int(W * z), int(H * z))
+    oy, ox = (base.shape[0] - H) // 2, (base.shape[1] - W) // 2
+    frame = np.ascontiguousarray(base[oy:oy + H, ox:ox + W])
+    conn = _out(min(1.0, lt / 0.35))
+    if conn < 1:                                          # 接通：從模糊變清楚
+        bl = _blur_bg(x.m(0), W, H, 1.0, 24)
+        frame = (frame.astype(np.float32) * conn + bl.astype(np.float32) * (1 - conn)).astype(np.uint8)
+    im = _pil(frame)
+    d = ImageDraw.Draw(im, "RGBA")
+    # 上方：名字＋通話時間（漸層暗條讓字清楚）
+    bar = Image.new("RGBA", (W, int(S * 0.2)), (0, 0, 0, 0))
+    g = Image.linear_gradient("L").resize((W, bar.height)).transpose(Image.FLIP_TOP_BOTTOM)
+    bar.putalpha(g.point(lambda v: int(v * 0.55)))
+    im.alpha_composite(bar, (0, 0))
+    secs = int(lt) + 3
+    _text(im, (W / 2, S * 0.06), ps[0], _fit(ps[0], "title", W * 0.6, S * 0.055), (255, 255, 255), "title")
+    _text(im, (W / 2, S * 0.115), f"{secs // 60:02d}:{secs % 60:02d}", int(S * 0.034), (235, 235, 235), "latin")
+    # 自己的小畫面（右上角，圓角）
+    self_i = n - 1 if n > 1 else 0
+    sw = int(S * (0.2 if W >= H else 0.26))
+    sh = int(sw * 4 / 3)
+    sp = _back(min(1.0, lt / 0.45))
+    if sp > 0.02:
+        pic = _round_img(x.img(self_i, sw, sh), sw * 0.12)
+        brd = Image.new("RGBA", (sw + 6, sh + 6), (0, 0, 0, 0))
+        ImageDraw.Draw(brd).rounded_rectangle([0, 0, sw + 5, sh + 5], radius=sw * 0.13, fill=(255, 255, 255, 230))
+        brd.alpha_composite(pic, (3, 3))
+        k = max(0.05, sp)
+        brd = brd.resize((max(2, int(brd.width * k)), max(2, int(brd.height * k))), Image.BILINEAR)
+        mx = S * 0.04
+        _ac(im, brd, int(W - mx - brd.width), int(S * 0.17))
+    # 想念的話（下方泡泡），愛心一顆顆往上飄
+    t_msg = min(span * 0.35, 1.2)
+    if lt > t_msg:
+        a = _out(min(1.0, (lt - t_msg) / 0.4))
+        fs = _fit(ps[1], "title", W * 0.7, S * 0.07)
+        f = _font("title", fs)
+        tb = d.textbbox((0, 0), ps[1], font=f)
+        bw, bh = tb[2] - tb[0] + fs * 1.2, fs * 1.7
+        by = H - S * 0.3 - bh - (1 - a) * S * 0.05
+        d.rounded_rectangle([W / 2 - bw / 2, by, W / 2 + bw / 2, by + bh], radius=bh / 2, fill=(0, 0, 0, int(120 * a)))
+        _text(im, (W / 2, by + bh / 2), ps[1], fs, (255, 255, 255), "title", shadow=False, alpha=int(255 * a))
+        rnd = random.Random(x.seed + 9)
+        for k in range(10):
+            t0 = t_msg + k * 0.35
+            if lt < t0:
+                break
+            p = (lt - t0) / 2.2
+            if p > 1:
+                continue
+            hx = W * 0.5 + (rnd.random() - 0.5) * W * 0.5 + math.sin(p * 6 + k) * S * 0.03
+            hy = by - p * H * 0.45
+            hs = S * (0.025 + rnd.random() * 0.02)
+            col = [(255, 80, 110), (255, 140, 170), (255, 200, 80)][k % 3]
+            d.polygon(_heart_poly(hx, hy, hs), fill=col + (int(235 * (1 - p)),))
+    _call_buttons(im, W, H, S, hang=False)
+    return _np(im)
+
+
+def _call_buttons(im, W, H, S, hang):
+    d = ImageDraw.Draw(im, "RGBA")
+    r = S * 0.055
+    y = H - S * 0.13
+    gap = S * 0.2
+    xs = [W / 2 - gap, W / 2, W / 2 + gap]
+    cols = [(70, 70, 75, 190), (235, 64, 52, 255), (70, 70, 75, 190)]
+    for cx, col in zip(xs, cols):
+        d.ellipse([cx - r, y - r, cx + r, y + r], fill=col)
+    lw = max(2, int(r * 0.12))
+    # 左：麥克風
+    cx = xs[0]
+    d.rounded_rectangle([cx - r * 0.18, y - r * 0.5, cx + r * 0.18, y + r * 0.1], radius=r * 0.18, fill=(255, 255, 255, 255))
+    d.arc([cx - r * 0.35, y - r * 0.3, cx + r * 0.35, y + r * 0.3], 20, 160, fill=(255, 255, 255, 255), width=lw)
+    d.line([(cx, y + r * 0.3), (cx, y + r * 0.48)], fill=(255, 255, 255, 255), width=lw)
+    # 中：掛斷（橫的話筒）
+    cx = xs[1]
+    d.rounded_rectangle([cx - r * 0.55, y - r * 0.12, cx + r * 0.55, y + r * 0.16], radius=r * 0.14, fill=(255, 255, 255, 255))
+    d.rounded_rectangle([cx - r * 0.6, y - r * 0.02, cx - r * 0.3, y + r * 0.3], radius=r * 0.08, fill=(255, 255, 255, 255))
+    d.rounded_rectangle([cx + r * 0.3, y - r * 0.02, cx + r * 0.6, y + r * 0.3], radius=r * 0.08, fill=(255, 255, 255, 255))
+    # 右：鏡頭
+    cx = xs[2]
+    d.rounded_rectangle([cx - r * 0.5, y - r * 0.3, cx + r * 0.2, y + r * 0.3], radius=r * 0.1, fill=(255, 255, 255, 255))
+    d.polygon([(cx + r * 0.22, y), (cx + r * 0.55, y - r * 0.28), (cx + r * 0.55, y + r * 0.28)], fill=(255, 255, 255, 255))
+
+
+# -------- 68 雜誌封面
+_MAG_CACHE: dict = {}
+
+
+@_sc("雜誌封面")
+def _magazine(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "{title}|特別企劃|最美的瞬間|獨家專訪", 4)
+    n = max(1, min(4, len(x.media)))
+    i, q = _seg(x, n)
+    ph = int(min(H * 0.92, W * 0.92 / 0.75))
+    pw = int(ph * 0.75)
+    bg = _grade(_blur_bg(x.m(i), W, H, 0.55), "暗")
+    im = _pil(bg)
+
+    def page(k, qq):
+        lines = ps[1:]
+        done = all(qq * 4 - 0.4 - j * 0.35 >= 1 for j in range(len(lines)))
+        key = (x.m(k), pw, ph, tuple(ps), x.seed + k)
+        if done and key in _MAG_CACHE and not _is_video(x.m(k)):
+            return _MAG_CACHE[key]
+        pg = base(k, key).copy()
+        for j, ln in enumerate(lines):           # 封面標語一行一行滑進來（左邊）
+            a = _out(max(0.0, min(1.0, (qq * 4 - 0.4 - j * 0.35))))
+            if a <= 0:
+                continue
+            yy = ph * (0.62 + j * 0.085)
+            big = j == 1
+            fs = _fit(ln, "title", pw * (0.62 if big else 0.5), ph * (0.07 if big else 0.045))
+            col = (255, 215, 90) if big else (255, 255, 255)
+            _text(pg, (pw * 0.06 - (1 - a) * pw * 0.2, yy), ln, fs, col, "title", anchor="lm", alpha=int(255 * a))
+        if done and not _is_video(x.m(k)):
+            if len(_MAG_CACHE) > 12:
+                _MAG_CACHE.clear()
+            _MAG_CACHE[key] = pg
+        return pg
+
+    def base(k, key):
+        if ("base",) + key in _MAG_CACHE and not _is_video(x.m(k)):
+            return _MAG_CACHE[("base",) + key]
+        pg = Image.fromarray(x.img(k, pw, ph)).convert("RGBA")
+        # 上下加一點暗，字比較清楚
+        sh = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        g = Image.new("L", (1, 256))
+        for yy in range(256):
+            v = max(0.0, 1 - yy / 70) * 0.5 + max(0.0, (yy - 170) / 86) * 0.6
+            g.putpixel((0, yy), int(min(1.0, v) * 255))
+        sh = Image.new("RGBA", (pw, ph), (0, 0, 0, 255))
+        sh.putalpha(g.resize((pw, ph)))
+        pg.alpha_composite(sh)
+        t = ps[0]
+        kind = _k(t, "serif")
+        _text(pg, (pw / 2, ph * 0.1), t, _fit(t, kind, pw * 0.9, ph * 0.13), (255, 255, 255), kind, shadow=True)
+        import datetime
+        dt = datetime.date.today()
+        _text(pg, (pw * 0.06, ph * 0.195), f"No.{dt.month:02d}  {dt.year}", int(ph * 0.022), (255, 225, 120), "latin",
+              anchor="lm", shadow=False)
+        # 條碼＋價錢
+        d = ImageDraw.Draw(pg)
+        bx, by, bw_, bh_ = pw * 0.76, ph * 0.86, pw * 0.18, ph * 0.08
+        d.rectangle([bx, by, bx + bw_, by + bh_], fill=(255, 255, 255, 255))
+        _barcode(d, bx + bw_ * 0.08, by + bh_ * 0.1, bw_ * 0.84, bh_ * 0.62, x.seed + k)
+        _text(pg, (bx + bw_ / 2, by + bh_ * 0.86), "NT$ 199", max(7, int(bh_ * 0.16)), (20, 20, 20), "latin", shadow=False)
+        if not _is_video(x.m(k)):
+            _MAG_CACHE[("base",) + key] = pg
+        return pg
+
+    cur = page(i, q)
+    # 慢慢推近；換下一期時新的從右邊轉著滑進來，舊的在下面
+    s = 1.0 + 0.03 * q
+    if i > 0 and q < 0.22:
+        old = page(i - 1, 1.0)
+        _drop(im, old, W / 2, H / 2, 0, 0.5)
+        e = _out(q / 0.22)
+        cx = W / 2 + (1 - e) * (W * 0.5 + pw * 0.6)
+        ang = (1 - e) * -8
+    else:
+        cx, ang = W / 2, 0.0
+        if i == 0:
+            e = _out(min(1.0, x.lt / 0.45))
+            s *= 0.9 + 0.1 * e
+    cur = cur.resize((max(2, int(pw * s)), max(2, int(ph * s))), Image.BILINEAR)
+    _drop(im, cur, cx, H / 2, ang, 0.5)
+    return _np(im)
+
+
+# -------- 69 社群貼文
+@_sc("社群貼文")
+def _social_post(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "我們的日常|被你們的愛包圍 ♥", 2)
+    n = max(1, min(6, len(x.media)))
+    cw = int(min(W * 0.9, H * 0.94 / 1.42))
+    head = int(cw * 0.14)
+    foot = int(cw * 0.28)
+    chh = head + cw + foot
+    im = _pil(_grade(_blur_bg(x.m(0), W, H, 0.6), "暖"))
+    card = Image.new("RGBA", (cw, chh), (255, 255, 255, 255))
+    d = ImageDraw.Draw(card, "RGBA")
+    # 頭像＋名字
+    ar = int(head * 0.62)
+    ring = Image.new("RGBA", (ar + 6, ar + 6), (0, 0, 0, 0))
+    ImageDraw.Draw(ring).ellipse([0, 0, ar + 5, ar + 5], fill=(240, 120, 60, 255))
+    ring.alpha_composite(_circle_img(x.img(n - 1, ar, ar)), (3, 3))
+    card.alpha_composite(ring, (int(cw * 0.04), int((head - ar - 6) / 2)))
+    _text(card, (cw * 0.04 + ar + head * 0.3, head * 0.42), "archiekuo", int(head * 0.3), (20, 20, 20), "latin",
+          anchor="lm", shadow=False)
+    _text(card, (cw * 0.04 + ar + head * 0.3, head * 0.74), "影音工坊", int(head * 0.2), (120, 120, 120), "title",
+          anchor="lm", shadow=False)
+    for k in range(3):
+        d.ellipse([cw * 0.92 - 3 + k * cw * 0.025, head / 2 - 3, cw * 0.92 + 3 + k * cw * 0.025, head / 2 + 3],
+                  fill=(40, 40, 40, 255))
+    # 照片輪播：一張一張往左滑
+    step = x.dur / n
+    i = min(n - 1, int(x.lt / step))
+    q = (x.lt - i * step) / step
+    sl = _e(max(0.0, (q - 0.86) / 0.14)) if i < n - 1 else 0.0
+    photo = Image.new("RGBA", (cw, cw), (0, 0, 0, 255))
+    photo.alpha_composite(Image.fromarray(x.img(i, cw, cw)).convert("RGBA"), (0, 0)) if sl == 0 else None
+    if sl > 0:
+        a = Image.fromarray(x.img(i, cw, cw)).convert("RGBA")
+        b = Image.fromarray(x.img(i + 1, cw, cw)).convert("RGBA")
+        off = int(sl * cw)
+        _ac(photo, a, -off, 0)
+        _ac(photo, b, cw - off, 0)
+    # 雙擊愛心（每張照片中間跳一次）
+    hq = (q - 0.35) / 0.3
+    if 0 <= hq <= 1:
+        pd = ImageDraw.Draw(photo, "RGBA")
+        sc = _back(min(1.0, hq / 0.4)) * (1 - max(0.0, (hq - 0.7) / 0.3) * 0.3)
+        al = int(240 * (1 - max(0.0, (hq - 0.7) / 0.3)))
+        pd.polygon(_heart_poly(cw / 2, cw / 2, cw * 0.17 * sc), fill=(255, 255, 255, al))
+    card.alpha_composite(photo, (0, head))
+    # 下方：愛心、留言、分享、輪播點點、按讚數、說明文字
+    y0 = head + cw
+    ic = foot * 0.16
+    liked = x.lt > step * 0.4
+    hx, hy = cw * 0.06, y0 + foot * 0.2
+    pop = 1.0
+    if liked:
+        pop = 1 + 0.35 * max(0.0, 1 - (x.lt - step * 0.4) / 0.25)
+    if liked:
+        d.polygon(_heart_poly(hx + ic * 0.5, hy, ic * 0.55 * pop), fill=(237, 73, 86, 255))
+    else:
+        d.line(_heart_poly(hx + ic * 0.5, hy, ic * 0.55) + [_heart_poly(hx + ic * 0.5, hy, ic * 0.55)[0]],
+               fill=(30, 30, 30, 255), width=max(2, int(ic * 0.12)))
+    bx = hx + ic * 1.6
+    d.ellipse([bx, hy - ic * 0.5, bx + ic, hy + ic * 0.5], outline=(30, 30, 30, 255), width=max(2, int(ic * 0.12)))
+    d.polygon([(bx + ic * 0.15, hy + ic * 0.3), (bx + ic * 0.05, hy + ic * 0.6), (bx + ic * 0.4, hy + ic * 0.45)],
+              fill=(30, 30, 30, 255))
+    sx = bx + ic * 1.6
+    d.polygon([(sx, hy - ic * 0.45), (sx + ic * 1.05, hy - ic * 0.45), (sx + ic * 0.45, hy + ic * 0.55),
+               (sx + ic * 0.38, hy + ic * 0.02)], outline=(30, 30, 30, 255), width=max(2, int(ic * 0.12)))
+    if n > 1:
+        dr = foot * 0.025
+        tot = n * dr * 3.2
+        for k in range(n):
+            cx = cw / 2 - tot / 2 + k * dr * 3.2 + dr
+            d.ellipse([cx - dr, hy - dr, cx + dr, hy + dr], fill=(56, 151, 240, 255) if k == i else (200, 200, 200, 255))
+    likes = int(128 + 2400 * _out(x.u) + (37 if liked else 0))
+    _text(card, (cw * 0.05, y0 + foot * 0.46), f"{likes:,} 個讚", int(foot * 0.13), (20, 20, 20), "title", anchor="lm",
+          shadow=False)
+    fs = _fit(ps[0], "title", cw * 0.88, foot * 0.13)
+    _text(card, (cw * 0.05, y0 + foot * 0.66), ps[0], fs, (20, 20, 20), "title", anchor="lm", shadow=False)
+    if len(ps) > 1:
+        fs2 = _fit(ps[1], "title", cw * 0.88, foot * 0.11)
+        _text(card, (cw * 0.05, y0 + foot * 0.84), ps[1], fs2, (90, 90, 90), "title", anchor="lm", shadow=False)
+    # 卡片登場：從下面滑上來
+    e = _out(min(1.0, x.lt / 0.5))
+    m = Image.new("L", card.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, cw - 1, chh - 1], radius=int(cw * 0.03), fill=255)
+    card.putalpha(m)
+    _drop(im, card, W / 2, H / 2 + (1 - e) * H * 0.7, 0, 0.45)
+    return _np(im)
+
+
+# -------- 70 新聞快報
+@_sc("新聞快報")
+def _news(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "快報|{title}全家出遊 現場直擊|天氣晴朗 心情超好 歡迎收看 ── 影音工坊新聞台", 3)
+    n = max(1, min(4, len(x.media)))
+    i, q = _seg(x, n)
+    z = 1.03 + 0.06 * q
+    base = x.img(i, int(W * z), int(H * z))
+    oy, ox = (base.shape[0] - H) // 2, (base.shape[1] - W) // 2
+    frame = np.ascontiguousarray(base[oy:oy + H, ox:ox + W])
+    if i > 0 and q < 0.08:                                   # 換畫面：橫向擦過
+        prev = x.img(i - 1, W, H)
+        cut = int(W * _e(q / 0.08))
+        frame = frame.copy()
+        frame[:, cut:] = prev[:, cut:]
+    im = _pil(frame)
+    d = ImageDraw.Draw(im, "RGBA")
+    m = S * 0.04
+    # 左上 LIVE＋時間
+    fs = int(S * 0.036)
+    blink = 0.55 + 0.45 * (math.sin(x.lt * 6) > 0)
+    d.rounded_rectangle([m, m, m + fs * 3.6, m + fs * 1.6], radius=fs * 0.2, fill=(215, 25, 32, 240))
+    d.ellipse([m + fs * 0.35, m + fs * 0.6, m + fs * 0.75, m + fs * 1.0], fill=(255, 255, 255, int(255 * blink)))
+    _text(im, (m + fs * 2.2, m + fs * 0.8), "LIVE", fs, (255, 255, 255), "latin", shadow=False)
+    import datetime
+    now = datetime.datetime.now()
+    _text(im, (m + fs * 4.1, m + fs * 0.8), f"{now.hour:02d}:{now.minute:02d}", fs, (255, 255, 255), "latin", anchor="lm")
+    # 右上台標
+    _text(im, (W - m, m + fs * 0.8), "影音工坊新聞台", int(fs * 0.9), (255, 255, 255), "title", anchor="rm")
+    # 下方標題條（直式往上放，避開手機下方按鈕）
+    bh = S * 0.12
+    by = H * (0.74 if W >= H else 0.66)
+    e = _out(min(1.0, x.lt / 0.5))
+    lab = ps[0]
+    lw = _font("title", int(bh * 0.5)).getlength(lab) + bh * 0.6
+    bw = W * 0.92
+    x0 = W * 0.04 - (1 - e) * W
+    d.rectangle([x0, by, x0 + bw, by + bh], fill=(250, 250, 250, 245))
+    d.rectangle([x0, by, x0 + lw, by + bh], fill=(205, 22, 30, 255))
+    _text(im, (x0 + lw / 2, by + bh / 2), lab, int(bh * 0.5), (255, 255, 255), "title", shadow=False)
+    head = ps[1]
+    hf = _fit(head, "title", bw - lw - bh * 0.6, bh * 0.52)
+    _text(im, (x0 + lw + bh * 0.3, by + bh / 2), head, hf, (20, 20, 30), "title", anchor="lm", shadow=False)
+    # 跑馬燈
+    th = bh * 0.55
+    ty = by + bh
+    d.rectangle([x0, ty, x0 + bw, ty + th], fill=(18, 40, 110, 240))
+    tick = (ps[2] if len(ps) > 2 else head) + "　　●　　"
+    tf = int(th * 0.6)
+    tl = max(1.0, _font("title", tf).getlength(tick))
+    strip = Image.new("RGBA", (int(bw), int(th)), (0, 0, 0, 0))
+    off = (x.lt * S * 0.25) % tl
+    k = 0
+    while -off + k * tl < bw:
+        _text(strip, (-off + k * tl, th / 2), tick, tf, (255, 255, 255), "title", anchor="lm", shadow=False)
+        k += 1
+    _ac(im, strip, int(x0), int(ty))
+    return _np(im)

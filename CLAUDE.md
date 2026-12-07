@@ -172,3 +172,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   tpl2.add_mv_glow(歌詞 MV/只有照片:整首淡散景、副歌疊華麗光,影片 11 軌);輸出加速:fx.composite 改 8 位元 cv2.blendLinear(_blend8)、
   color.apply_lut 打包 32 位元查表(_packed)、engine 運鏡關鍵影格照片也用調色快取(_KF_COLOR 才重算)、elements.is_soft 柔和光效半解析度畫(base=2);
   fx2.noise_field 快取雜訊、_grid 快取唯讀;特效加速(半色調向量化等);花字 +18(TEXT_STYLES 45);cards 新分類「祝福賀卡」6 張。smoke s_v311。
+- v3.12.0:AI 自動剪輯補強:mvmaker/autopick.analyze_detail(每秒 6 張看手震:phaseCorrelate 整體移動、對齊後差異沒變小=人在動不算;
+  扣掉約 1 秒平均=平順運鏡不算;相對清楚度 sharp_ref 75 百分位;聲音大小;記憶體快取),analyze_video 分數改用 sample_score;
+  bad_ranges(晃動 SHAKE_BAD=3.0 / 模糊 BLUR_REL=0.33 / 太暗(整支暗不算))→ app_ai.ai_cut_bad + cut_source_ranges(一鍵AI 頁新按鈕);
+  scenes 再加 4 種(視訊通話、雜誌封面 _MAG_CACHE、社群貼文、新聞快報)共 70,hot 109 款(視訊想你、社群爆讚、新聞直擊、雜誌封面人物)。smoke s_v312。

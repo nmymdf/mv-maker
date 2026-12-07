@@ -1697,6 +1697,95 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v311")
 
+    def s_v312():
+        """v3.12：AI 找出晃動／模糊段落（平順運鏡、人在動不算晃），剪掉並接上來；精彩段分數避開手震。"""
+        bad = []
+        try:
+            import subprocess
+            import tempfile
+            import numpy as np
+            import cv2
+            from mvmaker.media import tool
+            from mvmaker.autopick import bad_ranges, analyze_video
+            rng_ = np.random.default_rng(5)
+            base_ = cv2.GaussianBlur(rng_.integers(0, 255, (330, 520, 3)).astype(np.uint8), (0, 0), 2)
+            for k_ in range(40):
+                cv2.circle(base_, tuple(int(v) for v in rng_.integers(0, 500, 2)), int(rng_.integers(8, 40)),
+                           tuple(int(v) for v in rng_.integers(0, 255, 3)), -1)
+            vp_ = os.path.join(tempfile.gettempdir(), "av_smoke_shake.mp4")
+            pr_ = subprocess.Popen([tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                                    "-s", "400x240", "-r", "24", "-i", "-", "-pix_fmt", "yuv420p", vp_],
+                                   stdin=subprocess.PIPE)
+            for i_ in range(24 * 12):
+                t_ = i_ / 24
+                dx_, dy_ = 40 + int(t_ * 4), 40                 # 0~4 秒：平順平移（不算晃）
+                if 4 <= t_ < 7:
+                    dx_, dy_ = 56 + int(rng_.normal(0, 9)), 40 + int(rng_.normal(0, 9))
+                dx_, dy_ = max(0, min(118, dx_)), max(0, min(88, dy_))
+                f_ = base_[dy_:dy_ + 240, dx_:dx_ + 400].copy()
+                cv2.circle(f_, (int(200 + 120 * np.sin(t_ * 3)), 120), 30, (255, 255, 255), -1)   # 畫面裡的東西在動
+                if 7 <= t_ < 9:
+                    f_ = cv2.GaussianBlur(f_, (0, 0), 7)                                         # 失焦
+                pr_.stdin.write(np.ascontiguousarray(f_).tobytes())
+            pr_.stdin.close()
+            pr_.wait()
+            br_ = bad_ranges(vp_)
+            ok_ = len(br_) >= 1 and abs(br_[0][0] - 4) <= 0.6 and abs(br_[-1][1] - 9) <= 0.6 and \
+                all(not (a_ < 3.5) for a_, b_, _ in br_)
+            if not ok_:
+                bad.append(f"bad_ranges {br_}")
+            sc_, cuts_, dur_ = analyze_video(vp_)
+            good_ = np.mean([s_ for t_, s_ in sc_ if t_ < 3.5])
+            shaky_ = np.mean([s_ for t_, s_ in sc_ if 4.5 <= t_ < 6.5])
+            if not good_ > shaky_ + 0.8:
+                bad.append(f"score good={good_:.2f} shaky={shaky_:.2f}")
+            # 時間軸剪掉：12 秒影片從 2 秒放、src_in=1 → 剪掉來源 4~9 秒 → 剩 6 秒，後面的照片往前接
+            saved_ = w.p
+            pp_ = Project()
+            mt_ = pp_.main_track().id
+            cv_ = Clip("video", mt_, 2, 11, vp_, src_in=1, src_len=12)
+            ph_ = Clip("photo", mt_, 13, 3, [m for m in saved_.media if m.lower().endswith(".jpg")][0])
+            pp_.clips += [cv_, ph_]
+            w.p = pp_
+            try:
+                n_, rm_ = w.cut_source_ranges({cv_.id: br_})
+                vids_ = sorted([c_ for c_ in pp_.clips if c_.kind == "video"], key=lambda c_: c_.start)
+                tot_ = sum(c_.dur for c_ in vids_)
+                ph2_ = next(c_ for c_ in pp_.clips if c_.kind == "photo")
+                if n_ < 1 or abs(tot_ - (11 - rm_)) > 0.05 or abs(ph2_.start - (13 - rm_)) > 0.05 or \
+                        len(vids_) != 2 or abs(vids_[1].src_in - br_[-1][1]) > 0.05:
+                    bad.append(f"cut n={n_} rm={rm_} tot={tot_} ph={ph2_.start} v={[(c_.start, c_.src_in, c_.dur) for c_ in vids_]}")
+            finally:
+                w.p = saved_
+                w.refresh_all()
+            try:
+                os.remove(vp_)
+            except OSError:
+                pass
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        try:
+            import numpy as np
+            from . import scenes as _scn, hot as _hot
+            if len(_scn.SCENES) < 70 or len(_hot.HOT) < 109:
+                bad.append(f"count {len(_scn.SCENES)} {len(_hot.HOT)}")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("視訊通話", "雜誌封面", "社群貼文", "新聞快報"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.2, 2.5, 5.5):
+                        cx_ = _scn.Ctx(phs_, W_, H_, lt_, 6, 0.5, _scn.SCENES[n_][1].replace("{title}", "測試"), 3)
+                        o_ = _scn._FX[n_](cx_)
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 8:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_ in ("社群爆讚", "新聞直擊", "雜誌封面人物", "視訊想你"):
+                if n_ not in _hot.HOT or _hot.HOT[n_]["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+        except Exception:
+            bad.append("exception2 " + traceback.format_exc()[-500:])
+        report.append(f"v312 bad={bad}")
+        if bad:
+            report.append("FAIL v312")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1711,7 +1800,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

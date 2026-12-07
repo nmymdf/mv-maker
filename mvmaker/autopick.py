@@ -126,8 +126,43 @@ def _quality(gray) -> tuple[float, float]:
     return sharp, bright
 
 
-def analyze_video(path: str, cancelled=lambda: False, progress=None):
-    """回傳每個取樣點 [(秒, 分數)] 與換場景的秒數。"""
+MOTION_FPS = 6          # 看晃動用的取樣（手震是很快的抖動，每秒 2 張看不出來）
+_DETAIL_CACHE: dict = {}
+
+
+def _global_shift(a, b, win=None):
+    """兩張小畫面（float32 灰階）整體移動了多少（像素）。
+    只有「整張畫面一起移」才算鏡頭移動：對齊後差異要明顯變小，不然是畫面裡的人在動（跳舞、跑步），回傳 (0, 0)。
+    畫面完全不同（換場景）回傳 None。"""
+    try:
+        (dx, dy), resp = cv2.phaseCorrelate(a * win, b * win) if win is not None else cv2.phaseCorrelate(a, b)
+    except Exception:
+        return None
+    if resp < 0.04:
+        return None
+    if abs(dx) + abs(dy) < 0.6:
+        return float(dx), float(dy)
+    h, w = a.shape
+    my, mx = max(2, h // 8), max(2, w // 8)
+    m = np.float32([[1, 0, dx], [0, 1, dy]])
+    al = cv2.warpAffine(a, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    raw = float(np.mean(np.abs(b[my:-my, mx:-mx] - a[my:-my, mx:-mx])))
+    ali = float(np.mean(np.abs(b[my:-my, mx:-mx] - al[my:-my, mx:-mx])))
+    if raw < 1e-3 or ali > raw * 0.7:
+        return 0.0, 0.0
+    return float(dx), float(dy)
+
+
+def analyze_detail(path: str, cancelled=lambda: False, progress=None) -> dict:
+    """詳細分析一支影片（每 0.5 秒一筆）：清楚度、亮度、手震（鏡頭抖動）、畫面動態、人臉數、聲音大小、換場景。
+    手震 = 鏡頭整體移動扣掉平順的運鏡（慢慢平移不算晃）。結果記在記憶體，同一個檔案不重算。"""
+    try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_mtime, st.st_size)
+    except OSError:
+        key = None
+    if key and key in _DETAIL_CACHE:
+        return _DETAIL_CACHE[key]
     info = probe(path)
     dur = info["duration"]
     w, h = info["width"] or 16, info["height"] or 9
@@ -136,11 +171,14 @@ def analyze_video(path: str, cancelled=lambda: False, progress=None):
     else:
         ah, aw = AW, max(2, int(AW * w / h) // 2 * 2)
     proc = popen([tool("ffmpeg"), "-v", "error", "-i", path, "-an",
-                  "-vf", f"fps={SAMPLE_FPS},scale={aw}:{ah}", "-pix_fmt", "gray",
+                  "-vf", f"fps={MOTION_FPS},scale={aw}:{ah}", "-pix_fmt", "gray",
                   "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     n = aw * ah
+    per = max(1, MOTION_FPS // SAMPLE_FPS)
+    frames_sharp, frames_shift, frames_diff = [], [], []
     samples, cuts = [], []
-    prev, prev_hist = None, None
+    prev, prevf, prev_hist = None, None, None
+    win = None
     k = 0
     try:
         while True:
@@ -150,36 +188,152 @@ def analyze_video(path: str, cancelled=lambda: False, progress=None):
             if len(buf) < n:
                 break
             g = np.frombuffer(buf, np.uint8).reshape(ah, aw)
-            t = k / SAMPLE_FPS
-            sharp, bright = _quality(g)
-            shake = 0.0
-            hist = cv2.calcHist([g], [0], None, [32], [0, 256])
-            cv2.normalize(hist, hist)
-            if prev is not None:
-                shake = float(np.mean(cv2.absdiff(g, prev)))
-                if cv2.compareHist(prev_hist, hist, cv2.HISTCMP_BHATTACHARYYA) > 0.45:
+            gf = g.astype(np.float32)
+            if win is None:
+                win = cv2.createHanningWindow((aw, ah), cv2.CV_32F)
+            frames_sharp.append(cv2.Laplacian(g, cv2.CV_64F).var())
+            if prevf is not None:
+                frames_shift.append(_global_shift(prevf, gf, win))
+                frames_diff.append(float(np.mean(cv2.absdiff(g, prev))))
+            else:
+                frames_shift.append((0.0, 0.0))
+                frames_diff.append(0.0)
+            if k % per == 0:
+                t = k / MOTION_FPS
+                hist = cv2.calcHist([g], [0], None, [32], [0, 256])
+                cv2.normalize(hist, hist)
+                if prev_hist is not None and cv2.compareHist(prev_hist, hist, cv2.HISTCMP_BHATTACHARYYA) > 0.45:
                     cuts.append(t)
-            nf = faces(g) if k % 2 == 0 else (samples[-1][4] if samples else 0)
-            samples.append((t, sharp, bright, shake, nf))
-            prev, prev_hist = g, hist
+                nf = faces(g) if (k // per) % 2 == 0 else (samples[-1][4] if samples else 0)
+                samples.append([t, 0.0, float(g.mean()), 0.0, nf, 0.0, 0.0])
+                prev_hist = hist
+            prev, prevf = g, gf
             k += 1
-            if progress and dur and k % 10 == 0:
-                progress(min(1.0, t / dur))
+            if progress and dur and k % 30 == 0:
+                progress(min(1.0, k / MOTION_FPS / dur))
     finally:
         proc.stdout.close()
         proc.kill()
         proc.wait()
-    scored = []
-    for t, sharp, bright, shake, nf in samples:
-        s = 0.0
-        s += min(1.0, sharp / 150.0) * 2.0                 # 清楚
-        s += 1.0 - min(1.0, abs(bright - 125) / 100.0)     # 亮度適中
-        if bright < 35 or bright > 235:
-            s -= 2.0                                       # 太暗 / 過曝
-        s -= min(2.0, max(0.0, shake - 6) / 8.0)           # 晃動
-        s += min(2, nf) * 0.9                              # 有人臉
-        scored.append((t, s))
-    return scored, cuts, dur
+    # 手震：每格的整體移動扣掉前後約 1 秒的平均（平順運鏡），剩下的抖動大小
+    sh = np.array([(s if s is not None else (np.nan, np.nan)) for s in frames_shift], np.float64).reshape(-1, 2)
+    jit = np.zeros(len(sh))
+    if len(sh) >= 3:
+        good = ~np.isnan(sh[:, 0])
+        v = np.where(good[:, None], sh, 0.0)
+        kk = MOTION_FPS
+        ker = np.ones(kk) / kk
+        cnt = np.convolve(good.astype(float), ker, "same") + 1e-6
+        smx = np.convolve(v[:, 0], ker, "same") / cnt
+        smy = np.convolve(v[:, 1], ker, "same") / cnt
+        jit = np.hypot(v[:, 0] - smx, v[:, 1] - smy) * good
+        jit = jit * (320.0 / max(aw, ah))
+    sharp = np.array(frames_sharp, np.float64)
+    diff = np.array(frames_diff, np.float64)
+    for i, s in enumerate(samples):
+        a, b = i * per, min(len(sharp), i * per + per)
+        if b <= a:
+            continue
+        s[1] = float(np.median(sharp[a:b]))
+        s[3] = float(np.mean(jit[a:b]))
+        s[5] = float(np.mean(diff[a:b]))
+    # 聲音大小（笑聲、歡呼、音樂高潮）：每 0.5 秒的音量，0~1
+    if info.get("has_audio") and samples and not cancelled():
+        try:
+            from studio.audio import load_pcm
+            pcm = load_pcm(path, 8000, True)
+            seg = int(8000 / SAMPLE_FPS)
+            loud = np.array([float(np.sqrt(np.mean(pcm[i * seg:(i + 1) * seg] ** 2) + 1e-12))
+                             for i in range(len(samples))])
+            if loud.size and loud.max() > 1e-4:
+                loud = loud / (np.percentile(loud, 95) + 1e-9)
+                for s, l in zip(samples, loud):
+                    s[6] = float(min(1.5, l))
+        except Exception:
+            pass
+    sh_ref = float(np.percentile(sharp, 75)) if len(sharp) else 1.0
+    d = {"samples": samples, "cuts": cuts, "dur": dur, "sharp_ref": max(1e-6, sh_ref),
+         "has_audio": bool(info.get("has_audio"))}
+    if key and not cancelled():
+        if len(_DETAIL_CACHE) > 64:
+            _DETAIL_CACHE.clear()
+        _DETAIL_CACHE[key] = d
+    return d
+
+
+SHAKE_BAD = 3.0          # 抖動超過這個（320 寬的小畫面，平均像素）= 明顯手震
+BLUR_REL = 0.33          # 清楚度不到這支影片平常的 1/3 = 糊掉（失焦、甩鏡）
+DARK = 28
+
+
+def sample_score(s, sharp_ref) -> float:
+    t, sharp, bright, jit, nf, diff, loud = s
+    rel = min(1.2, sharp / sharp_ref)
+    sc = 0.0
+    sc += min(1.0, sharp / 150.0) * 1.2 + min(1.0, rel) * 0.8          # 清楚（本身清楚 + 比這支影片平常清楚）
+    sc += 1.0 - min(1.0, abs(bright - 125) / 100.0)                     # 亮度適中
+    if bright < 35 or bright > 235:
+        sc -= 2.0                                                       # 太暗 / 過曝
+    sc -= min(2.2, max(0.0, jit - 0.8) / 1.2)                           # 手震（平順運鏡不扣）
+    if rel < BLUR_REL:
+        sc -= 1.0                                                       # 糊掉
+    sc += min(2, nf) * 0.9                                              # 有人臉
+    sc += 0.45 * min(1.0, max(0.0, diff - 2.0) / 10.0)                  # 有動作（不是完全靜止）
+    sc -= 0.6 * max(0.0, diff - 40.0) / 20.0                            # 畫面亂閃
+    sc += 0.6 * min(1.0, loud)                                          # 熱鬧（笑聲、歡呼）
+    return sc
+
+
+def analyze_video(path: str, cancelled=lambda: False, progress=None):
+    """回傳每個取樣點 [(秒, 分數)] 與換場景的秒數。
+    分數看：清楚、亮度、手震（扣掉平順運鏡）、糊掉、人臉、有動作、熱鬧的聲音。"""
+    d = analyze_detail(path, cancelled, progress)
+    scored = [(s[0], sample_score(s, d["sharp_ref"])) for s in d["samples"]]
+    return scored, d["cuts"], d["dur"]
+
+
+def bad_ranges(path: str, t0: float = 0.0, t1: float | None = None, min_len: float = 0.8,
+               cancelled=lambda: False, progress=None, detail=None) -> list[tuple[float, float, str]]:
+    """找出影片裡「晃動 / 糊掉 / 太暗」的段落 → [(開始秒, 結束秒, 原因)]（來源時間，在 t0~t1 範圍內）。"""
+    d = detail or analyze_detail(path, cancelled, progress)
+    ss = d["samples"]
+    if not ss:
+        return []
+    step = 1.0 / SAMPLE_FPS
+    t1 = d["dur"] if t1 is None else t1
+    med_b = float(np.median([s[2] for s in ss]))
+    why = []
+    for s in ss:
+        t, sharp, bright, jit, nf, diff, loud = s
+        r = ""
+        if jit >= SHAKE_BAD:
+            r = "晃動"
+        elif sharp / d["sharp_ref"] < BLUR_REL and sharp < 120:
+            r = "模糊"
+        elif bright < 6 or (bright < DARK and bright < med_b * 0.45):     # 整支都暗（夜景、派對）不算
+            r = "太暗"
+        why.append(r)
+    # 單獨一格好的夾在壞的中間也算壞（避免切得太碎）；單獨一格壞的不算
+    for i in range(1, len(why) - 1):
+        if not why[i] and why[i - 1] and why[i + 1]:
+            why[i] = why[i - 1]
+    out = []
+    i = 0
+    while i < len(why):
+        if not why[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(why) and why[j + 1]:
+            j += 1
+        a, b = ss[i][0], ss[j][0] + step
+        if b - a >= min_len:
+            a, b = max(a, t0), min(b, t1, d["dur"])
+            if b - a >= min_len:
+                from collections import Counter
+                out.append((round(a, 2), round(b, 2), Counter(why[i:j + 1]).most_common(1)[0][0]))
+        i = j + 1
+    return out
 
 
 def pick_segments(scored, cuts, dur, seg_len: float, count: int):

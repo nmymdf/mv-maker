@@ -219,6 +219,77 @@ class AIActions:
 
         self.jobs.run("刪除沒聲音的段落", job, on_done=done)
 
+    # ---------------------------------------------------------------- v3.12：去掉晃動／模糊的段落
+    def ai_cut_bad(self):
+        """選取的影片（沒選就是主軌全部影片）找出手震、糊掉、太暗的地方，剪掉並把後面接上來。"""
+        cs = [c for c in self.selected_clips() if c.kind == "video"] or \
+             [c for c in self.p.clips if c.kind == "video" and c.track == self.p.main_track().id]
+        cs = [c for c in cs if not c.reverse and not c.speed_curve]
+        if not self._need(cs, "先選要處理的影片（倒轉、變速曲線的片段不處理）"):
+            return
+        items = [copy.deepcopy(c) for c in cs]
+
+        def job(progress, cancelled, log):
+            from mvmaker.autopick import bad_ranges
+            out = {}
+            for i, c in enumerate(items):
+                if cancelled():
+                    break
+                log(f"看哪裡晃、哪裡糊：{os.path.basename(c.path)}")
+                out[c.id] = bad_ranges(c.path, c.src_in, c.src_in + c.src_span(), cancelled=cancelled,
+                                       progress=lambda f, i=i: progress((i + f) / len(items)))
+                progress((i + 1) / len(items))
+            return out
+
+        def done(res):
+            n, removed = self.cut_source_ranges(res)
+            if not n:
+                self.say("沒有找到明顯晃動、模糊或太暗的段落", "ok")
+                return
+            self.say(f"剪掉 {n} 段晃動 / 模糊 / 太暗的地方，共縮短 {removed:.1f} 秒（不滿意按 Ctrl+Z 復原）", "ok")
+
+        self.jobs.run("去掉晃動、模糊的段落", job, on_done=done)
+
+    def cut_source_ranges(self, res: dict) -> tuple[int, float]:
+        """res = {片段 id: [(來源開始, 來源結束, …)]} → 在時間軸上剪掉這些來源時間（波紋刪除）。"""
+        self.checkpoint()
+        n, removed = 0, 0.0
+        for cid, rngs in res.items():
+            c = self.p.clip(cid)
+            if not c or not rngs:
+                continue
+            spd = c.speed or 1.0
+            src0, src1 = c.src_in, c.src_in + c.src_span()
+            cuts = []
+            for r in rngs:
+                a, b = max(r[0], src0), min(r[1], src1)
+                if b - a < 0.3:
+                    continue
+                a2, b2 = c.start + (a - src0) / spd, c.start + (b - src0) / spd
+                cuts.append((a2, b2))
+            # 剪掉之後片段太短（整段都不好）就保留最好的那一點，不整個刪光
+            keep = (c.end - c.start) - sum(b - a for a, b in cuts)
+            if cuts and keep < 0.8:
+                continue
+            tr = c.track
+            for a, b in reversed(cuts):
+                cur = next((x for x in self.p.clips if x.track == tr and x.start - 1e-6 <= a < x.end), None)
+                if not cur:
+                    continue
+                if a - cur.start < 0.05:
+                    r1 = cur
+                else:
+                    r1 = split_clip(self.p, cur, a)
+                if not r1:
+                    continue
+                if b < r1.end - 0.05:
+                    split_clip(self.p, r1, b)
+                ripple_delete(self.p, {r1.id})
+                n += 1
+                removed += b - a
+        self.after_edit()
+        return n, removed
+
     # ---------------------------------------------------------------- 節拍
     def ai_beats(self):
         song = self._song_clip()
