@@ -1485,7 +1485,7 @@ def run_smoke(app, w):
             from . import scenes, hot
             from .engine import Engine
             res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
-            if len(scenes.SCENES) < 60 or len(hot.HOT) < 99:
+            if len(scenes.SCENES) < 62 or len(hot.HOT) < 101:
                 bad.append("count")
             from . import sfx, musicgen
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
@@ -1521,9 +1521,16 @@ def run_smoke(app, w):
                 ex_[306] = dt_
                 ps_.append(os.path.join(dd_, f"{k_}.jpg"))
                 im_.save(ps_[-1], exif=ex_)
+            from .tpl2 import smile_ends, wants_smile_ends, PRO as _PRO
+            inf_ = {"a": {"kind": "photo", "face": (0.5, 0.5), "score": 1}, "b": {"kind": "photo", "face": (0.5, 0.5),
+                    "score": 1, "smile": True}, "c": {"kind": "photo", "score": 2}, "d": {"kind": "photo",
+                    "face": (0.5, 0.5), "score": 1.2}}
+            if smile_ends(list("abcd"), inf_) != ["b", "a", "c", "d"] or not wants_smile_ends(_PRO["泡泡寶貝"]) \
+                    or wants_smile_ends(_PRO["長高了"]):
+                bad.append("smile_ends")
             if date_labels(ps_) != "2019 年|2021 年":
                 bad.append("date_labels " + date_labels(ps_))
-            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀"):
+            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀", "生日派對", "玩具積木"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     pp = Project()
                     pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,

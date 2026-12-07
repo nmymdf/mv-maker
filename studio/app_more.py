@@ -708,6 +708,9 @@ class MoreActions:
             if auto:
                 from .autodirector import pick_template
                 name = pick_template(mus, bool(rows), auto["style"], smart or {}, seed=len(items))
+            from .tpl2 import smile_ends, wants_smile_ends
+            if not fixed and name in PRO and wants_smile_ends(PRO[name]):
+                order = smile_ends(order, smart or {})
             n = build_pro(self.p, name, order, music, title.strip(), beats=beats, durations=durs, smart=smart,
                           subs=rows, mus=mus)
             # ---- 導演的收尾（每個範本都做）：副歌放精華、統一色調、跨天加章節

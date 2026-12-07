@@ -794,6 +794,31 @@ def smart_order(media: list[str], info: dict, by_time=True, drop_bad=True) -> li
     return out
 
 
+def smile_ends(order: list[str], info: dict) -> list[str]:
+    """孩子／家人的影片：笑得最開心、最清楚的照片放第一張，第二好的放最後一張（開場和收尾最動人）。"""
+    if len(order) < 4 or not info:
+        return list(order)
+
+    def sc(m):
+        d = info.get(m, {})
+        if d.get("kind") != "photo" or not d.get("face"):
+            return -1.0
+        return float(d.get("score", 0.0)) * (1.6 if d.get("smile") else 1.0) * (1.1 if d.get("faces", 1) > 1 else 1.0)
+    ranked = sorted(order, key=sc, reverse=True)
+    if sc(ranked[0]) <= 0:
+        return list(order)
+    first = ranked[0]
+    rest = [m for m in order if m != first]
+    last = ranked[1] if len(ranked) > 1 and sc(ranked[1]) > 0 else None
+    if last:
+        rest = [m for m in rest if m != last] + [last]
+    return [first] + rest
+
+
+def wants_smile_ends(tp: dict) -> bool:
+    return not tp.get("grow") and (tp.get("cat") == "寶貝成長" or any(t in ("孩子", "家庭") for t in tp.get("theme", [])))
+
+
 def best_window(d: dict, need: float) -> float | None:
     """影片裡分數最高、不跨換場景的 need 秒，回傳開始秒數。"""
     scored, cuts, dur = d.get("scored"), d.get("cuts", []), d.get("dur", 0)

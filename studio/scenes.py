@@ -81,6 +81,8 @@ SCENES = {
     "蠟筆塗鴉": (3, "我的寶貝|最可愛|天天開心", "照片外面一圈蠟筆畫的框，太陽、星星、愛心一筆一筆畫出來"),
     "身高尺": (4, "1 歲|2 歲|3 歲|4 歲|5 歲|6 歲", "牆上的身高尺，每一張照片箭頭往上長高一格，標上年紀"),
     "獎狀": (1, "獎狀|最可愛獎|特頒此狀 以資鼓勵", "金邊獎狀：照片、獎項名稱，最後蓋上金色印章"),
+    "生日派對": (3, "生日快樂", "彩旗掛起來、氣球飄上來、彩紙落下，中間一張張照片"),
+    "玩具積木": (2, "寶貝", "照片變成一塊塊積木從上面掉下來疊好，下面字母積木一個個跳出來"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -3396,4 +3398,161 @@ def _award(x: Ctx):
     _drop(im, cert, W / 2, H / 2 + (1 - p) * H * 0.3, 0, 0.5)
     if 0.55 < x.u < 0.6:
         im = _pil(_flash(_np(im), 0.25))
+    return _np(im)
+
+
+# -------- 61 生日派對
+@_sc("生日派對")
+def _party(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    yy = np.linspace(0, 1, H)[:, None, None]
+    bg = np.array([255, 236, 200], np.float32) * (1 - yy) + np.array([255, 200, 215], np.float32) * yy
+    im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    cols = [(240, 80, 100), (255, 190, 50), (80, 180, 240), (120, 200, 110), (190, 110, 230)]
+    rng = random.Random(x.seed)
+    # 彩紙往下飄
+    for k in range(70):
+        sx = rng.uniform(0, W) + S * 0.02 * math.sin(x.lt * rng.uniform(1, 3) + k)
+        sp = rng.uniform(0.1, 0.25)
+        sy = ((rng.uniform(0, 1) + x.lt * sp) % 1.1) * H - H * 0.05
+        w_, h_ = S * 0.012, S * 0.006
+        a = x.lt * rng.uniform(2, 6) + k
+        pts = [(sx + math.cos(a) * w_ - math.sin(a) * h_, sy + math.sin(a) * w_ + math.cos(a) * h_),
+               (sx - math.cos(a) * w_ - math.sin(a) * h_, sy - math.sin(a) * w_ + math.cos(a) * h_),
+               (sx - math.cos(a) * w_ + math.sin(a) * h_, sy - math.sin(a) * w_ - math.cos(a) * h_),
+               (sx + math.cos(a) * w_ + math.sin(a) * h_, sy + math.sin(a) * w_ - math.cos(a) * h_)]
+        d.polygon(pts, fill=cols[k % 5] + (230,))
+    # 氣球從下面飄上來（左右兩邊）
+    for k in range(6):
+        side = -1 if k % 2 == 0 else 1
+        bx = W / 2 + side * W * (0.36 + 0.06 * (k // 2)) if W >= H else W / 2 + side * W * (0.3 + 0.08 * (k // 2))
+        rise = _out(min(1.0, max(0.0, x.lt - k * 0.15) / 1.2))
+        by = H * (1.25 - 0.85 * rise) + S * 0.08 * (k // 2) + S * 0.01 * math.sin(x.lt * 2 + k)
+        r = S * 0.065
+        d.line([(bx, by + r * 1.2), (bx + S * 0.01 * math.sin(x.lt * 3 + k), by + r * 4)], fill=(120, 120, 120, 255),
+               width=max(1, S // 400))
+        d.ellipse([bx - r, by - r * 1.2, bx + r, by + r * 1.2], fill=cols[k % 5] + (255,))
+        d.polygon([(bx, by + r * 1.15), (bx - r * 0.15, by + r * 1.35), (bx + r * 0.15, by + r * 1.35)], fill=cols[k % 5] + (255,))
+        d.ellipse([bx - r * 0.55, by - r * 0.8, bx - r * 0.25, by - r * 0.35], fill=(255, 255, 255, 150))
+    # 照片（換張時彈一下）
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    pw, ph = (S * 1.12, S * 0.68) if W >= H else (W * 0.72, W * 0.86)
+    sc = 0.75 + 0.25 * _back(min(1.0, lt / 0.35))
+    card = _card_img(x.img(i, int(pw * sc), int(ph * sc)), max(5, int(pw * 0.025)))
+    _drop(im, card, W / 2, H * (0.5 if W >= H else 0.47), (-2 if i % 2 else 2), 0.4)
+    # 彩旗（上方兩串）
+    d = ImageDraw.Draw(im)
+    for row in range(2):
+        y0 = H * (0.03 + 0.05 * row)
+        nflag = 11 if W >= H else 7
+        drop_ = _out(min(1.0, max(0.0, x.lt - row * 0.2) / 0.6))
+        pts = []
+        for k in range(nflag + 1):
+            px = W * (-0.02 + 1.04 * k / nflag)
+            py = y0 + H * 0.05 * math.sin(math.pi * k / nflag) - (1 - drop_) * H * 0.2
+            pts.append((px, py))
+        d.line(pts, fill=(150, 110, 80, 255), width=max(2, S // 300))
+        for k in range(nflag):
+            (ax, ay), (bx, by) = pts[k], pts[k + 1]
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            fl = S * 0.07
+            d.polygon([(ax + (bx - ax) * 0.1, ay + (by - ay) * 0.1), (ax + (bx - ax) * 0.9, ay + (by - ay) * 0.9),
+                       (mx, my + fl)], fill=cols[(k + row * 2) % 5] + (255,))
+    t = _parts(x.text, "生日快樂")[0]
+    if t:
+        a = int(255 * _out(min(1.0, max(0, x.lt - 0.4) / 0.5)))
+        _text(im, (W / 2, H * (0.91 if W >= H else 0.86)), t, _fit(t, _k(t, "round"), W * 0.7, S * 0.11),
+              (255, 255, 255), _k(t, "round"), stroke=max(3, S // 120), stroke_fill=(235, 90, 120), alpha=a)
+    return _np(im)
+
+
+def _brick(w, h, col, studs=True):
+    """一塊積木（RGBA）：上面有圓凸點、邊緣有亮暗。"""
+    b = Image.new("RGBA", (max(2, int(w)), max(2, int(h))), col + (255,))
+    d = ImageDraw.Draw(b)
+    e = max(1, int(min(w, h) * 0.06))
+    d.rectangle([0, 0, w - 1, e], fill=tuple(min(255, c + 40) for c in col) + (255,))
+    d.rectangle([0, h - e - 1, w - 1, h - 1], fill=tuple(max(0, c - 50) for c in col) + (255,))
+    return b
+
+
+# -------- 62 玩具積木
+@_sc("玩具積木")
+def _blocks(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    yy = np.linspace(0, 1, H)[:, None, None]
+    mat = np.array([200, 232, 250], np.float32) * (1 - yy) + np.array([170, 214, 240], np.float32) * yy
+    mat = np.broadcast_to(mat, (H, W, 3)).copy()
+    g = max(8, S // 12)
+    mat[::g] *= 0.94
+    mat[:, ::g] *= 0.94
+    im = _pil(mat.astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    n = max(1, min(len(x.media), 4))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    cols_n, rows_n = (6, 4) if W >= H else (4, 6)
+    pw, ph = (S * 1.0, S * 0.62) if W >= H else (W * 0.84, H * 0.56)
+    x0, y0 = (W - pw) / 2, H * (0.05 if W >= H else 0.08)
+    bw, bh = pw / cols_n, ph / rows_n
+    photo = x.img(i, int(pw), int(ph))
+    order = list(range(cols_n * rows_n))
+    random.Random(x.seed + i).shuffle(order)
+    order.sort(key=lambda k: -(k // cols_n))              # 下面的先掉、上面的後掉
+    fall_t = min(seg * 0.55, 1.6)
+    for rank, k in enumerate(order):
+        r, c = divmod(k, cols_n)
+        t0 = rank / len(order) * fall_t
+        if lt < t0:
+            continue
+        q = min(1.0, (lt - t0) / 0.28)
+        yb = y0 + r * bh - (1 - q * q) * H * 0.9
+        if q >= 1:                                         # 落地小彈跳
+            yb -= max(0.0, math.sin(min(1.0, (lt - t0 - 0.28) / 0.15) * math.pi)) * bh * 0.08
+        tile = photo[int(r * bh):int((r + 1) * bh), int(c * bw):int((c + 1) * bw)]
+        if tile.size == 0:
+            continue
+        tl = Image.fromarray(tile).convert("RGBA")
+        td = ImageDraw.Draw(tl)
+        tw, th = tl.size
+        e = max(1, int(min(tw, th) * 0.05))
+        td.rectangle([0, 0, tw - 1, th - 1], outline=(0, 0, 0, 70), width=e)
+        td.line([(0, 0), (tw, 0)], fill=(255, 255, 255, 90), width=e)
+        im.alpha_composite(tl, (int(x0 + c * bw), max(-th + 1, int(yb)))) if yb >= 0 else _ac(im, tl, int(x0 + c * bw), int(yb))
+        # 凸點（只在整排最上面那層）
+        sr = min(bw, bh) * 0.13
+        for sx in (0.3, 0.7):
+            cx_, cy_ = x0 + c * bw + bw * sx, yb - sr * 0.25
+            if r == 0 or True:
+                d = ImageDraw.Draw(im)
+                avg = tuple(int(v) for v in tile.reshape(-1, 3).mean(0))
+                d.ellipse([cx_ - sr, cy_ - sr * 0.55, cx_ + sr, cy_ + sr * 0.55], fill=tuple(min(255, v + 30) for v in avg) + (255,),
+                          outline=tuple(max(0, v - 40) for v in avg) + (255,))
+    # 下面字母積木一個一個跳出來
+    t = _parts(x.text, "寶貝")[0]
+    chars = list(t)[:8]
+    if chars:
+        cs = min(S * 0.26, (H - y0 - ph) * 0.8, (W * 0.9) / max(1, len(chars)) * 0.9)
+        cols = [(240, 80, 90), (60, 150, 240), (250, 190, 40), (90, 190, 90), (180, 100, 220)]
+        total_w = cs * len(chars) * 1.08
+        by = y0 + ph + (H - y0 - ph) * 0.5
+        for k, ch in enumerate(chars):
+            t0 = 0.3 + k * min(0.25, x.beat * 0.5)
+            if x.lt < t0:
+                continue
+            q = _back(min(1.0, (x.lt - t0) / 0.35))
+            bx = W / 2 - total_w / 2 + k * cs * 1.08 + cs / 2
+            blk = _brick(cs, cs, cols[k % 5])
+            _text(blk, (cs / 2, cs / 2), ch, _fit(ch, _k(ch, "round"), cs * 0.7, cs * 0.7), (255, 255, 255),
+                  _k(ch, "round"), shadow=False)
+            if q < 0.999:
+                blk = blk.resize((max(2, int(cs * q)), max(2, int(cs * q))), Image.BILINEAR)
+            _drop(im, blk, bx, by + math.sin(x.lt * 3 + k) * S * 0.006, (k % 3 - 1) * 4, 0.45)
     return _np(im)
