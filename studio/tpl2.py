@@ -851,7 +851,8 @@ _SFX_SETS = {
 _SFX_VOL = {"咻短": 0.45, "咻長": 0.45, "咻低沉": 0.5, "重擊": 0.55, "大鼓": 0.55, "啵": 0.5, "電影重低音": 0.65,
             "掃過": 0.35, "小鼓": 0.4, "叮": 0.4, "魔法閃亮": 0.4, "鈸": 0.4,
             "倒帶": 0.35, "相機快門": 0.45, "打字聲": 0.35, "定格重擊": 0.55,
-            "泡泡破": 0.4, "可愛叮咚": 0.35, "音樂盒": 0.3, "升級音": 0.35}
+            "泡泡破": 0.4, "可愛叮咚": 0.35, "音樂盒": 0.3, "升級音": 0.35,
+            "視訊來電": 0.35, "新聞片頭": 0.5, "愛心彈出": 0.4, "相機連拍": 0.4}
 
 
 def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title):
@@ -872,6 +873,7 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
         ev.append((w.start, word_s))
     for d in drops:
         ev.append((d, drop_s))
+    pri = []
     # 招牌鏡頭的音效：定格「咔嚓」、拍立得「咻」、手機「叮」、分屏「啵」、字在人後「重擊」
     for c in p.clips:
         sg = getattr(c, "sig", "無")
@@ -887,11 +889,29 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.05, "重擊"))
         elif sg == "寬銀幕開場":
             ev.append((c.start + 0.2, "電影重低音"))
-    ev.sort()
+        # v3.12 爆款場景自己的音效（優先：附近的轉場音效讓開）
+        sc = getattr(c, "scene", "無")
+        ev0 = len(ev)
+        if sc == "視訊通話":
+            ev.append((c.start + 0.05, "視訊來電"))
+        elif sc == "新聞快報":
+            ev.append((c.start + 0.02, "新聞片頭"))
+        elif sc == "社群貼文":
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * (k + 0.35), "愛心彈出"))
+        elif sc == "雜誌封面":
+            n_ = max(1, min(4, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.02, "相機連拍" if k == 0 else "相機快門"))
+        pri.extend(ev[ev0:])
+        del ev[ev0:]
+    ev = [e for e in ev if all(abs(e[0] - q[0]) >= 0.45 for q in pri)] + [(t, nm, 1) for t, nm in pri]
+    ev = sorted((e[0], e[1], len(e) > 2) for e in ev)
     last = -9.0
     n = 0
-    for t, name in ev:
-        if t < 0 or t > end - 0.2 or t - last < 0.45:     # 太密就跳過，不要吵
+    for t, name, is_pri in ev:
+        if t < 0 or t > end - 0.2 or (t - last < 0.45 and not is_pri):     # 太密就跳過，不要吵
             continue
         try:
             path = sfx_path(name)

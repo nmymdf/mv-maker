@@ -775,6 +775,97 @@ def _音樂盒():
     return np.stack([_norm(out + rev, 0.55), _norm(out + np.roll(rev, 500), 0.55)], axis=1)
 
 
+
+# ---------------------------------------------------------------- v3.12 再加（只能加在最後：檔名用索引）
+@_s("介面")
+def _視訊來電():
+    """手機視訊來電的鈴聲：上行三音、停一下、再一次。"""
+    notes = [72, 76, 79, 84]
+    out = []
+    for _ in range(2):
+        for k, m in enumerate(notes):
+            f = 440 * 2 ** ((m - 69) / 12)
+            d = 0.16
+            t = _t(d)
+            x = (np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * f * 3 * t)) * np.exp(-t * 7) * np.minimum(1, t / 0.004)
+            out.append(x.astype(np.float32))
+        out.append(np.zeros(int(SR * 0.45), np.float32))
+    return _stereo(_norm(np.concatenate(out), 0.6))
+
+
+@_s("轉場")
+def _新聞片頭():
+    """電視新聞開場：銅管和弦重音＋定音鼓滾奏＋上揚掃頻。"""
+    d = 1.8
+    t = _t(d)
+    roll = _lp_fast(_noise(0.7, 81), 300) * (0.4 + 0.6 * (np.abs(np.sin(2 * np.pi * 14 * _t(0.7)))))
+    roll *= np.linspace(0.2, 1.0, len(roll))
+    out = np.zeros(len(t), np.float32)
+    out[:len(roll)] += roll * 0.8
+    hit = int(0.7 * SR)
+    hd = d - 0.7
+    th = _t(hd)
+    chord = sum(_tone(440 * 2 ** ((m - 69) / 12), hd, "saw") for m in (55, 62, 67, 71, 74)) / 5
+    chord = _lp_fast(chord, 2600) * np.exp(-th * 1.6) * np.minimum(1, th / 0.01)
+    boom = _tone(lambda tt: 55 + 60 * np.exp(-tt * 20), hd) * np.exp(-th * 4)
+    out[hit:hit + len(chord)] += chord * 0.9 + boom * 0.8
+    rise = _tone(lambda tt: 300 + 1500 * (tt / 0.7) ** 2, 0.7) * np.linspace(0, 0.25, int(0.7 * SR))
+    out[:len(rise)] += rise
+    return _stereo(_norm(out, 0.8))
+
+
+@_s("趣味")
+def _愛心彈出():
+    """雙擊愛心：啵一聲＋閃亮上行。"""
+    out = np.zeros(int(SR * 0.6), np.float32)
+    pop = _tone(lambda tt: 250 + 1100 * np.exp(-tt * 35), 0.08) * np.exp(-_t(0.08) * 40)
+    out[:len(pop)] += pop
+    for k, m in enumerate((88, 91, 96)):
+        f = 440 * 2 ** ((m - 69) / 12)
+        d = 0.3
+        t = _t(d)
+        x = np.sin(2 * np.pi * f * t) * np.exp(-t * 12)
+        i = int((0.05 + k * 0.05) * SR)
+        out[i:i + len(x)] += x[:len(out) - i] * 0.5
+    return _stereo(_norm(out, 0.65))
+
+
+@_s("生活")
+def _相機連拍():
+    """快門連拍 5 張。"""
+    out = []
+    for k in range(5):
+        a = _bp_fast(_noise(0.03, 90 + k), 2500, 9000) * _exp_decay(int(SR * 0.03), 0.005)
+        b = _bp_fast(_noise(0.04, 95 + k), 1200, 7000) * _exp_decay(int(SR * 0.04), 0.008) * 0.7
+        out += [a, np.zeros(int(SR * 0.03), np.float32), b, np.zeros(int(SR * 0.05), np.float32)]
+    return _stereo(_norm(np.concatenate(out), 0.7))
+
+
+@_s("介面")
+def _金幣():
+    """遊戲吃金幣：兩個音快速往上。"""
+    out = []
+    for f, d in ((988, 0.07), (1319, 0.35)):
+        t = _t(d)
+        x = _tone(f, d, "square") * 0.4 * np.exp(-t * (2 if d > 0.1 else 0)) * np.clip((d - t) / 0.05, 0, 1)
+        out.append(x.astype(np.float32))
+    return _stereo(_norm(_lp_fast(np.concatenate(out), 7000), 0.5))
+
+
+@_s("介面")
+def _完成打勾():
+    """完成提示：柔和的三和弦叮。"""
+    d = 1.0
+    t = _t(d)
+    x = np.zeros(len(t), np.float32)
+    for k, m in enumerate((79, 83, 86)):
+        f = 440 * 2 ** ((m - 69) / 12)
+        i = int(k * 0.06 * SR)
+        tt = t[:len(t) - i]
+        x[i:] += (np.sin(2 * np.pi * f * tt) + 0.2 * np.sin(2 * np.pi * f * 2 * tt)) * np.exp(-tt * 4) * np.minimum(1, tt / 0.003)
+    return _stereo(_norm(x, 0.55))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

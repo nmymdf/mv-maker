@@ -10,7 +10,8 @@ import numpy as np
 from . import accel as _acc
 from .fx2 import _ease, _grid, _mix, _over
 
-TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", "霓虹掃光", "縮小卡片"]
+TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", "霓虹掃光", "縮小卡片",
+                "對焦切換", "快門開合", "新聞擦過", "卡片輪播"]     # v3.12 +4
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -156,3 +157,75 @@ def _card(A, aA, B, aB, p, W, H):
         sh = np.roll(sh, int(min(W, H) * 0.02), axis=0)
         rb = (rb.astype(np.float32) * (1 - 0.45 * sh[:, :, None] / 255)).astype(np.uint8)
     return _over(ra, la, rb, lb)
+
+
+# ---------------------------------------------------------------- v3.12
+@_t("對焦切換")
+def _focus(A, aA, B, aB, p, W, H):
+    """前一段失焦變糊、下一段從糊慢慢對焦清楚（像相機換對焦）。"""
+    from .accel import big_blur
+    k = np.sin(np.pi * p)
+    sig = max(0.1, min(W, H) * 0.03 * k)
+    m = _ease((p - 0.35) / 0.3)
+    src, al_ = _mix(A, aA, B, aB, np.full((H, W), m, np.float32))
+    if sig > 0.6:
+        src = big_blur(src, sig)
+    z = 1 + 0.04 * k
+    M = np.float32([[z, 0, (1 - z) * W / 2], [0, z, (1 - z) * H / 2]])
+    return _affine(src, al_, M, W, H)
+
+
+@_t("快門開合")
+def _shutter(A, aA, B, aB, p, W, H):
+    """相機快門：六角形光圈從外面關到中間（黑），再打開變成下一段。"""
+    src, sa = (A, aA) if p < 0.5 else (B, aB)
+    q = min(1.0, p / 0.5) ** 1.5 if p < 0.5 else min(1.0, (1 - p) / 0.5) ** 1.5
+    R = np.hypot(W, H) * 0.55
+    r = R * (1 - q)
+    mask = np.zeros((H, W), np.uint8)
+    if r > 1:
+        rot = q * 1.2
+        pts = np.array([[W / 2 + r * np.cos(rot + k * np.pi / 3), H / 2 + r * np.sin(rot + k * np.pi / 3)] for k in range(6)],
+                       np.int32)
+        cv2.fillConvexPoly(mask, pts, 255, cv2.LINE_AA)
+    mf = mask.astype(np.float32) / 255
+    blade = np.full_like(src, 18)
+    rgb = (src.astype(np.float32) * mf[:, :, None] + blade.astype(np.float32) * (1 - mf[:, :, None])).astype(np.uint8)
+    al = np.maximum(sa, (255 * (1 - mf)).astype(np.uint8))
+    return rgb, al
+
+
+@_t("新聞擦過")
+def _news_wipe(A, aA, B, aB, p, W, H):
+    """新聞台：紅色條、白色條一前一後橫掃過去，後面換成下一段。"""
+    xx, yy = _grid(H, W)
+    e1 = _ease(min(1.0, p / 0.7)) * 1.25 - 0.1
+    e2 = _ease(max(0.0, (p - 0.12) / 0.7)) * 1.25 - 0.1
+    e3 = _ease(max(0.0, (p - 0.24) / 0.76)) * 1.25 - 0.1
+    pos = xx + (yy - 0.5) * 0.06
+    rgb, al = _mix(A, aA, B, aB, (pos < e3).astype(np.float32))
+    rgb = rgb.copy()
+    al = al.copy()
+    red = (pos < e1) & (pos >= e2)
+    white = (pos < e2) & (pos >= e3)
+    rgb[red] = (210, 24, 34)
+    rgb[white] = (245, 245, 245)
+    al[red | white] = 255
+    return rgb, al
+
+
+@_t("卡片輪播")
+def _carousel(A, aA, B, aB, p, W, H):
+    """像社群輪播：兩張縮小成卡片（有間隔）一起往左滑，再放大回全螢幕。"""
+    e = _ease(p)
+    s = 1 - 0.18 * np.sin(np.pi * p)
+    gap = W * 0.04 * np.sin(np.pi * p)
+    off = e * (W * s + gap)
+    cx0 = W / 2 - off
+    Ma = np.float32([[s, 0, cx0 - s * W / 2], [0, s, (1 - s) * H / 2]])
+    Mb = np.float32([[s, 0, cx0 + W * s + gap - s * W / 2], [0, s, (1 - s) * H / 2]])
+    ra, la = _affine(A, aA, Ma, W, H, cv2.BORDER_CONSTANT)
+    rb, lb = _affine(B, aB, Mb, W, H, cv2.BORDER_CONSTANT)
+    bg = np.full_like(A, 24)
+    rgb, al = _over(ra, la, bg, np.full_like(aA, 255))
+    return _over(rb, lb, rgb, al)

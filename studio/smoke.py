@@ -1780,6 +1780,15 @@ def run_smoke(app, w):
             for n_ in ("社群爆讚", "新聞直擊", "雜誌封面人物", "視訊想你"):
                 if n_ not in _hot.HOT or _hot.HOT[n_]["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)
+            from . import sfx as _sx
+            from .tpl2 import build_pro as _bp
+            if len(_sx.SFX) < 74 or list(_sx.SFX)[-1] != "完成打勾":
+                bad.append(f"sfx {len(_sx.SFX)}")
+            for n_, want_ in (("新聞直擊", "音效：新聞片頭"), ("雜誌封面人物", "音效：相機連拍")):
+                pz_ = Project.new("16:9")
+                _bp(pz_, n_, phs_ * 4, None, "測試")
+                if want_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx in " + n_)
         except Exception:
             bad.append("exception2 " + traceback.format_exc()[-500:])
         report.append(f"v312 bad={bad}")
