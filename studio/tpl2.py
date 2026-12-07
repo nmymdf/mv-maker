@@ -669,6 +669,23 @@ def _shot_time(path):
         return 0.0
 
 
+def date_labels(paths, fallback="1 歲|2 歲|3 歲|4 歲|5 歲|6 歲|7 歲|8 歲") -> str:
+    """成長紀錄的字：照片拍攝時間 → 「2019 年」（跨好幾年）或「3 月」（同一年）。讀不到時間就用 fallback。"""
+    import datetime
+    ts = [_shot_time(p_) for p_ in paths]
+    ds = [datetime.datetime.fromtimestamp(t_) for t_ in ts if t_ > 0]
+    if len(ds) != len(paths) or len(paths) < 2:
+        return fallback
+    years = {d_.year for d_ in ds}
+    if len(years) > 1:
+        labs = [f"{d_.year} 年" for d_ in ds]
+    else:
+        labs = [f"{d_.month} 月" for d_ in ds]
+    if len(set(labs)) == 1:          # 全部同一個月（多半是檔案時間）：看不出成長
+        return fallback
+    return "|".join(labs)
+
+
 def smart_analyze(media: list[str], progress=None, cancelled=lambda: False, log=None) -> dict:
     """幫一鍵完成先看過每個素材：影片找最精彩（清楚、不晃、有人臉）的段落，
     照片打分數、找人臉位置、找重複，讀拍攝時間。回傳 {路徑: 資訊}。"""
@@ -797,6 +814,7 @@ _SFX_SETS = {
     "回憶溫馨": ("掃過", "咻長", "小鼓", "叮", "魔法閃亮", "鈸"),
     "婚禮浪漫": ("掃過", "魔法閃亮", "小鼓", "叮", "魔法閃亮", "鈸"),
     "復古介面": ("倒帶", "咻長", "相機快門", "打字聲", "電影重低音", "定格重擊"),
+    "寶貝成長": ("啾啾", "八位元跳", "啵", "叮", "魔法閃亮", "升級音"),
 }
 _SFX_VOL = {"咻短": 0.45, "咻長": 0.45, "咻低沉": 0.5, "重擊": 0.55, "大鼓": 0.55, "啵": 0.5, "電影重低音": 0.65,
             "掃過": 0.35, "小鼓": 0.4, "叮": 0.4, "魔法閃亮": 0.4, "鈸": 0.4,
@@ -1062,6 +1080,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
     vis = [m for m in media if os.path.splitext(m)[1].lower() in IMAGE_EXT | VIDEO_EXT]
     if not vis:
         return 0
+    if tp.get("grow"):                 # 成長紀錄：照拍攝時間從小排到大
+        vis.sort(key=_shot_time)
     t = 0.0
     # ---- 片頭前（黑底字卡）
     for cn in tp["pre"]:
@@ -1180,6 +1200,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             first_img = next((g for g in group if os.path.splitext(g)[1].lower() in IMAGE_EXT), group[0])
             txt = spec[3] if len(spec) > 3 else (tp.get("scene_text") or {}).get(scene_name, "")
             txt = txt.replace("{title}", title or "我們的故事")
+            if "{dates}" in txt:
+                txt = txt.replace("{dates}", date_labels(group))
             if "{" in txt:
                 import datetime as _dt
                 y_ = _dt.date.today().year

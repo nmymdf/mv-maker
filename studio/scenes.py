@@ -77,6 +77,10 @@ SCENES = {
     "場記板": (4, "我們的故事|{year}", "電影場記板「啪」一聲打下去，接著播那一段（每段都有 SCENE 編號）"),
     "收藏卡": (3, "爸爸|媽媽|寶貝", "照片變成閃亮收藏卡：翻面登場、彩虹反光、名字、星等"),
     "火車窗景": (4, "台北|台中|台南|高雄", "火車車窗外風景一張張往後跑，上面跑馬燈「下一站」"),
+    "泡泡": (5, "快樂長大", "彩色肥皂泡泡一顆顆飄上來，每顆泡泡裡一張照片"),
+    "蠟筆塗鴉": (3, "我的寶貝|最可愛|天天開心", "照片外面一圈蠟筆畫的框，太陽、星星、愛心一筆一筆畫出來"),
+    "身高尺": (4, "1 歲|2 歲|3 歲|4 歲|5 歲|6 歲", "牆上的身高尺，每一張照片箭頭往上長高一格，標上年紀"),
+    "獎狀": (1, "獎狀|最可愛獎|特頒此狀 以資鼓勵", "金邊獎狀：照片、獎項名稱，最後蓋上金色印章"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -518,6 +522,9 @@ def render(eng, c, lt):
     ctx = Ctx(media, W, H, lt, c.dur, getattr(c, "scene_beat", 0.5), getattr(c, "scene_text", "")
               or SCENES[name][1], seed, _faces(media, getattr(c, "scene_faces", None)))
     ctx.eng, ctx.clip = eng, c
+    if "{dates}" in ctx.text:
+        from .tpl2 import date_labels
+        ctx.text = ctx.text.replace("{dates}", date_labels(media))
     if "{" in ctx.text:
         import datetime as _dt
         y_ = _dt.date.today().year
@@ -3110,4 +3117,283 @@ def _train(x: Ctx):
     msg = f"下一站  {st}"
     fs = _fit(msg, "title", lw_ * 0.86, lh_ * 0.66)
     _text(im, (W / 2, ly + lh_ / 2), msg, fs, (255, 150, 30), "title", shadow=False)
+    return _np(im)
+
+
+# -------- 57 泡泡
+@_sc("泡泡")
+def _bubbles(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    yy = np.linspace(0, 1, H)[:, None, None]
+    bg = np.array([150, 205, 250], np.float32) * (1 - yy) + np.array([255, 205, 225], np.float32) * yy
+    im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    rng = random.Random(x.seed)
+    for k in range(26):                                    # 背景小泡泡
+        bx = rng.uniform(0, W)
+        sp = rng.uniform(0.05, 0.12)
+        by = (rng.uniform(0, 1) - x.lt * sp) % 1.15 * H - H * 0.05
+        r = S * rng.uniform(0.008, 0.025)
+        d.ellipse([bx - r, by - r, bx + r, by + r], outline=(255, 255, 255, 150), width=max(1, S // 400))
+    n = max(1, min(len(x.media), 5))
+    land = [(0.5, 0.44, 0.36), (0.19, 0.33, 0.2), (0.81, 0.33, 0.2), (0.27, 0.76, 0.15), (0.73, 0.76, 0.15)]
+    port = [(0.5, 0.44, 0.38), (0.27, 0.73, 0.21), (0.73, 0.73, 0.21), (0.26, 0.15, 0.15), (0.74, 0.15, 0.15)]
+    lay = land if W >= H else port
+    order = sorted(range(n), key=lambda i: -lay[i][2])     # 小的先畫，大的在上面
+    for i in reversed(order):
+        t0 = i * x.beat
+        if x.lt < t0:
+            continue
+        lt = x.lt - t0
+        fx_, fy_, fr = lay[i]
+        p = _back(min(1.0, lt / 0.45))
+        r = S * fr * (0.3 + 0.7 * p) * (1 + 0.025 * math.sin(lt * 3 + i))
+        cx = W * fx_ + S * 0.015 * math.sin(lt * 1.4 + i * 2)
+        cy = H * fy_ + (1 - min(1.0, lt / 0.45)) * H * 0.25 + S * 0.012 * math.cos(lt * 1.1 + i)
+        D = max(4, int(r * 2))
+        ph = Image.fromarray(x.img(i, D, D)).convert("RGBA")
+        m = Image.new("L", (D, D), 0)
+        ImageDraw.Draw(m).ellipse([0, 0, D - 1, D - 1], fill=255)
+        ph.putalpha(m)
+        # 泡泡彩虹邊＋亮點
+        rim = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(rim)
+        cols = [(255, 120, 200), (255, 230, 120), (120, 240, 200), (120, 180, 255)]
+        w_ = max(2, D // 40)
+        for k, c in enumerate(cols):
+            rd.arc([w_, w_, D - w_, D - w_], k * 90 + lt * 40, k * 90 + 90 + lt * 40, fill=c + (230,), width=w_ * 2)
+        rd.ellipse([D * 0.18, D * 0.14, D * 0.38, D * 0.28], fill=(255, 255, 255, 170))
+        rd.ellipse([D * 0.68, D * 0.7, D * 0.76, D * 0.76], fill=(255, 255, 255, 120))
+        ph.alpha_composite(rim)
+        _ac(im, ph, int(cx - D / 2), int(cy - D / 2))
+    t = _parts(x.text, "快樂長大")[0]
+    if t and x.lt > x.beat:
+        a = int(255 * _out(min(1.0, (x.lt - x.beat) / 0.5)))
+        ty = H * (0.92 if W >= H else 0.88)
+        _text(im, (W / 2, ty), t, _fit(t, _k(t, "round"), W * 0.7, S * 0.1), (255, 255, 255), _k(t, "round"),
+              stroke=max(2, S // 160), stroke_fill=(240, 110, 160), alpha=a)
+    return _np(im)
+
+
+def _wobble_rect(x0, y0, x1, y1, seed, step=14):
+    """手畫感的歪歪框（點的清單）"""
+    rng = random.Random(seed)
+    pts = []
+    for (ax, ay, bx, by) in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+        L = math.hypot(bx - ax, by - ay)
+        k = max(2, int(L / step))
+        for j in range(k):
+            u = j / k
+            pts.append((ax + (bx - ax) * u + rng.uniform(-2, 2), ay + (by - ay) * u + rng.uniform(-2, 2)))
+    pts.append(pts[0])
+    return pts
+
+
+def _partial(pts, u):
+    n = max(2, int(len(pts) * max(0.0, min(1.0, u))))
+    return pts[:n]
+
+
+# -------- 58 蠟筆塗鴉
+@_sc("蠟筆塗鴉")
+def _crayon(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_paper(W, H, (252, 249, 240), 5))
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    u = min(1.0, lt / max(0.4, seg * 0.6))
+    pw, ph = (S * 1.05, S * 0.72) if W >= H else (W * 0.78, W * 0.98)
+    cx, cy = W / 2, H * (0.46 if W >= H else 0.44)
+    pop = 0.7 + 0.3 * _back(min(1.0, lt / 0.3))
+    photo = Image.fromarray(x.img(i, int(pw), int(ph))).convert("RGBA")
+    if pop < 0.999:
+        photo = photo.resize((max(2, int(pw * pop)), max(2, int(ph * pop))), Image.BILINEAR)
+    _drop(im, photo, cx, cy, -1.5 if i % 2 else 1.5, 0.3)
+    d = ImageDraw.Draw(im)
+    cols = [(240, 80, 90), (60, 150, 240), (250, 180, 40), (90, 190, 90), (180, 100, 220)]
+    lw = max(3, S // 120)
+    for k in range(2):                                     # 兩圈蠟筆框
+        e = S * (0.025 + 0.02 * k)
+        pts = _wobble_rect(cx - pw / 2 - e, cy - ph / 2 - e, cx + pw / 2 + e, cy + ph / 2 + e, x.seed + i * 7 + k,
+                           max(8, S // 60))
+        d.line(_partial(pts, u * 1.2 - k * 0.2), fill=cols[(i + k) % 5] + (235,), width=lw, joint="curve")
+    # 塗鴉：太陽、星星、愛心、雲
+    def sun(px, py, r, q):
+        d.ellipse([px - r, py - r, px + r, py + r], outline=(250, 170, 30, 255), width=lw)
+        for a in range(int(8 * q)):
+            ang = a * math.pi / 4
+            d.line([px + r * 1.3 * math.cos(ang), py + r * 1.3 * math.sin(ang), px + r * 1.8 * math.cos(ang),
+                    py + r * 1.8 * math.sin(ang)], fill=(250, 170, 30, 255), width=lw)
+
+    def star(px, py, r, col, q):
+        pts = []
+        for a in range(11):
+            rr = r if a % 2 == 0 else r * 0.45
+            ang = -math.pi / 2 + a * math.pi / 5
+            pts.append((px + rr * math.cos(ang), py + rr * math.sin(ang)))
+        d.line(_partial(pts, q), fill=col + (255,), width=lw, joint="curve")
+
+    def heart(px, py, r, q):
+        pts = [(px + r * 16 * math.sin(t) ** 3 / 16, py - r * (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t)
+                - math.cos(4 * t)) / 16) for t in np.linspace(0, 2 * math.pi, 40)]
+        d.line(_partial(pts, q), fill=(240, 80, 120, 255), width=lw, joint="curve")
+    if W >= H:
+        spots = [("sun", W * 0.1, H * 0.16), ("star", W * 0.9, H * 0.16), ("heart", W * 0.1, H * 0.8),
+                 ("star2", W * 0.9, H * 0.78)]
+    else:
+        spots = [("sun", W * 0.16, H * 0.08), ("star", W * 0.84, H * 0.08), ("heart", W * 0.16, H * 0.8),
+                 ("star2", W * 0.84, H * 0.8)]
+    for k, (kind, px, py) in enumerate(spots):
+        q = max(0.0, min(1.0, (u - 0.15 * k) / 0.4))
+        if q <= 0:
+            continue
+        r = S * 0.05
+        if kind == "sun":
+            sun(px, py, r * 0.8, q)
+        elif kind == "heart":
+            heart(px, py, r, q)
+        else:
+            star(px, py, r, (60, 150, 240) if kind == "star" else (180, 100, 220), q)
+    ps = _parts(x.text, "我的寶貝|最可愛|天天開心")
+    t = ps[i % len(ps)]
+    if lt > 0.25:
+        a = int(255 * _out(min(1.0, (lt - 0.25) / 0.4)))
+        ty = cy + ph / 2 + (H - cy - ph / 2) * 0.55
+        _text(im, (W / 2, ty), t, _fit(t, _k(t, "marker"), W * 0.7, (H - cy - ph / 2) * 0.6), cols[i % 5],
+              _k(t, "marker"), shadow=False, alpha=a)
+    return _np(im)
+
+
+# -------- 59 身高尺
+@_sc("身高尺")
+def _height(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    wall = np.zeros((H, W, 3), np.float32)
+    wall[:] = (236, 230, 214)
+    wall[:, ::max(6, W // 40)] *= 0.98
+    im = _pil(wall.astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    # 尺：左邊直條
+    rx = W * (0.08 if W >= H else 0.06)
+    rw = S * 0.12
+    top, bot = H * 0.06, H * 0.95
+    d.rectangle([rx, top, rx + rw, bot], fill=(250, 214, 90, 255), outline=(200, 160, 50, 255), width=2)
+    marks = 20
+    for k in range(marks + 1):
+        y = bot - (bot - top) * k / marks
+        L = rw * (0.6 if k % 5 == 0 else 0.3)
+        d.line([rx, y, rx + L, y], fill=(90, 70, 30, 255), width=max(1, S // 300))
+        if k % 5 == 0 and 0 < k < marks:
+            _text(im, (rx + rw * 0.8, y), str(k * 5 + 50), int(rw * 0.28), (90, 70, 30), "latin", shadow=False)
+    # 箭頭往上長
+    h0 = (i) / n
+    h1 = (i + 1) / n
+    hh = h0 + (h1 - h0) * _back(min(1.0, lt / 0.5))
+    ay = bot - (bot - top) * (0.25 + 0.65 * hh)
+    for k in range(i):                                     # 以前的高度留一條線
+        py = bot - (bot - top) * (0.25 + 0.65 * (k + 1) / n)
+        d.line([rx + rw, py, rx + rw + S * 0.08, py], fill=(240, 100, 100, 160), width=max(2, S // 200))
+    d.polygon([(rx + rw + 2, ay), (rx + rw + S * 0.05, ay - S * 0.025), (rx + rw + S * 0.05, ay + S * 0.025)],
+              fill=(230, 60, 70, 255))
+    # 照片：右邊，拍立得
+    if W >= H:
+        pw, ph = W * 0.44, H * 0.66
+        cx, cy = W * 0.64, H * 0.47
+    else:
+        pw, ph = W * 0.56, H * 0.44
+        cx, cy = W * 0.64, H * 0.5
+    p = _out(min(1.0, lt / 0.35))
+    card = _card_img(x.img(i, int(pw), int(ph)), max(6, int(pw * 0.04)), int(pw * 0.14))
+    _drop(im, card, cx, cy + (1 - p) * H * 0.2, (-3 if i % 2 else 3) * p, 0.45)
+    d = ImageDraw.Draw(im)
+    ps = _parts(x.text, "1 歲|2 歲|3 歲|4 歲|5 歲|6 歲")
+    lab = ps[i] if i < len(ps) else ""
+    if lab:
+        fs = int(S * 0.075)
+        kind = "round" if not _latin(lab) else "latin"
+        tw = _font(kind, fs).getlength(lab)
+        lx = rx + rw + S * 0.065
+        d.rounded_rectangle([lx - fs * 0.3, ay - fs * 0.7, lx + tw + fs * 0.3, ay + fs * 0.7], radius=int(fs * 0.5),
+                            fill=(240, 90, 110, 255))
+        _text(im, (lx, ay), lab, fs, (255, 255, 255), kind, anchor="lm", shadow=False)
+    return _np(im)
+
+
+# -------- 60 獎狀
+@_sc("獎狀")
+def _award(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H, 5))
+    if W >= H:
+        cw, ch = S * 1.25, S * 0.88
+    else:
+        cw, ch = W * 0.9, H * 0.66
+    cert = _pil(_paper(int(cw), int(ch), (250, 244, 225), 9))
+    cd = ImageDraw.Draw(cert)
+    g = (196, 152, 50)
+    b = int(min(cw, ch) * 0.035)
+    cd.rectangle([b, b, cw - b, ch - b], outline=g + (255,), width=max(3, b // 2))
+    cd.rectangle([b * 1.8, b * 1.8, cw - b * 1.8, ch - b * 1.8], outline=g + (255,), width=max(1, b // 6))
+    for (px, py) in ((b * 1.8, b * 1.8), (cw - b * 1.8, b * 1.8), (b * 1.8, ch - b * 1.8), (cw - b * 1.8, ch - b * 1.8)):
+        cd.regular_polygon((px, py, b * 0.9), 4, rotation=45, fill=g + (255,))
+    ps = _parts(x.text, "獎狀|最可愛獎|特頒此狀 以資鼓勵", 3)
+    land = cw > ch * 1.2
+    _text(cert, (cw / 2, ch * 0.15), ps[0], _fit(ps[0], _k(ps[0], "serif"), cw * 0.4, ch * 0.15), (170, 40, 40),
+          _k(ps[0], "serif"), shadow=False)
+    # 照片（橢圓）
+    if land:
+        ow, oh = cw * 0.33, ch * 0.58
+        ox, oy = cw * 0.28, ch * 0.57
+        tx = cw * 0.66
+    else:
+        ow, oh = cw * 0.5, ch * 0.36
+        ox, oy = cw * 0.5, ch * 0.45
+        tx = cw * 0.5
+    phi = Image.fromarray(x.img(0, int(ow), int(oh))).convert("RGBA")
+    m = Image.new("L", phi.size, 0)
+    ImageDraw.Draw(m).ellipse([0, 0, phi.width - 1, phi.height - 1], fill=255)
+    phi.putalpha(m)
+    cert.alpha_composite(phi, (int(ox - ow / 2), int(oy - oh / 2)))
+    cd.ellipse([ox - ow / 2 - 3, oy - oh / 2 - 3, ox + ow / 2 + 3, oy + oh / 2 + 3], outline=g + (255,),
+               width=max(3, b // 3))
+    a1 = int(255 * _out(max(0, x.u - 0.12) / 0.15))
+    a2 = int(255 * _out(max(0, x.u - 0.3) / 0.15))
+    if land:
+        _text(cert, (tx, ch * 0.48), ps[1], _fit(ps[1], _k(ps[1]), cw * 0.5, ch * 0.14), (60, 40, 20), shadow=False,
+              alpha=a1)
+        _text(cert, (tx, ch * 0.66), ps[2], _fit(ps[2], _k(ps[2], "serif"), cw * 0.5, ch * 0.07), (90, 70, 40),
+              _k(ps[2], "serif"), shadow=False, alpha=a2)
+    else:
+        _text(cert, (tx, ch * 0.73), ps[1], _fit(ps[1], _k(ps[1]), cw * 0.7, ch * 0.09), (60, 40, 20), shadow=False,
+              alpha=a1)
+        _text(cert, (tx, ch * 0.84), ps[2], _fit(ps[2], _k(ps[2], "serif"), cw * 0.75, ch * 0.05), (90, 70, 40),
+              _k(ps[2], "serif"), shadow=False, alpha=a2)
+    # 金色印章最後蓋上去
+    if x.u > 0.55:
+        q = min(1.0, (x.u - 0.55) / 0.12)
+        sc = 1 + 1.2 * (1 - _out(q))
+        R = min(cw, ch) * (0.09 if land else 0.085) * sc
+        sx, sy = (cw * 0.87, ch * 0.82) if land else (cw * 0.85, ch * 0.6)
+        seal = Image.new("RGBA", (int(R * 2.6), int(R * 2.6)), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(seal)
+        c0 = R * 1.3
+        sd.regular_polygon((c0, c0, R * 1.2), 16, fill=(212, 170, 60, int(255 * q)))
+        sd.ellipse([c0 - R, c0 - R, c0 + R, c0 + R], fill=(230, 190, 80, int(255 * q)),
+                   outline=(170, 120, 30, int(255 * q)), width=max(2, int(R * 0.06)))
+        _text(seal, (c0, c0), "★", int(R * 1.1), (170, 110, 20), "title", shadow=False, alpha=int(255 * q))
+        cert.alpha_composite(seal, (int(sx - c0), int(sy - c0)))
+    p = _out(min(1.0, x.lt / 0.5))
+    _drop(im, cert, W / 2, H / 2 + (1 - p) * H * 0.3, 0, 0.5)
+    if 0.55 < x.u < 0.6:
+        im = _pil(_flash(_np(im), 0.25))
     return _np(im)

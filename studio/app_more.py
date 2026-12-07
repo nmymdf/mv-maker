@@ -70,7 +70,7 @@ def _style_for(t: dict) -> str:
         return "輕快流行"
     if any(k in desc for k in ("古風", "國風", "武俠", "山水")):
         return "東方古風"
-    if any(k in desc for k in ("寶寶", "孩子", "萌寵", "寵物", "童年")):
+    if any(k in desc for k in ("寶寶", "寶貝", "孩子", "萌寵", "寵物", "童年")):
         return "可愛童趣"
     if any(k in desc for k in ("熱血", "搖滾", "比賽", "球賽")):
         return "熱血搖滾"

@@ -1485,7 +1485,7 @@ def run_smoke(app, w):
             from . import scenes, hot
             from .engine import Engine
             res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
-            if len(scenes.SCENES) < 56 or len(hot.HOT) < 95:
+            if len(scenes.SCENES) < 60 or len(hot.HOT) < 99:
                 bad.append("count")
             from . import sfx, musicgen
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
@@ -1508,7 +1508,22 @@ def run_smoke(app, w):
                 if not os.path.getsize(sfx.sfx_path(n_)) > 10000:
                     bad.append("sfx " + n_)
             imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
-            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景"):
+            if "寶貝成長" not in hot.HOT_CATS or len([n_ for n_, t_ in hot.HOT.items() if t_["cat"] == "寶貝成長"]) < 4:
+                bad.append("kids cat")
+            import tempfile as _tf
+            from PIL import Image as _Im
+            from .tpl2 import date_labels
+            dd_ = _tf.mkdtemp()
+            ps_ = []
+            for k_, dt_ in enumerate(("2019:05:01 10:00:00", "2021:03:02 10:00:00")):
+                im_ = _Im.new("RGB", (32, 32))
+                ex_ = im_.getexif()
+                ex_[306] = dt_
+                ps_.append(os.path.join(dd_, f"{k_}.jpg"))
+                im_.save(ps_[-1], exif=ex_)
+            if date_labels(ps_) != "2019 年|2021 年":
+                bad.append("date_labels " + date_labels(ps_))
+            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景", "泡泡", "蠟筆塗鴉", "身高尺", "獎狀"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     pp = Project()
                     pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,

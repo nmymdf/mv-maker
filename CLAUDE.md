@@ -155,4 +155,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.10.0:scenes 再加 4 種(晾衣繩、場記板 _slate、收藏卡 _holo 彩虹反光+翻面、火車窗景 _train_parts 車廂遮罩快取)共 56,hot 95 款;
   musicgen 再加 熱血搖滾(音色 dist、鼓 rock)/可愛童趣(bell、bouncy)/東方古風(zheng)共 9 種,app_more._style_for 依說明字選;
   sfx 再加 9 種(共 65,新的接在最後,sfx_path 檔名用索引所以只能加在後面);tpl2._SFX_SETS 加「復古介面」;
-  `fx4.py` 轉場 6 種(TRANSITIONS4,fx.transition 在 transition2 之後呼叫)共 82。smoke s_v40。
+  `fx4.py` 轉場 6 種(TRANSITIONS4,fx.transition 在 transition2 之後呼叫)共 82。
+  HOT_CATS 加「寶貝成長」(泡泡、蠟筆塗鴉、身高尺、獎狀 場景共 60,hot 99);P(grow=True) build_pro 依 _shot_time 排序,
+  場景字 {dates} → tpl2.date_labels(跨年「2019 年」、同年「3 月」,讀不到用「1 歲|2 歲…」)。smoke s_v40。
