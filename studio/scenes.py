@@ -69,6 +69,10 @@ SCENES = {
     "電視牆": (9, "", "一整面老電視一拍開一台，最後拼成一張大照片"),
     "郵票": (6, "郵政|紀念", "照片變成一張張郵票（齒孔、面額），最後蓋上今天的郵戳"),
     "便利貼牆": (6, "記得|開心|一起|最棒", "軟木板上一張照片一張便利貼，圖釘釘上去"),
+    "拍貼機": (8, "{year}|好朋友", "拍貼機一拍閃一下拍一格，兩條四格拍貼從下面吐出來"),
+    "遊戲升級": (4, "LEVEL UP!", "照片變成電玩關卡：像素化變清楚、分數生命、經驗值滿了 LEVEL UP"),
+    "相框牆": (5, "", "牆上一個個相框掛上去（對稱排好），最後鏡頭推近"),
+    "手寫信": (1, "親愛的你|謝謝這一路的陪伴|有你真好", "信紙上一個字一個字寫出來，照片用紙膠帶貼在角落（字用 | 分行）"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -2527,7 +2531,7 @@ def _stamps(x: Ctx):
             sd.ellipse([cw - hr, k - hr, cw + hr, k + hr], fill=(0, 0, 0, 0))
         m = int(cw * 0.1)
         phw, phh = int(cw - 2 * m), int(ch * 0.72)
-        st.paste(Image.fromarray(_grade(x.img(i, phw, phh), "復古")), (m, m))
+        st.paste(Image.fromarray(_grade(x.img(i, phw, phh), "暖")), (m, m))
         val = f"{(i + 1) * 5}"
         _text(st, (cw - m * 1.6, m * 1.8), val, int(cw * 0.13), (255, 255, 255), "latin", stroke=2, stroke_fill=(120, 30, 30))
         lab = ps[i % len(ps)]
@@ -2606,4 +2610,201 @@ def _sticky(x: Ctx):
         d2 = ImageDraw.Draw(im)
         d2.ellipse([cx - pr, pyy - pr, cx + pr, pyy + pr], fill=pcol + (255,))
         d2.ellipse([cx - pr * 0.4, pyy - pr * 0.6, cx, pyy - pr * 0.2], fill=(255, 255, 255, 180))
+    return _np(im)
+
+
+# -------- 49 拍貼機
+@_sc("拍貼機")
+def _photobooth(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_blur_bg(x.m(0), W, H, 0.5))
+    n = 4
+    strips = 2 if W >= H else 1
+    sw = S * (0.3 if W >= H else 0.62)
+    fh = sw * 0.72
+    sh_ = fh * n + sw * 0.08 * (n + 1) + sw * 0.25
+    sc = min(1.0, H * 0.94 / sh_)
+    sw, fh, sh_ = sw * sc, fh * sc, sh_ * sc
+    m = sw * 0.08
+    ps = _parts(x.text, "{year}|好朋友")
+    for s in range(strips):
+        cx = W / 2 + (s - (strips - 1) / 2) * sw * 1.25
+        # 一格一拍閃光拍下；整條從下面吐出來
+        st = Image.new("RGBA", (int(sw), int(sh_)), (252, 252, 250, 255))
+        for k in range(n):
+            idx = s * n + k
+            t0 = idx * x.beat
+            if x.lt < t0:
+                break
+            ph = x.img(idx, int(sw - 2 * m), int(fh))
+            ph = _grade(ph, "黑白" if (s + k) % 3 == 2 else "暖")
+            st.paste(Image.fromarray(ph), (int(m), int(m + k * (fh + m))))
+        lab = ps[s % len(ps)]
+        _text(st, (sw / 2, sh_ - sw * 0.14), lab, _fit(lab, _k(lab), sw * 0.8, sw * 0.13), (60, 60, 70), shadow=False)
+        rise = _out(min(1.0, x.lt / (x.beat * 2))) if s == 0 else _out(min(1.0, max(0, x.lt - x.beat * n) / (x.beat * 2)))
+        ang = (-4 if s == 0 else 5) if W >= H else -2
+        _drop(im, st, cx, H / 2 + (1 - rise) * H, ang, 0.5)
+    # 拍照閃光
+    if x.lt < x.beat * n * strips and x.bp() < 0.12:
+        a = (0.12 - x.bp()) / 0.12 * 0.6
+        im = _pil(_flash(_np(im), a))
+    return _np(im)
+
+
+# -------- 50 遊戲升級
+@_sc("遊戲升級")
+def _game_level(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    n = max(1, min(len(x.media), 6))
+    seg = x.dur / n
+    i = min(n - 1, int(x.lt / seg))
+    lt = x.lt - i * seg
+    base = x.img(i, W, H)
+    # 像素化：剛換關時格子大，慢慢變清楚
+    k = max(1, int(S / 18 * (1 - _out(min(1.0, lt / 0.6)))))
+    if k > 1:
+        sm = cv2.resize(base, (max(1, W // k), max(1, H // k)), interpolation=cv2.INTER_AREA)
+        base = cv2.resize(sm, (W, H), interpolation=cv2.INTER_NEAREST)
+    im = _pil(base)
+    d = ImageDraw.Draw(im)
+    fs = int(S * 0.045)
+    # 上方 HUD：關卡、分數、生命
+    d.rectangle([0, 0, W, fs * 1.9], fill=(0, 0, 0, 150))
+    _text(im, (W * 0.03, fs), f"LEVEL {i + 1}", fs, (255, 230, 80), "latin", anchor="lm", shadow=False)
+    score = int((i * seg + lt) * 1234) % 1000000
+    _text(im, (W * 0.5, fs), f"SCORE {score:06d}", fs, (255, 255, 255), "latin", shadow=False)
+    hx = W * 0.97
+    for h in range(3):
+        cx = hx - h * fs * 1.2
+        c = (255, 60, 80) if h < 3 - (i % 2) else (90, 90, 90)
+        d.polygon([(cx, fs * 1.45), (cx - fs * 0.5, fs * 0.9), (cx - fs * 0.25, fs * 0.55), (cx, fs * 0.8),
+                   (cx + fs * 0.25, fs * 0.55), (cx + fs * 0.5, fs * 0.9)], fill=c + (255,))
+    # 下方經驗值條
+    bw, bh = W * 0.6, S * 0.03
+    bx, by = (W - bw) / 2, H - bh * 2.6
+    d.rectangle([bx - 3, by - 3, bx + bw + 3, by + bh + 3], fill=(255, 255, 255, 255))
+    d.rectangle([bx, by, bx + bw, by + bh], fill=(30, 30, 40, 255))
+    d.rectangle([bx, by, bx + bw * min(1.0, lt / max(0.1, seg * 0.85)), by + bh], fill=(80, 220, 120, 255))
+    _text(im, (bx - fs * 0.4, by + bh / 2), "EXP", int(fs * 0.7), (255, 255, 255), "latin", anchor="rm", shadow=False)
+    # 關卡結尾 LEVEL UP!
+    ps = _parts(x.text, "LEVEL UP!")
+    if lt > seg * 0.62:
+        q = _out((lt - seg * 0.62) / 0.25)
+        t = ps[i % len(ps)]
+        sz = int(_fit(t, _k(t), W * 0.8, S * 0.18) * (0.6 + 0.4 * q))
+        _text(im, (W / 2, H * 0.46), t, sz, (255, 220, 40), stroke=max(3, S // 90), stroke_fill=(120, 40, 0))
+        for j in range(10):                                # 星星
+            a = j * 36 + lt * 120
+            r = S * 0.3 * q
+            sx, sy = W / 2 + r * math.cos(math.radians(a)), H * 0.46 + r * 0.6 * math.sin(math.radians(a))
+            d.regular_polygon((sx, sy, S * 0.018), 4, rotation=45, fill=(255, 255, 160, 255))
+    out = _np(im).astype(np.float32)
+    out[::3] *= 0.9                                        # 掃描線
+    return out.astype(np.uint8)
+
+
+# -------- 51 相框牆
+@_sc("相框牆")
+def _frame_wall(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    wall = np.zeros((H, W, 3), np.float32)
+    yy = np.linspace(0, 1, H)[:, None, None]
+    wall[:] = np.array([214, 200, 182], np.float32) * (1 - 0.15 * yy)
+    wall[:, ::max(4, W // 60)] *= 0.97                      # 壁紙直紋
+    im = _pil(np.clip(wall, 0, 255).astype(np.uint8))
+    # 相框位置（中心 x, y 比例、寬比例、高寬比）——左右對稱、不重疊
+    land = [(0.5, 0.47, 0.3, 0.75), (0.18, 0.3, 0.16, 0.75), (0.82, 0.3, 0.16, 0.75),
+            (0.18, 0.7, 0.16, 0.75), (0.82, 0.7, 0.16, 0.75)]
+    port = [(0.5, 0.29, 0.6, 0.75), (0.27, 0.62, 0.36, 0.75), (0.73, 0.62, 0.36, 0.75),
+            (0.27, 0.85, 0.36, 0.75), (0.73, 0.85, 0.36, 0.75)]
+    lay = land if W >= H else port
+    n = max(1, min(len(x.media), len(lay)))
+    frames = [(110, 75, 40), (30, 30, 30), (200, 170, 90), (245, 245, 240)]
+    zoom = 1 + 0.18 * _out(max(0, x.u - 0.7) / 0.3)        # 最後鏡頭慢慢推近中間大框
+    zx, zy = W * lay[0][0], H * lay[0][1]
+    for i in range(n):
+        t0 = i * x.beat
+        if x.lt < t0:
+            break
+        fx_, fy_, fw, ar = lay[i]
+        p = _out(min(1.0, (x.lt - t0) / 0.3))
+        pw = int(W * fw * 0.82)
+        ph = int(pw * ar)
+        b = max(4, pw // 16)
+        mat = max(3, pw // 14)
+        fr = Image.new("RGBA", (pw + 2 * (b + mat), ph + 2 * (b + mat)), frames[i % 4] + (255,))
+        ImageDraw.Draw(fr).rectangle([b, b, fr.width - b - 1, fr.height - b - 1], fill=(250, 248, 242, 255))
+        fr.paste(Image.fromarray(x.img(i, pw, ph)), (b + mat, b + mat))
+        fr.putalpha(fr.getchannel("A").point(lambda v, a=p: int(v * a)))
+        cx, cy = W * fx_, H * fy_ - (1 - p) * S * 0.04
+        cx, cy = zx + (cx - zx) * zoom, zy + (cy - zy) * zoom
+        if zoom > 1:
+            fr = fr.resize((int(fr.width * zoom), int(fr.height * zoom)), Image.BILINEAR)
+        _drop(im, fr, cx, cy, random.Random(x.seed + i).uniform(-1.5, 1.5), 0.4, sh_off=(S * 0.008, S * 0.014))
+    t = _parts(x.text, "")[0]
+    if t:
+        _text(im, (W / 2, H * 0.08 if W >= H else H * 0.06), t, _fit(t, _k(t), W * 0.6, S * 0.07), (90, 70, 50),
+              shadow=False)
+    return _vignette(_np(im), 0.25)
+
+
+# -------- 52 手寫信
+@_sc("手寫信")
+def _letter(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H))
+    pw, ph = (S * 0.95, S * 0.82) if W >= H else (W * 0.88, H * 0.7)
+    paper = _pil(_paper(int(pw), int(ph), (248, 242, 226), 3))
+    pd = ImageDraw.Draw(paper)
+    lines = _parts(x.text, "親愛的你|謝謝這一路的陪伴|有你真好")
+    lh = ph * 0.11
+    for j in range(8):                                     # 信紙橫線
+        y = ph * 0.2 + j * lh
+        pd.line([pw * 0.08, y, pw * 0.92, y], fill=(200, 190, 220, 255), width=1)
+    # 照片用紙膠帶貼在右上
+    photo = _card_img(x.img(0, int(pw * 0.32), int(pw * 0.24)), max(3, int(pw * 0.012)))
+    photo = photo.rotate(6, Image.BICUBIC, expand=True)
+    paper.alpha_composite(photo, (int(pw * 0.62), int(ph * 0.05)))
+    td = ImageDraw.Draw(paper)
+    tx, ty = pw * 0.66, ph * 0.04
+    td.polygon([(tx, ty), (tx + pw * 0.12, ty - ph * 0.02), (tx + pw * 0.13, ty + ph * 0.03), (tx + pw * 0.01, ty + ph * 0.05)],
+               fill=(240, 200, 120, 190))
+    # 太長的行自動換行（照片旁邊的行比較窄）
+    fs0 = int(min(lh * 0.8, pw * 0.078))
+    fnt = _font("hand", fs0)
+    wrapped = []
+    for l in lines:
+        cur = ""
+        for ch in l:
+            y = ph * 0.2 + (len(wrapped) + 1) * lh - lh * 0.15
+            maxw = pw * (0.5 if y - lh * 0.9 < ph * 0.05 + photo.height else 0.8)
+            if cur and fnt.getlength(cur + ch) > maxw:
+                wrapped.append(cur)
+                cur = ""
+            cur += ch
+        wrapped.append(cur)
+    lines = wrapped
+    # 字一個一個寫出來
+    total = sum(len(l) for l in lines)
+    shown = int(total * min(1.0, x.u / 0.8))
+    fs = int(min(lh * 0.8, pw * 0.078))
+    c = 0
+    for j, l in enumerate(lines[:7]):
+        k = max(0, min(len(l), shown - c))
+        c += len(l)
+        if k:
+            y = ph * 0.2 + (j + 1) * lh - lh * 0.15
+            _text(paper, (pw * 0.1, y), l[:k], fs0, (40, 50, 110), "hand", anchor="ls", shadow=False)
+    if x.u > 0.85:                                         # 署名愛心
+        a = _out((x.u - 0.85) / 0.1)
+        hx, hy, r = pw * 0.8, ph * 0.88, pw * 0.03 * a
+        td.ellipse([hx - r * 2, hy - r * 1.6, hx, hy + r * 0.4], fill=(220, 60, 80, 255))
+        td.ellipse([hx, hy - r * 1.6, hx + r * 2, hy + r * 0.4], fill=(220, 60, 80, 255))
+        td.polygon([(hx - r * 1.95, hy - r * 0.4), (hx + r * 1.95, hy - r * 0.4), (hx, hy + r * 2.2)], fill=(220, 60, 80, 255))
+    p = _out(min(1.0, x.lt / 0.6))
+    _drop(im, paper, W / 2, H / 2 + (1 - p) * H * 0.3, -1.5, 0.5)
     return _np(im)
