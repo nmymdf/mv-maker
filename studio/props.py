@@ -115,7 +115,9 @@ def _export_rows():
              ("bitrate", "位元率", "combo", list(BITRATES)),
              ("§", "聲音"), ("abitrate", "聲音品質", "combo", list(AUDIO_BITRATES)),
              ("§", "其他"), ("hw", "顯示卡加速", "combo", list(HW)),
-             ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])],
+             ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"]),
+             ("also", "同時輸出其他比例", "combo", ["不要", "加一支直式 9:16（抖音）", "加一支方形 1:1（IG）", "直式＋方形都要",
+                                              "加一支橫式 16:9（YouTube）"])],
             [("§", "輸出音樂"), ("afmt", "格式", "combo", list(AUDIO_FORMATS)),
              ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])])
 

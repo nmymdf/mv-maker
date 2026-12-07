@@ -1314,10 +1314,27 @@ class Actions:
         t0 = time.time()
         from . import export as ex
 
+        from .app import ALSO_RATIOS
+        extra = [r for r in ALSO_RATIOS.get(getattr(self.exp, "also", "不要"), []) if r != self.p.ratio] if not audio else []
+        outs = []
+
         def done(res):
             self.last_out = res
             self.b_open.show()
-            self.say(f"輸出完成：{os.path.basename(res)}（{(time.time() - t0) / 60:.1f} 分鐘）", "ok")
+            outs.append(res)
+            if extra:
+                r = extra.pop(0)
+                snap2 = self.p.copy()
+                snap2.ratio = r            # 照片影片會自己照新比例填滿（和按上面比例按鈕一樣）
+                nm = {"9:16": "直式", "1:1": "方形", "16:9": "橫式"}.get(r, r.replace(":", "x"))
+                p2 = unique(os.path.splitext(path)[0] + f"_{nm}{ext}")
+                self.say(f"第 {len(outs)} 支好了，接著輸出{nm}版（{r}）…", "ok")
+                self.jobs.run(f"輸出{nm}版", ex.export_video, snap2, p2, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
+                              self.exp.quality, self.exp.hw, a, b, on_done=done,
+                              bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
+                return
+            names = "、".join(os.path.basename(x) for x in outs)
+            self.say(f"輸出完成：{names}（{(time.time() - t0) / 60:.1f} 分鐘）", "ok")
 
         if audio:
             self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done)

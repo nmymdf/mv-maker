@@ -61,6 +61,11 @@ class ExportSettings:
     afmt: str = "MP3"
     bitrate: str = "自動（依畫質）"
     abitrate: str = "256 kbps"
+    also: str = "不要"            # 同時輸出其他比例（直式、方形）
+
+
+ALSO_RATIOS = {"不要": [], "加一支直式 9:16（抖音）": ["9:16"], "加一支方形 1:1（IG）": ["1:1"],
+               "直式＋方形都要": ["9:16", "1:1"], "加一支橫式 16:9（YouTube）": ["16:9"]}
 
 
 def data_dir() -> str:
