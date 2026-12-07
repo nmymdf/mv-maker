@@ -1196,6 +1196,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.playhead = t
         if not self.renderer.busy:
             self.render_now(fast=True)
+        if self.prop_tab == 3:
+            self.kf_panel.refresh_playhead()      # 關鍵影格小時間軸的紅線跟著跑
         self.timeline.ensure_visible(t)
         self.timeline.viewport().update()
         self.wave.update()
