@@ -91,6 +91,9 @@ SCENES = {
     "雜誌封面": (3, "{title}|特別企劃|最美的瞬間|獨家專訪", "照片變成雜誌封面：大標題、期數、標語一行行滑進來、條碼，一期換一張"),
     "社群貼文": (4, "我們的日常|被你們的愛包圍 ♥", "社群貼文：照片左右滑、雙擊跳出大愛心、按讚數一直往上跳（字用 | 分兩行說明）"),
     "新聞快報": (3, "快報|{title}全家出遊 現場直擊|天氣晴朗 心情超好 歡迎收看", "電視新聞：LIVE、標題條滑進來、下面跑馬燈（字：標籤|標題|跑馬燈）"),
+    "早安圖": (3, "早安|平安喜樂 天天開心|身體健康 萬事如意", "長輩最愛的早安圖：花朵、閃亮星星、彩色大字「早安」一字一字跳出來，每張照片換一句紅字祝福"),
+    "KTV 畫面": (3, "{title}|演唱：ArchieKUO|想把最美的時光|唱成一首歌|有你在身旁|每天都是晴天", "老 KTV 伴唱帶：照片慢慢移動、歌名演唱者、兩行歌詞一個字一個字變藍（字：歌名|演唱|歌詞…）"),
+    "天氣預報": (4, "台北|東京|首爾|曼谷", "電視旅遊氣象：每個地方一張照片、天氣圖示和溫度卡片滑進來，下面一排全部地方（字填地名）"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -4260,4 +4263,258 @@ def _news(x: Ctx):
         _text(strip, (-off + k * tl, th / 2), tick, tf, (255, 255, 255), "title", anchor="lm", shadow=False)
         k += 1
     _ac(im, strip, int(x0), int(ty))
+    return _np(im)
+
+
+def _star5(cx, cy, r1, r2, rot=-90):
+    pts = []
+    for i in range(10):
+        r = r1 if i % 2 == 0 else r2
+        a = math.radians(rot + i * 36)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def _flower(d, cx, cy, r, col, center=(255, 220, 80, 255)):
+    for k in range(5):
+        a = k / 5 * 2 * math.pi - math.pi / 2
+        px, py = cx + math.cos(a) * r * 0.62, cy + math.sin(a) * r * 0.62
+        d.ellipse([px - r * 0.5, py - r * 0.5, px + r * 0.5, py + r * 0.5], fill=col)
+    d.ellipse([cx - r * 0.36, cy - r * 0.36, cx + r * 0.36, cy + r * 0.36], fill=center)
+
+
+_RAINBOW = [(255, 70, 70), (255, 150, 30), (250, 210, 0), (60, 190, 80), (40, 150, 255), (170, 80, 230)]
+
+
+# -------- 71 早安圖
+@_sc("早安圖")
+def _morning(x: Ctx):
+    """長輩最愛的早安圖：照片、花朵、閃亮星星、彩色大字「早安」跳出來、紅字祝福語。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "早安|平安喜樂 天天開心|身體健康 萬事如意", 2)
+    n = max(1, min(4, len(x.media)))
+    i, q = _seg(x, n)
+    z = 1.03 + 0.07 * q
+    base = x.img(i, int(W * z), int(H * z))
+    oy, ox = (base.shape[0] - H) // 2, (base.shape[1] - W) // 2
+    frame = np.ascontiguousarray(base[oy:oy + H, ox:ox + W])
+    if i > 0 and q < 0.1:
+        prev = x.img(i - 1, W, H)
+        a = _e(q / 0.1)
+        frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    im = _pil(frame)
+    d = ImageDraw.Draw(im, "RGBA")
+    # 四個角的花
+    rnd = random.Random(x.seed)
+    cols = [(255, 120, 160, 235), (255, 90, 90, 235), (255, 180, 60, 235), (200, 120, 255, 235)]
+    for k, (fx_, fy_) in enumerate(((0.05, 0.08), (0.95, 0.08), (0.05, 0.92), (0.95, 0.92))):
+        for j in range(3):
+            r = S * (0.05 + 0.02 * ((j + k) % 2))
+            sway = math.sin(x.lt * 2 + k + j) * S * 0.006
+            cx = W * fx_ + (j - 1) * S * 0.07 * (1 if fx_ < 0.5 else -1) + sway
+            cy = H * fy_ + (j % 2) * S * 0.05 * (1 if fy_ < 0.5 else -1)
+            _flower(d, cx, cy, r, cols[(k + j) % 4])
+    # 閃亮星星
+    for k in range(14):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.9
+        tw = 0.5 + 0.5 * math.sin(x.lt * 5 + k * 1.7)
+        r = S * 0.018 * (0.4 + tw)
+        d.polygon(_star5(sx, sy, r, r * 0.4), fill=(255, 250, 200, int(230 * tw)))
+    # 大字「早安」：一個字一個字彈出來，每個字不同顏色、白色粗邊
+    g = ps[0]
+    gs = _fit(g, "title", W * 0.8, S * 0.26)
+    f = _font("title", gs)
+    total = sum(f.getlength(ch) for ch in g) + gs * 0.08 * (len(g) - 1)
+    gx = W / 2 - total / 2
+    gy = H * (0.3 if W >= H else 0.26)
+    for k, ch in enumerate(g):
+        t0 = 0.15 + k * 0.18
+        p = _back(min(1.0, max(0.0, (x.lt - t0) / 0.35)), 2.2)
+        cw = f.getlength(ch)
+        if p > 0.02:
+            bob = math.sin(x.lt * 3 + k) * S * 0.008
+            sz = max(6, int(gs * p))
+            _text(im, (gx + cw / 2, gy + bob), ch, sz, _RAINBOW[k % len(_RAINBOW)], "title",
+                  stroke=max(2, int(sz * 0.09)), stroke_fill=(255, 255, 255))
+        gx += cw + gs * 0.08
+    # 祝福語（每張照片換一句），紅字黃邊，下方
+    bl = ps[1:] if len(ps) > 1 else ["平安喜樂"]
+    line = bl[i % len(bl)]
+    a = _out(min(1.0, max(0.0, (q * x.dur / n - (0.6 if i == 0 else 0.15)) / 0.4)))
+    if a > 0:
+        ls = _fit(line, "title", W * 0.86, S * 0.11)
+        _text(im, (W / 2, H * (0.8 if W >= H else 0.72) + (1 - a) * S * 0.05), line, ls, (220, 20, 30), "title",
+              stroke=max(2, int(ls * 0.1)), stroke_fill=(255, 235, 90), alpha=int(255 * a))
+    return _np(im)
+
+
+# -------- 72 KTV 畫面
+@_sc("KTV 畫面")
+def _ktv_screen(x: Ctx):
+    """老 KTV 伴唱帶畫面：照片慢慢移動，左上歌名演唱者，下面兩行歌詞一個字一個字變藍。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "{title}|演唱：ArchieKUO|想把最美的時光|唱成一首歌|有你在身旁|每天都是晴天", 3)
+    n = max(1, min(4, len(x.media)))
+    i, q = _seg(x, n)
+    z = 1.12
+    base = x.img(i, int(W * z), int(H * z))
+    pan = (q - 0.5) * (base.shape[1] - W) * 0.9
+    ox = int((base.shape[1] - W) / 2 + pan)
+    oy = (base.shape[0] - H) // 2
+    frame = np.ascontiguousarray(base[oy:oy + H, ox:ox + W])
+    if i > 0 and q < 0.12:
+        prev = x.img(i - 1, W, H)
+        a = _e(q / 0.12)
+        frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    frame = _grade(frame, "暖")
+    im = _pil(frame)
+    d = ImageDraw.Draw(im, "RGBA")
+    m = S * 0.05
+    # 開頭：歌名大字（前 1.6 秒），之後縮到左上角
+    title, singer = ps[0], ps[1] if len(ps) > 1 else ""
+    e = _e(min(1.0, max(0.0, (x.lt - 1.4) / 0.4)))
+    if e < 1:
+        a = 1 - e
+        ts = _fit(title, _k(title, "title"), W * 0.8, S * 0.13)
+        _text(im, (W / 2, H * 0.42), title, ts, (255, 255, 255), _k(title, "title"), stroke=max(2, ts // 14),
+              stroke_fill=(30, 60, 170), alpha=int(255 * a))
+        _text(im, (W / 2, H * 0.42 + ts * 1.1), singer, int(ts * 0.42), (255, 240, 160), "title",
+              stroke=max(1, ts // 30), stroke_fill=(30, 60, 170), alpha=int(255 * a))
+    if e > 0:
+        ts = int(S * 0.045)
+        _text(im, (m, m), "♪ " + title, ts, (255, 255, 255), "title", anchor="lt", stroke=2, stroke_fill=(30, 60, 170),
+              alpha=int(255 * e))
+        _text(im, (m, m + ts * 1.4), singer, int(ts * 0.75), (255, 240, 160), "title", anchor="lt", stroke=2,
+              stroke_fill=(30, 60, 170), alpha=int(255 * e))
+    # 右上：伴唱
+    bs = int(S * 0.034)
+    d.rounded_rectangle([W - m - bs * 3.4, m, W - m, m + bs * 1.5], radius=bs * 0.3, fill=(200, 30, 60, 220))
+    _text(im, (W - m - bs * 1.7, m + bs * 0.75), "伴唱", bs, (255, 255, 255), "title", shadow=False)
+    # 歌詞：兩行，上行靠左、下行靠右，唱到哪裡就變藍（KTV 填色）
+    lyr = ps[2:] or ["啦啦啦"]
+    t_start = 1.8
+    if x.lt > t_start - 0.3:
+        per = max(1.2, (x.dur - t_start) / max(1, len(lyr)))
+        k = min(len(lyr) - 1, max(0, int((x.lt - t_start) / per)))
+        fs = int(S * 0.075)
+        for row in (0, 1):
+            j = k - (k % 2) + row
+            if j >= len(lyr):
+                continue
+            txt = lyr[j]
+            fs_ = min(fs, _fit(txt, "title", W * 0.8, S * 0.09))
+            f = _font("title", fs_)
+            tw = f.getlength(txt)
+            yy = H * (0.8 if W >= H else 0.74) + row * fs * 1.45
+            xx = W * 0.08 if row == 0 else W * 0.92 - tw
+            prog = max(0.0, min(1.0, (x.lt - t_start - j * per) / (per * 0.85)))
+            sw = max(2, fs_ // 12)
+            layer = Image.new("RGBA", (int(tw + sw * 4), int(fs_ * 1.6)), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(layer)
+            ld.text((sw * 2, fs_ * 0.8), txt, font=f, fill=(255, 255, 255, 255), anchor="lm", stroke_width=sw,
+                    stroke_fill=(20, 20, 20, 255))
+            if prog > 0:
+                hl = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+                ImageDraw.Draw(hl).text((sw * 2, fs_ * 0.8), txt, font=f, fill=(60, 150, 255, 255), anchor="lm",
+                                        stroke_width=sw, stroke_fill=(255, 255, 255, 255))
+                cut = int(sw * 2 + tw * prog)
+                layer.paste(hl.crop((0, 0, cut, hl.height)), (0, 0))
+            _ac(im, layer, int(xx - sw * 2), int(yy - fs_ * 0.8))
+    return _np(im)
+
+
+def _weather_icon(d, cx, cy, r, kind, t):
+    if kind in ("晴", "晴時多雲"):
+        sx = cx - (r * 0.25 if kind != "晴" else 0)
+        sy = cy - (r * 0.2 if kind != "晴" else 0)
+        for k in range(12):
+            a = k / 12 * 2 * math.pi + t * 0.6
+            d.line([(sx + math.cos(a) * r * 0.62, sy + math.sin(a) * r * 0.62),
+                    (sx + math.cos(a) * r * 0.85, sy + math.sin(a) * r * 0.85)], fill=(255, 190, 30, 255),
+                   width=max(2, int(r * 0.08)))
+        d.ellipse([sx - r * 0.48, sy - r * 0.48, sx + r * 0.48, sy + r * 0.48], fill=(255, 205, 40, 255))
+    if kind in ("晴時多雲", "多雲", "雨"):
+        col = (245, 247, 250, 255) if kind != "雨" else (190, 200, 215, 255)
+        bx, by = cx + (r * 0.1 if kind == "晴時多雲" else 0), cy + (r * 0.15 if kind == "晴時多雲" else 0)
+        for ox, oy, rr in ((-0.35, 0.1, 0.32), (0.0, -0.1, 0.42), (0.38, 0.12, 0.3)):
+            d.ellipse([bx + (ox - rr) * r, by + (oy - rr) * r, bx + (ox + rr) * r, by + (oy + rr) * r], fill=col)
+        d.rounded_rectangle([bx - r * 0.65, by + r * 0.05, bx + r * 0.66, by + r * 0.42], radius=r * 0.18, fill=col)
+    if kind == "雨":
+        for k in range(5):
+            ph = (t * 1.6 + k * 0.37) % 1.0
+            x0 = cx - r * 0.45 + k * r * 0.22
+            y0 = cy + r * 0.5 + ph * r * 0.5
+            d.line([(x0, y0), (x0 - r * 0.06, y0 + r * 0.18)], fill=(80, 150, 255, int(255 * (1 - ph))),
+                   width=max(2, int(r * 0.07)))
+
+
+# -------- 73 天氣預報
+@_sc("天氣預報")
+def _weather(x: Ctx):
+    """電視氣象報告：每個地方一張照片當背景，大卡片寫地名、天氣圖示、溫度；下面一排是全部地方。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "台北|東京|首爾|曼谷", 2)
+    n = max(1, min(6, len(ps)))
+    ps = ps[:n]
+    i, q = _seg(x, n)
+    kinds = ["晴", "晴時多雲", "多雲", "晴", "雨", "晴時多雲"]
+    temps = []
+    for k, nm in enumerate(ps):
+        h = zlib.crc32(nm.encode("utf-8"))
+        temps.append((kinds[h % len(kinds)], 16 + h % 15))
+    z = 1.04 + 0.05 * q
+    base = x.img(i, int(W * z), int(H * z))
+    oy, ox = (base.shape[0] - H) // 2, (base.shape[1] - W) // 2
+    frame = np.ascontiguousarray(base[oy:oy + H, ox:ox + W])
+    if i > 0 and q < 0.1:
+        prev = x.img(i - 1, W, H)
+        a = _e(q / 0.1)
+        frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    im = _pil(frame)
+    d = ImageDraw.Draw(im, "RGBA")
+    m = S * 0.045
+    # 上方標題列
+    hs = int(S * 0.05)
+    d.rounded_rectangle([m, m, m + hs * 6.2, m + hs * 1.6], radius=hs * 0.35, fill=(20, 110, 200, 230))
+    _text(im, (m + hs * 3.1, m + hs * 0.8), "旅遊氣象", hs, (255, 255, 255), "title", shadow=False)
+    import datetime
+    dt = datetime.date.today()
+    _text(im, (W - m, m + hs * 0.8), f"{dt.month}/{dt.day}", hs, (255, 255, 255), "latin", anchor="rm")
+    # 大卡片：從右邊滑進來
+    kind, tc = temps[i]
+    cw = int(min(W * 0.6, S * 0.9)) if W >= H else int(W * 0.84)
+    chh = int(cw * 0.5)
+    e = _back(min(1.0, (q * x.dur / n) / 0.45))
+    cx = W / 2 + (1 - e) * W
+    cy = H * (0.47 if W >= H else 0.44)
+    card = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(card, "RGBA")
+    cd.rounded_rectangle([0, 0, cw - 1, chh - 1], radius=chh * 0.14, fill=(255, 255, 255, 225))
+    cd.rounded_rectangle([0, 0, cw - 1, int(chh * 0.3)], radius=chh * 0.14, fill=(20, 110, 200, 240))
+    cd.rectangle([0, int(chh * 0.16), cw - 1, int(chh * 0.3)], fill=(20, 110, 200, 240))
+    nm = ps[i]
+    _text(card, (cw / 2, chh * 0.15), nm, _fit(nm, "title", cw * 0.8, chh * 0.2), (255, 255, 255), "title", shadow=False)
+    _weather_icon(cd, cw * 0.27, chh * 0.64, chh * 0.3, kind, x.lt)
+    _text(card, (cw * 0.68, chh * 0.58), f"{tc}°", int(chh * 0.36), (230, 80, 40), "latin", shadow=False)
+    _text(card, (cw * 0.68, chh * 0.85), kind, int(chh * 0.11), (60, 70, 90), "title", shadow=False)
+    _drop(im, card, cx, cy, 0, 0.4)
+    # 下方一排全部地方（現在這個亮起來）
+    if n > 1:
+        bw = min(W * 0.92, S * 0.32 * n)
+        cell = bw / n
+        by = H - m - cell * 0.62
+        x0 = W / 2 - bw / 2
+        for k in range(n):
+            cur = k == i
+            bx = x0 + k * cell
+            d.rounded_rectangle([bx + cell * 0.04, by, bx + cell * 0.96, by + cell * 0.6], radius=cell * 0.08,
+                                fill=(20, 110, 200, 235) if cur else (0, 0, 0, 140))
+            fs = _fit(ps[k], "title", cell * 0.5, cell * 0.16)
+            _text(im, (bx + cell * 0.5, by + cell * 0.14), ps[k], fs, (255, 255, 255), "title", shadow=False)
+            _weather_icon(d, bx + cell * 0.32, by + cell * 0.38, cell * 0.12, temps[k][0], x.lt)
+            _text(im, (bx + cell * 0.68, by + cell * 0.38), f"{temps[k][1]}°", int(cell * 0.14), (255, 255, 255),
+                  "latin", shadow=False)
     return _np(im)

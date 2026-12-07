@@ -1767,17 +1767,17 @@ def run_smoke(app, w):
         try:
             import numpy as np
             from . import scenes as _scn, hot as _hot
-            if len(_scn.SCENES) < 70 or len(_hot.HOT) < 109:
+            if len(_scn.SCENES) < 73 or len(_hot.HOT) < 112:
                 bad.append(f"count {len(_scn.SCENES)} {len(_hot.HOT)}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("視訊通話", "雜誌封面", "社群貼文", "新聞快報"):
+            for n_ in ("視訊通話", "雜誌封面", "社群貼文", "新聞快報", "早安圖", "KTV 畫面", "天氣預報"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.2, 2.5, 5.5):
                         cx_ = _scn.Ctx(phs_, W_, H_, lt_, 6, 0.5, _scn.SCENES[n_][1].replace("{title}", "測試"), 3)
                         o_ = _scn._FX[n_](cx_)
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
-            for n_ in ("社群爆讚", "新聞直擊", "雜誌封面人物", "視訊想你"):
+            for n_ in ("社群爆讚", "新聞直擊", "雜誌封面人物", "視訊想你", "早安祝福", "旅遊氣象", "KTV 伴唱帶"):
                 if n_ not in _hot.HOT or _hot.HOT[n_]["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)
             from . import sfx as _sx
