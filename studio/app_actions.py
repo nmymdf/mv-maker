@@ -767,6 +767,20 @@ class Actions:
         m.addAction("截圖目前畫面", self.snapshot)
         m.addAction("做封面圖（YouTube 縮圖）…", self.make_cover)
         m.addSeparator()
+        m.addAction("★ 把這支影片存成我的範本…", self.save_my_template)
+        from . import mytpl
+        sub = m.addMenu("用我的範本做新影片")
+        nms = mytpl.names()
+        for n in nms:
+            sub.addAction(n, lambda n=n: self.use_my_template(n))
+        if nms:
+            sub.addSeparator()
+            dm = sub.addMenu("刪除我的範本")
+            for n in nms:
+                dm.addAction(n, lambda n=n: self.delete_my_template(n))
+        else:
+            sub.addAction("（還沒有：先做好一支影片，按上面「存成我的範本」）").setEnabled(False)
+        m.addSeparator()
         nv = getattr(self, "_new_version", None)
         m.addAction(f"★ 更新到新版 v{nv['version']}…" if nv else "檢查新版本…", self.check_update)
         m.addAction("使用說明", self.show_help)
@@ -1360,6 +1374,59 @@ class Actions:
             self.last_out = path
             self.b_open.show()
             self.say(f"已存圖片：{os.path.basename(path)}", "ok")
+
+    # ---------------------------------------------------------------- 我的範本
+    def save_my_template(self):
+        from PySide6.QtWidgets import QInputDialog
+        from . import mytpl
+        if not any(c.kind in ("photo", "video") for c in self.p.clips):
+            self.say("時間軸上還沒有照片或影片", "warn")
+            return
+        nm0 = self.p.name if self.p.name != "未命名專案" else "我的範本"
+        name, ok = QInputDialog.getText(self, "存成我的範本", "範本名稱：", text=nm0)
+        if not ok or not name.strip():
+            return
+        if name.strip() in mytpl.names() and not self.confirm(f"已經有「{name.strip()}」了，要蓋過去嗎？"):
+            return
+        path, n = mytpl.save(self.p, name.strip())
+        self.say(f"存好了：我的範本「{name.strip()}」（{n} 格素材）。下次按「檔案 ▾ → 用我的範本做新影片」，"
+                 "換一批照片就做出一樣的影片。", "ok")
+
+    def use_my_template(self, name):
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        from . import mytpl
+        sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
+        media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+        if not media:
+            self.say("先在左邊「素材」匯入照片影片（可以先選取要用的），再用我的範本", "warn")
+            return
+        need = mytpl.info(name).get("slots", 0)
+        if self.p.clips and not self.confirm(f"用我的範本「{name}」做新影片：時間軸會換成新的（可以按復原）。\n"
+                                             f"範本有 {need} 格，您的素材 {len(media)} 個" +
+                                             ("（不夠的會輪流用）" if len(media) < need else "") + "。要繼續嗎？"):
+            return
+        try:
+            p = mytpl.apply(name, media)
+        except Exception as ex:
+            self.say(f"我的範本用不了：{ex}", "error")
+            return
+        self.pause()
+        self.checkpoint()
+        p.ratio = p.ratio or self.p.ratio
+        p.path = None
+        p.media = list(dict.fromkeys(self.p.media + p.media))
+        self.p = p
+        self.sel, self.in_out, self.playhead = [], None, 0.0
+        self.audio_sig = ""
+        self.refresh_all()
+        self.timeline.zoom_fit()
+        self.say(f"用我的範本「{name}」做好了（{len(media)} 個素材放進 {need} 格）。每一段都還能改。", "ok")
+
+    def delete_my_template(self, name):
+        from . import mytpl
+        if self.confirm(f"刪除我的範本「{name}」？（只刪範本，不會刪到照片影片）"):
+            mytpl.delete(name)
+            self.say(f"已刪除我的範本「{name}」", "ok")
 
     def make_cover(self):
         """自動挑最好看的一格＋專案名稱大字，存成封面圖（播放頭停在想要的畫面就用那一格）。"""
