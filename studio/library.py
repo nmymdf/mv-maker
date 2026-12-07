@@ -324,11 +324,17 @@ class Library(QWidget):
             stack.addWidget(g)
             grids.append(g)
             if cats:
-                allc = ["全部", "★ 我的最愛"] + list(cats)
+                allc = ["全部", "★ 我的最愛", "最近用過"] + list(cats)
 
                 def _pick(c, g=g, cats=cats):
                     if c == "全部":
                         g.filter_names(None)
+                    elif c == "最近用過":
+                        from .fxgrid import recents
+                        rc = set(recents(g.kind))
+                        g.filter_names(rc)
+                        if not rc:
+                            self.app.say("還沒有用過這一頁的東西", "warn")
                     elif c == "★ 我的最愛":
                         fv = set(g.favs())
                         g.filter_names(fv)

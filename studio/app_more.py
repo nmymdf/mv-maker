@@ -526,6 +526,11 @@ class MoreActions:
         self.jobs.run("挑最好的照片", job, on_done=done)
 
     def hot_film(self, name, media=None):
+        try:
+            from .fxgrid import add_recent
+            add_recent("hot", name)
+        except Exception:
+            pass
         """爆款範本：media = 剪同款格子裡排好的素材（照格子順序，不重新排）；None = 用全部素材。"""
         self._hot_media = list(media) if media else None
         self.pro_film(name)
@@ -844,6 +849,11 @@ class MoreActions:
 
     def fx_apply(self, kind, name, t=None, track=None, clip=None):
         """左邊格子雙擊 / 示範畫面的「套用」/ 拖到時間軸。"""
+        try:
+            from .fxgrid import add_recent
+            add_recent("hot" if kind == "hotmy" else kind, name.split("|")[0])
+        except Exception:
+            pass
         if t is not None:
             self.set_playhead(t)
         if kind == "sig":

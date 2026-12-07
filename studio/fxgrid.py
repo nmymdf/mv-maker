@@ -134,6 +134,21 @@ def favorites(kind) -> list:
     return list(v or [])
 
 
+def recents(kind) -> list:
+    from PySide6.QtCore import QSettings
+    v = QSettings("ArchieKUO", "影音工坊").value(f"recent_{kind}", [])
+    if isinstance(v, str):
+        v = [v] if v else []
+    return list(v or [])
+
+
+def add_recent(kind, name):
+    from PySide6.QtCore import QSettings
+    r = [x for x in recents(kind) if x != name]
+    r.insert(0, name)
+    QSettings("ArchieKUO", "影音工坊").setValue(f"recent_{kind}", r[:12])
+
+
 def set_favorites(kind, names):
     from PySide6.QtCore import QSettings
     QSettings("ArchieKUO", "影音工坊").setValue(f"favs_{kind}", list(names))
