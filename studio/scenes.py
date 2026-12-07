@@ -2416,8 +2416,14 @@ def _vinyl(x: Ctx):
     # 換唱片時從右邊滑進來
     seg = max(0.3, x.beat * 4)
     p = min(1.0, (x.lt - i * seg) / 0.5) if i > 0 or x.lt < 0.5 else 1.0
-    off = (1 - _out(p)) * W * 0.6
-    _ac(im, disc, int(cx - R + off), int(cy - R))
+    if p < 1:                                              # 新唱片放大淡入（接得上，不會突然空掉）
+        k = _out(p)
+        sz = max(2, int(2 * R * (0.75 + 0.25 * k)))
+        disc = disc.resize((sz, sz), Image.BILINEAR)
+        disc.putalpha(disc.getchannel("A").point(lambda v, a=0.35 + 0.65 * k: int(v * a)))
+        _ac(im, disc, int(cx - sz / 2), int(cy - sz / 2))
+    else:
+        _ac(im, disc, int(cx - R), int(cy - R))
     # 唱臂
     d2 = ImageDraw.Draw(im)
     px, py = cx + R * 1.05, cy - R * 0.95
