@@ -1055,7 +1055,7 @@ def ktv_pairs(rows: list, max_chars: int = 14, max_gap: float = 2.5) -> list:
     return out
 
 
-def add_subtitles(p: Project, rows: list, tp: dict):
+def add_subtitles(p: Project, rows: list, tp: dict, beat: float = 0.6):
     """自動字幕：rows = [{start, end, text, words?}]。歌詞 MV 範本用大字置中。"""
     from .text import TEXT_STYLES
     from . import textanim as TA
@@ -1100,6 +1100,41 @@ def add_subtitles(p: Project, rows: list, tp: dict):
         fix_overlaps(p)
     except Exception:
         pass
+    if not tp.get("lyric"):
+        add_countdown(p, rows, beat)
+
+
+def add_countdown(p: Project, rows: list, beat: float = 0.6, gap: float = 4.0) -> int:
+    """KTV 前奏倒數：第一句和停很久（gap 秒以上）之後的那一句前面，出現 ● ● ● ● 一拍少一顆。放在另一條文字軌（不進字幕表）。"""
+    rows = sorted([r for r in rows if (r.get("text") or "").strip()], key=lambda r: float(r["start"]))
+    if not rows:
+        return 0
+    beat = max(0.35, min(1.0, beat or 0.6))
+    tr = next((t for t in p.tracks if t.kind == "text" and t.name == "倒數"), None)
+    if tr is None:
+        tr = p.add_track("text")
+        tr.name = "倒數"
+    p.clips = [c for c in p.clips if not (c.track == tr.id and c.name == "KTV 倒數")]
+    n, prev_end = 0, -1e9
+    for r in rows:
+        a = float(r["start"])
+        if a - prev_end >= gap and a >= beat * 4 + 0.2:
+            for k in range(4):
+                t0 = a - beat * (4 - k)
+                c = Clip("text", tr.id, round(t0, 3), round(beat * 0.95, 3), text=" ".join(["●"] * (4 - k)),
+                         name="KTV 倒數")
+                c.font_size = 54
+                c.color = "#FFD84A"
+                c.stroke_w = 0.12
+                c.stroke_color = "#000000"
+                c.y = 0.18 if "\n" in r.get("text", "") else 0.24
+                c.text_in = "無"
+                c.text_out = "無"
+                c.auto = "專業範本"
+                p.clips.append(c)
+            n += 1
+        prev_end = float(r["end"])
+    return n
 
 
 def build_pro(p: Project, name: str, media: list[str], music: str | None = None, title: str = "",
@@ -1545,7 +1580,9 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
                  [c for c in p.clips if c.name == "大字"], bool(tp["title"]))
     # ---- 自動字幕（歌詞 / 語音）
     if subs:
-        add_subtitles(p, subs, tp)
+        _bt = [b_ for b_ in (beats or []) if b_ > 0]
+        _beat = (_bt[-1] - _bt[0]) / (len(_bt) - 1) if len(_bt) > 8 else 60.0 / tp["bpm"]
+        add_subtitles(p, subs, tp, _beat)
     # ---- 音樂
     if music:
         at = next((t_ for t_ in p.tracks if t_.kind == "audio"), None) or p.add_track("audio")

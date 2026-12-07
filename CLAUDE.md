@@ -165,3 +165,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   smoke 檢查每款爆款的類別都在 HOT_CATS 裡(之前「相框牆」類別不在清單裡,改到照片牆)。
   卡拉OK填色:engine._karaoke_chars(依 c.words 算唱到第幾個字含小數)+_karaoke_fill(用 text.char_layout 每行每字位置填色);
   add_subtitles 非歌詞範本有逐字時間時 逐字跳色→卡拉OK填色,字幕 86 號字、黑邊 0.09;subs.remove_fillers/tidy_all + 字幕表工具選單兩個新項目。
+  KTV:tpl2.ktv_pairs(有逐字時間的兩句併成兩行一段)、add_countdown(第一句與間奏 4 秒以上後的句子前 ● 倒數,「倒數」文字軌,不進字幕表);
+  export.export_video_safe(失敗自動改 CPU、少核心再試一次,app 輸出都用它)。

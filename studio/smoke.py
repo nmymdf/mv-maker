@@ -1563,6 +1563,12 @@ def run_smoke(app, w):
                              {"start": 9, "end": 10, "text": "ef", "words": w_}])
             if [r_["text"] for r_ in kp_] != ["ab\ncd", "ef"]:
                 bad.append("ktv_pairs")
+            from .tpl2 import add_countdown
+            pc_ = Project()
+            if add_countdown(pc_, [{"start": 5, "end": 6, "text": "a"}, {"start": 6.5, "end": 7, "text": "b"},
+                                   {"start": 15, "end": 16, "text": "c"}], 0.5) != 2 \
+                    or len([c_ for c_ in pc_.clips if c_.name == "KTV 倒數"]) != 8:
+                bad.append("countdown")
             from . import subs as _subs
             cs_ = [Clip("text", "s", 0, 1, text=t_) for t_ in ("嗯，今天天氣很好", "我很開心，嗯，真的", "大家好啊")]
             _subs.remove_fillers(cs_)
