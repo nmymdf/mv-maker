@@ -144,3 +144,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   prop_stack index 4、tab 3,切到這頁右邊暫時加寬到 520(_kf_hs 還原)並隱藏 kf_wrap/right_hint;model.EASES 加「衝過頭再回來」「慢慢停下」;
   「速度曲線」分頁改名「變速」;scenes 再加 6 種(月曆翻頁、放大鏡、電影票根、霓虹招牌、照片堆疊、明信片)共 40;hot 79 款;
   scenes.render 也替換 {year} 等;霓虹光暈小圖模糊;剪同款右鍵選單;smoke s_v32 檢查範本用到的 LUT/濾鏡/元素/轉場/場景名稱都存在,s_v36。
+- v3.7.0:剪同款「▶ 預覽」(demo kind "hotmy",name="範本|crc",素材放 demo.MY_MEDIA,不動時間軸);輸出 ExportSettings.also「同時輸出其他比例」
+  (app.ALSO_RATIOS,done 串接下一支,copy 專案改 ratio,檔名加 _直式/_方形);fxgrid 我的最愛(右鍵,QSettings favs_kind,名字前加 ★)與最近用過
+  (recent_kind,fx_apply/hot_film 記錄,最多 12),分類列多「★ 我的最愛」「最近用過」;scenes 再加 4 種(蛋糕蠟燭、星空許願、護照蓋章、電影海報)共 44,hot 83 款。
