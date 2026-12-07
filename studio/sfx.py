@@ -597,6 +597,128 @@ def _溪流():
     return np.stack([_norm(x, 0.55), _norm(np.roll(x, 1500), 0.55)], axis=1)
 
 
+# ---------------------------------------------------------------- v3.10 再加
+@_s("轉場")
+def _倒帶():
+    d = 0.9
+    t = _t(d)
+    f = lambda tt: 300 + 2600 * (tt / d) ** 1.5 + 80 * np.sin(tt * 60)
+    x = _tone(f, d, "saw") * 0.35 + _bp_fast(_noise(d, 71), 1500, 6000) * 0.25
+    x *= np.minimum(1, t / 0.05) * np.clip((d - t) / 0.12, 0, 1)
+    return _stereo(_norm(_lp_fast(x, 6000), 0.7))
+
+
+@_s("介面")
+def _按讚():
+    out = np.zeros(int(SR * 0.5), np.float32)
+    for k, (f0, at) in enumerate(((880, 0.0), (1320, 0.09))):
+        d = 0.35
+        t = _t(d)
+        x = (np.sin(2 * np.pi * f0 * t) + 0.3 * np.sin(2 * np.pi * f0 * 2 * t)) * np.exp(-t * 9)
+        i = int(at * SR)
+        out[i:i + len(x)] += x[:len(out) - i]
+    pop = _tone(lambda tt: 300 + 900 * np.exp(-tt * 40), 0.06) * np.exp(-_t(0.06) * 50)
+    out[:len(pop)] += pop * 0.8
+    return _stereo(_norm(out, 0.7))
+
+
+@_s("介面")
+def _訊息傳送():
+    d = 0.28
+    t = _t(d)
+    x = _tone(lambda tt: 500 + 1800 * (tt / d), d) * np.sin(np.pi * t / d) ** 2
+    w = _whoosh(0.25, 1500, 5000, 72)[:, 0] * 0.25
+    x[:len(w)] += w
+    return _stereo(_norm(x, 0.6), None)
+
+
+@_s("衝擊")
+def _定格重擊():
+    d = 1.6
+    t = _t(d)
+    shut = _bp_fast(_noise(0.05, 73), 2000, 9000) * np.exp(-_t(0.05) * 80)
+    boom = _tone(lambda tt: 40 + 70 * np.exp(-tt * 12), d) * np.exp(-t * 2.2)
+    tail = _lp_fast(_noise(d, 74), 900) * np.exp(-t * 2.8) * 0.6
+    x = boom + tail
+    x[:len(shut)] += shut * 1.5
+    rev = np.zeros_like(x)
+    for dl, g in ((0.05, 0.4), (0.09, 0.3), (0.15, 0.2), (0.23, 0.12)):
+        k = int(dl * SR)
+        rev[k:] += x[:-k] * g
+    return np.stack([_norm(x + rev, 0.9), _norm(x + np.roll(rev, 600), 0.9)], axis=1)
+
+
+@_s("趣味")
+def _八位元跳():
+    d = 0.32
+    t = _t(d)
+    x = _tone(lambda tt: 220 * 2 ** (tt / d * 1.6), d, "square") * np.clip((d - t) / 0.08, 0, 1)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("趣味")
+def _升級音():
+    notes = [523, 659, 784, 1047, 1319, 1568]
+    step = 0.075
+    out = np.zeros(int(SR * (step * len(notes) + 0.5)), np.float32)
+    for k, f in enumerate(notes):
+        d = 0.5 if k == len(notes) - 1 else step * 1.2
+        t = _t(d)
+        x = _tone(f, d, "square") * np.exp(-t * (3 if k == len(notes) - 1 else 12))
+        i = int(k * step * SR)
+        out[i:i + len(x)] += x
+    return _stereo(_norm(out, 0.5))
+
+
+@_s("生活")
+def _煙火():
+    d = 3.0
+    out = np.zeros(int(SR * d), np.float32)
+    wd = 0.9                                              # 咻～往上
+    wt = _t(wd)
+    whistle = _tone(lambda tt: 900 + 1400 * tt / wd, wd) * 0.25 * np.minimum(1, wt / 0.1)
+    out[:len(whistle)] += whistle + _bp_fast(_noise(wd, 75), 2000, 6000) * 0.08
+    bd = d - wd                                           # 碰！＋劈哩啪啦
+    bt = _t(bd)
+    boom = _lp_fast(_noise(bd, 76), 400) * np.exp(-bt * 3) * 3 + _tone(lambda tt: 50 + 60 * np.exp(-tt * 10), bd) * np.exp(-bt * 4)
+    rng = np.random.default_rng(77)
+    crack = np.zeros(len(bt), np.float32)
+    for _ in range(70):
+        i = int(rng.uniform(0.15, bd - 0.1) * SR)
+        c = rng.normal(0, 1, 300).astype(np.float32) * np.exp(-np.arange(300) / 40)
+        crack[i:i + 300] += c * rng.uniform(0.2, 0.6) * math.exp(-(i / SR) * 0.8)
+    i0 = int(wd * SR)
+    out[i0:i0 + len(bt)] += boom + _bp_fast(crack, 1500, 9000) * 1.2
+    return np.stack([_norm(out, 0.85), _norm(np.roll(out, 300), 0.85)], axis=1)
+
+
+@_s("生活")
+def _腳步聲():
+    d = 2.4
+    out = np.zeros(int(SR * d), np.float32)
+    for k in range(5):
+        i = int((0.1 + k * 0.45) * SR)
+        sd = 0.12
+        st = _t(sd)
+        x = _lp_fast(_noise(sd, 80 + k), 700) * np.exp(-st * 35) * (1.0 if k % 2 == 0 else 0.8)
+        x += _tone(90, sd) * np.exp(-st * 40) * 0.6
+        out[i:i + len(x)] += x
+    return np.stack([_norm(out, 0.7), _norm(out * 0.8, 0.6)], axis=1)
+
+
+@_s("自然")
+def _蟲鳴夜晚():
+    d = 4.0
+    t = _t(d)
+    x = np.zeros(len(t), np.float32)
+    for k, (f, r) in enumerate(((4300, 14), (4700, 17), (3900, 11))):
+        chirp = np.sin(2 * np.pi * f * t) * (np.sin(2 * np.pi * r * t) > 0.3)
+        gate = (np.sin(2 * np.pi * (0.6 + 0.2 * k) * t + k) > 0).astype(np.float32)
+        x += chirp * gate * (0.25 - 0.05 * k)
+    x = _lp_fast(x.astype(np.float32), 7000) + _lp_fast(_noise(d, 90), 300) * 0.05
+    return np.stack([_norm(x, 0.45), _norm(np.roll(x, 2000), 0.45)], axis=1)
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

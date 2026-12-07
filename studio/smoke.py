@@ -1487,6 +1487,13 @@ def run_smoke(app, w):
             res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
             if len(scenes.SCENES) < 56 or len(hot.HOT) < 95:
                 bad.append("count")
+            from . import sfx, musicgen
+            res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
+            if len(sfx.SFX) < 65 or len(musicgen.NAMES) < 9:
+                bad.append("sfx/music count")
+            for n_ in ("倒帶", "定格重擊", "煙火", "升級音"):
+                if not os.path.getsize(sfx.sfx_path(n_)) > 10000:
+                    bad.append("sfx " + n_)
             imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
             for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景"):
                 for (W_, H_) in ((320, 180), (180, 320)):
