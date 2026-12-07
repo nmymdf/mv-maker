@@ -1405,6 +1405,23 @@ def run_smoke(app, w):
                 c.keyframes = old
                 w.set_prop_tab(0)
                 w.after_edit()
+            # v3.7：我的最愛、剪同款預覽、同時輸出其他比例
+            from . import fxgrid, demo
+            g = w.library.hot_grid
+            n0 = next(iter(g._items))
+            g._set_fav(n0, True)
+            if n0 not in fxgrid.favorites("hot") or not g._items[n0].text().startswith("★"):
+                bad.append("fav")
+            g._set_fav(n0, False)
+            imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            if imgs:
+                demo.MY_MEDIA["九宮格卡點|t"] = imgs[:4]
+                p_, t0_, t1_ = demo.build("hotmy", "九宮格卡點|t")
+                if not p_.clips or t1_ <= t0_:
+                    bad.append("hotmy")
+            from .app import ALSO_RATIOS
+            if ALSO_RATIOS["直式＋方形都要"] != ["9:16", "1:1"]:
+                bad.append("also")
             from . import scenes
             res.append(f"scenes={len(scenes.SCENES)}")
             if len(scenes.SCENES) < 40:

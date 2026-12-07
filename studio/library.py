@@ -324,8 +324,19 @@ class Library(QWidget):
             stack.addWidget(g)
             grids.append(g)
             if cats:
-                allc = ["全部"] + list(cats)
-                cb = cat_bar(allc, lambda c, g=g, cats=cats: g.filter_names(None if c == "全部" else set(cats[c])))
+                allc = ["全部", "★ 我的最愛"] + list(cats)
+
+                def _pick(c, g=g, cats=cats):
+                    if c == "全部":
+                        g.filter_names(None)
+                    elif c == "★ 我的最愛":
+                        fv = set(g.favs())
+                        g.filter_names(fv)
+                        if not fv:
+                            self.app.say("還沒有我的最愛：在格子上按右鍵 →「★ 加到我的最愛」", "warn")
+                    else:
+                        g.filter_names(set(cats[c]))
+                cb = cat_bar(allc, _pick)
             else:
                 cb = QWidget()
                 cb.setFixedHeight(0)

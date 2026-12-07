@@ -126,6 +126,19 @@ class StripWorker(QThread):
         big.close()
 
 
+def favorites(kind) -> list:
+    from PySide6.QtCore import QSettings
+    v = QSettings("ArchieKUO", "影音工坊").value(f"favs_{kind}", [])
+    if isinstance(v, str):
+        v = [v] if v else []
+    return list(v or [])
+
+
+def set_favorites(kind, names):
+    from PySide6.QtCore import QSettings
+    QSettings("ArchieKUO", "影音工坊").setValue(f"favs_{kind}", list(names))
+
+
 _WORKER: StripWorker | None = None
 _STRIPS: OrderedDict = OrderedDict()     # (kind,name) -> [QIcon]
 _MAX_STRIPS = 260
@@ -211,6 +224,43 @@ class FxGrid(QListWidget):
             lambda it: self.activate.emit(self.kind_of(it.data(Qt.UserRole)), it.data(Qt.UserRole)))
         _GRIDS.append(self)
         self.destroyed.connect(lambda *_: _GRIDS.remove(self) if self in _GRIDS else None)
+        self._mark_favs()
+
+    # ---- 我的最愛（右鍵加入／拿掉；分類選「★ 我的最愛」只看這些）
+    def favs(self) -> list:
+        return favorites(self.kind)
+
+    def _mark_favs(self):
+        fv = set(self.favs())
+        for n, it in self._items.items():
+            it.setText(("★ " + n) if n in fv else n)
+
+    def contextMenuEvent(self, e):
+        from PySide6.QtWidgets import QMenu
+        it = self.itemAt(e.pos())
+        if it is None:
+            return
+        n = it.data(Qt.UserRole)
+        m = QMenu(self)
+        fv = self.favs()
+        if n in fv:
+            m.addAction("☆ 從我的最愛拿掉", lambda: self._set_fav(n, False))
+        else:
+            m.addAction("★ 加到我的最愛", lambda: self._set_fav(n, True))
+        m.addAction("看示範", lambda: self.preview.emit(self.kind_of(n), n))
+        m.exec(e.globalPos())
+
+    def _set_fav(self, n, on):
+        fv = [x for x in self.favs() if x != n]
+        if on:
+            fv.insert(0, n)
+        set_favorites(self.kind, fv)
+        for g in list(_GRIDS):
+            try:
+                if g.kind == self.kind:
+                    g._mark_favs()
+            except RuntimeError:
+                pass
 
     def kind_of(self, name):
         return (self.per_kind or {}).get(name, self.kind)
