@@ -189,7 +189,7 @@ class K:
 
     def chars(self, s, x, y, size, color=None, kind="bold", anchor="mm", fn=None, spacing=0.05, shadow=0,
               stroke=0, stroke_col=(0, 0, 0)):
-        """逐字畫：fn(i, n) → (dx, dy, alpha, scale)"""
+        """逐字畫：fn(i, n) → (dx, dy, alpha, scale[, 顏色])"""
         if not s:
             return
         col = tuple(color or self.col)
@@ -200,9 +200,10 @@ class K:
         ax = {"l": 0, "m": 0.5, "r": 1}[anchor[0]]
         cx = x - total * ax
         for i, (ch, w) in enumerate(zip(s, ws)):
-            dx, dy, a, sc = fn(i, len(s)) if fn else (0, 0, 1, 1)
+            r_ = fn(i, len(s)) if fn else (0, 0, 1, 1)
+            dx, dy, a, sc = r_[:4]
             if ch.strip():
-                img = text_img(ch, kind, int(size * self.u), col, 0.0, int(stroke * self.u), tuple(stroke_col),
+                img = text_img(ch, kind, int(size * self.u), tuple(r_[4]) if len(r_) > 4 else col, 0.0, int(stroke * self.u), tuple(stroke_col),
                                int(shadow * self.u), self.font if kind in ("bold", "sans") else "")
                 self.paste(img, cx + w / 2 + dx * self.u, y + dy * self.u, a, "m" + anchor[1], sc)
             cx += w + gap
@@ -1416,3 +1417,136 @@ def _聖誕快樂(k):
            stroke=int(7 * b), stroke_col=(200, 30, 40), shadow=8)
     k.text(k.line(1), k.W / 2, base + s * 0.75 + 105 * k.u * b, 64 * b, (255, 232, 170), kind="script",
            alpha=k.pin(1.4, 0.5) * a, shadow=7)
+
+
+# ---------------------------------------------------------------- v3.13 祝福賀卡再加 6 張
+@card("祝福賀卡", "父親節快樂\n爸爸 您辛苦了", dur=5.0, accent="#2B6CB0")
+def _父親節快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    # 領帶（從上面掉下來晃一下）
+    p = k.pin(0, 0.7, _back)
+    cx, cy = k.W / 2, k.H * 0.12 - (1 - p) * 260 * k.u
+    s = 120 * k.u * b
+    sw = math.sin(k.t * 3) * 0.06 * k.pin(0.7, 0.4)
+    knot = [(cx - s * 0.35, cy), (cx + s * 0.35, cy), (cx + s * 0.22, cy + s * 0.4), (cx - s * 0.22, cy + s * 0.4)]
+    body = [(cx - s * 0.22 + sw * s, cy + s * 0.4), (cx + s * 0.22 + sw * s, cy + s * 0.4),
+            (cx + s * 0.45 + sw * s * 2, cy + s * 1.7), (cx + sw * s * 2.4, cy + s * 2.05), (cx - s * 0.45 + sw * s * 2, cy + s * 1.7)]
+    k.poly(knot, k.acc, a)
+    k.poly(body, k.acc, a)
+    for j in range(3):
+        y = cy + s * (0.75 + j * 0.4)
+        k.hline(cx - s * 0.3 + sw * s * 2, cx + s * 0.3 + sw * s * 2, y, (255, 215, 90), 5 * k.u, a * 0.9)
+    _bounce_chars(k, k.line(0), k.H * 0.6, 120 * b, (255, 255, 255), 0.5, stroke=9, stroke_col=k.acc)
+    k.text(k.line(1), k.W / 2, k.H * 0.6 + 112 * k.u * b, 52 * b, (200, 225, 255), kind="round",
+           alpha=k.pin(1.4, 0.5) * a, shadow=6)
+
+
+@card("祝福賀卡", "中秋節快樂\n月圓人團圓", dur=5.0, accent="#F2B33D")
+def _中秋節快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    p = k.pin(0, 0.9, _out_cubic)
+    r = 120 * k.u * b
+    mx, my = k.W / 2, k.H * 0.28 + (1 - p) * 120 * k.u
+    k.circle(mx, my, r * 1.35, (255, 226, 140), a * 0.18 * p)
+    k.circle(mx, my, r, (255, 232, 160), a * p)
+    for dx, dy, rr in ((-0.3, -0.2, 0.16), (0.25, 0.15, 0.12), (-0.05, 0.35, 0.09)):
+        k.circle(mx + dx * r, my + dy * r, rr * r, (240, 205, 120), a * p * 0.8)
+    # 兩邊燈籠輕輕晃
+    for side in (-1, 1):
+        lx = k.W / 2 + side * (k.W * 0.33 if k.wide else k.W * 0.36)
+        top = k.H * 0.05
+        ang = math.sin(k.t * 2 + side) * 0.08
+        ly = k.H * 0.3 * k.pin(0.3, 0.6, _back)
+        cx = lx + math.sin(ang) * ly
+        k.vline(lx, top, top + ly * 0.6, (120, 80, 40), 3 * k.u, a)
+        lw, lh = 52 * k.u * b, 70 * k.u * b
+        k.rect(cx - lw, top + ly * 0.6, cx + lw, top + ly * 0.6 + lh * 2, (220, 40, 40), a, radius=lw * 0.8)
+        k.rect(cx - lw * 0.6, top + ly * 0.6 - 6 * k.u, cx + lw * 0.6, top + ly * 0.6 + 8 * k.u, (240, 190, 60), a)
+        k.rect(cx - lw * 0.6, top + ly * 0.6 + lh * 2 - 8 * k.u, cx + lw * 0.6, top + ly * 0.6 + lh * 2 + 6 * k.u,
+               (240, 190, 60), a)
+        k.circle(cx, top + ly * 0.6 + lh, lw * 0.45, (255, 200, 90), a * (0.35 + 0.15 * math.sin(k.t * 5 + side)))
+    k.chars(k.line(0), k.W / 2, k.H * 0.6, 118 * b, (255, 236, 170), kind="serif", spacing=0.12, shadow=8,
+            fn=lambda i, n: (0, 18 * k.u * (1 - k.pin(0.6 + i * 0.12, 0.5)), k.pin(0.6 + i * 0.12, 0.5) * a, 1))
+    k.text(k.line(1), k.W / 2, k.H * 0.6 + 108 * k.u * b, 54 * b, (255, 250, 230), kind="serif", spacing=0.2,
+           alpha=k.pin(1.5, 0.6) * a, shadow=5)
+
+
+@card("祝福賀卡", "早安\n平安喜樂 天天開心", dur=5.0, accent="#FF8A00")
+def _早安(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    p = k.pin(0, 1.0, _out_cubic)
+    sx, sy = k.W / 2, k.H * 0.3 + (1 - p) * 160 * k.u
+    r = 80 * k.u * b
+    for j in range(12):
+        ang = j / 12 * 2 * math.pi + k.t * 0.5
+        x0, y0 = sx + math.cos(ang) * r * 1.25, sy + math.sin(ang) * r * 1.25
+        x1, y1 = sx + math.cos(ang) * r * 1.65, sy + math.sin(ang) * r * 1.65
+        k.poly([(x0 - math.sin(ang) * 8 * k.u, y0 + math.cos(ang) * 8 * k.u),
+                (x0 + math.sin(ang) * 8 * k.u, y0 - math.cos(ang) * 8 * k.u), (x1, y1)], (255, 190, 40), a * p)
+    k.circle(sx, sy, r, (255, 200, 50), a * p)
+    k.circle(sx - r * 0.32, sy - r * 0.1, r * 0.09, (120, 70, 20), a * p)
+    k.circle(sx + r * 0.32, sy - r * 0.1, r * 0.09, (120, 70, 20), a * p)
+    k.circle(sx, sy + r * 0.28, r * 0.22, (230, 90, 60), a * p)
+    k.circle(sx, sy + r * 0.18, r * 0.22, (255, 200, 50), a * p)
+    cols = [(255, 70, 70), (255, 150, 30), (60, 190, 80), (40, 150, 255), (170, 80, 230)]
+    k.chars(k.line(0), k.W / 2, k.H * 0.58, 150 * b, None, kind="bold", spacing=0.08, shadow=8, stroke=10,
+            stroke_col=(255, 255, 255),
+            fn=lambda i, n: (0, -40 * k.u * (1 - k.pin(0.5 + i * 0.15, 0.45, _back)), k.pin(0.5 + i * 0.15, 0.3) * a,
+                             0.6 + 0.4 * k.pin(0.5 + i * 0.15, 0.45, _back), cols[i % len(cols)]))
+    k.text(k.line(1), k.W / 2, k.H * 0.58 + 130 * k.u * b, 58 * b, (220, 20, 30), kind="bold",
+           alpha=k.pin(1.3, 0.5) * a, stroke=6, stroke_col=(255, 235, 90), shadow=4)
+
+
+@card("祝福賀卡", "晚安\n好夢 明天見", dur=5.0, accent="#5B5FC7")
+def _晚安(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    rng = np.random.default_rng(21)
+    for i in range(40):
+        x, y = rng.random() * k.W, rng.random() * k.H * 0.85
+        tw = 0.4 + 0.6 * abs(math.sin(k.t * (1.5 + rng.random() * 2) + i))
+        k.circle(x, y, (2 + rng.random() * 3) * k.u, (255, 250, 220), a * tw * k.pin(i * 0.02, 0.4))
+    p = k.pin(0, 0.9, _out_cubic)
+    r = 95 * k.u * b
+    mx, my = k.W / 2 - r * 0.2, k.H * 0.3
+    k.circle(mx, my, r * 1.4, (255, 240, 180), a * 0.12 * p)
+    def moon(dr, w, h, pad):                     # 彎月：畫一個圓，再挖掉偏右上的一塊（透明）
+        dr.ellipse([pad, pad, pad + 2 * r, pad + 2 * r], fill=(255, 238, 170, 255))
+        ox, oy = pad + r * 0.45, pad - r * 0.25
+        dr.ellipse([ox + r * 0.12, oy + r * 0.12, ox + r * 1.88, oy + r * 1.88], fill=(0, 0, 0, 0))
+    k.shape(moon, mx - r, my - r, mx + r, my + r, a * p)
+    k.chars(k.line(0), k.W / 2, k.H * 0.58, 130 * b, (255, 245, 210), kind="cute", spacing=0.15, shadow=10,
+            fn=lambda i, n: (0, 10 * k.u * math.sin(k.t * 2 + i), k.pin(0.5 + i * 0.2, 0.6) * a, 1))
+    k.text(k.line(1), k.W / 2, k.H * 0.58 + 115 * k.u * b, 52 * b, (200, 205, 255), kind="round",
+           alpha=k.pin(1.4, 0.6) * a, shadow=6)
+
+
+@card("祝福賀卡", "謝謝你\n一路有你 真好", dur=5.0, accent="#E0577B")
+def _謝謝你(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    p = k.pin(0, 0.6, _back)
+    hb = 1 + 0.08 * max(0.0, math.sin(k.t * 7)) * k.pin(0.6, 0.3)
+    _heart(k, k.W / 2, k.H * 0.3, 80 * k.u * b * p * hb, k.acc, a)
+    _heart(k, k.W / 2 - 150 * k.u * b, k.H * 0.34, 34 * k.u * b * k.pin(0.3, 0.5, _back), (255, 160, 190), a * 0.9)
+    _heart(k, k.W / 2 + 150 * k.u * b, k.H * 0.34, 34 * k.u * b * k.pin(0.45, 0.5, _back), (255, 160, 190), a * 0.9)
+    _bounce_chars(k, k.line(0), k.H * 0.56, 130 * b, (255, 255, 255), 0.5, kind="cute", stroke=9, stroke_col=k.acc)
+    k.text(k.line(1), k.W / 2, k.H * 0.56 + 115 * k.u * b, 52 * b, (255, 225, 235), kind="round",
+           alpha=k.pin(1.4, 0.5) * a, shadow=6)
+
+
+@card("祝福賀卡", "囍\n新婚快樂 永浴愛河", dur=5.0, accent="#D4202C")
+def _新婚快樂(k):
+    a = k.pout(0.7)
+    b = _big(k)
+    p = k.pin(0, 0.7, _back)
+    s = 150 * k.u * b * p
+    cx, cy = k.W / 2, k.H * 0.36
+    k.poly([(cx, cy - s * 1.15), (cx + s * 1.15, cy), (cx, cy + s * 1.15), (cx - s * 1.15, cy)], k.acc, a)  # 紅色菱形紙
+    k.text(k.line(0), cx, cy, 170 * b * max(0.05, p), (255, 214, 90), kind="serif", alpha=a * k.pin(0.2, 0.4), shadow=4)
+    _confetti(k, 26, seed=13, alpha=a * k.pin(0.8, 0.4))
+    k.chars(k.line(1), k.W / 2, k.H * 0.36 + 230 * k.u * b, 70 * b, (255, 230, 170), kind="serif", spacing=0.2, shadow=6,
+            fn=lambda i, n: (0, 12 * k.u * (1 - k.pin(0.8 + i * 0.08, 0.5)), k.pin(0.8 + i * 0.08, 0.5) * a, 1))

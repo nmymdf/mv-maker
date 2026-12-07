@@ -1782,6 +1782,9 @@ def run_smoke(app, w):
                     bad.append("hot " + n_)
             from . import sfx as _sx
             from .tpl2 import build_pro as _bp
+            from . import cards as _cd2
+            if len(_cd2.names("祝福賀卡")) < 12 or "中秋節快樂" not in _cd2.CARDS:
+                bad.append("cards v313")
             from . import musicgen as _mg
             from .app_more import _style_for
             if len(_mg.NAMES) < 11 or _style_for(_hot.HOT["KTV 伴唱帶"]) != "爵士咖啡":
