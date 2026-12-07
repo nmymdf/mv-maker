@@ -65,6 +65,10 @@ SCENES = {
     "星空許願": (3, "願望成真", "夜空星星閃爍、流星劃過，照片像星座一樣浮現"),
     "護照蓋章": (4, "台北|東京|首爾|曼谷", "護照內頁一個一個蓋上入境章，旁邊貼上當地照片"),
     "電影海報": (1, "{title}|COMING SOON", "電影海報：照片大圖、片名大字、演職員名單、上映日期"),
+    "黑膠唱片": (2, "我們的歌|那年夏天", "黑膠唱片轉呀轉，照片是唱片中間的標籤，唱臂放下來"),
+    "電視牆": (9, "", "一整面老電視一拍開一台，最後拼成一張大照片"),
+    "郵票": (6, "郵政|紀念", "照片變成一張張郵票（齒孔、面額），最後蓋上今天的郵戳"),
+    "便利貼牆": (6, "記得|開心|一起|最棒", "軟木板上一張照片一張便利貼，圖釘釘上去"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -2374,4 +2378,226 @@ def _poster(x: Ctx):
     if W >= H:
         _text(im, (W * 0.72, H * 0.45), t, _fit(t, kind, W * 0.44, H * 0.14), (245, 235, 210), kind, alpha=int(255 * p_in))
         _text(im, (W * 0.72, H * 0.6), ps[1], int(H * 0.05), (220, 180, 90), "latin", alpha=int(255 * p_in))
+    return _np(im)
+
+
+# -------- 45 黑膠唱片
+@_sc("黑膠唱片")
+def _vinyl(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    n = max(1, min(len(x.media), 8))
+    i = min(n - 1, int(x.lt / max(0.3, x.beat * 4)))      # 每 4 拍換一張唱片
+    bg = _blur_bg(x.m(i), W, H, 0.35)
+    im = _pil(bg)
+    R = int(S * (0.36 if W < H else 0.4))
+    cx = W * (0.46 if W < H else 0.63)
+    cy = H * (0.44 if W < H else 0.5)
+    # 唱片：黑色同心圓溝紋 + 中間照片標籤（轉動）
+    disc = Image.new("RGBA", (2 * R, 2 * R), (0, 0, 0, 0))
+    d = ImageDraw.Draw(disc)
+    d.ellipse([0, 0, 2 * R - 1, 2 * R - 1], fill=(18, 18, 20, 255))
+    for k in range(8, R, max(2, R // 45)):
+        c = 30 + (k * 7) % 18
+        d.ellipse([R - k, R - k, R + k, R + k], outline=(c, c, c + 2, 255), width=1)
+    lr = int(R * 0.42)
+    lab = Image.fromarray(x.img(i, 2 * lr, 2 * lr)).convert("RGBA")
+    m = Image.new("L", (2 * lr, 2 * lr), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, 2 * lr - 1, 2 * lr - 1], fill=255)
+    lab.putalpha(m)
+    disc.alpha_composite(lab, (R - lr, R - lr))
+    d.ellipse([R - R * 0.03, R - R * 0.03, R + R * 0.03, R + R * 0.03], fill=(230, 230, 230, 255))
+    ang = -(x.lt * 200) % 360                              # 33 轉
+    disc = disc.rotate(ang, Image.BILINEAR)
+    # 光澤
+    sh = Image.new("RGBA", disc.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).pieslice([0, 0, 2 * R - 1, 2 * R - 1], 200, 250, fill=(255, 255, 255, 28))
+    disc.alpha_composite(sh)
+    # 換唱片時從右邊滑進來
+    seg = max(0.3, x.beat * 4)
+    p = min(1.0, (x.lt - i * seg) / 0.5) if i > 0 or x.lt < 0.5 else 1.0
+    off = (1 - _out(p)) * W * 0.6
+    _ac(im, disc, int(cx - R + off), int(cy - R))
+    # 唱臂
+    d2 = ImageDraw.Draw(im)
+    px, py = cx + R * 1.05, cy - R * 0.95
+    arm = 0.35 + 0.1 * _out(p)
+    ex, ey = px - R * 0.95 * math.sin(arm), py + R * 1.25 * math.cos(arm)
+    d2.line([px, py, ex, ey], fill=(200, 200, 205, 255), width=max(3, S // 90))
+    d2.ellipse([px - S * 0.03, py - S * 0.03, px + S * 0.03, py + S * 0.03], fill=(150, 150, 155, 255))
+    d2.rectangle([ex - S * 0.015, ey - S * 0.01, ex + S * 0.015, ey + S * 0.03], fill=(60, 60, 60, 255))
+    ps = _parts(x.text, "我們的歌")
+    t = ps[i % len(ps)]
+    if W >= H:
+        _text(im, (W * 0.2, H * 0.5), t, _fit(t, _k(t), W * 0.3, H * 0.12), (255, 235, 200))
+    else:
+        _text(im, (W / 2, H * 0.86), t, _fit(t, _k(t), W * 0.85, H * 0.08), (255, 235, 200))
+    return _np(im)
+
+
+# -------- 46 電視牆
+@_sc("電視牆")
+def _tv_wall(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    cols, rows = (3, 3) if W >= H else (2, 4)
+    out = np.zeros((H, W, 3), np.uint8)
+    out[:] = (22, 20, 26)
+    im = _pil(out)
+    d = ImageDraw.Draw(im)
+    gw, gh = W * 0.9 / cols, H * 0.86 / rows
+    x0, y0 = W * 0.05, H * 0.07
+    nb = x.nb
+    rnd = random.Random(x.seed)
+    order = list(range(cols * rows))
+    rnd.shuffle(order)
+    on = min(len(order), nb + 1)                           # 一拍開一台
+    full = x.u > 0.8                                       # 最後全部變成同一張大圖
+    big = x.img(0, W, H) if full else None
+    for k in range(cols * rows):
+        r, c = divmod(k, cols)
+        bx, by = x0 + c * gw, y0 + r * gh
+        pad = S * 0.012
+        d.rounded_rectangle([bx + pad, by + pad, bx + gw - pad, by + gh - pad], radius=S * 0.02, fill=(55, 50, 45, 255))
+        sx0, sy0 = int(bx + pad * 2.2), int(by + pad * 2.2)
+        sw, sh_ = int(gw - pad * 6), int(gh - pad * 5.5)
+        if sw < 4 or sh_ < 4:
+            continue
+        idx = order.index(k)
+        if full:
+            scr = big[max(0, sy0):max(0, sy0) + sh_, max(0, sx0):max(0, sx0) + sw]
+            if scr.shape[0] != sh_ or scr.shape[1] != sw:
+                scr = _acc.resize(np.ascontiguousarray(scr), (sw, sh_)) if scr.size else np.zeros((sh_, sw, 3), np.uint8)
+        elif idx < on:
+            scr = x.img(idx, sw, sh_)
+            if idx == on - 1 and x.bp() < 0.25:            # 剛開機：雜訊閃一下
+                nz = np.random.default_rng(k + nb).integers(0, 255, (sh_, sw, 1), dtype=np.uint8)
+                scr = (scr * 0.3 + nz * 0.7).astype(np.uint8)
+        else:
+            scr = np.full((sh_, sw, 3), 12, np.uint8)
+        scr = scr.astype(np.float32)
+        scr[::3] *= 0.82                                   # 掃描線
+        im.paste(Image.fromarray(np.clip(scr, 0, 255).astype(np.uint8)), (sx0, sy0))
+        d.ellipse([bx + gw - pad * 3.4, by + gh - pad * 3.1, bx + gw - pad * 2.4, by + gh - pad * 2.1],
+                  fill=(255, 60, 60, 255) if idx < on else (80, 30, 30, 255))
+    t = _parts(x.text, "")[0]
+    if t and full:
+        _text(im, (W / 2, H / 2), t, _fit(t, _k(t), W * 0.8, S * 0.16), (255, 255, 255), stroke=max(2, S // 140))
+    return _vignette(_np(im), 0.3)
+
+
+# -------- 47 郵票
+@_sc("郵票")
+def _stamps(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_paper(W, H, (236, 228, 212), 7))
+    n = max(1, min(len(x.media), 6))
+    cols = 3 if W >= H else 2
+    rows = (n + cols - 1) // cols
+    cw = min(W * 0.8 / cols, H * 0.75 / rows * 0.8)
+    ch = cw * 1.22
+    gx = (W - cols * cw * 1.12) / 2
+    gy = (H - rows * ch * 1.12) / 2
+    ps = _parts(x.text, "郵政|紀念")
+    for i in range(n):
+        t0 = i * x.beat
+        if x.lt < t0:
+            break
+        p = _out(min(1.0, (x.lt - t0) / 0.35))
+        r, c = divmod(i, cols)
+        cx = gx + (c + 0.5) * cw * 1.12
+        cy = gy + (r + 0.5) * ch * 1.12
+        st = Image.new("RGBA", (int(cw), int(ch)), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(st)
+        sd.rectangle([0, 0, cw - 1, ch - 1], fill=(250, 248, 240, 255))
+        # 齒孔
+        hr = max(2, int(cw / 26))
+        for k in range(0, int(cw) + hr, hr * 3):
+            sd.ellipse([k - hr, -hr, k + hr, hr], fill=(0, 0, 0, 0))
+            sd.ellipse([k - hr, ch - hr, k + hr, ch + hr], fill=(0, 0, 0, 0))
+        for k in range(0, int(ch) + hr, hr * 3):
+            sd.ellipse([-hr, k - hr, hr, k + hr], fill=(0, 0, 0, 0))
+            sd.ellipse([cw - hr, k - hr, cw + hr, k + hr], fill=(0, 0, 0, 0))
+        m = int(cw * 0.1)
+        phw, phh = int(cw - 2 * m), int(ch * 0.72)
+        st.paste(Image.fromarray(_grade(x.img(i, phw, phh), "復古")), (m, m))
+        val = f"{(i + 1) * 5}"
+        _text(st, (cw - m * 1.6, m * 1.8), val, int(cw * 0.13), (255, 255, 255), "latin", stroke=2, stroke_fill=(120, 30, 30))
+        lab = ps[i % len(ps)]
+        _text(st, (cw / 2, ch - (ch - phh - m) / 2), lab, _fit(lab, _k(lab), cw * 0.8, ch * 0.13), (120, 40, 40), shadow=False)
+        s = 1.6 - 0.6 * p
+        st = st.resize((max(2, int(cw * s)), max(2, int(ch * s))), Image.BILINEAR)
+        st.putalpha(st.getchannel("A").point(lambda v, a=p: int(v * a)))
+        rnd = random.Random(x.seed + i)
+        _drop(im, st, cx, cy, rnd.uniform(-6, 6), 0.35)
+    # 最後蓋郵戳
+    if x.u > 0.75:
+        k = _out((x.u - 0.75) / 0.1)
+        lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        r0 = S * 0.16
+        cx, cy = W * 0.7, H * 0.4
+        a = int(170 * k)
+        ld.ellipse([cx - r0, cy - r0, cx + r0, cy + r0], outline=(40, 40, 120, a), width=max(2, S // 120))
+        for j in range(4):
+            yy = cy - r0 * 0.5 + j * r0 * 0.33
+            ld.line([cx + r0 * 1.1, yy, cx + r0 * 2.6, yy], fill=(40, 40, 120, a), width=max(2, S // 160))
+        import datetime
+        dt = datetime.date.today()
+        _text(lay, (cx, cy), f"{dt.year}.{dt.month:02d}.{dt.day:02d}", int(r0 * 0.3), (40, 40, 120), "latin",
+              shadow=False, alpha=a)
+        im.alpha_composite(lay.rotate(-12, center=(cx, cy)))
+    return _np(im)
+
+
+# -------- 48 便利貼牆
+@_sc("便利貼牆")
+def _sticky(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_wood(W, H))
+    d = ImageDraw.Draw(im)
+    # 軟木板
+    bx0, by0, bx1, by1 = W * 0.04, H * 0.06, W * 0.96, H * 0.94
+    d.rectangle([bx0, by0, bx1, by1], fill=(196, 160, 112, 255), outline=(120, 85, 50, 255), width=max(3, S // 80))
+    rnd0 = random.Random(x.seed)
+    for _ in range(int(W * H / 900)):
+        px, py = rnd0.uniform(bx0, bx1), rnd0.uniform(by0, by1)
+        d.point((px, py), fill=(170, 135, 90, 255))
+    n = max(1, min(len(x.media), 8))
+    ps = _parts(x.text, "記得|開心|一起|最棒")
+    colors = [(255, 240, 120), (255, 190, 200), (170, 230, 255), (190, 245, 170)]
+    cols = 4 if W >= H else 2
+    rows = (n + cols - 1) // cols
+    cw = min((bx1 - bx0) / cols * 0.82, (by1 - by0) / max(1, rows) * 0.72)
+    for i in range(n):
+        t0 = i * x.beat
+        if x.lt < t0:
+            break
+        p = _out(min(1.0, (x.lt - t0) / 0.3))
+        r, c = divmod(i, cols)
+        rnd = random.Random(x.seed * 7 + i)
+        cx = bx0 + (bx1 - bx0) * (c + 0.5) / cols + rnd.uniform(-cw * 0.08, cw * 0.08)
+        cy = by0 + (by1 - by0) * (r + 0.5) / max(1, rows) + rnd.uniform(-cw * 0.06, cw * 0.06)
+        if i % 2 == 0:                                     # 照片
+            card = _card_img(x.img(i, int(cw * 0.9), int(cw * 0.7)), max(3, int(cw * 0.04)), int(cw * 0.12))
+        else:                                              # 便利貼 + 手寫字
+            card = Image.new("RGBA", (int(cw * 0.85), int(cw * 0.85)), colors[i % 4] + (255,))
+            cd = ImageDraw.Draw(card)
+            cd.rectangle([0, 0, cw, cw * 0.12], fill=tuple(int(v * 0.92) for v in colors[i % 4]) + (255,))
+            lab = ps[(i // 2) % len(ps)]
+            _text(card, (cw * 0.425, cw * 0.47), lab, _fit(lab, "hand" if not _latin(lab) else "latin", cw * 0.7, cw * 0.4),
+                  (60, 50, 60), "hand", shadow=False)
+        s = 1.35 - 0.35 * p
+        card = card.resize((max(2, int(card.width * s)), max(2, int(card.height * s))), Image.BILINEAR)
+        ang = rnd.uniform(-8, 8)
+        _drop(im, card, cx, cy - (1 - p) * S * 0.05, ang, 0.45)
+        # 圖釘
+        pr = max(3, int(S * 0.014))
+        pcol = [(220, 40, 40), (40, 120, 220), (30, 170, 80), (240, 180, 20)][i % 4]
+        pyy = cy - card.height / 2 * 0.86
+        d2 = ImageDraw.Draw(im)
+        d2.ellipse([cx - pr, pyy - pr, cx + pr, pyy + pr], fill=pcol + (255,))
+        d2.ellipse([cx - pr * 0.4, pyy - pr * 0.6, cx, pyy - pr * 0.2], fill=(255, 255, 255, 180))
     return _np(im)

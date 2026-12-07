@@ -766,6 +766,8 @@ class Actions:
         m.addAction("輸出…　Ctrl+E", lambda: self.show_right("export"))
         m.addAction("截圖目前畫面", self.snapshot)
         m.addAction("做封面圖（YouTube 縮圖）…", self.make_cover)
+        m.addAction("找回不見的素材…", self.relink_media)
+        m.addAction("打包專案（帶到別台電腦）…", self.pack_project)
         m.addSeparator()
         m.addAction("★ 把這支影片存成我的範本…", self.save_my_template)
         from . import mytpl
@@ -965,6 +967,15 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v3.8 新功能】",
+            "‧ 我的範本：自己做好一支喜歡的影片，按「檔案 ▾ → ★ 把這支影片存成我的範本」；下次換一批照片，",
+            "  按「檔案 ▾ → 用我的範本做新影片」就做出一模一樣的節奏、轉場、字（照片多的話用選取的那些）。",
+            "‧ 音樂頁「♪ 剪接點對齊拍子」：主軌每個剪接點自動挪到最近的拍子上（強拍優先），整支影片跟著音樂走。",
+            "‧ 輸出前檢查：有檔案找不到就先不輸出；有黑畫面、沒聲音、音樂太早結束、片段太短會先提醒您。",
+            "‧ 「檔案 ▾ → 找回不見的素材…」：照片搬了資料夾，選新的資料夾就自動找回（開專案時也會問）。",
+            "‧ 「檔案 ▾ → 打包專案（帶到別台電腦）…」：專案和所有用到的照片影片音樂複製到一個資料夾。",
+            "‧ 再加 4 種爆款場景：黑膠唱片、電視牆、郵票、便利貼牆；爆款範本 87 款。",
             "",
             "【v3.7 新功能】",
             "‧ 剪同款「▶ 預覽」：素材放進格子後，先在上面的示範畫面用自己的照片看效果，滿意再按「★ 做成影片」。",
@@ -1240,6 +1251,11 @@ class Actions:
         self.timeline.zoom_fit()
         self.say(f"已開啟：{os.path.basename(path)}" + (f"（有 {len(missing)} 個檔案找不到）" if missing else "")
                  + (f"　說明：{p.note[:60]}" if p.note else ""), "warn" if missing else "ok")
+        from . import projtools
+        if projtools.missing_files(p) and self.confirm(
+                f"這個專案有 {len(projtools.missing_files(p))} 個照片影片找不到（可能搬了資料夾）。\n"
+                "要選一個資料夾讓我找找看嗎？（會連子資料夾一起找同檔名的檔案）"):
+            self.relink_media()
 
     def save(self):
         if not self.p.path:
@@ -1312,6 +1328,15 @@ class Actions:
         if self.p.duration() <= 0:
             self.say("時間軸是空的", "warn")
             return
+        from . import projtools
+        _a, _b = (self.in_out if (self.exp.range != "全部" and self.in_out) else (0.0, self.p.duration()))
+        errs, warns = projtools.preflight(self.p, _a, _b)
+        if errs:
+            self.say("不能輸出：" + "；".join(errs), "error")
+            return
+        if warns and not self.confirm("輸出前檢查，有幾件事提醒您：\n\n・" + "\n・".join(warns) +
+                                      "\n\n要照樣輸出嗎？（按否可以先回去改）"):
+            return
         audio = self.p.mode == "audio"
         from .export import VIDEO_FORMATS, AUDIO_ONLY, BITRATES, AUDIO_BITRATES
         from .audio import AUDIO_FORMATS
@@ -1374,6 +1399,65 @@ class Actions:
             self.last_out = path
             self.b_open.show()
             self.say(f"已存圖片：{os.path.basename(path)}", "ok")
+
+    # ---------------------------------------------------------------- 專案工具
+    def relink_media(self):
+        from . import projtools
+        miss = projtools.missing_files(self.p)
+        if not miss:
+            self.say("所有素材都找得到，不用找", "ok")
+            return
+        start = os.path.dirname(miss[0])
+        while start and not os.path.isdir(start):
+            nxt = os.path.dirname(start)
+            if nxt == start:
+                break
+            start = nxt
+        d = QFileDialog.getExistingDirectory(self, f"有 {len(miss)} 個檔案不見了：選要找的資料夾（含子資料夾）",
+                                             start if os.path.isdir(start or "") else self._start_dir("media_dir"))
+        if not d:
+            return
+        self.say("找檔案中…", "info")
+        QApplication.processEvents()
+        p, ok, left = projtools.relink(self.p, d)
+        if not ok:
+            self.say(f"在「{os.path.basename(d) or d}」裡沒找到同檔名的檔案（還缺 {left} 個）", "warn")
+            return
+        self.checkpoint()
+        p.media = [m for m in p.media if os.path.exists(m)] + \
+            [c.path for c in p.clips if c.path and os.path.exists(c.path) and c.path not in p.media
+             and c.kind in ("photo", "video", "audio")]
+        p.media = list(dict.fromkeys(p.media))
+        self.p = p
+        self.audio_sig = ""
+        self.refresh_all()
+        self.say(f"找回 {ok} 個檔案" + (f"，還缺 {left} 個（可以再選別的資料夾）" if left else "，全部都找到了"),
+                 "warn" if left else "ok")
+
+    def pack_project(self):
+        from . import projtools
+        if not self.p.clips:
+            self.say("時間軸是空的", "warn")
+            return
+        files = [f for f in projtools.all_files(self.p) if os.path.exists(f)]
+        mb = sum(os.path.getsize(f) for f in files) / 1e6
+        d = QFileDialog.getExistingDirectory(self, f"打包到哪裡？（會建一個新資料夾，約 {mb:.0f} MB）",
+                                             self._start_dir("out_dir"))
+        if not d:
+            return
+        name = (self.p.name if self.p.name != "未命名專案" else "影音工坊專案") + "_打包"
+        k, nm = 1, name
+        while os.path.exists(os.path.join(d, nm)):
+            k += 1
+            nm = f"{name}{k}"
+        self.say(f"打包中…（{len(files)} 個檔案）", "info")
+        QApplication.processEvents()
+        try:
+            path, n = projtools.pack(self.p, d, nm)
+        except Exception as ex:
+            self.say(f"打包失敗：{ex}", "error")
+            return
+        self.say(f"打包好了：{nm}（{n} 個檔案）。整個資料夾複製到別台電腦，用「檔案 ▾ → 開啟專案」打開 {os.path.basename(path)}", "ok")
 
     # ---------------------------------------------------------------- 我的範本
     def save_my_template(self):

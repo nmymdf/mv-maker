@@ -147,3 +147,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.7.0:剪同款「▶ 預覽」(demo kind "hotmy",name="範本|crc",素材放 demo.MY_MEDIA,不動時間軸);輸出 ExportSettings.also「同時輸出其他比例」
   (app.ALSO_RATIOS,done 串接下一支,copy 專案改 ratio,檔名加 _直式/_方形);fxgrid 我的最愛(右鍵,QSettings favs_kind,名字前加 ★)與最近用過
   (recent_kind,fx_apply/hot_film 記錄,最多 12),分類列多「★ 我的最愛」「最近用過」;scenes 再加 4 種(蛋糕蠟燭、星空許願、護照蓋章、電影海報)共 44,hot 83 款。
+- v3.8.0:`mytpl.py` 我的範本(%LOCALAPPDATA%\影音工坊\我的範本,時間軸素材換成 "slot:N",套用時照片/影片互換會調 src_in;檔案選單存/用/刪);
+  音樂頁「♪ 剪接點對齊拍子」(app_more.snap_cuts_to_beats,主軌 ±0.45 秒,強拍優先);`projtools.py`:all_files/missing_files(不算 sfx:/data: 內附)、
+  relink(資料夾內同檔名)、pack(專案+素材複製到「名稱_打包/素材」)、preflight(輸出前:找不到檔案=不能輸出;黑畫面/沒聲音/音樂太早結束/太短=提醒);
+  開專案有缺檔會問要不要找;scenes 再加 4 種(黑膠唱片、電視牆、郵票、便利貼牆)共 48,hot 87 款。smoke s_v371。
+

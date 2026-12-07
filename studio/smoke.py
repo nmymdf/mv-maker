@@ -1457,6 +1457,16 @@ def run_smoke(app, w):
                     os.environ.pop("LOCALAPPDATA", None)
                 else:
                     os.environ["LOCALAPPDATA"] = old_env
+            from . import projtools
+            fl = projtools.all_files(w.p)
+            errs, warns = projtools.preflight(w.p)
+            res.append(f"files={len(fl)} pre={len(errs)}/{len(warns)}")
+            if errs:
+                bad.append("preflight " + errs[0])
+            tmpd = tempfile.mkdtemp()
+            pth, n = projtools.pack(w.p, tmpd, "打包測試")
+            if not os.path.exists(pth) or n < 1:
+                bad.append("pack")
             # 對齊拍子（有音樂時）
             if len(w.timeline.beat_marks()) >= 4:
                 w.snap_cuts_to_beats()
