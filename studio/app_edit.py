@@ -153,6 +153,49 @@ class EditActions:
         self.after_edit()
         self.say("已修剪到播放位置", "ok")
 
+    def ripple_trim(self, side):
+        """剪映式 Q / W：刪掉播放位置左邊（Q）或右邊（W）那一段，後面的片段自動往前接。"""
+        t = self.playhead
+        cs = [c for c in self._clips_or_under() if c.start + 0.05 < t < c.end - 0.05]
+        cs = [c for c in cs if not (self.p.track(c.track) and self.p.track(c.track).locked)]
+        if not cs:
+            self.say("播放位置要在片段上（Q 刪左邊、W 刪右邊）", "warn")
+            return
+        self.checkpoint()
+        new_t = t
+        for c in sorted(cs, key=lambda c: -c.start):
+            c0, e0 = c.start, c.end
+            r = split_clip(self.p, c, t)
+            if not r:
+                continue
+            drop = c.id if side == "start" else r.id
+            keep = r if side == "start" else c
+            self.p.clips = [x for x in self.p.clips if x.id != drop]
+            d = (t - c0) if side == "start" else (e0 - t)
+            if side == "start":
+                keep.start = round(c0, 3)
+                new_t = min(new_t, c0)
+                edge = t
+            else:
+                edge = e0
+            for x in self.p.clips:
+                if x.track == c.track and x.id != keep.id and x.start >= edge - 1e-6:
+                    x.start = round(max(0.0, x.start - d), 3)
+        self.sel = [x for x in self.sel if self.p.clip(x)]
+        if side == "start":
+            self.set_playhead(new_t)
+        self.after_edit()
+        self.say("已刪掉播放位置" + ("左邊" if side == "start" else "右邊") + "，後面自動接上", "ok")
+
+    def split_all_tracks(self):
+        """Ctrl+Shift+B：不管選了什麼，播放位置上每一軌（沒鎖的）都一起剪開。"""
+        keep = list(self.sel)
+        self.sel = []
+        try:
+            self.split_at_playhead()
+        finally:
+            self.sel = [x for x in keep if self.p.clip(x)]
+
     def cut(self):
         if not self.sel:
             return

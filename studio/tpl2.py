@@ -651,6 +651,21 @@ def _word_anim(name):
 
 
 # ---------------------------------------------------------------- 一鍵完成的「聰明」準備
+def exif_time(path):
+    """只讀照片 EXIF 拍攝時間（沒有就 None；檔案時間不算，複製過的檔案日期不準）。"""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            ex = im.getexif()
+            v = ex.get(36867) or ex.get(306) or (ex.get_ifd(0x8769).get(36867) if hasattr(ex, "get_ifd") else None)
+            if v:
+                import datetime
+                return datetime.datetime.strptime(str(v)[:19], "%Y:%m:%d %H:%M:%S")
+    except Exception:
+        pass
+    return None
+
+
 def _shot_time(path):
     """拍攝時間：照片讀 EXIF，沒有就用檔案時間。"""
     try:

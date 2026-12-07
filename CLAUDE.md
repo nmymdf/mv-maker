@@ -176,3 +176,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   扣掉約 1 秒平均=平順運鏡不算;相對清楚度 sharp_ref 75 百分位;聲音大小;記憶體快取),analyze_video 分數改用 sample_score;
   bad_ranges(晃動 SHAKE_BAD=3.0 / 模糊 BLUR_REL=0.33 / 太暗(整支暗不算))→ app_ai.ai_cut_bad + cut_source_ranges(一鍵AI 頁新按鈕);
   scenes 再加 4 種(視訊通話、雜誌封面 _MAG_CACHE、社群貼文、新聞快報)共 70,hot 109 款(視訊想你、社群爆讚、新聞直擊、雜誌封面人物)。smoke s_v312。
+- v3.13.0(dev 累積,12/8 已發 2 版):音效 +6(共 74,新爆款場景自動配自己的音效)、fx4 轉場 +4(共 86)、場景 +3(早安圖/KTV 畫面/天氣預報 共 73)、
+  musicgen 爵士咖啡/夏日海灘(共 11)、祝福賀卡 +6;elements +18(共 123,節慶/可愛/音樂,`_soft_spot`、`_rot_pts`、`_BULBS`);
+  hot 新春紅包/聖誕燈串/演唱會應援(115 款);app_edit.ripple_trim(Q/W 剪映式刪左右並接上)、split_all_tracks(Ctrl+Shift+B);
+  autodirector.holiday_of/detect_holiday(只看 EXIF,tpl2.exif_time)→ pick_template 節日範本(HOLIDAY_TPL)。smoke s_v313。

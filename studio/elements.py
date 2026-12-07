@@ -1317,5 +1317,333 @@ def _電影質感暗金(ctx):
     _bg(ctx, cv2.resize(img.astype(np.uint8), (ctx.W, ctx.H), interpolation=cv2.INTER_LINEAR))
 
 
+# ================================================================ v3.13 新增（節慶、可愛、音樂）
+def _soft_spot(ctx, cx, cy, rx, ry, col, k=1.0, scale=4):
+    x, y = ctx.grid(scale)
+    f = np.exp(-(((x - cx) / max(rx, 1e-3)) ** 2 + ((y - cy) / max(ry, 1e-3)) ** 2)) * k
+    ctx.field(f, col)
+
+
+@_reg("光效", "#FFE2A8")
+def _光圈呼吸(ctx):
+    k = 0.6 + 0.4 * math.sin(ctx.t * 2.2)
+    asp = ctx.H / ctx.W
+    _soft_spot(ctx, 0.5, 0.5, 0.42 * (1 + 0.1 * k) * min(1.0, asp * 1.6), 0.42 * (1 + 0.1 * k) * min(1.0, 1.6 / asp),
+               ctx.col, 0.85 * k)
+
+
+@_reg("光效", "#FFFFFF")
+def _稜鏡彩虹(ctx):
+    x, y = ctx.grid(4)
+    p = (ctx.t * 0.32 + 0.35) % 1.6 - 0.2
+    d = (x * 0.75 + y * 0.45) - p                 # 斜斜的一道
+    band = np.exp(-(d / 0.1) ** 2) * 0.58
+    h = np.clip((d + 0.09) / 0.18, 0, 1)
+    hsv = np.dstack([(h * 150).astype(np.uint8), np.full_like(h, 150, np.uint8), np.full_like(h, 255, np.uint8)])
+    rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+    ctx.rgb = cv2.resize(rgb, (ctx.W, ctx.H), interpolation=cv2.INTER_LINEAR)
+    ctx.a = (cv2.resize(band.astype(np.float32), (ctx.W, ctx.H), interpolation=cv2.INTER_LINEAR) * 255).astype(np.uint8)
+
+
+@_reg("光效", "#E8F0FF")
+def _舞台光束(ctx):
+    x, y = ctx.grid(4)
+    xs = x * ctx.W / ctx.H                       # 換成跟高一樣的比例，直式橫式光束一樣粗
+    tot = np.zeros_like(x)
+    n = 4 if ctx.W >= ctx.H else 3
+    for i in range(n):
+        ox = (i + 0.5) / n * ctx.W / ctx.H
+        ang = math.sin(ctx.t * 0.9 + i * 1.7) * 0.45
+        # 光束中心線：從頂端 (ox, 0) 往下、往 ang 方向斜
+        dx = xs - (ox + np.tan(ang) * y)
+        width = 0.03 + 0.16 * y
+        tot += np.exp(-(dx / width) ** 2) * (1 - 0.55 * y)
+    ctx.field(np.clip(tot * 0.55, 0, 0.8), ctx.col)
+
+
+def _rot_pts(x, y, pts, a):
+    ca, sa = math.cos(a), math.sin(a)
+    return [(x + px * ca - py * sa, y + px * sa + py * ca) for px, py in pts]
+
+
+@_reg("粒子", "#D7261E")
+def _紅包飄落(ctx):
+    def d(ctx, x, y, s, a, i):
+        w, h = s * 2.6, s * 3.6
+        ang = math.sin(a) * 0.5
+        ctx.poly(_rot_pts(x, y, [(-w, -h), (w, -h), (w, h), (-w, h)], ang), ctx.col, 250)
+        ctx.poly(_rot_pts(x, y, [(-w, -h), (w, -h), (0, -h * 0.35)], ang), _mix(ctx.col, (0, 0, 0), 0.25), 250)
+        cx, cy = _rot_pts(x, y, [(0, -h * 0.3)], ang)[0]
+        ctx.circle(cx, cy, s * 0.9, (255, 205, 70), 255)
+    _fall(ctx, 24, 9, 0.09, 0.04, d, wind=0.01)
+
+
+@_reg("粒子", "#FFC83A")
+def _金幣灑落(ctx):
+    def d(ctx, x, y, s, a, i):
+        r = s * 2.4
+        wx = max(0.12, abs(math.cos(a * 1.6)))
+        dark = _mix(ctx.col, (120, 70, 0), 0.45)
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (max(1, int(r * wx)), int(r)), 0, 0, 360, dark, -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (max(1, int(r * wx)), int(r)), 0, 0, 360, 255, -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (max(1, int(r * wx * 0.78)), int(r * 0.78)), 0, 0, 360,
+                    tuple(int(v) for v in ctx.col), -1, cv2.LINE_AA)
+        if wx > 0.5:
+            ctx.circle(x - r * wx * 0.3, y - r * 0.35, s * 0.5, (255, 250, 220), 255)
+    _fall(ctx, 40, 6, 0.16, 0.02, d)
+    ctx.glow(3, 1.2)
+
+
+@_reg("粒子", "#E8F6FF")
+def _雪花冰晶(ctx):
+    def d(ctx, x, y, s, a, i):
+        L = s * 3.2
+        th = max(1.2, s * 0.35)
+        for k in range(6):
+            u = a * 0.4 + k * math.pi / 3
+            ex, ey = x + math.cos(u) * L, y + math.sin(u) * L
+            ctx.line((x, y), (ex, ey), None, 240, th)
+            for f in (0.45, 0.7):
+                bx, by = x + math.cos(u) * L * f, y + math.sin(u) * L * f
+                for sg in (-1, 1):
+                    v = u + sg * 0.75
+                    ctx.line((bx, by), (bx + math.cos(v) * L * 0.3, by + math.sin(v) * L * 0.3), None, 230, th)
+    _fall(ctx, 34, 5, 0.06, 0.05, d)
+    ctx.glow(3, 1.3)
+
+
+@_reg("粒子", "#F2C230")
+def _銀杏葉(ctx):
+    def d(ctx, x, y, s, a, i):
+        R = s * 3.0
+        pts = [(0, R * 0.9)]
+        for k in range(13):
+            u = math.pi * (1.15 + 0.7 * k / 12)
+            rr = R * (1.0 - (0.18 if k == 6 else 0))
+            pts.append((math.cos(u) * rr, math.sin(u) * rr + R * 0.25))
+        col = _mix(ctx.col, (230, 150, 20), (i % 3) / 3)
+        ctx.poly(_rot_pts(x, y, pts, math.sin(a) * 1.2 + i), col, 245)
+        sx, sy = _rot_pts(x, y, [(0, R * 0.9), (0, R * 1.5)], math.sin(a) * 1.2 + i)
+        ctx.line(sx, sy, col, 245, max(1.2, s * 0.35))
+    _fall(ctx, 30, 5, 0.09, 0.05, d, wind=0.02)
+
+
+@_reg("粒子", "#8FD3FF")
+def _蝴蝶飛舞(ctx):
+    r = ctx.rng()
+    for i in range(9):
+        px, py = r.random(), r.random()
+        sp = 0.04 + r.random() * 0.05
+        x = ((px + ctx.t * sp + 0.06 * math.sin(ctx.t * 0.8 + i)) % 1.1 - 0.05) * ctx.W
+        y = ((py - ctx.t * sp * 0.6 + 0.08 * math.sin(ctx.t * 1.3 + i * 2)) % 1.1 - 0.05) * ctx.H
+        s = (26 + r.random() * 16) * ctx.s
+        flap = 0.25 + 0.75 * abs(math.sin(ctx.t * 9 + i))
+        col = _mix(ctx.col, _hsv(i * 47 % 360, 0.55), 0.55)
+        for sg in (-1, 1):
+            cv2.ellipse(ctx.rgb, (int(x + sg * s * 0.55 * flap), int(y - s * 0.35)),
+                        (max(1, int(s * 0.6 * flap)), max(1, int(s * 0.75))), sg * 25, 0, 360, col, -1, cv2.LINE_AA)
+            cv2.ellipse(ctx.a, (int(x + sg * s * 0.55 * flap), int(y - s * 0.35)),
+                        (max(1, int(s * 0.6 * flap)), max(1, int(s * 0.75))), sg * 25, 0, 360, 235, -1, cv2.LINE_AA)
+            cv2.ellipse(ctx.rgb, (int(x + sg * s * 0.4 * flap), int(y + s * 0.35)),
+                        (max(1, int(s * 0.42 * flap)), max(1, int(s * 0.5))), -sg * 20, 0, 360, col, -1, cv2.LINE_AA)
+            cv2.ellipse(ctx.a, (int(x + sg * s * 0.4 * flap), int(y + s * 0.35)),
+                        (max(1, int(s * 0.42 * flap)), max(1, int(s * 0.5))), -sg * 20, 0, 360, 235, -1, cv2.LINE_AA)
+        ctx.line((x, y - s * 0.7), (x, y + s * 0.7), (60, 45, 40), 255, max(1.5, s * 0.16))
+
+
+@_reg("粒子", "#FFE066")
+def _星星飄落(ctx):
+    def d(ctx, x, y, s, a, i):
+        R, r_ = s * 2.6, s * 1.05
+        pts = [(math.cos(a + k * math.pi / 5 - math.pi / 2) * (R if k % 2 == 0 else r_),
+                math.sin(a + k * math.pi / 5 - math.pi / 2) * (R if k % 2 == 0 else r_)) for k in range(10)]
+        ctx.poly([(x + px, y + py) for px, py in pts], _mix(ctx.col, (255, 255, 255), (i % 3) * 0.2), 245)
+    _fall(ctx, 36, 5, 0.08, 0.03, d)
+    ctx.glow(4, 1.3)
+
+
+_BULBS = [(255, 70, 70), (255, 200, 40), (60, 200, 90), (70, 150, 255), (255, 120, 220)]
+
+
+@_reg("邊框", "#FFFFFF")
+def _聖誕燈串(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    sw = 3 if W >= H else 2
+    n_each = 7
+    idx = 0
+    for b in range(sw):
+        x0, x1 = W * b / sw, W * (b + 1) / sw
+        sag = H * 0.07
+        pts = [(x0 + (x1 - x0) * k / 30, 6 * s + sag * math.sin(math.pi * k / 30)) for k in range(31)]
+        for p1, p2 in zip(pts, pts[1:]):
+            ctx.line(p1, p2, (40, 70, 40), 255, max(1.5, 3 * s))
+        for k in range(n_each):
+            u = (k + 0.5) / n_each
+            bx = x0 + (x1 - x0) * u
+            by = 6 * s + sag * math.sin(math.pi * u)
+            col = _BULBS[idx % len(_BULBS)]
+            on = 0.35 + 0.65 * (math.sin(ctx.t * 3 + idx * 2.1) > -0.2)
+            ctx.rect(bx - 4 * s, by, bx + 4 * s, by + 8 * s, (90, 90, 90), 255)
+            cv2.ellipse(ctx.rgb, (int(bx), int(by + 20 * s)), (max(2, int(8 * s)), max(3, int(13 * s))), 0, 0, 360,
+                        tuple(int(v * on + 40 * (1 - on)) for v in col), -1, cv2.LINE_AA)
+            cv2.ellipse(ctx.a, (int(bx), int(by + 20 * s)), (max(2, int(8 * s)), max(3, int(13 * s))), 0, 0, 360,
+                        255, -1, cv2.LINE_AA)
+            idx += 1
+    ctx.glow(9, 1.5)
+
+
+@_reg("邊框", "#FFD54F")
+def _跑馬燈框(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    m = 18 * s
+    step = 34 * s
+    per = 2 * ((W - 2 * m) + (H - 2 * m))
+    n = max(8, int(per / step))
+    ctx.rect(0, 0, W, int(m * 2), (40, 10, 30), 255)
+    ctx.rect(0, H - int(m * 2), W, H, (40, 10, 30), 255)
+    ctx.rect(0, 0, int(m * 2), H, (40, 10, 30), 255)
+    ctx.rect(W - int(m * 2), 0, W, H, (40, 10, 30), 255)
+    w_, h_ = W - 2 * m, H - 2 * m
+    for k in range(n):
+        d = k / n * per
+        if d < w_:
+            x, y = m + d, m
+        elif d < w_ + h_:
+            x, y = W - m, m + d - w_
+        elif d < 2 * w_ + h_:
+            x, y = W - m - (d - w_ - h_), H - m
+        else:
+            x, y = m, H - m - (d - 2 * w_ - h_)
+        on = (k + int(ctx.t * 8)) % 3 == 0
+        ctx.circle(x, y, 7 * s, ctx.col if on else _mix(ctx.col, (60, 30, 0), 0.6), 255)
+    ctx.glow(5, 1.3)
+
+
+@_reg("裝飾", "#D7261E")
+def _燈籠搖擺(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    for i, fx in enumerate((0.14, 0.86)):
+        ax, ay = W * fx, 0
+        ang = math.sin(ctx.t * 1.6 + i * 1.3) * 0.12
+        L = H * 0.16
+        cx, cy = ax + math.sin(ang) * L, ay + math.cos(ang) * L
+        ctx.line((ax, ay), (cx, cy), (200, 160, 60), 255, max(1.5, 3 * s))
+        R = 70 * s
+        cy2 = cy + R * 0.9
+        ctx.rect(cx - R * 0.45, cy, cx + R * 0.45, cy + R * 0.22, (230, 180, 60), 255)
+        cv2.ellipse(ctx.rgb, (int(cx), int(cy2)), (int(R), int(R * 0.78)), math.degrees(ang), 0, 360,
+                    tuple(int(v) for v in ctx.col), -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(cx), int(cy2)), (int(R), int(R * 0.78)), math.degrees(ang), 0, 360, 255, -1, cv2.LINE_AA)
+        for k in (-0.55, 0, 0.55):          # 燈籠的直條紋
+            cv2.ellipse(ctx.rgb, (int(cx), int(cy2)), (max(1, int(R * abs(k) + 1)), int(R * 0.76)),
+                        math.degrees(ang), 0, 360, (150, 20, 20), max(1, int(2 * s)), cv2.LINE_AA)
+        ctx.circle(cx - R * 0.35, cy2 - R * 0.3, R * 0.16, (255, 120, 100), 200)
+        by = cy2 + R * 0.78
+        ctx.rect(cx - R * 0.45, by - R * 0.05, cx + R * 0.45, by + R * 0.18, (230, 180, 60), 255)
+        for k in range(7):                   # 流蘇
+            tx = cx - R * 0.3 + k * R * 0.1
+            sw = math.sin(ctx.t * 2.2 + k * 0.6) * 4 * s
+            ctx.line((tx, by + R * 0.18), (tx + sw, by + R * 0.75), (230, 50, 40), 255, max(1.5, 3 * s))
+    ctx.glow(10, 1.25)
+
+
+@_reg("裝飾", "#C62828")
+def _聖誕彩球(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    cols = [ctx.col, (255, 196, 40), (30, 120, 70), (60, 110, 220), (210, 210, 220)]
+    n = 5 if W >= H else 3
+    for i in range(n):
+        ax = W * (i + 0.5) / n
+        L = H * (0.10 + 0.08 * ((i * 7) % 3))
+        ang = math.sin(ctx.t * 1.4 + i * 1.1) * 0.08
+        cx, cy = ax + math.sin(ang) * L, math.cos(ang) * L
+        ctx.line((ax, 0), (cx, cy), (220, 200, 140), 255, max(1.2, 2 * s))
+        R = (38 + 10 * (i % 2)) * s
+        ctx.rect(cx - R * 0.25, cy, cx + R * 0.25, cy + R * 0.3, (215, 185, 90), 255)
+        col = cols[i % len(cols)]
+        ctx.circle(cx, cy + R * 1.2, R, col, 255)
+        ctx.line((cx - R * 0.92, cy + R * 1.2), (cx + R * 0.92, cy + R * 1.2), _mix(col, (255, 255, 255), 0.5),
+                 255, max(1.5, R * 0.12))
+        ctx.circle(cx - R * 0.35, cy + R * 0.85, R * 0.22, (255, 255, 255), 210)
+    ctx.glow(5, 1.15)
+
+
+@_reg("裝飾", "#7CF5FF")
+def _音樂等化器(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    n = 24 if W >= H else 14
+    bw = W * 0.8 / n
+    x0 = W * 0.1
+    base = H * 0.92
+    for i in range(n):
+        v = (0.35 + 0.3 * math.sin(ctx.t * 7.1 + i * 0.9) + 0.25 * math.sin(ctx.t * 11.3 + i * 2.3)
+             + 0.2 * math.sin(ctx.t * 3.7 - i * 0.5))
+        h = max(0.05, min(1.0, v)) * H * 0.28
+        col = _mix(ctx.col, (255, 80, 200), i / max(1, n - 1))
+        ctx.rect(x0 + i * bw + bw * 0.15, base - h, x0 + (i + 1) * bw - bw * 0.15, base, col, 240)
+        ctx.rect(x0 + i * bw + bw * 0.15, base - h - 8 * s, x0 + (i + 1) * bw - bw * 0.15, base - h - 4 * s,
+                 (255, 255, 255), 230)
+    ctx.glow(6, 1.3)
+
+
+@_reg("箭頭標示", "#FF4D4D")
+def _定位點脈衝(ctx):
+    cx, cy = ctx.W / 2, ctx.H / 2
+    s = ctx.s
+    for k in range(3):
+        p = ((ctx.t * 0.8 + k / 3) % 1.0)
+        cv2.ellipse(ctx.rgb, (int(cx), int(cy)), (max(1, int(110 * s * p)), max(1, int(36 * s * p))), 0, 0, 360,
+                    tuple(int(v) for v in ctx.col), max(2, int(6 * s)), cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(cx), int(cy)), (max(1, int(110 * s * p)), max(1, int(36 * s * p))), 0, 0, 360,
+                    int(255 * (1 - p)), max(2, int(6 * s)), cv2.LINE_AA)
+    hop = abs(math.sin(ctx.t * 3.0)) * 18 * s
+    R = 46 * s
+    py = cy - R * 2.1 - hop
+    ctx.poly([(cx - R * 0.82, py + R * 0.55), (cx, cy - hop * 0.2), (cx + R * 0.82, py + R * 0.55)], None, 255)
+    ctx.circle(cx, py, R, None, 255)
+    ctx.circle(cx, py, R * 0.42, (255, 255, 255), 255)
+
+
+@_reg("箭頭標示", "#FFFFFF")
+def _對焦框(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    p = _ease(min(1.0, ctx.t / 0.6))
+    hw = min(W, H) * (0.45 - 0.17 * p)
+    hh = hw * 0.75
+    cx, cy = W / 2, H / 2
+    L = hw * 0.32
+    th = max(2, 5 * s)
+    a = 255 if ctx.t < 0.6 or (ctx.t * 4) % 2 < 1.4 else 140
+    col = ctx.col if ctx.t < 0.6 else (120, 255, 140)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = cx + sx * hw, cy + sy * hh
+            ctx.line((x, y), (x - sx * L, y), col, a, th)
+            ctx.line((x, y), (x, y - sy * L), col, a, th)
+    ctx.line((cx - 14 * s, cy), (cx + 14 * s, cy), col, a, max(1.5, 3 * s))
+    ctx.line((cx, cy - 14 * s), (cx, cy + 14 * s), col, a, max(1.5, 3 * s))
+
+
+@_reg("背景", "#FFC94D")
+def _漸層流動金色(ctx):
+    _flow(ctx, [(60, 35, 5), (160, 105, 20), (240, 190, 70), (255, 235, 160)])
+
+
+@_reg("背景", "#FFB3C6")
+def _波點背景(ctx):
+    W, H, s = ctx.W, ctx.H, ctx.s
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = _mix(ctx.col, (255, 255, 255), 0.7)
+    g = int(90 * s)
+    off = int(ctx.t * 30 * s) % (2 * g)
+    for yy in range(-2 * g, H + 2 * g, g):
+        row = (yy // g) % 2
+        for xx in range(-2 * g, W + 2 * g, 2 * g):
+            x = xx + row * g + off
+            y = yy + off // 2
+            cv2.circle(img, (int(x), int(y)), int(g * 0.26), (255, 255, 255), -1, cv2.LINE_AA)
+    _bg(ctx, img)
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]

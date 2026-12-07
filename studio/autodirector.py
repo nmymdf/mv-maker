@@ -15,6 +15,47 @@ STYLES = ["自動（依音樂挑）", "招牌鏡頭", "花俏系", "節拍卡點
 LENGTHS = ["跟歌一樣長", "約 1 分鐘", "約 30 秒", "約 15 秒"]
 
 
+_CNY = {2018: (2, 16), 2019: (2, 5), 2020: (1, 25), 2021: (2, 12), 2022: (2, 1), 2023: (1, 22), 2024: (2, 10),
+        2025: (1, 29), 2026: (2, 17), 2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 3), 2031: (1, 23),
+        2032: (2, 11)}
+
+
+def holiday_of(d) -> str:
+    """一個日期是不是節日：聖誕（12/20~12/26）、跨年（12/30~1/2）、新春（農曆初一前 3 天到後 6 天）。"""
+    import datetime
+    md = (d.month, d.day)
+    if (12, 20) <= md <= (12, 26):
+        return "聖誕"
+    if md >= (12, 30) or md <= (1, 2):
+        return "跨年"
+    c = _CNY.get(d.year)
+    if c:
+        diff = (d.date() - datetime.date(d.year, *c)).days
+        if -3 <= diff <= 6:
+            return "新春"
+    return ""
+
+
+def detect_holiday(paths) -> str:
+    """照片大多數（6 成以上、至少 3 張）在同一個節日拍的 → 回傳節日名稱。只看 EXIF。"""
+    from .tpl2 import exif_time
+    from collections import Counter
+    hs = []
+    for pth in list(paths)[:80]:
+        if not str(pth).lower().endswith((".jpg", ".jpeg", ".heic", ".png", ".webp")):
+            continue
+        d = exif_time(pth)
+        if d is not None:
+            hs.append(holiday_of(d))
+    if len(hs) < 3:
+        return ""
+    h, n = Counter(hs).most_common(1)[0]
+    return h if h and n >= 3 and n >= 0.6 * len(hs) else ""
+
+
+HOLIDAY_TPL = {"聖誕": ["聖誕燈串", "聖誕快樂"], "跨年": ["跨年倒數"], "新春": ["新春紅包"]}
+
+
 def pick_template(mus, has_lyrics: bool, style: str, info: dict, seed: int = 0) -> str:
     """依音樂和素材挑範本名稱。"""
     from .tpl2 import PRO
@@ -27,6 +68,9 @@ def pick_template(mus, has_lyrics: bool, style: str, info: dict, seed: int = 0) 
     energy = (sum(mus.energy) / len(mus.energy)) if (mus is not None and mus.energy) else 0.5
     people = sum(1 for d in info.values() if d.get("face"))
     ratio = people / max(1, len(info))
+    hol = detect_holiday(info.keys()) if info else ""
+    if hol and not has_lyrics and any(n in PRO for n in HOLIDAY_TPL[hol]):
+        return rnd.choice([n for n in HOLIDAY_TPL[hol] if n in PRO])
     if has_lyrics:
         cands = ["歌詞閃耀", "歌詞MV 卡拉OK", "歌詞MV 抒情"] if bpm < 110 else ["歌詞MV 卡點", "歌詞閃耀"]
     elif bpm >= 122 and energy > 0.45:

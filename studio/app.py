@@ -721,6 +721,9 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Alt+Del", self.close_gaps_or_gap)
         sc("Alt+[", lambda: self.trim_to_playhead("start"))
         sc("Alt+]", lambda: self.trim_to_playhead("end"))
+        sc("Q", lambda: self.ripple_trim("start"))           # 剪映：刪左邊並接上
+        sc("W", lambda: self.ripple_trim("end"))             # 剪映：刪右邊並接上
+        sc("Ctrl+Shift+B", self.split_all_tracks)
         sc("Alt+C", self.focus_crop)
         sc("Ctrl+Alt+Right", lambda: self.rotate90(1))
         sc("Ctrl+Alt+Left", lambda: self.rotate90(-1))

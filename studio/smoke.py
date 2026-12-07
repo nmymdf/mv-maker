@@ -1806,6 +1806,92 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v312")
 
+    def s_v313():
+        """v3.13：新元素 18 種（直式橫式都畫得出來）、Q / W 刪左右並接上、Ctrl+Shift+B 每軌分割、節慶範本。"""
+        bad = []
+        try:
+            import numpy as np
+            from . import elements as _el, hot as _hot
+            new_ = ["光圈呼吸", "稜鏡彩虹", "舞台光束", "紅包飄落", "金幣灑落", "雪花冰晶", "銀杏葉", "蝴蝶飛舞", "星星飄落",
+                    "聖誕燈串", "跑馬燈框", "燈籠搖擺", "聖誕彩球", "音樂等化器", "定位點脈衝", "對焦框", "漸層流動金色", "波點背景"]
+            if len(_el.ELEMENTS) < 123:
+                bad.append(f"elements {len(_el.ELEMENTS)}")
+            for n_ in new_:
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    o_ = _el.render(n_, 1.3, 5, W_, H_)
+                    if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 60:
+                        bad.append(f"el {n_} {W_}x{H_}")
+            for n_ in ("新春紅包", "聖誕燈串", "演唱會應援"):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS or any(o[0] not in _el.ELEMENTS for o in t_["overlays"]):
+                    bad.append("hot " + n_)
+            # Q / W：主軌三段 0~4、4~8、8~12，播放位置 6
+            saved_ = w.p
+            pp_ = Project()
+            mt_ = pp_.main_track().id
+            phs_ = [m for m in saved_.media if m.lower().endswith(".jpg")] or [saved_.media[0]]
+            a_, b_, c_ = (Clip("photo", mt_, i_ * 4, 4, phs_[0]) for i_ in range(3))
+            pp_.clips += [a_, b_, c_]
+            w.p = pp_
+            mag_ = w.magnetic
+            w.magnetic = False
+            try:
+                w.sel = []
+                w.set_playhead(6)
+                w.ripple_trim("end")              # 第二段剩 4~6，第三段往前接到 6
+                st_ = sorted((round(x.start, 2), round(x.dur, 2)) for x in pp_.clips)
+                if st_ != [(0, 4), (4, 2), (6, 4)]:
+                    bad.append(f"W {st_}")
+                w.set_playhead(5)
+                w.ripple_trim("start")            # 第二段 4~5 刪掉，剩 1 秒從 4 開始，第三段到 5
+                st_ = sorted((round(x.start, 2), round(x.dur, 2)) for x in pp_.clips)
+                if st_ != [(0, 4), (4, 1), (5, 4)] or abs(w.playhead - 4) > 0.01:
+                    bad.append(f"Q {st_} ph={w.playhead}")
+                tx_ = pp_.add_track("video")
+                pp_.clips.append(Clip("photo", tx_.id, 0, 9, phs_[0]))
+                w.sel = [a_.id]
+                w.set_playhead(2)
+                w.split_all_tracks()
+                if len(pp_.clips) != 6 or w.sel != [a_.id]:
+                    bad.append(f"split all {len(pp_.clips)} {w.sel}")
+            finally:
+                w.magnetic = mag_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        try:
+            import tempfile
+            import datetime as _dt
+            from PIL import Image as _Im
+            from . import autodirector as _ad
+            if _ad.holiday_of(_dt.datetime(2026, 12, 24)) != "聖誕" or _ad.holiday_of(_dt.datetime(2027, 1, 1)) != "跨年" \
+                    or _ad.holiday_of(_dt.datetime(2027, 2, 8)) != "新春" or _ad.holiday_of(_dt.datetime(2026, 7, 1)):
+                bad.append("holiday_of")
+            td_ = tempfile.mkdtemp()
+            ps_ = []
+            for i_, d_ in enumerate(["2025:12:24 19:00:00", "2025:12:25 10:00:00", "2025:12:24 20:00:00", "2025:11:02 10:00:00"]):
+                im_ = _Im.new("RGB", (64, 48), (200, 30, 30))
+                ex_ = im_.getexif()
+                ex_[306] = d_
+                pth_ = os.path.join(td_, f"x{i_}.jpg")
+                im_.save(pth_, exif=ex_)
+                ps_.append(pth_)
+            pth_ = os.path.join(td_, "noexif.jpg")
+            _Im.new("RGB", (64, 48)).save(pth_)
+            if _ad.detect_holiday(ps_) != "聖誕" or _ad.detect_holiday(ps_[2:] + [pth_]) != "":
+                bad.append("detect_holiday")
+            if _ad.pick_template(None, False, "自動（依音樂挑）", {q_: {} for q_ in ps_}, 1) not in _ad.HOLIDAY_TPL["聖誕"]:
+                bad.append("pick holiday")
+            import shutil
+            shutil.rmtree(td_, ignore_errors=True)
+        except Exception:
+            bad.append("exception2 " + traceback.format_exc()[-500:])
+        report.append(f"v313 bad={bad}")
+        if bad:
+            report.append("FAIL v313")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1820,7 +1906,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
