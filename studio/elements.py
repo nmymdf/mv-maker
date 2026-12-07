@@ -47,6 +47,18 @@ def _static(name, W, H, col):
     return out if out is not None else ctx.out()
 
 
+_SOFT_EXTRA = {"散景背景", "極光", "煙霧", "漸層旋轉", "漸層流動紫藍", "漸層流動夕陽", "漸層流動海洋", "漸層流動粉彩",
+               "漸層流動森林", "暗角"}
+_NOT_SOFT = {"光線掃過", "霓虹光環", "星芒閃耀", "閃光燈", "太陽光束"}
+
+
+def is_soft(name: str) -> bool:
+    """很柔、沒有銳利線條的元素：輸出時可以用一半解析度畫再放大。"""
+    if name in _NOT_SOFT:
+        return False
+    return ELEMENTS.get(name, ("",))[0] == "光效" or name in _SOFT_EXTRA
+
+
 def is_background(name: str) -> bool:
     return ELEMENTS.get(name, ("",))[0] == "背景"
 

@@ -261,19 +261,27 @@ def _lut128(name):
     return (np.clip(_trilinear(raw, rr, gg, bb), 0, 1) * 255).astype(np.uint8).reshape(-1, 3)
 
 
+@lru_cache(maxsize=6)
+def _packed(name, fine):
+    t = _lut128(name) if fine else _lut64(name)[0]
+    t4 = np.zeros((t.shape[0], 4), np.uint8)
+    t4[:, :3] = t
+    return t4.view(np.uint32).ravel()
+
+
 def apply_lut(img, name, amount=1.0, fine=False):
     try:
         t64, raw = _lut64(name)
     except Exception:
         return img
-    if fine:
-        t128 = _lut128(name)
-        q = (img >> 1).astype(np.int32)
-        out = t128[q[..., 2] * 16384 + q[..., 1] * 128 + q[..., 0]]
-    else:
-        q = (img >> 2).astype(np.int32)
-        idx = q[..., 2] * 4096 + q[..., 1] * 64 + q[..., 0]
-        out = t64[idx]
+    # 表格打包成 32 位元一格（RGBX），一次取一個數字比一次取三個 byte 快約 3 倍
+    sh = 1 if fine else 2
+    tb = _packed(name, fine)
+    q = cv2.split(np.ascontiguousarray(img[..., :3]) >> sh)
+    bits = 8 - sh
+    idx = cv2.add(cv2.add(cv2.multiply(q[2], 1 << (2 * bits), dtype=cv2.CV_32S),
+                          cv2.multiply(q[1], 1 << bits, dtype=cv2.CV_32S)), q[0], dtype=cv2.CV_32S)
+    out = cv2.cvtColor(np.take(tb, idx).view(np.uint8).reshape(img.shape[0], img.shape[1], 4), cv2.COLOR_RGBA2RGB)
     if amount < 0.999:
         out = cv2.addWeighted(out, amount, img, 1 - amount, 0)
     return out

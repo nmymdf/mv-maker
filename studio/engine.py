@@ -132,6 +132,9 @@ def reverse_ready(c: Clip) -> bool:
 HWACCEL = os.name == "nt"        # 大影片（2K 以上）用顯示卡解碼；不支援時 ffmpeg 會自動改用 CPU
 
 
+_KF_COLOR = ("brightness", "saturation", "blur", "filter_amount")
+
+
 class VideoSource:
     """用 ffmpeg 依序讀影片畫面（已經套用速度）。"""
 
@@ -314,8 +317,13 @@ class Engine:
         # ---- 來源圖
         if c.kind == "element":
             from . import elements
-            src = elements.render(c.elem, lt, c.dur, W, H, c.accent)
-            base = 1.0
+            if elements.is_soft(c.elem) and min(W, H) >= 700:
+                # 柔和的光效（漏光、散景、極光…）用一半解析度畫再放大：看不出差別，快約 3 倍
+                src = elements.render(c.elem, lt, c.dur, W // 2, H // 2, c.accent)
+                base = W / max(1, W // 2)
+            else:
+                src = elements.render(c.elem, lt, c.dur, W, H, c.accent)
+                base = 1.0
             if c.anim_in != "無" or c.anim_out != "無":
                 tf, opacity, _, extra_blur = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
         elif c.kind == "card":
@@ -387,10 +395,12 @@ class Engine:
             from . import color as _color
             # 照片（畫面不會變）：調色結果算一次就記住，不用每一格重算
             ckey = None
-            if c.kind == "photo" and not c.keyframes and not c.grain and c.scene in ("", "無"):
+            # 關鍵影格只動位置/大小/旋轉/透明（範本的運鏡）也可以記住；有調亮度、飽和、模糊、濾鏡強度才每格重算
+            if c.kind == "photo" and not c.grain and c.scene in ("", "無") and \
+                    not any(k_ in kf for kf in c.keyframes for k_ in _KF_COLOR):
                 ckey = (c.id, rgb.shape, repr(prm), c.sky, repr(c.curves), repr(c.hsl), repr(c.wheels), c.lut,
                         round(c.lut_amount, 3), repr(c.match), round(c.beauty_smooth, 3), round(c.beauty_white, 3),
-                        source_path(c), self.preview)
+                        source_path(c), self.preview, c.flip_h, c.flip_v, c.crop_l, c.crop_t, c.crop_r, c.crop_b)
                 hit = self._grade_cache.get(c.id)
                 if hit and hit[0] == ckey:
                     rgb = hit[1]

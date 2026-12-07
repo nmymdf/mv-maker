@@ -1642,7 +1642,41 @@ def run_smoke(app, w):
                 o_ = _fx.apply_effect(im_, n_, 0.4, 3)
                 if o_.shape != im_.shape or o_.dtype != np.uint8 or o_.std() < 5:
                     bad.append("fx " + n_)
+            # 8 位元混合 = 原本浮點數算法（誤差 ≤ 1）
+            r_ = np.random.default_rng(3)
+            for md_ in ("一般", "濾色", "正片疊底", "疊加", "變亮", "加亮", "差異"):
+                cv_ = r_.integers(0, 255, (40, 60, 3)).astype(np.uint8)
+                tp8_ = r_.integers(0, 255, (40, 60, 3)).astype(np.uint8)
+                al_ = np.zeros((40, 60), np.uint8)
+                al_[5:30, 10:50] = r_.integers(0, 255, (25, 40))
+                ref_ = cv_.astype(np.float32)
+                aa_ = (al_.astype(np.float32) * 0.7 / 255)[..., None]
+                ref_ = ref_ * (1 - aa_) + np.clip(_fx._blend(ref_, tp8_.astype(np.float32), md_), 0, 255) * aa_
+                _fx.composite(cv_, tp8_, al_, md_, 0.7)
+                if np.abs(cv_.astype(int) - ref_.astype(int)).max() > 1:
+                    bad.append("composite " + md_)
+            from . import color as _co
+            t64_ = _co._lut64("日落")[0]
+            q_ = (im_ >> 2).astype(np.int32)
+            if not np.array_equal(_co.apply_lut(im_, "日落"), t64_[q_[..., 2] * 4096 + q_[..., 1] * 64 + q_[..., 0]]):
+                bad.append("lut")
             from . import elements as _el
+            if not _el.is_soft("散景光斑暖") or _el.is_soft("金粉") or _el.is_soft("光線掃過"):
+                bad.append("soft")
+            from .engine import Engine as _E2
+            pk_ = Project()
+            ph_ = [m for m in w.p.media if m.lower().endswith(".jpg")][0]
+            ck_ = Clip("photo", pk_.main_track().id, 0, 4, ph_, lut="日落", lut_amount=0.8,
+                       keyframes=[{"t": 0, "scale": 1.0}, {"t": 4, "scale": 1.2}])
+            pk_.clips.append(ck_)
+            e_ = _E2(pk_, 320, 180, 30, preview=False)
+            try:
+                e_.frame(0.5)
+                e_.frame(1.0)
+                if ck_.id not in e_._grade_cache:
+                    bad.append("grade cache kf")
+            finally:
+                e_.close()
             o_ = _el.render("金粉", 1.0, 3, 320, 180)
             m_ = o_[..., 3] > 128
             if o_.shape != (180, 320, 4) or not m_.any() or o_[..., 2][m_].mean() < 40:
