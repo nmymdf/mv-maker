@@ -1478,6 +1478,34 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v371")
 
+    def s_v40():
+        """v3.10：晾衣繩、場記板、收藏卡、火車窗景會動、橫直式都有畫面。"""
+        bad, res = [], []
+        try:
+            from . import scenes, hot
+            from .engine import Engine
+            res.append(f"scenes={len(scenes.SCENES)} hot={len(hot.HOT)}")
+            if len(scenes.SCENES) < 56 or len(hot.HOT) < 95:
+                bad.append("count")
+            imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+            for nm in ("晾衣繩", "場記板", "收藏卡", "火車窗景"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    pp = Project()
+                    pp.clips.append(Clip("photo", pp.main_track().id, 0, 4, imgs[0], scene=nm, scene_media=imgs,
+                                         scene_beat=0.4))
+                    e = Engine(pp, W_, H_, 30, preview=True)
+                    try:
+                        f1, f2 = e.frame(0.3).astype(int), e.frame(2.2).astype(int)
+                    finally:
+                        e.close()
+                    if f1.max() < 10 or f2.max() < 10 or abs(f1 - f2).mean() < 2:
+                        bad.append(f"{nm} {W_}x{H_}")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v40 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v40")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1492,7 +1520,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
