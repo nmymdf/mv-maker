@@ -158,9 +158,17 @@ def _raw(path, max_side):
 
 
 def cover(path, w, h, fx=0.5, fy=0.4):
-    """把素材裁成剛好 w×h（填滿，往人臉的方向對齊）。"""
+    """把素材裁成剛好 w×h（填滿，往人臉的方向對齊）。
+    大小一直在變（縮放動畫）時：先取 16 的倍數那張（有快取），再從裡面裁出要的大小，不用每格重算縮圖。"""
     w, h = max(2, int(w)), max(2, int(h))
-    return _cover(path, w, h, round(fx, 2), round(fy, 2))
+    fx, fy = round(fx, 2), round(fy, 2)
+    qw, qh = -(-w // 16) * 16, -(-h // 16) * 16
+    if (qw, qh) == (w, h) or w < 16 or h < 16:
+        return _cover(path, w, h, fx, fy)
+    base = _cover(path, qw, qh, fx, fy)
+    x0 = int(round((qw - w) * fx))
+    y0 = int(round((qh - h) * fy))
+    return np.ascontiguousarray(base[y0:y0 + h, x0:x0 + w])
 
 
 def _cover_arr(src, w, h, fx=0.5, fy=0.4):
@@ -1552,6 +1560,10 @@ def _timeline(x: Ctx):
     ph = int(H * 0.42)
     pw = int(ph * 1.25)
     gapx = pw * 1.25
+    if W < H:                                              # 直式：照片照寬度算，不要疊在一起
+        pw = int(W * 0.6)
+        ph = int(pw / 1.25)
+        gapx = pw * 1.2
     total = n * gapx
     off = (total - W * 0.4) * _e(x.u) - W * 0.3
     ly = H * 0.72
@@ -3162,14 +3174,15 @@ def _bubbles(x: Ctx):
         cy = H * fy_ + (1 - min(1.0, lt / 0.45)) * H * 0.25 + S * 0.012 * math.cos(lt * 1.1 + i)
         D = max(4, int(r * 2))
         ph = Image.fromarray(x.img(i, D, D)).convert("RGBA")
-        m = Image.new("L", (D, D), 0)
-        ImageDraw.Draw(m).ellipse([0, 0, D - 1, D - 1], fill=255)
-        ph.putalpha(m)
+        w_ = max(2, D // 40)
+        m = Image.new("L", (D * 2, D * 2), 0)              # 兩倍大畫再縮小：邊緣平滑
+        ImageDraw.Draw(m).ellipse([w_ * 2, w_ * 2, D * 2 - w_ * 2 - 1, D * 2 - w_ * 2 - 1], fill=255)
+        ph.putalpha(m.resize((D, D), Image.LANCZOS))
         # 泡泡彩虹邊＋亮點
         rim = Image.new("RGBA", (D, D), (0, 0, 0, 0))
         rd = ImageDraw.Draw(rim)
+        rd.ellipse([w_ * 0.5, w_ * 0.5, D - w_ * 0.5, D - w_ * 0.5], outline=(255, 255, 255, 150), width=w_ * 2)
         cols = [(255, 120, 200), (255, 230, 120), (120, 240, 200), (120, 180, 255)]
-        w_ = max(2, D // 40)
         for k, c in enumerate(cols):
             rd.arc([w_, w_, D - w_, D - w_], k * 90 + lt * 40, k * 90 + 90 + lt * 40, fill=c + (230,), width=w_ * 2)
         rd.ellipse([D * 0.18, D * 0.14, D * 0.38, D * 0.28], fill=(255, 255, 255, 170))
