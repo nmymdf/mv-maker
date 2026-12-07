@@ -77,7 +77,7 @@ def main():
                 from studio.ai_local import auto_lyrics
                 lines = _plain_lyrics(side)
                 print("AI 把歌詞對準歌聲…")
-                rows = _rows_from_starts(lines, auto_lyrics(music, lines, "small", True, None, lambda: False, print),
+                rows = _rows_from_starts(lines, auto_lyrics(music, lines, "small", True, None, lambda: False, print, spans=True),
                                          mus.duration if mus else 0)
         elif side:
             from studio.subs import parse

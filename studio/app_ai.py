@@ -57,9 +57,12 @@ class AIActions:
 
         def job(progress, cancelled, log):
             from .ai_local import auto_lyrics
-            return auto_lyrics(path, texts, model, True, progress, cancelled, log)
+            return auto_lyrics(path, texts, model, True, progress, cancelled, log, spans=True)
 
         def done(times):
+            ends = None
+            if isinstance(times, tuple):
+                times, ends = times
             self.checkpoint()
             tr = self.p.subtitle_track()
             self.p.clips = [c for c in self.p.clips if not (c.kind == "text" and c.track == tr.id)]
@@ -72,6 +75,8 @@ class AIActions:
                 st = base + t / song.speed
                 nxt = next((x for x in ts[i + 1:] if x is not None), None)
                 end = base + nxt / song.speed if nxt is not None else st + 5
+                if ends and ends[i] is not None:
+                    end = min(end, base + ends[i] / song.speed)      # 唱完就收，間奏不掛字
                 c = Clip("text", tr.id, round(st, 2), round(max(0.5, min(end - st, 9.0) - 0.05), 2), text=txt,
                          y=0.36, font_size=64, text_in="淡入", text_out="淡出")
                 if style:

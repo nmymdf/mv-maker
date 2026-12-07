@@ -63,7 +63,7 @@ class _Ctx:
         return np.random.default_rng(self.seed + k)
 
     def out(self):
-        return np.dstack([self.rgb, self.a])
+        return cv2.merge([self.rgb[..., 0], self.rgb[..., 1], self.rgb[..., 2], self.a])
 
     # 畫在 rgb 與 alpha 上
     def circle(self, x, y, r, col=None, alpha=255, thick=-1):
@@ -98,20 +98,22 @@ class _Ctx:
     def glow(self, sigma=6, gain=1.6):
         """讓已經畫的東西發光（縮小算模糊再放大，快很多；光暈保留原本的顏色）"""
         k = max(1.0, sigma * self.s)
-        f = 4 if k > 6 else 2 if k > 3 else 1
+        f = 4 if k > 6 else 2 if k > 1.5 else 1
         h, w = max(2, self.H // f), max(2, self.W // f)
-        a_s = cv2.resize(self.a, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32)
-        prem = cv2.resize(self.rgb.astype(np.float32) * (self.a.astype(np.float32)[..., None] / 255), (w, h),
+        a_f = self.a.astype(np.float32)
+        a_s = cv2.resize(a_f, (w, h), interpolation=cv2.INTER_AREA)
+        prem = cv2.resize(cv2.multiply(self.rgb.astype(np.float32), cv2.merge([a_f * (1 / 255)] * 3)), (w, h),
                           interpolation=cv2.INTER_AREA)
         ga = cv2.GaussianBlur(a_s, (0, 0), k / f)
         gp = cv2.GaussianBlur(prem, (0, 0), k / f)
-        col = gp / np.maximum(ga[..., None] / 255, 1e-3)
-        ga = cv2.resize(np.clip(ga * gain, 0, 255), (self.W, self.H), interpolation=cv2.INTER_LINEAR)
-        col = cv2.resize(np.clip(col, 0, 255), (self.W, self.H), interpolation=cv2.INTER_LINEAR)
-        a0 = self.a.astype(np.float32)
-        na = np.maximum(a0, ga)
-        k0 = (a0 / np.maximum(na, 1))[..., None]
-        self.rgb = np.clip(self.rgb.astype(np.float32) * k0 + col * (1 - k0), 0, 255).astype(np.uint8)
+        col = cv2.divide(gp, cv2.merge([cv2.max(ga * (1 / 255), 1e-3)] * 3))
+        ga = cv2.resize(cv2.min(ga * gain, 255.0), (self.W, self.H), interpolation=cv2.INTER_LINEAR)
+        col = cv2.resize(np.minimum(col, 255.0), (self.W, self.H), interpolation=cv2.INTER_LINEAR)
+        na = cv2.max(a_f, ga)
+        k0 = cv2.divide(a_f, cv2.max(na, 1.0))
+        # rgb*k0 + col*(1-k0) = col + (rgb-col)*k0
+        out = cv2.add(col, cv2.multiply(cv2.subtract(self.rgb.astype(np.float32), col), cv2.merge([k0] * 3)))
+        self.rgb = np.clip(out, 0, 255).astype(np.uint8)
         self.a = na.astype(np.uint8)
 
     def field(self, f, col=None):

@@ -115,6 +115,11 @@ def _lut(brightness, contrast, highlights, shadows, temperature, tint):
     return np.clip(lut * 255.0, 0, 255).astype(np.uint8)
 
 
+@lru_cache(maxsize=8)
+def _vig06(h, w):
+    return (_vignette_mask(h, w) ** 0.6).astype(np.float32)
+
+
 @lru_cache(maxsize=16)
 def _vignette_mask(h, w):
     y, x = np.ogrid[-1:1:complex(0, h), -1:1:complex(0, w)]
@@ -209,15 +214,18 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
     h, w = img.shape[:2]
     rng = np.random.default_rng(int(lt * 30) + 7)
     if name == "老電影":
+        from .fx2 import noise_field
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
-        g = g * (0.92 + 0.08 * rng.random())
-        s = np.stack([g * 1.07, g * 0.95, g * 0.78], axis=2)
-        s += rng.normal(0, 14, (h, w, 1))
+        g *= (0.92 + 0.08 * rng.random())
+        g += noise_field(h, w, int(lt * 30) + 7) * 14
         for _ in range(rng.integers(0, 3)):
             x = int(rng.integers(0, w))
-            s[:, x:x + max(1, w // 500)] = 220
-        s = s * _vignette_mask(h, w)[:, :, None] ** 0.6
-        return np.clip(s, 0, 255).astype(np.uint8)
+            g[:, x:x + max(1, w // 500)] = 220 / 1.07
+        g *= _vig06(h, w)
+        out = np.empty((h, w, 3), np.uint8)
+        for ch, k in enumerate((1.07, 0.95, 0.78)):
+            out[..., ch] = np.clip(g * k, 0, 255)
+        return out
     if name == "故障":
         out = img.copy()
         sh = int(w * 0.012 * (1 + math.sin(lt * 23)))
@@ -230,10 +238,11 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
                 out[y:y + hh] = np.roll(out[y:y + hh], int(rng.integers(-w // 15, w // 15)), axis=1)
         return out
     if name == "VHS 錄影帶":
+        from .fx2 import noise_field
         out = img.astype(np.float32)
         out[:, :, 0] = np.roll(out[:, :, 0], max(1, w // 300), axis=1)
         out[::2] *= 0.85
-        out += rng.normal(0, 8, (h, w, 1))
+        out += noise_field(h, w, int(lt * 30) + 7)[..., None] * 8
         y = int((lt * 0.3 % 1) * h)
         out[y:y + h // 40] += 30
         out[:, :, 2] *= 1.05
@@ -248,9 +257,10 @@ def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarra
         sk = cv2.divide(g, 255 - bl, scale=256)
         return cv2.cvtColor(sk, cv2.COLOR_GRAY2RGB)
     if name == "卡通":
-        small = _acc.resize(img, (w // 2, h // 2))
+        k = 2 if w <= 960 else 3                 # 大畫面在小一點的圖上磨平顏色（色塊本來就平，看不出差別）
+        small = _acc.resize(img, (w // k, h // k), interpolation=cv2.INTER_AREA)
         for _ in range(2):
-            small = cv2.bilateralFilter(small, 9, 60, 9)
+            small = cv2.bilateralFilter(small, 9 if k == 2 else 7, 60, 9 if k == 2 else 6)
         col = _acc.resize(small, (w, h))
         g = cv2.medianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), 5)
         edge = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 9, 4)

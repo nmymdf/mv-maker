@@ -16,9 +16,28 @@ def _ease(p):
 
 
 @lru_cache(maxsize=16)
+@lru_cache(maxsize=8)
 def _grid(H, W):
+    """0~1 的座標格（快取起來，每格不用重算；唯讀，免得被改到）"""
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    return xx / max(1, W - 1), yy / max(1, H - 1)
+    xx, yy = xx / max(1, W - 1), yy / max(1, H - 1)
+    xx.flags.writeable = False
+    yy.flags.writeable = False
+    return xx, yy
+
+
+_NB: dict = {}
+
+
+def noise_field(H, W, seed) -> np.ndarray:
+    """快取的標準常態雜訊（顆粒感用）：同一張大雜訊每格換位置取，比每格重新產生快很多；同樣的 seed 結果一樣（多核心輸出一致）。"""
+    bank = _NB.get((H, W))
+    if bank is None:
+        _NB.clear()
+        bank = _NB[(H, W)] = np.random.default_rng(12345).standard_normal((H + 97, W + 89)).astype(np.float32)
+    s = int(seed) * 2654435761 & 0xFFFFFFFF
+    oy, ox = s % 97, (s >> 8) % 89
+    return bank[oy:oy + H, ox:ox + W]
 
 
 @lru_cache(maxsize=16)
@@ -773,18 +792,30 @@ def _swirle(img, lt, dur):
 
 @_e("半色調網點")
 def _halftone(img, lt, dur):
+    """每一格一個圓點（暗的地方點大），整張一次算完（不用一個一個畫圓）。"""
     h, w = img.shape[:2]
     s = max(5, w // 110)
-    sm = _acc.resize(img, (max(1, w // s), max(1, h // s)), interpolation=cv2.INTER_AREA)
-    g = cv2.cvtColor(sm, cv2.COLOR_RGB2GRAY)
+    gw, gh = max(1, w // s), max(1, h // s)
+    sm = _acc.resize(img, (gw, gh), interpolation=cv2.INTER_AREA)
+    g = cv2.cvtColor(sm, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    r = (1.15 - g / 255.0) * s * 0.62
+    r[r <= 0.6] = 0
+    r = np.round(r)
+    big_r = cv2.resize(r, (gw * s, gh * s), interpolation=cv2.INTER_NEAREST)
+    col = cv2.resize((sm.astype(np.float32) * 0.85), (gw * s, gh * s), interpolation=cv2.INTER_NEAREST)
+    d = _ht_dist(s, gh, gw)
+    a = np.clip(big_r + 0.5 - d, 0, 1)[..., None]
     out = np.full((h, w, 3), 250, np.uint8)
-    for j in range(sm.shape[0]):
-        for i in range(sm.shape[1]):
-            r = (1.15 - g[j, i] / 255.0) * s * 0.62
-            if r > 0.6:
-                col = tuple(int(v * 0.85) for v in sm[j, i])
-                cv2.circle(out, (int(i * s + s / 2), int(j * s + s / 2)), int(round(r)), col, -1, cv2.LINE_AA)
+    out[:gh * s, :gw * s] = (250 * (1 - a) + col * a).astype(np.uint8)
     return out
+
+
+@lru_cache(maxsize=4)
+def _ht_dist(s, gh, gw):
+    """每個像素到自己那一格中心的距離"""
+    c = (np.arange(s, dtype=np.float32) + 0.5) - s / 2
+    cell = np.hypot(c[None, :], c[:, None]).astype(np.float32)
+    return np.tile(cell, (gh, gw))
 
 
 @_e("浮雕")
@@ -821,11 +852,18 @@ def _watercolor(img, lt, dur):
 def _nightvision(img, lt, dur):
     h, w = img.shape[:2]
     g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
-    g = np.clip(g * 1.6 + np.random.default_rng(int(lt * 30)).normal(0, 18, g.shape), 0, 255)
-    out = np.dstack([g * 0.2, g, g * 0.25])
+    g = np.clip(g * 1.6 + noise_field(h, w, int(lt * 30)) * 18, 0, 255) * _nv_mask(h, w)
+    out = np.empty((h, w, 3), np.uint8)
+    out[..., 0] = g * 0.2
+    out[..., 1] = g
+    out[..., 2] = g * 0.25
+    return out
+
+
+@lru_cache(maxsize=4)
+def _nv_mask(h, w):
     xx, yy = _grid(h, w)
-    m = np.clip(1.3 - np.hypot((xx - 0.5) * 1.8, (yy - 0.5) * 1.8 * h / w * 1.3), 0, 1)
-    return (out * m[..., None]).astype(np.uint8)
+    return np.clip(1.3 - np.hypot((xx - 0.5) * 1.8, (yy - 0.5) * 1.8 * h / w * 1.3), 0, 1).astype(np.float32)
 
 
 @_e("X光")
@@ -855,12 +893,22 @@ def _retrocam(img, lt, dur):
     h, w = img.shape[:2]
     f = img.astype(np.float32) * 0.88 + 22
     f[:, :, 2] *= 0.85
-    f += np.random.default_rng(int(lt * 24)).normal(0, 9, (h, w, 1))
-    xx, yy = _grid(h, w)
-    v = np.clip(1.25 - np.hypot(xx - 0.5, yy - 0.5) * 1.3, 0.3, 1)
-    leak = np.exp(-(((xx - 0.05 - 0.1 * math.sin(lt)) * 2) ** 2 + ((yy - 0.2) * 2) ** 2) / 0.3)
-    f = f * v[..., None] + leak[..., None] * np.array((90, 40, 10), np.float32)
+    f += noise_field(h, w, int(lt * 24))[..., None] * 9
+    v = _rc_vig(h, w)
+    # 漏光在小圖上算再放大（很柔，看不出差別）
+    sh, sw = max(2, h // 8), max(2, w // 8)
+    xs, ys = _grid(sh, sw)
+    leak = np.exp(-(((xs - 0.05 - 0.1 * math.sin(lt)) * 2) ** 2 + ((ys - 0.2) * 2) ** 2) / 0.3).astype(np.float32)
+    leak = _acc.resize(leak, (w, h))
+    f *= v[..., None]
+    f += leak[..., None] * np.array((90, 40, 10), np.float32)
     return np.clip(f, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=4)
+def _rc_vig(h, w):
+    xx, yy = _grid(h, w)
+    return np.clip(1.25 - np.hypot(xx - 0.5, yy - 0.5) * 1.3, 0.3, 1).astype(np.float32)
 
 
 @_e("8位元遊戲")

@@ -1602,6 +1602,57 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v40")
 
+    def s_v311():
+        """v3.11：歌詞對時間（拍點校正、間奏不掛字）、歌詞 MV 副歌光效、特效加速後畫面正常。"""
+        bad = []
+        try:
+            from .ai_local import snap_lyrics, lyric_ends
+            st_, en_ = snap_lyrics([1.05, 3.0, None, 20.0], [2.6, None, None, 22.0], [1.0, 2.0, 3.1, 20.5], 30)
+            if st_[0] != 0.88 or en_[0] != 2.93 or en_[1] > 9.0 or st_[2] is not None or en_[3] != 22.0:
+                bad.append(f"snap {st_} {en_}")
+            segs_ = [{"start": 1.0, "end": 2.0, "text": "你好嗎", "words": [{"start": 1.0, "end": 2.0, "word": "你好嗎"}]},
+                     {"start": 10.0, "end": 11.0, "text": "很好", "words": [{"start": 10.0, "end": 11.0, "word": "很好"}]}]
+            le_ = lyric_ends(["你好嗎", "很好"], segs_, [1.0, 10.0], 20)
+            if not (le_[0] and 2.4 < le_[0] < 2.8 and le_[1] and 11.4 < le_[1] < 11.8):
+                bad.append(f"ends {le_}")
+            from .app_more import _rows_from_starts
+            rr_ = _rows_from_starts(["a", "b"], ([1.0, 10.0], [3.0, 12.0]), 20)
+            if not rr_ or rr_[0]["end"] != 3.0:
+                bad.append(f"rows {rr_}")
+            from .tpl2 import add_mv_glow, PRO
+            from .music import Music
+            mu_ = Music(sections=[[0, 8, "前奏", 0.1], [8, 20, "副歌", 0.8]], duration=20)
+            pg_ = Project()
+            tp_ = dict(next(t_ for t_ in PRO.values() if t_.get("lyric")), overlays=[])
+            n_ = add_mv_glow(pg_, tp_, ["a.jpg", "b.jpg"], mu_, 0, 20, pg_.add_track("video"))
+            names_ = [c_.name for c_ in pg_.clips]
+            if n_ != 2 or names_ != ["動態光效", "副歌光效"] or pg_.clips[1].start != 8:
+                bad.append(f"glow {names_}")
+            if add_mv_glow(Project(), dict(tp_, lyric=False), ["a.mp4"], mu_, 0, 20, pg_.tracks[0]) != 0:
+                bad.append("glow video")
+            import numpy as np
+            from . import fx as _fx
+            from .fx2 import noise_field
+            if not np.array_equal(noise_field(90, 160, 5), noise_field(90, 160, 5)) or \
+                    np.array_equal(noise_field(90, 160, 5), noise_field(90, 160, 6)):
+                bad.append("noise")
+            im_ = (np.indices((180, 320)).sum(0) % 255).astype(np.uint8)
+            im_ = np.dstack([im_, 255 - im_, im_ // 2])
+            for n_ in ("半色調網點", "夜視鏡", "復古相機", "老電影", "VHS 錄影帶", "卡通"):
+                o_ = _fx.apply_effect(im_, n_, 0.4, 3)
+                if o_.shape != im_.shape or o_.dtype != np.uint8 or o_.std() < 5:
+                    bad.append("fx " + n_)
+            from . import elements as _el
+            o_ = _el.render("金粉", 1.0, 3, 320, 180)
+            m_ = o_[..., 3] > 128
+            if o_.shape != (180, 320, 4) or not m_.any() or o_[..., 2][m_].mean() < 40:
+                bad.append("glow color")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v311 bad={bad}")
+        if bad:
+            report.append("FAIL v311")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1616,7 +1667,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

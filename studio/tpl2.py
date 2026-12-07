@@ -1140,6 +1140,40 @@ def add_countdown(p: Project, rows: list, beat: float = 0.6, gap: float = 4.0) -
     return n
 
 
+_GLOW_CHORUS = [("散景光斑彩色", 0.32), ("星光閃爍", 0.45), ("金粉", 0.4), ("鏡頭光暈金", 0.28), ("極光", 0.3)]
+
+
+def add_mv_glow(p, tp, vis, mus, a, b, tr, seed=7) -> int:
+    """歌詞 MV 或整支都是照片時：
+    - 範本沒有疊加光效 → 整首鋪一層淡淡的散景光（照片才不會死板）
+    - 每一段副歌 → 再疊一層比較華麗的光（淡入淡出），副歌一到畫面就亮起來
+    回傳加了幾個。"""
+    from mvmaker.core import VIDEO_EXT
+    photos_only = vis and not any(os.path.splitext(m)[1].lower() in VIDEO_EXT for m in vis)
+    if not (tp.get("lyric") or photos_only) or b - a < 6:
+        return 0
+    n = 0
+    if photos_only and not tp["overlays"]:
+        g = _add(p, "element", tr, a, b - a, elem="散景光斑暖", name="動態光效", opacity=0.22, blend="濾色")
+        g.keyframes = [_kf(0, opacity=0.0), _kf(1.5, opacity=0.22)]
+        n += 1
+    if mus is None:
+        return n
+    used = {el for el, _o, _b in tp["overlays"]}
+    pool = [x for x in _GLOW_CHORUS if x[0] not in used] or _GLOW_CHORUS
+    for i, (ca, cb) in enumerate(mus.chorus_ranges()):
+        ca, cb = max(a, ca), min(b, cb)
+        d = cb - ca
+        if d < 3:
+            continue
+        el, op = pool[(seed + i) % len(pool)]
+        f = min(0.8, d / 4)
+        c = _add(p, "element", tr, ca, d, elem=el, name="副歌光效", opacity=op, blend="濾色")
+        c.keyframes = [_kf(0, opacity=0.0), _kf(f, opacity=op), _kf(d - f, opacity=op), _kf(d, opacity=0.0)]
+        n += 1
+    return n
+
+
 def build_pro(p: Project, name: str, media: list[str], music: str | None = None, title: str = "",
               beats: list[float] | None = None, durations: dict | None = None, music_dur: float = 0.0,
               seed: int = 7, smart: dict | None = None, subs: list | None = None, mus=None,
@@ -1538,6 +1572,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             _add(p, "element", track("video", 6 + k), start_media, end - start_media, elem=el, name=el,
                  opacity=op, blend=blend)
         k += 1
+    # ---- 歌詞 MV／只有照片：整首歌的動態光效，副歌換比較華麗的光（P3-3）
+    add_mv_glow(p, tp, vis, mus, start_media, end, track("video", 11), seed)
     if tp["frame"]:
         _add(p, "element", track("video", 12), start_media, end - start_media, elem=tp["frame"], name=tp["frame"])
     # ---- 節拍脈衝（每 N 拍一次：閃光、放射模糊、色差…，用很短的調整圖層）

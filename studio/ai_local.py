@@ -696,8 +696,78 @@ def align_lyrics(lines: list[str], segments: list[dict], song_len: float) -> lis
     return [round(t, 2) if t is not None else None for t in starts]
 
 
+def lyric_ends(lines: list[str], segments: list[dict], starts: list[float | None],
+               song_len: float) -> list[float | None]:
+    """每一句唱完的時間（最後一個對到的字 + 0.6 秒）；對不到 = None。
+    下一句很久才開始（間奏）時，字幕在唱完就收起來，不會整段間奏掛在畫面上。"""
+    chars, times = [], []
+    for s in segments:
+        ws = s.get("words") or [{"start": s["start"], "end": s["end"], "word": s["text"]}]
+        for w in ws:
+            cs = _norm_chars(w["word"])
+            if not cs:
+                continue
+            span = (w["end"] - w["start"]) / len(cs)
+            for i, ch in enumerate(cs):
+                chars.append(ch)
+                times.append(w["start"] + (i + 1) * span)       # 這個字唱完的時間
+    hyp = "".join(chars)
+    ref_lines = [_norm_chars(l) for l in lines]
+    ref = "".join(ref_lines)
+    out: list[float | None] = [None] * len(lines)
+    if not hyp or not ref:
+        return out
+    sm = difflib.SequenceMatcher(None, ref, hyp, autojunk=False)
+    ref2hyp = {}
+    for a, b, n in sm.get_matching_blocks():
+        for k in range(n):
+            ref2hyp[a + k] = b + k
+    pos = 0
+    for li, rl in enumerate(ref_lines):
+        idx = [i for i in range(pos, pos + len(rl)) if i in ref2hyp]
+        if rl and len(idx) >= max(1, len(rl) // 3) and starts[li] is not None:
+            last_i = idx[-1]
+            e = times[ref2hyp[last_i]] + (pos + len(rl) - 1 - last_i) * 0.25 + 0.6
+            if e > starts[li] + 0.5:
+                out[li] = round(min(song_len, e), 2)
+        pos += len(rl)
+    return out
+
+
+def snap_lyrics(starts: list[float | None], ends: list[float | None] | None, beats: list[float] | None,
+                song_len: float, lead=0.12, win=0.14) -> tuple[list[float | None], list[float | None]]:
+    """拍點校正：開頭離拍子很近（±0.14 秒）就對到拍子，再提早 0.12 秒出現（字比歌聲早一點點，看起來才剛好）。
+    結尾不超過下一句開頭；唱完到下一句超過 3 秒（間奏、空白段）就在唱完時收起來。"""
+    st = list(starts)
+    en = list(ends) if ends else [None] * len(st)
+    bs = sorted(beats or [])
+    import bisect
+    for i, t in enumerate(st):
+        if t is None:
+            continue
+        if bs:
+            j = bisect.bisect_left(bs, t)
+            near = min((bs[k] for k in (j - 1, j) if 0 <= k < len(bs)), key=lambda b: abs(b - t))
+            if abs(near - t) <= win:
+                t = near
+        st[i] = round(max(0.0, t - lead), 2)
+    for i, t in enumerate(st):
+        if t is None:
+            continue
+        nxt = next((x for x in st[i + 1:] if x is not None), None)
+        lim = (nxt - 0.05) if nxt is not None else song_len
+        e = en[i]
+        if e is None:
+            e = min(lim, t + 6.0)
+        if nxt is not None and nxt - e <= 3.0:
+            e = lim                                   # 接得很近：撐到下一句，畫面不閃
+        e = min(e, lim, t + 9.0)
+        en[i] = round(max(e, min(lim, t + 1.0)), 2)
+    return st, en
+
+
 def auto_lyrics(song: str, lines: list[str], size="small", use_vocals=True, progress=None,
-                cancelled=lambda: False, log=None) -> list[float | None]:
+                cancelled=lambda: False, log=None, spans=False):
     """歌詞自動對時間：先分離人聲（更準），再語音辨識，再對齊。"""
     src = song
     if use_vocals:
@@ -712,9 +782,18 @@ def auto_lyrics(song: str, lines: list[str], size="small", use_vocals=True, prog
                       cancelled=cancelled, log=log)
     dur = probe(song)["duration"] or 0
     res = align_lyrics(lines, segs, dur)
+    if not spans:
+        if progress:
+            progress(1.0)
+        return res
+    ends = lyric_ends(lines, segs, res, dur)
+    try:
+        beats = detect_beats(song)[1]
+    except Exception:
+        beats = []
     if progress:
         progress(1.0)
-    return res
+    return snap_lyrics(res, ends, beats, dur)
 
 
 # ================================================================ 節拍

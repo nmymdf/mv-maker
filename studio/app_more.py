@@ -42,7 +42,9 @@ def _plain_lyrics(path):
     return lines or None
 
 
-def _rows_from_starts(lines, starts, total):
+def _rows_from_starts(lines, starts, total, ends=None):
+    if isinstance(starts, tuple):                      # auto_lyrics(spans=True) 回傳 (開始, 結束)
+        starts, ends = starts
     known = [(i, t) for i, t in enumerate(starts) if t is not None]
     if not known:
         return None
@@ -57,6 +59,8 @@ def _rows_from_starts(lines, starts, total):
     for i, t in enumerate(st):
         end = st[i + 1] if i + 1 < len(st) else min(total, t + 6)
         end = min(end, t + 8)
+        if ends and i < len(ends) and ends[i] is not None and starts[i] is not None:
+            end = min(end, ends[i])                    # 唱完就收（間奏不掛字）
         if end - t > 0.3:
             rows.append({"start": float(t), "end": float(end), "text": lines[i]})
     return rows or None
@@ -677,7 +681,7 @@ class MoreActions:
                     from mvmaker.media import probe as _pb
                     lines = _plain_lyrics(lyric_file)
                     log("AI 正在把歌詞對準歌聲（可以先去喝杯茶）…")
-                    starts = auto_lyrics(music, lines, "small", True, None, cancelled, log)
+                    starts = auto_lyrics(music, lines, "small", True, None, cancelled, log, spans=True)
                     total = _pb(music)["duration"] or 0
                     rows = _rows_from_starts(lines, starts, total)
                 except Exception as ex:
