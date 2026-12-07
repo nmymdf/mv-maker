@@ -178,6 +178,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   scenes 再加 4 種(視訊通話、雜誌封面 _MAG_CACHE、社群貼文、新聞快報)共 70,hot 109 款(視訊想你、社群爆讚、新聞直擊、雜誌封面人物)。smoke s_v312。
 - v3.13.0(dev 累積,12/8 已發 2 版):音效 +6(共 74,新爆款場景自動配自己的音效)、fx4 轉場 +4(共 86)、場景 +3(早安圖/KTV 畫面/天氣預報 共 73)、
   musicgen 爵士咖啡/夏日海灘(共 11)、祝福賀卡 +6;elements +18(共 123,節慶/可愛/音樂,`_soft_spot`、`_rot_pts`、`_BULBS`);
-  hot 新春紅包/聖誕燈串/演唱會應援(115 款);app_edit.ripple_trim(Q/W 剪映式刪左右並接上)、split_all_tracks(Ctrl+Shift+B);
+  hot 新春紅包/聖誕燈串/演唱會應援(115 款);app_edit.ripple_trim(Q/W 剪映式刪左右並接上)、split_all_tracks(Ctrl+Shift+B)、app.select_side(Ctrl+Shift+←→);
   autodirector.holiday_of/detect_holiday(只看 EXIF,tpl2.exif_time)→ pick_template 節日範本(HOLIDAY_TPL);
   stickers +10 節慶(共 50)、sfx 雪橇鈴鐺/鞭炮(共 76)、P(sfx_set=) 節日音效組(_SFX_SETS 新春/聖誕)、musicgen 聖誕鈴聲(sleigh)/新春喜氣(festive,_gong)共 13 種。smoke s_v313。

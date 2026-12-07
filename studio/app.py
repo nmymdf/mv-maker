@@ -724,6 +724,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Q", lambda: self.ripple_trim("start"))           # 剪映：刪左邊並接上
         sc("W", lambda: self.ripple_trim("end"))             # 剪映：刪右邊並接上
         sc("Ctrl+Shift+B", self.split_all_tracks)
+        sc("Ctrl+Shift+Right", lambda: self.select_side(True))
+        sc("Ctrl+Shift+Left", lambda: self.select_side(False))
         sc("Alt+C", self.focus_crop)
         sc("Ctrl+Alt+Right", lambda: self.rotate90(1))
         sc("Ctrl+Alt+Left", lambda: self.rotate90(-1))
@@ -879,6 +881,19 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
 
     def select_all(self):
         self.select([c.id for c in self.p.clips])
+
+    def select_side(self, after: bool):
+        """Ctrl+Shift+→ / ←：選取播放位置後面 / 前面的全部片段（有選片段就只選那一軌，沒選就全部軌道；鎖住的軌道不算）。"""
+        t = self.playhead
+        cur = self.primary_clip()
+        tracks = {cur.track} if cur else {tr.id for tr in self.p.tracks if not tr.locked}
+        ids = [c.id for c in self.p.clips if c.track in tracks and
+               ((c.start >= t - 1e-3) if after else (c.end <= t + 1e-3))]
+        if not ids:
+            self.say("播放位置" + ("後面" if after else "前面") + "沒有片段", "warn")
+            return
+        self.select(ids)
+        self.say(f"選了播放位置{'後面' if after else '前面'} {len(ids)} 個片段（可以一起拖、按 Delete 刪除）")
 
     def primary_clip(self) -> Clip | None:
         return self.p.clip(self.sel[0]) if self.sel else None

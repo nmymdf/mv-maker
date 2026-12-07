@@ -1854,6 +1854,17 @@ def run_smoke(app, w):
                 w.split_all_tracks()
                 if len(pp_.clips) != 6 or w.sel != [a_.id]:
                     bad.append(f"split all {len(pp_.clips)} {w.sel}")
+                w.select([])
+                w.set_playhead(4)
+                w.select_side(True)
+                want_ = {x.id for x in pp_.clips if x.start >= 4 - 1e-3}
+                if set(w.sel) != want_ or not want_:
+                    bad.append(f"select_side all {len(w.sel)} {len(want_)}")
+                w.select([a_.id])
+                w.select_side(False)
+                want_ = {x.id for x in pp_.clips if x.track == mt_ and x.end <= 4 + 1e-3}
+                if set(w.sel) != want_ or not want_:
+                    bad.append(f"select_side track {len(w.sel)} {len(want_)}")
             finally:
                 w.magnetic = mag_
                 w.p = saved_
