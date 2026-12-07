@@ -11,7 +11,9 @@ def _is_file_str(s):
     if not isinstance(s, str) or len(s) < 4:
         return False
     p = s.split("#")[0]
-    return os.path.isabs(p) and os.path.splitext(p)[1] != ""
+    if os.path.splitext(p)[1] == "" or "\n" in p:
+        return False
+    return os.path.isabs(p) or (("/" in p or "\\" in p or "." in p) and os.path.isfile(p))
 
 
 def _walk(o, fn, key="", top=True):
