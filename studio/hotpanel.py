@@ -84,6 +84,31 @@ class SlotStrip(QListWidget):
         self.panel.drop(paths, at)
         e.acceptProposedAction()
 
+    def contextMenuEvent(self, e):
+        """右鍵：換成素材裡的另一張 / 往前 / 往後 / 清空這格。"""
+        from PySide6.QtWidgets import QMenu
+        it = self.itemAt(e.pos())
+        if it is None:
+            return
+        k = self.row(it)
+        p = self.panel
+        m = QMenu(self)
+        sub = m.addMenu("換成…")
+        from mvmaker.core import IMAGE_EXT, VIDEO_EXT
+        ms = [x for x in p.app.p.media if os.path.splitext(x)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
+        for path in ms[:60]:
+            sub.addAction(os.path.basename(path), lambda path=path: p.drop([path], k))
+        if not ms:
+            sub.setEnabled(False)
+        m.addSeparator()
+        a1 = m.addAction("◀ 往前移一格", lambda: p.swap(k, k - 1))
+        a1.setEnabled(k > 0)
+        a2 = m.addAction("往後移一格 ▶", lambda: p.swap(k, k + 1))
+        a2.setEnabled(k < len(p.slots) - 1)
+        m.addSeparator()
+        m.addAction("清空這一格", lambda: p.clear_slot(k))
+        m.exec(e.globalPos())
+
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.currentRow() >= 0:
             self.panel.clear_slot(self.currentRow())
