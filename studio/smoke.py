@@ -1432,6 +1432,42 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v36")
 
+    def s_v371():
+        """v3.7.1：我的範本（存、套用）、剪接點對齊拍子。"""
+        bad, res = [], []
+        w.confirm = lambda t: True
+        try:
+            import tempfile
+            from . import mytpl
+            old_env = os.environ.get("LOCALAPPDATA")
+            os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
+            try:
+                imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]
+                if w.p.clips and imgs:
+                    snap = w.p.copy()
+                    path, n = mytpl.save(w.p, "測試範本")
+                    p2 = mytpl.apply("測試範本", list(reversed(imgs)))
+                    res.append(f"mytpl slots={n} clips={len(snap.clips)}->{len(p2.clips)}")
+                    if n < 1 or len(p2.clips) != len(snap.clips) or "測試範本" not in mytpl.names():
+                        bad.append("mytpl")
+                    if any(isinstance(c.path, str) and c.path.startswith("slot:") for c in p2.clips):
+                        bad.append("slot_left")
+            finally:
+                if old_env is None:
+                    os.environ.pop("LOCALAPPDATA", None)
+                else:
+                    os.environ["LOCALAPPDATA"] = old_env
+            # 對齊拍子（有音樂時）
+            if len(w.timeline.beat_marks()) >= 4:
+                w.snap_cuts_to_beats()
+                w.undo()
+                res.append("snap ok")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v371 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v371")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1446,7 +1482,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
