@@ -1677,6 +1677,16 @@ def run_smoke(app, w):
                     bad.append("grade cache kf")
             finally:
                 e_.close()
+            from . import cards as _cd
+            from .text import TEXT_STYLES as _TS
+            if len(_cd.names("祝福賀卡")) < 6 or "祝福賀卡" not in _cd.CATS or len(_TS) < 45:
+                bad.append("cards/styles count")
+            for n_ in _cd.names("祝福賀卡"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    a_ = _cd.render(n_, 2.5, 5, W_, H_)[..., 3]
+                    ys_, xs_ = np.nonzero(a_ > 128)
+                    if len(xs_) < 200 or abs((xs_.min() + xs_.max()) / 2 - W_ / 2) > W_ * 0.12:
+                        bad.append(f"card {n_} {W_}x{H_}")
             o_ = _el.render("金粉", 1.0, 3, 320, 180)
             m_ = o_[..., 3] > 128
             if o_.shape != (180, 320, 4) or not m_.any() or o_[..., 2][m_].mean() < 40:

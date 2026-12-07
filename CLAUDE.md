@@ -168,3 +168,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   KTV:tpl2.ktv_pairs(有逐字時間的兩句併成兩行一段)、add_countdown(第一句與間奏 4 秒以上後的句子前 ● 倒數,「倒數」文字軌,不進字幕表);
   export.export_video_safe(失敗自動改 CPU、少核心再試一次,app 輸出都用它)。
   速度:scenes.cover 取 16 倍數快取再裁切(縮放動畫不重算縮圖);accel.big_blur(sigma≥6 先縮小再模糊),fx4._mblur 用 cv2.blur。
+- v3.11.0:歌詞對時間 ai_local.lyric_ends/snap_lyrics(auto_lyrics(spans=True) 回傳 (開始, 結束),拍點校正、唱完 0.6 秒收、間奏不掛字);
+  tpl2.add_mv_glow(歌詞 MV/只有照片:整首淡散景、副歌疊華麗光,影片 11 軌);輸出加速:fx.composite 改 8 位元 cv2.blendLinear(_blend8)、
+  color.apply_lut 打包 32 位元查表(_packed)、engine 運鏡關鍵影格照片也用調色快取(_KF_COLOR 才重算)、elements.is_soft 柔和光效半解析度畫(base=2);
+  fx2.noise_field 快取雜訊、_grid 快取唯讀;特效加速(半色調向量化等);花字 +18(TEXT_STYLES 45);cards 新分類「祝福賀卡」6 張。smoke s_v311。

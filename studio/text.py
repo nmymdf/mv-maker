@@ -47,6 +47,33 @@ TEXT_STYLES: dict[str, dict] = {
                 "hl_color": "#FFE14D"},
     "KTV 霓虹": {"color": "#FFFFFF", "stroke_color": "#7B2CFF", "stroke_w": 0.08, "shadow": False, "glow": "#B07BFF",
                 "hl_color": "#FF6EC7"},
+    # v3.11：花字再加（漸層、發光、色塊字卡）
+    "爆款黃字": {"color": "grad:#FFF95B:#FF9F1C", "stroke_color": "#000000", "stroke_w": 0.1, "shadow": True, "bold": True},
+    "抖音霓虹": {"color": "#FFFFFF", "stroke_color": "#25F4EE", "stroke_w": 0.06, "shadow": False, "glow": "#FE2C55"},
+    "糖果漸層": {"color": "grad:#FF9A9E:#F6416C", "stroke_color": "#FFFFFF", "stroke_w": 0.1, "shadow": True, "bold": True},
+    "薄荷漸層": {"color": "grad:#D4FC79:#38D39F", "stroke_color": "#14532D", "stroke_w": 0.08, "shadow": True, "bold": True},
+    "夕陽漸層": {"color": "grad:#FFE27A:#FF6A00", "stroke_color": "#5A1A00", "stroke_w": 0.07, "shadow": True, "bold": True},
+    "海洋漸層": {"color": "grad:#E0F7FF:#1E90C8", "stroke_color": "#FFFFFF", "stroke_w": 0.08, "shadow": True, "bold": True},
+    "紫色夢幻": {"color": "grad:#F3E7FF:#9B6BFF", "stroke_color": "#3B1D78", "stroke_w": 0.06, "shadow": False,
+             "glow": "#C9A7FF"},
+    "冰雪藍白": {"color": "#FFFFFF", "stroke_color": "#4FB3FF", "stroke_w": 0.08, "shadow": False, "glow": "#BFE9FF"},
+    "火焰橘紅": {"color": "grad:#FFE259:#FF4E00", "stroke_color": "#3A0A00", "stroke_w": 0.07, "shadow": False,
+             "glow": "#FF7A00", "bold": True},
+    "黑金奢華": {"color": "grad:#FFF1C1:#C9961E", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#0B0B0B",
+             "box_opacity": 0.82, "letter_space": 0.08},
+    "漫畫爆炸": {"color": "#FFFFFF", "stroke_color": "#E00000", "stroke_w": 0.15, "shadow": True, "bold": True},
+    "復古霓虹黃": {"color": "#FFF7C2", "stroke_color": "#FFB300", "stroke_w": 0.04, "shadow": False, "glow": "#FFB300"},
+    "粉筆字": {"color": "#F4F4EE", "stroke_color": "#2E3B33", "stroke_w": 0.03, "shadow": True, "letter_space": 0.04},
+    "綠底字卡": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#17A34A", "box_opacity": 0.95,
+             "bold": True},
+    "藍底字卡": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#2D6BFF", "box_opacity": 0.95,
+             "bold": True},
+    "黃底黑字": {"color": "#111111", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#FFD60A", "box_opacity": 0.96,
+             "bold": True},
+    "粉底白字": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": False, "box": True, "box_color": "#FF5C8A", "box_opacity": 0.95,
+             "bold": True},
+    "長輩大字": {"color": "#FFFFFF", "stroke_color": "#000000", "stroke_w": 0.12, "shadow": True, "bold": True,
+             "box": True, "box_color": "#000000", "box_opacity": 0.35},
 }
 
 # 每個樣式搭配的專業字型（附帶字型找不到就不設定 → 用系統字型）
@@ -57,6 +84,10 @@ _STYLE_FONTS = {
     "電影宋體": "CINEMA", "金字宋體": "CINEMA", "標題特粗": "TITLE", "文青手寫": "HAND", "圓體手寫": "ROUND",
     "粉圓可愛": "CUTE", "麥克筆": "MARKER", "英文電影": "LATIN_CINEMA", "英文草寫": "LATIN_SCRIPT",
     "英文窄體": "LATIN_DISPLAY", "KTV 藍邊": "TITLE", "KTV 紅邊": "TITLE", "KTV 霓虹": "ROUND",
+    "爆款黃字": "MARKER", "抖音霓虹": "TITLE", "糖果漸層": "CUTE", "薄荷漸層": "ROUND", "夕陽漸層": "TITLE",
+    "海洋漸層": "ROUND", "紫色夢幻": "ROUND", "冰雪藍白": "ROUND", "火焰橘紅": "TITLE", "黑金奢華": "CINEMA",
+    "漫畫爆炸": "MARKER", "復古霓虹黃": "ROUND", "粉筆字": "HAND", "綠底字卡": "TITLE", "藍底字卡": "TITLE",
+    "黃底黑字": "TITLE", "粉底白字": "CUTE", "長輩大字": "TITLE",
 }
 
 
