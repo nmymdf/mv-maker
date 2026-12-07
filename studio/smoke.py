@@ -1793,7 +1793,7 @@ def run_smoke(app, w):
                 x_ = _mg.generate(st_, 12, 2)
                 if not (x_.ndim == 2 and x_.shape[1] == 2 and 0.03 < float(np.sqrt((x_ ** 2).mean())) < 0.6):
                     bad.append("music " + st_)
-            if len(_sx.SFX) < 74 or list(_sx.SFX)[-1] != "完成打勾":
+            if len(_sx.SFX) < 74 or list(_sx.SFX).index("完成打勾") != 73:
                 bad.append(f"sfx {len(_sx.SFX)}")
             for n_, want_ in (("新聞直擊", "音效：新聞片頭"), ("雜誌封面人物", "音效：相機連拍")):
                 pz_ = Project.new("16:9")
@@ -1864,6 +1864,9 @@ def run_smoke(app, w):
         try:
             import tempfile
             import datetime as _dt
+            import numpy as np
+            from . import hot as _hot
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
             from PIL import Image as _Im
             from . import autodirector as _ad
             if _ad.holiday_of(_dt.datetime(2026, 12, 24)) != "聖誕" or _ad.holiday_of(_dt.datetime(2027, 1, 1)) != "跨年" \
@@ -1886,6 +1889,31 @@ def run_smoke(app, w):
                 bad.append("pick holiday")
             import shutil
             shutil.rmtree(td_, ignore_errors=True)
+            # 節慶貼圖、音效、配樂（貼圖、音效檔名用索引，只能加在最後）
+            from . import stickers as _st, sfx as _sx, musicgen as _mg
+            from .app_more import _style_for
+            from .tpl2 import build_pro as _bp
+            if len(_st.STICKERS) < 50 or _st.STICKERS.index("長大了") != 39 or _st.STICKERS[-1] != "聖誕快樂":
+                bad.append(f"stickers {len(_st.STICKERS)}")
+            for n_ in _st.STICKERS[40:]:
+                im_ = _st._draw(n_)
+                al_ = np.array(im_.split()[3])
+                ys_, xs_ = np.nonzero(al_ > 30)
+                if im_.size != (512, 512) or len(xs_) < 3000 or xs_.min() < 1 or ys_.max() > 510:
+                    bad.append("sticker " + n_)
+            if list(_sx.SFX).index("完成打勾") != 73 or list(_sx.SFX)[74:76] != ["雪橇鈴鐺", "鞭炮"]:
+                bad.append("sfx order")
+            for st_ in ("聖誕鈴聲", "新春喜氣"):
+                x_ = _mg.generate(st_, 12, 2)
+                if not (x_.ndim == 2 and 0.03 < float(np.sqrt((x_ ** 2).mean())) < 0.6) or not np.isfinite(x_).all():
+                    bad.append("music " + st_)
+            if _style_for(_hot.HOT["新春紅包"]) != "新春喜氣" or _style_for(_hot.HOT["聖誕燈串"]) != "聖誕鈴聲":
+                bad.append("style_for")
+            for n_, want_ in (("新春紅包", "音效：鞭炮"), ("聖誕燈串", "音效：雪橇鈴鐺")):
+                pz_ = Project.new("16:9")
+                _bp(pz_, n_, phs_ * 4, None, "測試")
+                if want_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx in " + n_)
         except Exception:
             bad.append("exception2 " + traceback.format_exc()[-500:])
         report.append(f"v313 bad={bad}")

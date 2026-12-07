@@ -245,11 +245,12 @@ PRO = {
               ["衝擊推近", "3D推近", "彈出"], [("閃白", 0.3), ("光暈過渡", 0.5)], hits=("閃白", "無"),
               grade=G(lut="柯達暖調", lut_amount=0.5, saturation=0.1), overlays=[("煙火", 0.8, "濾色"), ("金粉", 0.4, "濾色")],
               words=["新年快樂", "恭喜發財", "2027"], word_every=3, word_style="金色質感", pre=["倒數大字"],
-              title="史詩標題", outro="謝謝觀看", bpm=116),
+              title="史詩標題", outro="謝謝觀看", bpm=116, sfx_set="新春"),
     "聖誕節": P("節慶派對", "飄雪、暖光、散景", [4, 2, 2, 4],
              ["慢推", "彈出", "左飄"], [("淡入淡出", 0.6), ("星形展開", 0.5)],
              grade=G(filter="暖陽", filter_amount=0.6), overlays=[("飄雪", 0.8, "一般"), ("散景光斑暖", 0.3, "濾色")],
-             words=["Merry", "Christmas"], word_every=4, word_style="金色質感", title="光線掃過金字", bpm=100),
+             words=["Merry", "Christmas"], word_every=4, word_style="金色質感", title="光線掃過金字", bpm=100,
+             sfx_set="聖誕"),
     # ---------------- 時尚潮流
     "時尚大片": P("時尚潮流", "高對比、快切、閃白、雜誌字", [2, 1, 1, 2, 1, 1, 4],
               ["衝擊推近", "斜推", "甩入左", "衝擊拉遠"], [("閃白", 0.2), ("無", 0), ("條狀滑入", 0.3)],
@@ -862,17 +863,19 @@ _SFX_SETS = {
     "婚禮浪漫": ("掃過", "魔法閃亮", "小鼓", "叮", "魔法閃亮", "鈸"),
     "復古介面": ("倒帶", "咻長", "相機快門", "打字聲", "電影重低音", "定格重擊"),
     "寶貝成長": ("泡泡破", "可愛叮咚", "啵", "叮", "音樂盒", "升級音"),
+    "新春": ("咻短", "魔法閃亮", "重擊", "叮", "鞭炮", "鞭炮"),
+    "聖誕": ("掃過", "魔法閃亮", "小鼓", "叮", "雪橇鈴鐺", "雪橇鈴鐺"),
 }
 _SFX_VOL = {"咻短": 0.45, "咻長": 0.45, "咻低沉": 0.5, "重擊": 0.55, "大鼓": 0.55, "啵": 0.5, "電影重低音": 0.65,
             "掃過": 0.35, "小鼓": 0.4, "叮": 0.4, "魔法閃亮": 0.4, "鈸": 0.4,
             "倒帶": 0.35, "相機快門": 0.45, "打字聲": 0.35, "定格重擊": 0.55,
             "泡泡破": 0.4, "可愛叮咚": 0.35, "音樂盒": 0.3, "升級音": 0.35,
-            "視訊來電": 0.35, "新聞片頭": 0.5, "愛心彈出": 0.4, "相機連拍": 0.4}
+            "視訊來電": 0.35, "新聞片頭": 0.5, "愛心彈出": 0.4, "相機連拍": 0.4, "鞭炮": 0.4, "雪橇鈴鐺": 0.35}
 
 
 def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title):
     from .sfx import sfx_path
-    st = _SFX_SETS.get(tp["cat"], _SFX_SETS["default"])
+    st = _SFX_SETS.get(tp.get("sfx_set") or tp["cat"], _SFX_SETS["default"])
     tr_s, tr_l, hit_s, word_s, title_s, drop_s = st
     at = p.add_track("audio")
     at.name = "音效"
@@ -921,6 +924,8 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + c.dur / n_ * k + 0.02, "相機連拍" if k == 0 else "相機快門"))
         pri.extend(ev[ev0:])
         del ev[ev0:]
+    if tp.get("sfx_set") and not has_title:          # 節日範本沒有片頭字卡：開場就放節日音效（鞭炮／雪橇鈴）
+        pri.append((start_media + 0.05, title_s))
     ev = [e for e in ev if all(abs(e[0] - q[0]) >= 0.45 for q in pri)] + [(t, nm, 1) for t, nm in pri]
     ev = sorted((e[0], e[1], len(e) > 2) for e in ev)
     last = -9.0

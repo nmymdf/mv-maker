@@ -866,6 +866,47 @@ def _完成打勾():
     return _stereo(_norm(x, 0.55))
 
 
+@_s("生活")
+def _雪橇鈴鐺():
+    """聖誕雪橇鈴：一串小鈴一起搖（高頻金屬泛音、每 0.12 秒搖一次）。"""
+    d = 2.0
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(7)
+    shakes = np.arange(0.0, d - 0.25, 0.125)
+    for k, t0 in enumerate(shakes):
+        for b in range(4):
+            f = 2600 + rng.random() * 1400
+            i = int((t0 + rng.random() * 0.02) * SR)
+            L = min(n - i, int(SR * 0.25))
+            tt = np.arange(L, dtype=np.float32) / SR
+            v = (np.sin(2 * np.pi * f * tt) + 0.5 * np.sin(2 * np.pi * f * 2.76 * tt)
+                 + 0.3 * np.sin(2 * np.pi * f * 5.4 * tt)) * np.exp(-tt * 22) * (0.6 + 0.4 * (k % 2))
+            x[i:i + L] += v
+    x *= _env(n, 0.02, 0.5)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _鞭炮():
+    """過年鞭炮：一連串劈哩啪啦（短促爆裂雜訊，越來越密再停）。"""
+    d = 2.4
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(11)
+    t0 = 0.02
+    while t0 < d - 0.15:
+        i = int(t0 * SR)
+        L = min(n - i, int(SR * (0.04 + rng.random() * 0.05)))
+        tt = np.arange(L, dtype=np.float32) / SR
+        burst = rng.normal(0, 1, L).astype(np.float32) * np.exp(-tt * (60 + rng.random() * 50))
+        x[i:i + L] += burst * (0.5 + rng.random() * 0.5)
+        t0 += 0.03 + rng.random() * 0.07
+    x = 0.7 * x + 0.3 * _lp_fast(x, 900)
+    x *= _env(n, 0.005, 0.3)
+    return _stereo(_norm(x, 0.7))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

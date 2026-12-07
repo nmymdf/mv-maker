@@ -26,6 +26,8 @@ STYLES = {
     "東方古風": (76, 2, ["vi", "IV", "V", "I"], "soft", "zheng", "古箏五聲音階，新年、古風、山水旅行"),
     "爵士咖啡": (104, 5, ["ii", "V", "I", "vi"], "jazz", "epiano", "搖擺爵士：電鋼琴七和弦、刷子鼓、行走貝斯，咖啡廳、下午茶、KTV"),
     "夏日海灘": (100, 7, ["I", "V", "vi", "IV"], "tropical", "marimba", "木琴＋反拍節奏，海邊、度假、夏天"),
+    "聖誕鈴聲": (126, 0, ["I", "IV", "ii", "V"], "sleigh", "bell", "雪橇鈴一直搖＋鐘琴，聖誕節、冬天、交換禮物"),
+    "新春喜氣": (120, 2, ["I", "V", "vi", "IV"], "festive", "zheng", "古箏＋鑼鼓，過年、拜年、團圓、紅包"),
 }
 NAMES = list(STYLES)
 
@@ -152,6 +154,27 @@ def _hat(rng, dur=0.06, open_=False):
     return (noise * np.exp(-t * (12 if open_ else 60)) * 0.25).astype(np.float32)
 
 
+def _jingle(rng, amp=0.3):
+    """雪橇鈴：幾個高頻金屬泛音一起響。"""
+    n = int(0.18 * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for _ in range(3):
+        f = 2600 + rng.random() * 1500
+        x += np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 2.76 * t)
+    return (x * np.exp(-t * 26) * amp / 3).astype(np.float32)
+
+
+def _gong(dur=1.6, amp=0.5):
+    """鑼：低頻、慢慢衰減、頻率稍微往下滑。"""
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    f = 160 * (1 - 0.06 * (1 - np.exp(-t * 3)))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) + 0.6 * np.sin(ph * 2.4) + 0.35 * np.sin(ph * 3.9)
+    return (x * np.exp(-t * 2.2) * np.minimum(1, t / 0.01) * amp).astype(np.float32)
+
+
 def _add(buf, x, at):
     i = int(at * SR)
     if i >= len(buf):
@@ -244,8 +267,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 bn = (np.sin(2 * np.pi * _hz(wm - 12) * tb) * np.exp(-tb * 4) * 0.5 * energy).astype(np.float32)
                 _add(L, bn, t0 + i_ * beat)
         elif sec != "intro" or drums == "edm":
-            for i_ in range(4 if drums in ("pop", "edm", "tropical") else 2):
-                bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical") else 2))
+            for i_ in range(4 if drums in ("pop", "edm", "tropical", "sleigh", "festive") else 2):
+                bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical", "sleigh", "festive") else 2))
                 bn = _note(_hz(root + off - 12), beat * 0.9, "pluck", rnd, 0.0)
                 tb = np.arange(len(bn), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(root + off - 12) * tb) * np.exp(-tb * 3) * 0.45 * energy).astype(np.float32)
@@ -313,6 +336,21 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     _add(L, _snare(rng, 0.12, soft=True) * 0.5, bt)
                 if sec == "chorus" and i_ % 2 == 1:
                     _add(L, _hat(rng, 0.03) * 0.4, bt + beat * 0.75)
+            elif drums == "sleigh":                             # 聖誕：流行鼓＋雪橇鈴每半拍
+                if i_ in (0, 2):
+                    _add(L, _kick(0.28, 0.8 * energy), bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.18) * 0.45 * energy, bt)
+                _add(L, _jingle(rng, 0.32), bt)
+                _add(L, _jingle(rng, 0.2), bt + beat / 2)
+            elif drums == "festive":                            # 新春：大鼓、小鼓、木魚般的短敲，副歌每 4 小節一聲鑼
+                if i_ in (0, 2) or (sec == "chorus" and i_ == 3):
+                    _add(L, _kick(0.3, 0.95 * energy), bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.2) * 0.55 * energy, bt)
+                _add(L, _hat(rng, 0.03) * 0.8, bt + beat / 2)
+                if i_ == 0 and sec == "chorus" and b % 4 == 0:
+                    _add(L, _gong(1.6, 0.45), bt)
             elif drums == "soft":
                 if i_ == 0:
                     _add(L, _kick(0.25, 0.55), bt)
