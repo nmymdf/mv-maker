@@ -40,6 +40,13 @@ TEXT_STYLES: dict[str, dict] = {
     "英文電影": {"color": "#F2E6C9", "stroke_w": 0.0, "shadow": True, "letter_space": 0.25},
     "英文草寫": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": True, "glow": "#FFD1E8"},
     "英文窄體": {"color": "#FFFFFF", "stroke_w": 0.0, "shadow": True, "letter_space": 0.08},
+    # v3.10：KTV 字幕（唱過的字變 hl_color）
+    "KTV 藍邊": {"color": "#FFFFFF", "stroke_color": "#1E4FD8", "stroke_w": 0.11, "shadow": True, "bold": True,
+                "hl_color": "#FFE14D"},
+    "KTV 紅邊": {"color": "#FFFFFF", "stroke_color": "#D81E3C", "stroke_w": 0.11, "shadow": True, "bold": True,
+                "hl_color": "#FFE14D"},
+    "KTV 霓虹": {"color": "#FFFFFF", "stroke_color": "#7B2CFF", "stroke_w": 0.08, "shadow": False, "glow": "#B07BFF",
+                "hl_color": "#FF6EC7"},
 }
 
 # 每個樣式搭配的專業字型（附帶字型找不到就不設定 → 用系統字型）
@@ -49,7 +56,7 @@ _STYLE_FONTS = {
     "卡拉OK": "TITLE", "禪意淡墨": "HAND", "霓虹粉": "ROUND", "霓虹藍": "ROUND",
     "電影宋體": "CINEMA", "金字宋體": "CINEMA", "標題特粗": "TITLE", "文青手寫": "HAND", "圓體手寫": "ROUND",
     "粉圓可愛": "CUTE", "麥克筆": "MARKER", "英文電影": "LATIN_CINEMA", "英文草寫": "LATIN_SCRIPT",
-    "英文窄體": "LATIN_DISPLAY",
+    "英文窄體": "LATIN_DISPLAY", "KTV 藍邊": "TITLE", "KTV 紅邊": "TITLE", "KTV 霓虹": "ROUND",
 }
 
 

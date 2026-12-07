@@ -1061,7 +1061,8 @@ def add_subtitles(p: Project, rows: list, tp: dict, beat: float = 0.6):
     from . import textanim as TA
     tr = p.subtitle_track()
     p.clips = [c for c in p.clips if not (c.track == tr.id and c.kind == "text")]
-    style = tp.get("sub_style") or ("綜藝大字" if tp.get("lyric") else "電影字幕")
+    ktv = not tp.get("lyric") and any(r.get("words") for r in rows)
+    style = tp.get("sub_style") or ("綜藝大字" if tp.get("lyric") else ("KTV 藍邊" if ktv else "電影字幕"))
     if not tp.get("lyric"):
         rows = ktv_pairs(rows)
     for r in rows:
@@ -1093,7 +1094,7 @@ def add_subtitles(p: Project, rows: list, tp: dict, beat: float = 0.6):
             c.words = _word_marks({"start": a, "words": r["words"]}, txt)
             if not tp.get("lyric") and c.text_in == "逐字跳色":
                 c.text_in = "卡拉OK填色"         # 有逐字時間：像 KTV 一樣跟著歌聲一點一點填色
-            if c.text_in in ("逐字跳色", "卡拉OK填色"):
+            if c.text_in in ("逐字跳色", "卡拉OK填色") and "hl_color" not in TEXT_STYLES.get(style, {}):
                 c.hl_color = "#FFD84A"
         c.auto = "專業範本"
         p.clips.append(c)
@@ -1381,6 +1382,16 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
             else:
                 c = _add(p, "photo", main, a, d, path=path, name=os.path.basename(path))
             _grade(c, tp["grade"])
+            fi0 = (smart or {}).get(path, {})
+            if fi0.get("face") and move in ("左飄", "右飄"):
+                fx0 = fi0["face"][0]           # 飄的方向：最後停在臉那一邊
+                move = "右飄" if fx0 < 0.45 else ("左飄" if fx0 > 0.55 else move)
+            elif fi0.get("face") and move in ("上搖", "下搖"):
+                fy0 = fi0["face"][1]
+                move = "下搖" if fy0 < 0.4 else ("上搖" if fy0 > 0.6 else move)
+            elif (not fi0.get("face") and fi0.get("aspect", 0) >= 1.9 and move in ("慢推", "推近", "3D推近")
+                  and d >= 1.5 and c.kind == "photo"):
+                move = rnd.choice(("左飄", "右飄"))   # 很寬的風景（全景）沒有人：用平移比較好看
             ks = move_keys(move, d, rnd)
             if hit == "震動":
                 ks = shake_keys(ks, 0.025, min(0.35, d * 0.4), rnd)
