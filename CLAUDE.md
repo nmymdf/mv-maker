@@ -139,3 +139,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   claude_build --gen-music。v3.3→v3.4 實測一鍵更新只下載約 12MB(AVStudio.exe 11MB)。
 - v3.5.0:scenes 再加 6 種(漫畫分格 _halftone 網點+對話框、報紙頭條、音樂播放器、聊天對話、旅行路線(程式畫地圖+二次曲線航線+飛機,ONCE)、拼圖),
   共 34 種;hot 範本 73 款;musicgen 副歌主旋律(五聲音階 2 小節動機、強拍對齊和弦音);updater 先測安裝資料夾能不能寫(Program Files 會失敗)。
+- v3.6.0(爸爸說「繼續」,示意圖之前已給):右邊第 4 分頁「◆ 關鍵影格」`kfpanel.py`(KfLane 小時間軸:四列大小/位置/旋轉/透明,◆ 點跳、拖改時間;
+  KfTable(ExcelTable):勾選/時間/大小%/左右/上下/旋轉°/透明%/快慢,空白列打時間新增,超出範圍標紅;快慢按鈕套勾選或全部;一鍵動作用 tpl2.move_keys),
+  prop_stack index 4、tab 3,切到這頁右邊暫時加寬到 520(_kf_hs 還原)並隱藏 kf_wrap/right_hint;model.EASES 加「衝過頭再回來」「慢慢停下」;
+  「速度曲線」分頁改名「變速」;scenes 再加 6 種(月曆翻頁、放大鏡、電影票根、霓虹招牌、照片堆疊、明信片)共 40;hot 79 款;
+  scenes.render 也替換 {year} 等;霓虹光暈小圖模糊;剪同款右鍵選單;smoke s_v32 檢查範本用到的 LUT/濾鏡/元素/轉場/場景名稱都存在,s_v36。

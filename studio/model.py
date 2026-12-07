@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "3.5.0"
+VERSION = "3.6.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -483,7 +483,7 @@ def ripple_delete(p: Project, ids: set[str]):
 
 
 KF_KEYS = ("x", "y", "scale", "rotation", "opacity", "blur", "brightness", "saturation", "filter_amount")
-EASES = ["慢進慢出", "線性", "慢進", "慢出", "彈跳"]
+EASES = ["慢進慢出", "線性", "慢進", "慢出", "彈跳", "衝過頭再回來", "慢慢停下"]
 
 
 def _ease(f, kind):
@@ -496,6 +496,12 @@ def _ease(f, kind):
     if kind == "彈跳":
         import math
         return 1 - math.cos(f * math.pi * 2.5) * math.exp(-f * 5) if f < 1 else 1.0
+    if kind == "衝過頭再回來":          # back-out：先超過一點再回到定位
+        s = 1.70158
+        g = f - 1
+        return g * g * ((s + 1) * g + s) + 1
+    if kind == "慢慢停下":              # 一開始快、最後很慢地停住
+        return 1 - (1 - f) ** 4
     return f * f * (3 - 2 * f)
 
 

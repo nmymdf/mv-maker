@@ -1367,6 +1367,54 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v34")
 
+    def s_v36():
+        """v3.6：關鍵影格分頁（小時間軸、Excel 表、快慢、一鍵動作）、新場景、剪同款右鍵。"""
+        bad, res = [], []
+        w.confirm = lambda t: True
+        try:
+            c = next((c for c in w.p.clips if c.kind in ("photo", "video")), None)
+            if c:
+                w.sel = [c.id]
+                w.after_edit()
+                w.show_right("props")
+                w.set_prop_tab(3)
+                kp = w.kf_panel
+                if w.prop_stack.currentWidget() is not kp:
+                    bad.append("tab")
+                old = list(c.keyframes)
+                kp.apply_action("推近")
+                n1 = len(c.keyframes)
+                w.set_playhead(c.start + c.dur / 2)
+                kp.add_here()
+                n2 = len(c.keyframes)
+                kp.table.set_check(0, "chk", True)
+                kp.set_ease("衝過頭再回來")
+                eases = [k.get("ease") for k in sorted(c.keyframes, key=lambda k: k["t"])]
+                # 表格改數字：第 2 列大小 150%
+                kp.table.set_value(1, "scale", "150%")
+                sc = sorted(c.keyframes, key=lambda k: k["t"])[1]["scale"]
+                bad_val = kp.table.set_value(1, "opacity", "300")      # 超過範圍要擋下來
+                kp.delete_checked()
+                n3 = len(c.keyframes)
+                res.append(f"kf {n1}->{n2}->{n3} ease0={eases[0]} scale={sc}")
+                if n1 < 2 or n2 != n1 + 1 or n3 != n2 - 1 or eases[0] != "衝過頭再回來" or abs(sc - 1.5) > 1e-6 or bad_val:
+                    bad.append("kf")
+                from .model import _ease
+                if not (1.0 < max(_ease(f / 20, "衝過頭再回來") for f in range(21)) < 1.2):
+                    bad.append("ease_back")
+                c.keyframes = old
+                w.set_prop_tab(0)
+                w.after_edit()
+            from . import scenes
+            res.append(f"scenes={len(scenes.SCENES)}")
+            if len(scenes.SCENES) < 40:
+                bad.append("scenes")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append("v36 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v36")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -1381,7 +1429,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

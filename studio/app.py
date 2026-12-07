@@ -318,7 +318,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         tl.setSpacing(6)
         self.tab_group = QButtonGroup(self)
         self.tab_btns = []
-        for i, name in enumerate(["屬性", "調色", "速度曲線"]):
+        for i, name in enumerate(["屬性", "調色", "變速", "◆ 關鍵影格"]):
             b = tbtn(name, obj="seg", checkable=True)
             self.tab_group.addButton(b, i)
             self.tab_btns.append(b)
@@ -338,6 +338,9 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         from .subpanel import SubPanel
         self.sub_panel = SubPanel(self)
         self.prop_stack.addWidget(self.sub_panel)
+        from .kfpanel import KeyframePanel
+        self.kf_panel = KeyframePanel(self, tbtn)
+        self.prop_stack.addWidget(self.kf_panel)          # 第 5 頁（index 4）
         self.prop_tab = 0
         rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
@@ -880,21 +883,37 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.prop_tab = i
         for k, b in enumerate(self.tab_btns):
             b.setChecked(k == i)
-        self.prop_stack.setCurrentIndex(i)
+        self.prop_stack.setCurrentIndex(4 if i == 3 else i)
+        # 關鍵影格表欄位多：右邊暫時加寬，離開這一頁再還原
+        if i == 3 and not getattr(self, "_kf_hs", None):
+            sz = self.hsplit.sizes()
+            if len(sz) == 3 and sz[2] < 520:
+                self._kf_hs = sz
+                add = 520 - sz[2]
+                self.hsplit.setSizes([sz[0], max(300, sz[1] - add), 520])
+        elif i != 3 and getattr(self, "_kf_hs", None):
+            self.hsplit.setSizes(self._kf_hs)
+            self._kf_hs = None
+        self.kf_wrap.setVisible(i != 3 and bool(self.primary_clip() and self.primary_clip().is_visual()))
+        self.right_hint.setVisible(i != 3)
         c = self.primary_clip()
         if i == 1:
             self.color_panel.load(c)
         elif i == 2:
             self.speed_panel.load(c)
+        elif i == 3:
+            self.kf_panel.load(c)
 
     def _update_tabs(self, c):
         can_color = bool(c and c.kind in ("video", "photo", "adjust")) and self.right_mode == "props"
         can_speed = bool(c and c.kind in ("video", "audio")) and self.right_mode == "props"
         self.tab_btns[1].setVisible(can_color)
         self.tab_btns[2].setVisible(can_speed)
-        self.tab_wrap.setVisible(can_color or can_speed)
+        can_kf = bool(c and c.is_visual()) and self.right_mode == "props"
+        self.tab_btns[3].setVisible(can_kf)
+        self.tab_wrap.setVisible(can_color or can_speed or can_kf)
         tab = self.prop_tab
-        if (tab == 1 and not can_color) or (tab == 2 and not can_speed):
+        if (tab == 1 and not can_color) or (tab == 2 and not can_speed) or (tab == 3 and not can_kf):
             tab = 0
         self.set_prop_tab(tab)
 
@@ -1073,6 +1092,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
 
     def set_playhead(self, t):
         self.playhead = max(0.0, min(float(t), max(0.0, self.p.duration())))
+        if getattr(self, "prop_tab", 0) == 3 and hasattr(self, "kf_panel"):
+            self.kf_panel.refresh_playhead()
         if self.playing and self.player:
             self.player.setPosition(int(self.playhead * 1000))
         self.timeline.viewport().update()
