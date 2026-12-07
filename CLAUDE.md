@@ -154,7 +154,9 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.9.0:scenes 再加 4 種(拍貼機、遊戲升級、相框牆(固定對稱版面,最多 5 框)、手寫信(依照片位置自動換行))共 52,hot 91 款;郵票照片改暖色。
 - v3.10.0:scenes 再加 4 種(晾衣繩、場記板 _slate、收藏卡 _holo 彩虹反光+翻面、火車窗景 _train_parts 車廂遮罩快取)共 56,hot 95 款;
   musicgen 再加 熱血搖滾(音色 dist、鼓 rock)/可愛童趣(bell、bouncy)/東方古風(zheng)共 9 種,app_more._style_for 依說明字選;
-  sfx 再加 9 種(共 65,新的接在最後,sfx_path 檔名用索引所以只能加在後面);tpl2._SFX_SETS 加「復古介面」;
+  sfx 再加 13 種(共 69,新的接在最後,sfx_path 檔名用索引所以只能加在後面);tpl2._SFX_SETS 加「復古介面」「寶貝成長」;
+  stickers 再加 10 種可愛貼圖(共 40,sticker_path 也用索引,只能加在最後);
   `fx4.py` 轉場 6 種(TRANSITIONS4,fx.transition 在 transition2 之後呼叫)共 82。
   HOT_CATS 加「寶貝成長」(泡泡、蠟筆塗鴉、身高尺、獎狀、生日派對、玩具積木 場景共 62,hot 101);P(grow=True) build_pro 依 _shot_time 排序,
-  場景字 {dates} → tpl2.date_labels(跨年「2019 年」、同年「3 月」,讀不到用「1 歲|2 歲…」)。smoke s_v40。
+  場景字 {dates} → tpl2.date_labels(跨年「2019 年」、同年「3 月」,讀不到用「1 歲|2 歲…」);
+  孩子/家庭範本 tpl2.smile_ends(笑臉最好的放第一張、第二好的放最後,app_more._pro_film 不是剪同款時才套)。smoke s_v40。

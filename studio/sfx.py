@@ -719,6 +719,62 @@ def _蟲鳴夜晚():
     return np.stack([_norm(x, 0.45), _norm(np.roll(x, 2000), 0.45)], axis=1)
 
 
+
+@_s("趣味")
+def _可愛叮咚():
+    out = np.zeros(int(SR * 0.9), np.float32)
+    for f, at in ((1568, 0.0), (1175, 0.18)):
+        d = 0.7
+        t = _t(d)
+        x = (np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * f * 3.9 * t) * np.exp(-t * 20)) * np.exp(-t * 5)
+        i = int(at * SR)
+        out[i:i + len(x)] += x[:len(out) - i]
+    return _stereo(_norm(out, 0.6))
+
+
+@_s("趣味")
+def _泡泡破():
+    d = 0.12
+    t = _t(d)
+    x = _tone(lambda tt: 600 + 2400 * (tt / d), d) * np.exp(-t * 40)
+    x += _bp_fast(_noise(d, 91), 2000, 8000) * np.exp(-t * 90) * 0.4
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("趣味")
+def _玩具吱吱():
+    out = np.zeros(int(SR * 0.7), np.float32)
+    for k, at in enumerate((0.0, 0.32)):
+        d = 0.25
+        t = _t(d)
+        f = lambda tt, k=k: 900 + 500 * np.sin(np.pi * tt / d) + 60 * np.sin(tt * 90)
+        x = _tone(f, d, "saw") * np.sin(np.pi * t / d)
+        x = _lp_fast(x, 4000)
+        i = int(at * SR)
+        out[i:i + len(x)] += x[:len(out) - i]
+    return _stereo(_norm(out, 0.5))
+
+
+@_s("生活")
+def _音樂盒():
+    mel = [76, 79, 84, 83, 79, 76, 74, 76, 79, 72]
+    step = 0.28
+    out = np.zeros(int(SR * (step * len(mel) + 1.2)), np.float32)
+    for k, m in enumerate(mel):
+        f = 440 * 2 ** ((m - 69) / 12)
+        d = 1.2
+        t = _t(d)
+        x = (np.sin(2 * np.pi * f * t) + 0.3 * np.sin(2 * np.pi * f * 2 * t) + 0.15 * np.sin(2 * np.pi * f * 4.2 * t)) \
+            * np.exp(-t * 3.5) * np.minimum(1, t / 0.002)
+        i = int(k * step * SR)
+        out[i:i + len(x)] += x[:len(out) - i]
+    rev = np.zeros_like(out)
+    for dl, g in ((0.04, 0.3), (0.07, 0.2), (0.11, 0.12)):
+        k = int(dl * SR)
+        rev[k:] += out[:-k] * g
+    return np.stack([_norm(out + rev, 0.55), _norm(out + np.roll(rev, 500), 0.55)], axis=1)
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

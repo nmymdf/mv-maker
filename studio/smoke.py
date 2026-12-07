@@ -1489,7 +1489,8 @@ def run_smoke(app, w):
                 bad.append("count")
             from . import sfx, musicgen
             res.append(f"sfx={len(sfx.SFX)} music={len(musicgen.NAMES)}")
-            if len(sfx.SFX) < 65 or len(musicgen.NAMES) < 9:
+            from . import stickers as _st
+            if len(sfx.SFX) < 69 or len(musicgen.NAMES) < 9 or len(_st.STICKERS) < 40:
                 bad.append("sfx/music count")
             import numpy as np
             from . import fx as _fx
@@ -1504,7 +1505,10 @@ def run_smoke(app, w):
                 r1, _a1 = _fx.transition(tr_, (A_, a_), (B_, a_), 0.98, 160, 90)
                 if r0.shape != (90, 160, 3) or r1.mean() < r0.mean() + 50:
                     bad.append("tr " + tr_)
-            for n_ in ("倒帶", "定格重擊", "煙火", "升級音"):
+            for n_ in ("小熊", "恐龍", "獎牌", "長大了"):
+                if not os.path.getsize(_st.sticker_path(n_)) > 2000:
+                    bad.append("sticker " + n_)
+            for n_ in ("倒帶", "定格重擊", "煙火", "升級音", "音樂盒", "泡泡破"):
                 if not os.path.getsize(sfx.sfx_path(n_)) > 10000:
                     bad.append("sfx " + n_)
             imgs = [m for m in w.p.media if m.lower().endswith((".jpg", ".png"))]

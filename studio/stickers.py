@@ -201,12 +201,88 @@ def _draw(name):
         im = _word("旅行中", (255, 255, 255, 255), (40, 130, 220, 255), bg=(40, 130, 220, 230))
     elif name == "LIVE":
         im = _word("LIVE", (255, 255, 255, 255), (230, 40, 40, 255), bg=(230, 40, 40, 255))
+    elif name == "小熊":
+        br, dk = (196, 140, 90, 255), (120, 80, 50, 255)
+        for ex in (120, 392):
+            d.ellipse([ex - 70, 70, ex + 70, 210], fill=br, outline=dk, width=8)
+            d.ellipse([ex - 38, 102, ex + 38, 178], fill=(240, 190, 170, 255))
+        d.ellipse([70, 110, 442, 470], fill=br, outline=dk, width=8)
+        d.ellipse([186, 300, 326, 420], fill=(245, 225, 200, 255))
+        d.ellipse([180, 230, 214, 272], fill=(40, 30, 20, 255))
+        d.ellipse([298, 230, 332, 272], fill=(40, 30, 20, 255))
+        d.ellipse([236, 312, 276, 342], fill=(40, 30, 20, 255))
+        d.arc([220, 330, 292, 390], 30, 150, fill=(40, 30, 20, 255), width=7)
+        d.ellipse([120, 300, 170, 340], fill=(255, 150, 160, 200))
+        d.ellipse([342, 300, 392, 340], fill=(255, 150, 160, 200))
+    elif name == "小兔":
+        wh, pk, ln = (255, 255, 255, 255), (255, 180, 200, 255), (200, 170, 180, 255)
+        for ex, a in ((180, -8), (332, 8)):
+            ear = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            ed = ImageDraw.Draw(ear)
+            ed.ellipse([ex - 50, 20, ex + 50, 260], fill=wh, outline=ln, width=7)
+            ed.ellipse([ex - 24, 50, ex + 24, 230], fill=pk)
+            im.alpha_composite(ear.rotate(a, center=(ex, 240), resample=Image.BICUBIC))
+        d = ImageDraw.Draw(im)
+        d.ellipse([80, 190, 432, 480], fill=wh, outline=ln, width=7)
+        d.ellipse([180, 290, 212, 330], fill=(40, 30, 40, 255))
+        d.ellipse([300, 290, 332, 330], fill=(40, 30, 40, 255))
+        d.polygon([(240, 355), (272, 355), (256, 375)], fill=(255, 130, 160, 255))
+        d.ellipse([125, 350, 175, 385], fill=(255, 170, 190, 200))
+        d.ellipse([337, 350, 387, 385], fill=(255, 170, 190, 200))
+    elif name == "小鴨":
+        y = (255, 215, 60, 255)
+        d.ellipse([60, 230, 420, 460], fill=y, outline=(220, 170, 30, 255), width=7)
+        d.ellipse([180, 60, 400, 280], fill=y, outline=(220, 170, 30, 255), width=7)
+        d.polygon([(390, 160), (480, 185), (390, 215)], fill=(250, 130, 40, 255))
+        d.ellipse([315, 130, 345, 165], fill=(40, 30, 20, 255))
+        d.arc([110, 270, 290, 400], 200, 340, fill=(220, 170, 30, 255), width=10)
+    elif name == "恐龍":
+        g, dg = (110, 200, 120, 255), (60, 140, 70, 255)
+        d.polygon([(40, 400), (150, 330), (200, 380)], fill=g)
+        d.ellipse([120, 250, 380, 450], fill=g, outline=dg, width=7)
+        d.ellipse([290, 110, 470, 280], fill=g, outline=dg, width=7)
+        for k in range(5):
+            x0 = 170 + k * 45
+            d.polygon([(x0, 262 - k * 10), (x0 + 22, 215 - k * 12), (x0 + 44, 262 - k * 10)], fill=(255, 170, 80, 255))
+        d.ellipse([390, 160, 420, 195], fill=(40, 30, 20, 255))
+        d.arc([360, 200, 450, 250], 20, 150, fill=dg, width=6)
+        for lx in (170, 290):
+            d.rounded_rectangle([lx, 420, lx + 50, 490], radius=14, fill=g, outline=dg, width=6)
+    elif name == "棒棒糖":
+        d.rounded_rectangle([243, 280, 269, 500], radius=10, fill=(245, 245, 245, 255), outline=(200, 200, 200, 255), width=3)
+        cols = [(255, 90, 130, 255), (255, 255, 255, 255)]
+        for k in range(12, 0, -1):
+            r = 15 * k
+            d.ellipse([256 - r, 200 - r, 256 + r, 200 + r], fill=cols[k % 2])
+        d.ellipse([150, 100, 210, 135], fill=(255, 225, 235, 255))
+    elif name == "獎牌":
+        d.polygon([(170, 30), (250, 30), (300, 240), (220, 240)], fill=(70, 130, 230, 255))
+        d.polygon([(342, 30), (262, 30), (212, 240), (292, 240)], fill=(235, 70, 80, 255))
+        d.ellipse([116, 200, 396, 480], fill=(230, 180, 50, 255), outline=(180, 130, 20, 255), width=10)
+        d.ellipse([166, 250, 346, 430], outline=(255, 225, 120, 255), width=8)
+        d.polygon(_star_pts(256, 342, 70, 30), fill=(255, 235, 140, 255))
+    elif name == "小腳印":
+        for (fx, fy, a) in ((170, 300, -12), (340, 170, 12)):
+            foot = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            fd = ImageDraw.Draw(foot)
+            fd.ellipse([fx - 60, fy - 40, fx + 60, fy + 140], fill=(255, 150, 170, 255))
+            for k, (tx, tr) in enumerate(((-52, 22), (-22, 20), (8, 18), (34, 16), (56, 14))):
+                fd.ellipse([fx + tx - tr, fy - 80 - tr + abs(k - 1) * 6, fx + tx + tr, fy - 80 + tr + abs(k - 1) * 6],
+                           fill=(255, 150, 170, 255))
+            im.alpha_composite(foot.rotate(a, center=(fx, fy), resample=Image.BICUBIC))
+    elif name == "寶貝":
+        im = _word("寶貝", (255, 140, 180, 255), (255, 255, 255, 255), angle=-5)
+    elif name == "好可愛":
+        im = _word("好可愛", (255, 255, 255, 255), (255, 110, 160, 255), angle=6)
+    elif name == "長大了":
+        im = _word("長大了", (255, 220, 70, 255), (90, 160, 230, 255))
     return im
 
 
 STICKERS = ["愛心", "三顆愛心", "星星", "閃亮", "太陽", "雲朵", "彩虹", "皇冠", "對話框", "箭頭", "圓圈標示", "打勾",
             "生日蛋糕", "禮物", "氣球", "音符", "花朵", "楓葉", "雪花", "笑臉", "讚", "相機", "飛機", "定位",
-            "哈哈", "讚啦", "生日快樂", "感恩", "旅行", "LIVE"]
+            "哈哈", "讚啦", "生日快樂", "感恩", "旅行", "LIVE",
+            "小熊", "小兔", "小鴨", "恐龍", "棒棒糖", "獎牌", "小腳印", "寶貝", "好可愛", "長大了"]
 
 
 def sticker_path(name: str) -> str:
