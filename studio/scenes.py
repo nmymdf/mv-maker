@@ -61,6 +61,10 @@ SCENES = {
     "霓虹招牌": (2, "OPEN|我們的夜晚", "夜晚牆上的霓虹燈字一閃一閃亮起來"),
     "照片堆疊": (6, "", "一疊照片，最上面那張一拍抽走一張，露出下一張"),
     "明信片": (2, "來自遠方的問候|寄給最愛的家人", "明信片翻面：正面照片，背面手寫字、郵票、郵戳"),
+    "蛋糕蠟燭": (1, "生日快樂", "蛋糕上的蠟燭火光閃動，吹熄（變暗）再亮起來，跳出照片和生日快樂"),
+    "星空許願": (3, "願望成真", "夜空星星閃爍、流星劃過，照片像星座一樣浮現"),
+    "護照蓋章": (4, "台北|東京|首爾|曼谷", "護照內頁一個一個蓋上入境章，旁邊貼上當地照片"),
+    "電影海報": (1, "{title}|COMING SOON", "電影海報：照片大圖、片名大字、演職員名單、上映日期"),
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
@@ -2160,4 +2164,214 @@ def _postcard(x: Ctx):
     sq = abs(math.cos(flip * math.pi))
     card = showing.resize((max(2, int(bw * max(0.02, sq))), bh), Image.BILINEAR)
     _drop(im, card, W / 2, H / 2 + (1 - p_in) * H * 0.6, -3 + 6 * flip, 0.5)
+    return _np(im)
+
+
+# -------- 41 蛋糕蠟燭
+@_sc("蛋糕蠟燭")
+def _cake(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    u = x.u
+    out_t = 0.45                 # 吹熄
+    dark = _e((u - out_t) / 0.06) * (1 - _e((u - 0.6) / 0.08))
+    bg = np.zeros((H, W, 3), np.float32)
+    bg[:] = (40, 26, 30)
+    im = _pil(np.clip(bg, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    cx, base_y = W / 2, H * 0.78
+    cw, chh = S * 0.62, S * 0.26
+    # 蛋糕三層
+    for k, (w_, h_, col) in enumerate([(1.0, 0.5, (250, 220, 230)), (0.78, 0.35, (255, 240, 245)), (0.56, 0.28, (250, 205, 220))]):
+        ww, hh = cw * w_, chh * h_
+        y1 = base_y - sum(chh * hh_ for _, hh_, _ in [(1, 0.5, 0), (0.78, 0.35, 0), (0.56, 0.28, 0)][:k])
+        d.rounded_rectangle([cx - ww / 2, y1 - hh, cx + ww / 2, y1], radius=hh * 0.2, fill=col + (255,))
+        for j in range(9):
+            dx = cx - ww / 2 + ww * (j + 0.5) / 9
+            d.ellipse([dx - hh * 0.12, y1 - hh - hh * 0.06, dx + hh * 0.12, y1 - hh + hh * 0.18], fill=(255, 255, 255, 255))
+    top_y = base_y - chh * (0.5 + 0.35 + 0.28)
+    # 蠟燭與火
+    n = 5
+    rnd = random.Random(int(x.lt * 20))
+    for j in range(n):
+        dx = cx - cw * 0.2 + cw * 0.4 * j / (n - 1)
+        d.rectangle([dx - S * 0.008, top_y - S * 0.09, dx + S * 0.008, top_y], fill=(120, 190, 255, 255))
+        if dark < 0.5:
+            fl = 1 + rnd.uniform(-0.15, 0.15)
+            fh = S * 0.04 * fl
+            d.ellipse([dx - S * 0.012, top_y - S * 0.09 - fh, dx + S * 0.012, top_y - S * 0.088], fill=(255, 200, 80, 255))
+            d.ellipse([dx - S * 0.006, top_y - S * 0.09 - fh * 0.6, dx + S * 0.006, top_y - S * 0.09], fill=(255, 250, 220, 255))
+    # 燭光暈
+    glow = np.zeros((H, W), np.float32)
+    if dark < 0.5:
+        yy, xx = np.ogrid[0:H, 0:W]
+        glow = np.exp(-(((xx - cx) / (S * 0.45)) ** 2 + ((yy - top_y) / (S * 0.35)) ** 2)).astype(np.float32)
+    arr = np.asarray(im.convert("RGB")).astype(np.float32)
+    arr = arr * (0.55 + 0.6 * glow[:, :, None]) + glow[:, :, None] * np.array([90, 50, 10], np.float32)
+    arr *= (1 - 0.85 * dark)
+    out = np.clip(arr, 0, 255).astype(np.uint8)
+    if u > 0.6:        # 燈亮：照片＋字
+        k = _out((u - 0.6) / 0.15)
+        im2 = _pil(out)
+        ph = int(S * 0.36 * k) + 2
+        pw = int(ph * 1.3)
+        card = _card_img(x.img(0, pw, ph), max(3, S // 120))
+        _drop(im2, card, W / 2, H * 0.28, -3, 0.5)
+        lab = _parts(x.text, "生日快樂")[0]
+        size = _fit(lab, _k(lab), W * 0.8, S * 0.14)
+        _text(im2, (W / 2, H * 0.92), lab, size, (255, 220, 120), stroke=max(2, size // 25), stroke_fill=(120, 40, 60),
+              alpha=int(255 * k))
+        out = _np(im2)
+    return out
+
+
+# -------- 42 星空許願
+@_sc("星空許願")
+def _stars(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = (np.array([8, 10, 30], np.float32) * (1 - yy) + np.array([40, 30, 80], np.float32) * yy)
+    sky = np.broadcast_to(sky, (H, W, 3)).copy()
+    im = _pil(np.clip(sky, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(x.seed)
+    for j in range(140):
+        sx, sy = rnd.uniform(0, W), rnd.uniform(0, H * 0.9)
+        tw = 0.5 + 0.5 * math.sin(x.lt * rnd.uniform(1, 4) + j)
+        r = rnd.uniform(0.6, 1.8) * S / 500 * (0.6 + 0.6 * tw)
+        a = int(120 + 135 * tw)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 240, a))
+    # 流星
+    per = 2.2
+    k = (x.lt % per) / per
+    if k < 0.35:
+        q = k / 0.35
+        sx0 = W * (0.9 - 0.2 * ((x.lt // per) % 3))
+        sy0 = H * 0.1
+        hx, hy = sx0 - q * W * 0.5, sy0 + q * H * 0.3
+        for t_ in range(12):
+            f = t_ / 12
+            d.line([(hx + f * W * 0.08, hy - f * H * 0.05), (hx + (f + 0.08) * W * 0.08, hy - (f + 0.08) * H * 0.05)],
+                   fill=(255, 255, 255, int(255 * (1 - f))), width=max(1, int(S / 300 * (1 - f)) + 1))
+    # 照片像星座浮現
+    n = max(1, min(3, len(x.media)))
+    spots = [(0.25, 0.42), (0.5, 0.3), (0.75, 0.45)] if W >= H else [(0.5, 0.25), (0.3, 0.5), (0.7, 0.68)]
+    for j in range(n):
+        t0 = x.dur * (0.15 + 0.2 * j)
+        if x.lt < t0:
+            continue
+        a = _e((x.lt - t0) / 0.8)
+        ph = int(S * 0.34)
+        pw = int(ph * 1.25)
+        pic = Image.fromarray(x.img(j, pw, ph)).convert("RGBA")
+        m = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(m).ellipse([0, 0, pw - 1, ph - 1], fill=int(255 * a))
+        m = m.filter(ImageFilter.GaussianBlur(ph * 0.08))
+        pic.putalpha(m)
+        _ac(im, pic, int(W * spots[j][0] - pw / 2), int(H * spots[j][1] - ph / 2))
+    if n > 1 and x.lt > x.dur * 0.6:
+        for j in range(n - 1):
+            d.line([(W * spots[j][0], H * spots[j][1]), (W * spots[j + 1][0], H * spots[j + 1][1])],
+                   fill=(255, 255, 220, 120), width=max(1, S // 400))
+    if x.u > 0.7:
+        lab = _parts(x.text, "願望成真")[0]
+        _text(im, (W / 2, H * 0.88), lab, _fit(lab, _k(lab, "serif"), W * 0.7, S * 0.12), (255, 240, 200), _k(lab, "serif"),
+              alpha=int(255 * _e((x.u - 0.7) / 0.15)))
+    return _np(im)
+
+
+# -------- 43 護照蓋章
+@_sc("護照蓋章")
+def _passport(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    im = _pil(_paper(W, H, (226, 232, 220), x.seed + 3, 6))
+    d = ImageDraw.Draw(im)
+    # 底紋細線
+    for yy in range(0, H, max(6, S // 60)):
+        d.line([(0, yy), (W, yy + S * 0.02)], fill=(200, 210, 200, 120), width=1)
+    _text(im, (W / 2, H * 0.06), "VISAS · 簽證", int(S * 0.04), (90, 110, 100), "latin", shadow=False)
+    names = _parts(x.text, "台北|東京|首爾|曼谷")
+    n = min(4, max(2, len(names)))
+    step = min(x.beat * 2, x.dur * 0.8 / n)
+    cols = [(180, 40, 60), (40, 70, 160), (30, 120, 70), (140, 60, 150)]
+    rnd = random.Random(x.seed)
+    grid = [(0.27, 0.32), (0.73, 0.32), (0.27, 0.72), (0.73, 0.72)] if W >= H else [(0.5, 0.17), (0.5, 0.4), (0.5, 0.63), (0.5, 0.86)]
+    import datetime
+    base = datetime.date.today()
+    for k in range(n):
+        t0 = k * step
+        if x.lt < t0:
+            continue
+        p = min(1.0, (x.lt - t0) / 0.18)
+        cx, cy = W * grid[k][0], H * grid[k][1]
+        col = cols[k % len(cols)]
+        # 照片在章旁邊
+        ph = int(S * (0.3 if W >= H else 0.17))
+        pw = int(ph * 1.3)
+        card = _card_img(x.img(k, pw, ph), max(2, S // 160))
+        side = -1 if (k % 2 == 0 and W >= H) else 1
+        _drop(im, card, cx + side * pw * 0.45, cy + S * 0.01, rnd.uniform(-6, 6), 0.35)
+        # 章：從大縮小「砰」蓋下去
+        sc = 1.8 - 0.8 * _out(p)
+        r = S * 0.11 * sc
+        st = Image.new("RGBA", (int(r * 2 + 8), int(r * 2 + 8)), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(st)
+        c0 = r + 4
+        a = int(220 * min(1, p * 1.5))
+        sd.ellipse([4, 4, r * 2 + 4, r * 2 + 4], outline=col + (a,), width=max(2, int(r * 0.07)))
+        sd.ellipse([r * 0.18 + 4, r * 0.18 + 4, r * 1.82 + 4, r * 1.82 + 4], outline=col + (a,), width=max(1, int(r * 0.03)))
+        fnm = _font(_k(names[k % len(names)]), int(r * 0.42))
+        sd.text((c0, c0 - r * 0.12), names[k % len(names)], font=fnm, fill=col + (a,), anchor="mm")
+        dt = base - datetime.timedelta(days=(n - k) * 40)
+        sd.text((c0, c0 + r * 0.42), f"{dt.year}.{dt.month:02d}.{dt.day:02d}", font=_font("latin", int(r * 0.2)),
+                fill=col + (a,), anchor="mm")
+        _drop(im, st, cx - side * pw * 0.35, cy, rnd.uniform(-18, 18), 0)
+        if p < 1.0 and p > 0.6:      # 蓋下去那一下震一下
+            pass
+    return _np(im)
+
+
+# -------- 44 電影海報
+@_sc("電影海報")
+def _poster(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "我們的故事|COMING SOON", 2)
+    if W >= H:       # 橫式：左邊海報、右邊模糊背景
+        bg = _grade(_blur_bg(x.m(0), W, H, 0.5), "暗")
+        im = _pil(bg)
+        ph = int(H * 0.9)
+        pw = int(ph * 0.68)
+    else:
+        im = _pil(np.zeros((H, W, 3), np.uint8))
+        pw, ph = W, H
+    poster = Image.fromarray(_grade(x.img(0, pw, ph), "高對比")).convert("RGBA")
+    # 下方漸黑
+    g = Image.new("L", (1, 256))
+    for yy in range(256):
+        g.putpixel((0, yy), int(max(0, (yy - 120) / 136) * 235))
+    shade = Image.new("RGBA", poster.size, (0, 0, 0, 255))
+    shade.putalpha(g.resize(poster.size))
+    poster.alpha_composite(shade)
+    t = ps[0]
+    kind = _k(t, "serif")
+    size = _fit(t, kind, pw * 0.86, ph * 0.12)
+    p_in = _out(min(1.0, x.lt / 0.8))
+    _text(poster, (pw / 2, ph * 0.74), t, size, (245, 235, 210), kind, alpha=int(255 * p_in))
+    _text(poster, (pw / 2, ph * 0.83), ps[1], int(ph * 0.035), (220, 180, 90), "latin", alpha=int(255 * p_in))
+    credits = "導演 ArchieKUO　攝影 全家人　音樂 影音工坊"
+    _text(poster, (pw / 2, ph * 0.9), credits, max(8, int(min(ph * 0.022, pw * 0.85 / max(1, len(credits))))), (180, 180, 180),
+          "title", shadow=False, alpha=int(255 * p_in))
+    import datetime
+    dt = datetime.date.today()
+    _text(poster, (pw / 2, ph * 0.95), f"{dt.month} 月 {dt.day} 日　溫馨上映", int(ph * 0.026), (230, 230, 230), "title",
+          shadow=False, alpha=int(255 * p_in))
+    s = 1.06 - 0.06 * _out(x.u)
+    poster = poster.resize((int(pw * s), int(ph * s)), Image.BILINEAR)
+    _drop(im, poster, W / 2 if W < H else W * 0.32, H / 2, 0, 0.5 if W >= H else 0)
+    if W >= H:
+        _text(im, (W * 0.72, H * 0.45), t, _fit(t, kind, W * 0.44, H * 0.14), (245, 235, 210), kind, alpha=int(255 * p_in))
+        _text(im, (W * 0.72, H * 0.6), ps[1], int(H * 0.05), (220, 180, 90), "latin", alpha=int(255 * p_in))
     return _np(im)
