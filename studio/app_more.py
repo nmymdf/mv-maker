@@ -80,6 +80,10 @@ def _style_for(t: dict) -> str:
         return "熱血搖滾"
     if any(k in desc for k in ("Glow", "換裝", "換一套", "Phonk")):
         return "電子卡點"
+    if any(k in desc for k in ("KTV", "下午茶", "爵士")):
+        return "爵士咖啡"
+    if any(k in desc for k in ("海邊", "海灘", "夏天", "度假")):
+        return "夏日海灘"
     if any(k in desc for k in ("日記", "拍立得", "咖啡")):
         return "復古 Lo-fi"
     if any(k in cat for k in ("慢動作", "回憶", "婚禮", "復古", "節日", "今昔")):

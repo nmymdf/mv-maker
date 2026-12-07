@@ -1782,6 +1782,14 @@ def run_smoke(app, w):
                     bad.append("hot " + n_)
             from . import sfx as _sx
             from .tpl2 import build_pro as _bp
+            from . import musicgen as _mg
+            from .app_more import _style_for
+            if len(_mg.NAMES) < 11 or _style_for(_hot.HOT["KTV 伴唱帶"]) != "爵士咖啡":
+                bad.append("music styles")
+            for st_ in ("爵士咖啡", "夏日海灘"):
+                x_ = _mg.generate(st_, 12, 2)
+                if not (x_.ndim == 2 and x_.shape[1] == 2 and 0.03 < float(np.sqrt((x_ ** 2).mean())) < 0.6):
+                    bad.append("music " + st_)
             if len(_sx.SFX) < 74 or list(_sx.SFX)[-1] != "完成打勾":
                 bad.append(f"sfx {len(_sx.SFX)}")
             for n_, want_ in (("新聞直擊", "音效：新聞片頭"), ("雜誌封面人物", "音效：相機連拍")):
