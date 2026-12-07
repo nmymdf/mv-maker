@@ -1557,6 +1557,12 @@ def run_smoke(app, w):
                 _ex.export_video = real_
             if r_ != "ok" or len(calls_) != 2 or calls_[1][0] != "不使用":
                 bad.append(f"export retry {calls_}")
+            from .tpl2 import ktv_pairs
+            w_ = [{"word": "ab", "start": 0, "end": 1}]
+            kp_ = ktv_pairs([{"start": 0, "end": 1, "text": "ab", "words": w_}, {"start": 1.2, "end": 2, "text": "cd", "words": w_},
+                             {"start": 9, "end": 10, "text": "ef", "words": w_}])
+            if [r_["text"] for r_ in kp_] != ["ab\ncd", "ef"]:
+                bad.append("ktv_pairs")
             from . import subs as _subs
             cs_ = [Clip("text", "s", 0, 1, text=t_) for t_ in ("嗯，今天天氣很好", "我很開心，嗯，真的", "大家好啊")]
             _subs.remove_fillers(cs_)

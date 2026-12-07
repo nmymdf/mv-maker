@@ -1036,6 +1036,25 @@ def _layout_slot(p, layout, items, a, d, tp, track, durations, slot_i, tr_name, 
     return 1, bg
 
 
+def ktv_pairs(rows: list, max_chars: int = 14, max_gap: float = 2.5) -> list:
+    """KTV 兩行：有逐字時間的歌詞，兩句併成一段（上下兩行一起出現，唱完上面那行換填下面那行）。
+    句子太長、兩句中間停太久、沒有逐字時間的就不併。"""
+    out, i = [], 0
+    while i < len(rows):
+        a = rows[i]
+        b = rows[i + 1] if i + 1 < len(rows) else None
+        ta, tb = (a.get("text") or "").strip(), (b.get("text") or "").strip() if b else ""
+        if (b and a.get("words") and b.get("words") and ta and tb and "\n" not in ta + tb
+                and len(ta) <= max_chars and len(tb) <= max_chars and float(b["start"]) - float(a["end"]) <= max_gap):
+            out.append({"start": a["start"], "end": b["end"], "text": ta + "\n" + tb,
+                        "words": list(a["words"]) + list(b["words"])})
+            i += 2
+        else:
+            out.append(a)
+            i += 1
+    return out
+
+
 def add_subtitles(p: Project, rows: list, tp: dict):
     """自動字幕：rows = [{start, end, text, words?}]。歌詞 MV 範本用大字置中。"""
     from .text import TEXT_STYLES
@@ -1043,6 +1062,8 @@ def add_subtitles(p: Project, rows: list, tp: dict):
     tr = p.subtitle_track()
     p.clips = [c for c in p.clips if not (c.track == tr.id and c.kind == "text")]
     style = tp.get("sub_style") or ("綜藝大字" if tp.get("lyric") else "電影字幕")
+    if not tp.get("lyric"):
+        rows = ktv_pairs(rows)
     for r in rows:
         txt = (r.get("text") or "").strip()
         if not txt:
@@ -1062,7 +1083,7 @@ def add_subtitles(p: Project, rows: list, tp: dict):
         else:
             c.font_size = 86                     # 大一點、黑邊清楚（長輩看得清楚）
             c.stroke_w = max(getattr(c, "stroke_w", 0.0) or 0.0, 0.09)
-            c.y = 0.36
+            c.y = 0.31 if "\n" in txt else 0.36          # KTV 兩行：往上一點，不要貼到最下面
             c.text_in = tp.get("sub_anim") if tp.get("sub_anim") in TA.ALL_IN else "淡入"
             c.text_out = "淡出"
         if r.get("words"):
