@@ -41,6 +41,8 @@ def holiday_of(d) -> str:
         return "聖誕"
     if md >= (12, 30) or md <= (1, 2):
         return "跨年"
+    if md == (2, 14):                                  # 情人節當天比過年優先（2026 年 2/14 在過年前 3 天）
+        return "情人節"
     c = _CNY.get(d.year)
     if c:
         diff = (d.date() - datetime.date(d.year, *c)).days
