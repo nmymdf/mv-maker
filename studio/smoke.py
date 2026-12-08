@@ -2039,6 +2039,11 @@ def run_smoke(app, w):
                     o_ = _cd.render(n_, 2.5, 5.0, W_, H_)
                     if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
                         bad.append(f"card {n_} {W_}x{H_}")
+            from . import stickers as _st
+            if _st.STICKERS[-4:] != ["玫瑰", "愛心氣球", "情書", "我愛你"] or _st.STICKERS.index("聖誕快樂") != 49:
+                bad.append("stickers v314")
+            if _st._draw("小熊").getpixel((145, 320))[3] != 255:       # 腮紅不能把臉挖成半透明
+                bad.append("sticker blush")
             from . import musicgen as _mg
             from .app_more import _style_for
             x_ = _mg.generate("浪漫情歌", 20, 3)
