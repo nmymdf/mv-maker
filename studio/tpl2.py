@@ -971,6 +971,13 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.3, "魔法閃亮"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "鈴聲"))
+        elif sc == "教室黑板":                           # 磁鐵吸上「啵」、寫完「完成打勾」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ * 0.62 / 1.8)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.15, "啵"))
+                ev.append((c.start + seg_ * k + 1.6 * k_ + 0.05, "完成打勾"))
         elif sc == "金牌老爸":                           # 金牌掉下來「咕咚」、每張閃光「魔法閃亮」、第一張掌聲
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.5, "咕咚落下"))

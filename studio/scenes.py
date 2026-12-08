@@ -6795,3 +6795,152 @@ def _moon_festival(x: Ctx):
         _text(im, (W / 2, ty), line, fs, (255, 214, 120), _k(line, "serif"), stroke=max(1, fs // 18),
               stroke_fill=(90, 50, 10), shadow=True, alpha=int(255 * a))
     return _np(im)
+
+
+# ================================================================ v3.15 教師節黑板
+SCENES.update({
+    "教室黑板": (4, "老師您辛苦了|謝謝老師|教師節快樂|一日為師 終身感謝",
+             "教室的綠色黑板：照片用磁鐵吸在黑板上，粉筆一個字一個字寫出謝詞、畫星星和蘋果，粉筆灰飄（教師節、畢業、開學、補習班；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _chalkboard(W, H):
+    """黑板（不透明 RGBA，快取）：木框、深綠板面、擦過的粉筆痕、粉筆槽。"""
+    S = min(W, H)
+    im = Image.fromarray(_paper(W, H, (150, 104, 62), 4, 6)).convert("RGBA")      # 木頭牆框
+    fw = int(S * 0.04)
+    board = _paper_c(W - fw * 2, H - fw * 2, (38, 72, 56), 8, 5).astype(np.float32)
+    rng = np.random.default_rng(3)                          # 擦過的白色痕跡（大片淡淡的）
+    smear = np.zeros(board.shape[:2], np.float32)
+    for _ in range(9):
+        cx, cy = rng.uniform(0, board.shape[1]), rng.uniform(0, board.shape[0])
+        rx, ry = rng.uniform(0.1, 0.3) * board.shape[1], rng.uniform(0.04, 0.1) * board.shape[0]
+        yy, xx = np.ogrid[0:board.shape[0], 0:board.shape[1]]
+        smear += np.exp(-(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2)) * rng.uniform(6, 14)
+    board += smear[:, :, None]
+    im.paste(Image.fromarray(np.clip(board, 0, 255).astype(np.uint8)), (fw, fw))
+    d = ImageDraw.Draw(im)
+    d.rectangle([fw - 2, fw - 2, W - fw + 1, H - fw + 1], outline=(100, 66, 36), width=max(2, int(S * 0.006)))
+    # 粉筆槽＋粉筆＋板擦
+    ty = H - fw - int(S * 0.012)
+    d.rectangle([fw, ty, W - fw, H - fw + int(S * 0.012)], fill=(120, 80, 44))
+    cw = S * 0.08
+    for k, col in enumerate(((250, 250, 245), (250, 220, 90), (240, 120, 140))):
+        x0 = W * 0.62 + k * cw * 1.3
+        d.rounded_rectangle([x0, ty - S * 0.014, x0 + cw, ty], radius=S * 0.006, fill=col)
+    ex = W * 0.2
+    d.rectangle([ex, ty - S * 0.03, ex + S * 0.16, ty], fill=(60, 60, 70))
+    d.rectangle([ex, ty - S * 0.03, ex + S * 0.16, ty - S * 0.018], fill=(200, 170, 110))
+    return im
+
+
+def _chalk_text(im, xy, text, size, col, alpha=255):
+    """粉筆字：字有一點粗糙（用雜訊挖掉一些點）。"""
+    f = _font("hand", size)
+    probe = ImageDraw.Draw(Image.new("L", (4, 4)))
+    l, t, r, b = probe.textbbox((0, 0), text, font=f, anchor="lm")
+    w, h = int(r - l) + 8, int(b - t) + 8
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).text((4 - l, 4 - t), text, font=f, fill=255, anchor="lm")
+    rng = np.random.default_rng(len(text) * 13 + size)
+    a = np.asarray(m).astype(np.float32) * (0.72 + 0.28 * (rng.random((h, w)) > 0.3))
+    lay = Image.new("RGBA", (w, h), col + (0,))
+    lay.putalpha(Image.fromarray((a * alpha / 255).astype(np.uint8)))
+    _ac(im, lay, int(xy[0] + l - 4), int(xy[1] + t - 4))
+    return w
+
+
+@_sc("教室黑板")
+def _chalk_board(x: Ctx):
+    """一張照片一句：照片被磁鐵吸上黑板（彈一下），粉筆一字一字寫，寫完畫星星、蘋果。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["教室黑板"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _chalkboard(W, H).copy()
+    # 照片（白邊）＋兩個磁鐵
+    if land:
+        pw = int(W * 0.42)
+        pcx, pcy = W * 0.3, H * 0.46
+    else:
+        pw = int(W * 0.72)
+        pcx, pcy = W / 2, H * 0.36
+    ph = int(pw * 0.75)
+    pin = _back(min(1.0, lt / 0.45), 1.6)
+    bd = max(3, int(S * 0.01))
+    card = _card_img(x.img(i, pw, ph), bd)
+    if pin < 0.999:
+        sc = max(0.05, 0.6 + 0.4 * pin)
+        card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+        card = _fade(card, min(1.0, lt / 0.2))
+    ang = [-2.5, 2, -1.5, 3, -2, 1.5][i % 6]
+    _drop(im, card, pcx, pcy, ang, 0.45)
+    d = _dr(im)
+    mr = S * 0.022
+    for k, col in enumerate(((220, 50, 50), (40, 110, 220))):
+        mx = pcx + (-0.34 if k == 0 else 0.34) * pw * pin
+        my = pcy - ph / 2 * pin - bd
+        d.ellipse([mx - mr, my - mr + S * 0.004, mx + mr, my + mr + S * 0.004], fill=(0, 0, 0, 90))
+        d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=col + (255,))
+        d.ellipse([mx - mr * 0.5, my - mr * 0.6, mx - mr * 0.05, my - mr * 0.2], fill=(255, 255, 255, 120))
+    # 粉筆字：橫式寫在右邊（可以兩行）、直式寫在下面
+    line = ps[i % len(ps)]
+    k_ = min(1.0, seg * 0.62 / 1.8)
+    u = max(0.0, min(1.0, (lt - 0.4 * k_) / (1.2 * k_)))
+    nch = int(round(len(line) * u))
+    rows = line.split(" ") if " " in line else [line]
+    if land:
+        area = (W * 0.56, H * 0.18, W * 0.93, H * 0.72)
+    else:
+        area = (W * 0.14, H * 0.58, W * 0.86, H * 0.86)
+    aw, ah = area[2] - area[0], area[3] - area[1]
+    fs = min(_fit(r_, "hand", aw, ah / max(1, len(rows)) * 0.8) for r_ in rows)
+    fs = min(fs, int(S * (0.13 if land else 0.11)))
+    lh = fs * 1.35
+    y0 = (area[1] + area[3]) / 2 - lh * (len(rows) - 1) / 2
+    left = nch
+    f = _font("hand", fs)
+    probe = ImageDraw.Draw(Image.new("L", (4, 4)))
+    for r_i, r_ in enumerate(rows):
+        if left <= 0:
+            break
+        shown = r_[:left]
+        left -= len(r_) + (1 if len(rows) > 1 else 0)
+        full_w = probe.textlength(r_, font=f)
+        cx0 = (area[0] + area[2]) / 2 - full_w / 2             # 先量整句寬度：寫一半時不會跳
+        col = (250, 250, 240) if r_i == 0 else (250, 225, 110)
+        _chalk_text(im, (cx0, y0 + r_i * lh), shown, fs, col)
+        tip = (cx0 + probe.textlength(shown, font=f), y0 + r_i * lh)
+    # 寫完：粉筆畫星星、蘋果、底線
+    us = max(0.0, min(1.0, (lt - 0.4 * k_ - 1.2 * k_) / 0.5))
+    if us > 0:
+        d = ImageDraw.Draw(im, "RGBA")
+        lw = max(2, int(S * 0.005))
+        wmax = max(probe.textlength(r_, font=f) for r_ in rows)
+        ux0, ux1 = (area[0] + area[2]) / 2 - wmax / 2, (area[0] + area[2]) / 2 + wmax / 2
+        uy = y0 + (len(rows) - 1) * lh + fs * 0.7
+        d.line([(ux0, uy), (ux0 + (ux1 - ux0) * us, uy + S * 0.006)], fill=(250, 225, 110, 230), width=lw)
+        r = S * 0.035
+        _doodle_star(d, min(ux1 + r * 0.6, W - S * 0.06 - r), y0 - fs * 0.55, r, (250, 250, 240, 230), lw, us)
+        if us >= 1:
+            ax, ay = max(ux0 - r * 0.9, S * 0.06 + r), y0 - fs * 0.5
+            d.ellipse([ax - r * 0.7, ay - r * 0.6, ax + r * 0.7, ay + r * 0.7], outline=(240, 110, 120, 235), width=lw)
+            d.line([(ax, ay - r * 0.6), (ax + r * 0.15, ay - r * 1.0)], fill=(160, 120, 80, 235), width=lw)
+            d.ellipse([ax + r * 0.1, ay - r * 1.05, ax + r * 0.55, ay - r * 0.8], outline=(120, 200, 120, 235), width=lw)
+    # 粉筆灰（寫字的時候在筆尖附近）
+    if 0 < u < 1:
+        d = _dr(im)
+        rnd = random.Random(int(x.lt * 30))
+        tipx, tipy = locals().get("tip", ((area[0] + area[2]) / 2, y0))
+        tipy += fs * 0.3
+        for _ in range(6):
+            px, py = tipx + (rnd.random() - 0.5) * fs * 0.6, tipy + rnd.random() * fs * 0.8
+            r = S * 0.002 * (1 + rnd.random())
+            d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 150))
+    return _np(im)
