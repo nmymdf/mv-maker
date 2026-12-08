@@ -121,17 +121,23 @@ class AIActions:
             self.checkpoint()
             tr = self.p.subtitle_track()
             n = 0
-            for s in segs:
+            from .subs import split_long
+            tall = self.p.ratio in ("9:16", "3:4")
+            mc = 11 if tall else 16                      # 一行最多幾個字（直式比較窄）
+            for s in split_long(segs, mc):
                 st = cc.start + s["start"] / cc.speed
                 en = cc.start + s["end"] / cc.speed
                 if not s["text"]:
                     continue
-                for line in _wrap_sub(s["text"]):
-                    pass
-                cl = Clip("text", tr.id, round(st, 2), round(max(0.4, en - st), 2), text="\n".join(_wrap_sub(s["text"])),
+                lines = _wrap_sub(s["text"], mc)
+                cl = Clip("text", tr.id, round(st, 2), round(max(0.4, en - st), 2), text="\n".join(lines),
                           y=0.38, font_size=56, text_in="淡入", text_out="淡出")
                 for k, v in TEXT_STYLES["經典白字"].items():
                     setattr(cl, k, v)
+                # v3.13：大字、黑邊清楚；兩行往上一點；直式避開抖音／Reels 下面的按鈕
+                cl.font_size = 86 if not tall else 80
+                cl.stroke_w = max(getattr(cl, "stroke_w", 0.0) or 0.0, 0.09)
+                cl.y = (0.31 if len(lines) > 1 else 0.36) - (0.07 if tall else 0.0)
                 cl.words = [[round(t / cc.speed, 3), k] for t, k in _word_marks(s, cl.text)]
                 if not self.p.free_at(tr.id, cl.start, cl.dur):
                     cl.track = self.p.find_free_track("text", cl.start, cl.dur).id
@@ -953,7 +959,7 @@ def _wrap_sub(text, n=18):
     if len(text) <= n:
         return [text]
     mid = len(text) // 2
-    for d in range(mid):
+    for d in range(max(1, len(text) // 4)):
         for i in (mid - d, mid + d):
             if 0 < i < len(text) and text[i] in " ，,。、！？":
                 return [text[:i].strip(" ，,"), text[i:].strip(" ，,")]

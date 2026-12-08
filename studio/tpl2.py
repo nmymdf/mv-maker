@@ -922,6 +922,14 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(4, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.02, "相機連拍" if k == 0 else "相機快門"))
+        elif sc == "聖誕卡片":
+            ev.append((c.start + 0.55, "雪橇鈴鐺"))
+        elif sc == "紅包袋開封":
+            n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ / 2.6)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.75 * k_, "金幣"))
         pri.extend(ev[ev0:])
         del ev[ev0:]
     if tp.get("sfx_set") and not has_title:          # 節日範本沒有片頭字卡：開場就放節日音效（鞭炮／雪橇鈴）

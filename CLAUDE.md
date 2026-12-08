@@ -176,8 +176,10 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   扣掉約 1 秒平均=平順運鏡不算;相對清楚度 sharp_ref 75 百分位;聲音大小;記憶體快取),analyze_video 分數改用 sample_score;
   bad_ranges(晃動 SHAKE_BAD=3.0 / 模糊 BLUR_REL=0.33 / 太暗(整支暗不算))→ app_ai.ai_cut_bad + cut_source_ranges(一鍵AI 頁新按鈕);
   scenes 再加 4 種(視訊通話、雜誌封面 _MAG_CACHE、社群貼文、新聞快報)共 70,hot 109 款(視訊想你、社群爆讚、新聞直擊、雜誌封面人物)。smoke s_v312。
-- v3.13.0(dev 累積,12/8 已發 2 版):音效 +6(共 74,新爆款場景自動配自己的音效)、fx4 轉場 +4(共 86)、場景 +3(早安圖/KTV 畫面/天氣預報 共 73)、
+- v3.13.0(dev 累積,12/8 已發 2 版,12/9 發布):音效 +6(共 74,新爆款場景自動配自己的音效)、fx4 轉場 +4(共 86)、場景 +3(早安圖/KTV 畫面/天氣預報 共 73)、
   musicgen 爵士咖啡/夏日海灘(共 11)、祝福賀卡 +6;elements +18(共 123,節慶/可愛/音樂,`_soft_spot`、`_rot_pts`、`_BULBS`);
   hot 新春紅包/聖誕燈串/演唱會應援(115 款);app_edit.ripple_trim(Q/W 剪映式刪左右並接上)、split_all_tracks(Ctrl+Shift+B)、app.select_side(Ctrl+Shift+←→);
   autodirector.holiday_of/detect_holiday(只看 EXIF,tpl2.exif_time)→ pick_template 節日範本(HOLIDAY_TPL);
+  場景 聖誕卡片/紅包袋開封(共 75)+ hot 聖誕賀卡/紅包開好運(117 款);scenes._dr:在不透明整張畫面上用混合模式畫(PIL 在 RGBA 圖上預設是取代,
+  半透明會變實心;AV_SCENE_NOBLEND=1 可關掉比較);subs.split_long(語音字幕照逐字時間切句,直式一行 11 字);hot._TAG_WORDS 英文標籤翻中文;
   stickers +10 節慶(共 50)、sfx 雪橇鈴鐺/鞭炮(共 76)、P(sfx_set=) 節日音效組(_SFX_SETS 新春/聖誕)、musicgen 聖誕鈴聲(sleigh)/新春喜氣(festive,_gong)共 13 種。smoke s_v313。

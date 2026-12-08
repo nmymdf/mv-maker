@@ -360,3 +360,64 @@ def tidy_all(cs: list[Clip], max_chars: int) -> dict:
             k += ch
         out["樣式"] = k
     return out
+
+
+def split_long(segs: list, max_chars: int = 16, max_dur: float = 6.5) -> list:
+    """語音辨識的一句太長（超過兩行或太久）→ 照逐字時間切成好幾句：優先在標點、停頓的地方切。
+    segs = [{start, end, text, words?: [{word, start, end}]}]，回傳同樣格式（每句最多兩行）。"""
+    out = []
+    lim = max(4, max_chars) * 2
+    for s in segs:
+        txt = (s.get("text") or "").strip()
+        dur = float(s["end"]) - float(s["start"])
+        if _wlen(txt) <= lim and dur <= max_dur:
+            out.append(s)
+            continue
+        ws = [w for w in (s.get("words") or []) if (w.get("word") or "").strip()]
+        if ws:
+            cur = []
+            for j, w in enumerate(ws):
+                cur.append(w)
+                ln = _wlen("".join(x["word"] for x in cur).strip())
+                nxt = ws[j + 1] if j + 1 < len(ws) else None
+                gap = (float(nxt["start"]) - float(w["end"])) if nxt else 0.0
+                span = float(w["end"]) - float(cur[0]["start"])
+                end_p = w["word"].strip()[-1:] in PUNCT
+                if nxt is not None and (ln >= lim or span >= max_dur or
+                                        (ln >= max_chars * 0.8 and (end_p or gap >= 0.35))):
+                    out.append(_chunk(cur))
+                    cur = []
+            if cur:
+                if out and _wlen("".join(x["word"] for x in cur).strip()) <= 2 and out[-1].get("_auto"):
+                    prev = out.pop()
+                    out.append(_chunk(prev["words"] + cur))       # 最後剩一兩個字：併回上一句
+                else:
+                    out.append(_chunk(cur))
+            continue
+        # 沒有逐字時間：照標點切，時間照字數分
+        parts, buf = [], ""
+        for ch in txt:
+            buf += ch
+            if (ch in PUNCT and len(buf) >= max_chars * 0.8) or len(buf) >= lim:
+                parts.append(buf.strip())
+                buf = ""
+        if buf.strip():
+            parts.append(buf.strip())
+        tot = sum(len(p) for p in parts) or 1
+        t = float(s["start"])
+        for p in parts:
+            d = dur * len(p) / tot
+            out.append({"start": t, "end": t + d, "text": p})
+            t += d
+    return out
+
+
+def _wlen(t: str) -> float:
+    """字幕寬度（中文字 = 1，英文字母、空白 = 0.55）。"""
+    return sum(0.55 if ord(ch) < 0x2E80 else 1.0 for ch in t)
+
+
+def _chunk(ws: list) -> dict:
+    text = "".join(x["word"] for x in ws).strip()      # Whisper 的英文字前面自帶空白，中文沒有
+    return {"start": float(ws[0]["start"]), "end": float(ws[-1]["end"]), "text": text, "words": list(ws),
+            "_auto": True}

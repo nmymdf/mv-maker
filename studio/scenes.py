@@ -231,6 +231,20 @@ def _blend_paste(canvas, img, x, y, a):
     canvas[y0:y1, x0:x1] = (sub * (1 - a) + src * a).astype(np.uint8)
 
 
+def _dr(im):
+    """在整張畫面（不透明 RGBA）上畫：半透明的顏色要真的「疊上去」。
+    PIL 在 RGBA 圖上預設是直接取代（半透明的黑框會變全黑），所以畫面不透明時改用混合模式。"""
+    if im.mode != "RGBA":
+        return ImageDraw.Draw(im)
+    d = ImageDraw.Draw(im, "RGBA")
+    if _BLEND and im.getchannel("A").getextrema()[0] == 255:
+        d.draw = Image.core.draw(im.im, 1)
+    return d
+
+
+_BLEND = os.environ.get("AV_SCENE_NOBLEND") != "1"
+
+
 def _pil(a):
     return Image.fromarray(a).convert("RGBA")
 
@@ -708,7 +722,7 @@ def _collage(x: Ctx):
         size = _fit(title, _k(title), W * 0.8, H * 0.2)
         _text(im, (W / 2, H * 0.12 + (1 - p) * H * 0.05), title, size, (25, 25, 25), alpha=int(255 * p), shadow=False)
         # 小字＋紅線
-        d = ImageDraw.Draw(im)
+        d = _dr(im)
         d.rectangle([W * 0.42, H * 0.215, W * 0.42 + W * 0.16 * p, H * 0.222], fill=(200, 40, 40, 255))
     return _np(im)
 
@@ -755,7 +769,7 @@ def _viewfinder(x: Ctx):
     if lp < 0.18:
         img = _acc.GaussianBlur(img, (0, 0), 3 * (1 - lp / 0.18) + 0.1)
     im = _pil(img)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     lw = max(2, H // 240)
     m = int(H * 0.06)
     L = int(H * 0.08)
@@ -809,7 +823,7 @@ def _diary(x: Ctx):
     lp = x.lt - i * per
     paper = _paper(W, H, (247, 242, 228), x.seed + i, 5)
     im = _pil(paper)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     gap = int(H * 0.07)
     for yy in range(int(H * 0.16), H, gap):
         d.line([(0, yy), (W, yy)], fill=(150, 180, 220, 160), width=max(1, H // 500))
@@ -885,7 +899,7 @@ def _vhs(x: Ctx):
     out = _vhs_fx(x.img(i, W, H), x.lt, x.seed)
     im = _pil(out)
     f = _font("latin", int(H * 0.06))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     m = H * 0.07
     d.text((m, m), "PLAY ▶" if int(x.lt * 1.5) % 2 == 0 or x.lt > 2 else "PLAY", font=f, fill=(240, 240, 240, 255),
            anchor="lt")
@@ -978,7 +992,7 @@ def _then_now(x: Ctx):
     out = B.copy()
     out[:, :cut] = A[:, :cut]
     im = _pil(out)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     d.rectangle([cut - max(2, W // 400), 0, cut + max(2, W // 400), H], fill=(255, 255, 255, 255))
     if pos < 0.999:
         r = int(H * 0.035)
@@ -1015,7 +1029,7 @@ def _glowup(x: Ctx):
     im = _pil(img)
     # 閃亮星星
     rnd = random.Random(x.seed)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     for j in range(16):
         sx, sy = rnd.uniform(0.05, 0.95) * W, rnd.uniform(0.05, 0.75) * H
         tw = 0.5 + 0.5 * math.sin(x.lt * 7 + j * 1.7)
@@ -1052,7 +1066,7 @@ def _year_progress(x: Ctx):
     cur = pct * k
     bw, bh = W * 0.62, H * 0.05
     bx, by = (W - bw) / 2, H * 0.56
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=bh / 2, outline=(255, 255, 255, 255),
                         width=max(2, H // 300), fill=(0, 0, 0, 120))
     pad = max(1.0, bh * 0.18)
@@ -1093,7 +1107,7 @@ def _countdown(x: Ctx):
     img = _zoom(img, 1.15 - 0.1 * _out(k))
     im = _pil(img)
     rnd = random.Random(x.seed)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     # 彩帶
     for q in range(60):
         cx = rnd.uniform(0, W)
@@ -1123,7 +1137,7 @@ def _months(x: Ctx):
     lp = (x.lt - i * per) / per
     img = _zoom(x.img(i, W, H), 1.12 - 0.08 * lp)
     im = _pil(img)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     a = _out(min(1, lp * 4))
     # 左下角大月份
     lab = f"{i + 1}月"
@@ -1251,7 +1265,7 @@ def _name_velocity(x: Ctx):
     out = np.clip(out, 0, 255).astype(np.uint8)
     # 外框
     im = _pil(out)
-    ImageDraw.Draw(im).text((xs, H / 2), shown, font=f, fill=(0, 0, 0, 0), anchor="lm",
+    _dr(im).text((xs, H / 2), shown, font=f, fill=(0, 0, 0, 0), anchor="lm",
                             stroke_width=max(2, size // 50), stroke_fill=(255, 255, 255, 230))
     out = _np(im)
     if p < 0.25 and x.lt < n * step:
@@ -1449,7 +1463,7 @@ def _rewind(x: Ctx):
         out = _vhs_fx(x.img(i, W, H), x.lt, x.seed, 1.6, rewind=True)
         im = _pil(out)
         f = _font("latin", int(H * 0.07))
-        ImageDraw.Draw(im).text((H * 0.07, H * 0.07), "◀◀ REWIND", font=f, fill=(240, 240, 240, 255), anchor="lt")
+        _dr(im).text((H * 0.07, H * 0.07), "◀◀ REWIND", font=f, fill=(240, 240, 240, 255), anchor="lt")
         return _np(im)
     k = (x.u - stop) / (1 - stop)
     img = _grade(x.img(0, W, H), "泛黃")
@@ -1521,7 +1535,7 @@ def _flip_year(x: Ctx):
     a, b = a.rjust(n), b.rjust(n)
     bg = _grade(x.img(0 if x.u < 0.5 else 1, W, H), "暗")
     im = _pil(bg)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     cw = min(W * 0.8 / n, H * 0.45 * 0.7)
     chh = cw / 0.7
     x0 = W / 2 - cw * n / 2
@@ -1561,7 +1575,7 @@ def _timeline(x: Ctx):
     bg = np.zeros((H, W, 3), np.uint8)
     bg[:] = (16, 18, 26)
     im = _pil(bg)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     labels = _parts(x.text, "", 0) if x.text.strip() else []
     n = max(4, len(x.media))
     ph = int(H * 0.42)
@@ -1644,7 +1658,7 @@ def _halftone(img, cell=6):
 def _comic(x: Ctx):
     W, H = x.W, x.H
     im = Image.new("RGBA", (W, H), (250, 248, 240, 255))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     g = max(6, int(min(W, H) * 0.025))
     lines = _parts(x.text, "哇！|這就是我們|超開心")
     if W >= H:
@@ -1732,7 +1746,7 @@ def _player(x: Ctx):
     i = int(x.lt / per)
     bg = _blur_bg(x.m(i), W, H, 0.45)
     im = _pil(bg)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     ps = _parts(x.text, "我們的歌|ArchieKUO", 2)
     S = min(W, H)
     cw = int(S * 0.62)
@@ -1787,7 +1801,7 @@ def _player(x: Ctx):
 def _chat(x: Ctx):
     W, H = x.W, x.H
     im = Image.new("RGBA", (W, H), (236, 229, 221, 255))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     S = min(W, H)
     lines = _parts(x.text, "今天去哪裡玩？|海邊！|好啊 走吧")
     top = int(H * 0.11)
@@ -1856,7 +1870,7 @@ def _route(x: Ctx):
     land = cv2.resize(land, (W, H)) > 0.6
     base[land] = (58, 92, 78)
     im = _pil(np.clip(base, 0, 255).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     names = _parts(x.text, "台北|首爾|釜山|東京")
     n = max(2, len(names))
     rnd = random.Random(x.seed)
@@ -2035,7 +2049,7 @@ def _magnifier(x: Ctx):
     m = mask.astype(np.float32)[:, :, None] / 255
     out = (dim.astype(np.float32) * (1 - m) + big.astype(np.float32) * m).astype(np.uint8)
     im = _pil(out)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     lw = max(4, S // 45)
     d.ellipse([px - r, py - r, px + r, py + r], outline=(40, 40, 40, 255), width=lw)
     d.ellipse([px - r + lw, py - r + lw, px + r - lw, py + r - lw], outline=(200, 200, 200, 255), width=max(1, lw // 3))
@@ -2225,7 +2239,7 @@ def _cake(x: Ctx):
     bg = np.zeros((H, W, 3), np.float32)
     bg[:] = (40, 26, 30)
     im = _pil(np.clip(bg, 0, 255).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     cx, base_y = W / 2, H * 0.78
     cw, chh = S * 0.62, S * 0.26
     # 蛋糕三層
@@ -2281,7 +2295,7 @@ def _stars(x: Ctx):
     sky = (np.array([8, 10, 30], np.float32) * (1 - yy) + np.array([40, 30, 80], np.float32) * yy)
     sky = np.broadcast_to(sky, (H, W, 3)).copy()
     im = _pil(np.clip(sky, 0, 255).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     rnd = random.Random(x.seed)
     for j in range(140):
         sx, sy = rnd.uniform(0, W), rnd.uniform(0, H * 0.9)
@@ -2334,7 +2348,7 @@ def _passport(x: Ctx):
     W, H = x.W, x.H
     S = min(W, H)
     im = _pil(_paper(W, H, (226, 232, 220), x.seed + 3, 6))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     # 底紋細線
     for yy in range(0, H, max(6, S // 60)):
         d.line([(0, yy), (W, yy + S * 0.02)], fill=(200, 210, 200, 120), width=1)
@@ -2468,7 +2482,7 @@ def _vinyl(x: Ctx):
     else:
         _ac(im, disc, int(cx - R), int(cy - R))
     # 唱臂
-    d2 = ImageDraw.Draw(im)
+    d2 = _dr(im)
     px, py = cx + R * 1.05, cy - R * 0.95
     arm = 0.35 + 0.1 * _out(p)
     ex, ey = px - R * 0.95 * math.sin(arm), py + R * 1.25 * math.cos(arm)
@@ -2493,7 +2507,7 @@ def _tv_wall(x: Ctx):
     out = np.zeros((H, W, 3), np.uint8)
     out[:] = (22, 20, 26)
     im = _pil(out)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     gw, gh = W * 0.9 / cols, H * 0.86 / rows
     x0, y0 = W * 0.05, H * 0.07
     nb = x.nb
@@ -2606,7 +2620,7 @@ def _sticky(x: Ctx):
     W, H = x.W, x.H
     S = min(W, H)
     im = _pil(_wood(W, H))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     # 軟木板
     bx0, by0, bx1, by1 = W * 0.04, H * 0.06, W * 0.96, H * 0.94
     d.rectangle([bx0, by0, bx1, by1], fill=(196, 160, 112, 255), outline=(120, 85, 50, 255), width=max(3, S // 80))
@@ -2646,7 +2660,7 @@ def _sticky(x: Ctx):
         pr = max(3, int(S * 0.014))
         pcol = [(220, 40, 40), (40, 120, 220), (30, 170, 80), (240, 180, 20)][i % 4]
         pyy = cy - card.height / 2 * 0.86
-        d2 = ImageDraw.Draw(im)
+        d2 = _dr(im)
         d2.ellipse([cx - pr, pyy - pr, cx + pr, pyy + pr], fill=pcol + (255,))
         d2.ellipse([cx - pr * 0.4, pyy - pr * 0.6, cx, pyy - pr * 0.2], fill=(255, 255, 255, 180))
     return _np(im)
@@ -2707,7 +2721,7 @@ def _game_level(x: Ctx):
         sm = cv2.resize(base, (max(1, W // k), max(1, H // k)), interpolation=cv2.INTER_AREA)
         base = cv2.resize(sm, (W, H), interpolation=cv2.INTER_NEAREST)
     im = _pil(base)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     fs = int(S * 0.045)
     # 上方 HUD：關卡、分數、生命
     d.rectangle([0, 0, W, fs * 1.9], fill=(0, 0, 0, 150))
@@ -2858,7 +2872,7 @@ def _clothesline(x: Ctx):
     yy = np.linspace(0, 1, H)[:, None, None]
     bg[:] = np.array([236, 228, 214], np.float32) * (1 - yy) + np.array([214, 200, 182], np.float32) * yy
     im = _pil(bg.astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     n = max(1, min(len(x.media), 4))
     ropes = [0.16] if W >= H else [0.08, 0.47]
     per = n if W >= H else 2
@@ -2892,7 +2906,7 @@ def _clothesline(x: Ctx):
         _drop(im, card, px + math.sin(a) * ch / 2, py_ + math.cos(a) * ch / 2 + S * 0.006, ang, 0.45)
         # 木夾子
         pw_, phh = S * 0.022, S * 0.07
-        d = ImageDraw.Draw(im)
+        d = _dr(im)
         d.rounded_rectangle([px - pw_ / 2, py_ - phh * 0.35, px + pw_ / 2, py_ + phh * 0.65], radius=pw_ * 0.3,
                             fill=(196, 150, 96, 255), outline=(150, 108, 64, 255), width=max(1, rw // 2))
         d.line([px, py_ - phh * 0.3, px, py_ + phh * 0.6], fill=(150, 108, 64, 255), width=max(1, rw // 2))
@@ -2910,7 +2924,7 @@ def _slate(w, title, date, scene, open_ang):
     ah = int(w * 0.13)
     top = int(w * 0.32)                                   # 上面留給打開的拍板
     im = Image.new("RGBA", (w, bh + ah + top), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     y0 = top + ah
     d.rounded_rectangle([0, y0, w - 1, y0 + bh - 1], radius=max(3, w // 60), fill=(24, 24, 28, 255))
     lw = max(2, w // 180)
@@ -3017,7 +3031,7 @@ def _trading_card(x: Ctx):
     lt = x.lt - i * seg
     bg = _blur_bg(x.m(i), W, H, 0.35, 30)
     im = _pil(bg)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     rng = random.Random(x.seed + 7)
     for k in range(40):                                    # 閃閃星光
         sx, sy = rng.uniform(0, W), rng.uniform(0, H)
@@ -3140,7 +3154,7 @@ def _train(x: Ctx):
     st = ps[min(len(ps) - 1, int(x.u * len(ps)))] if ps else ""
     lw_, lh_ = W * (0.5 if W >= H else 0.84), S * 0.11
     lx, ly = (W - lw_) / 2, top * 0.32
-    ImageDraw.Draw(im).rounded_rectangle([lx, ly, lx + lw_, ly + lh_], radius=int(lh_ * 0.2), fill=(14, 14, 14, 255),
+    _dr(im).rounded_rectangle([lx, ly, lx + lw_, ly + lh_], radius=int(lh_ * 0.2), fill=(14, 14, 14, 255),
                                          outline=(90, 90, 90, 255), width=max(2, S // 300))
     msg = f"下一站  {st}"
     fs = _fit(msg, "title", lw_ * 0.86, lh_ * 0.66)
@@ -3156,7 +3170,7 @@ def _bubbles(x: Ctx):
     yy = np.linspace(0, 1, H)[:, None, None]
     bg = np.array([150, 205, 250], np.float32) * (1 - yy) + np.array([255, 205, 225], np.float32) * yy
     im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     rng = random.Random(x.seed)
     for k in range(26):                                    # 背景小泡泡
         bx = rng.uniform(0, W)
@@ -3242,7 +3256,7 @@ def _crayon(x: Ctx):
     if pop < 0.999:
         photo = photo.resize((max(2, int(pw * pop)), max(2, int(ph * pop))), Image.BILINEAR)
     _drop(im, photo, cx, cy, -1.5 if i % 2 else 1.5, 0.3)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     cols = [(240, 80, 90), (60, 150, 240), (250, 180, 40), (90, 190, 90), (180, 100, 220)]
     lw = max(3, S // 120)
     for k in range(2):                                     # 兩圈蠟筆框
@@ -3306,7 +3320,7 @@ def _height(x: Ctx):
     wall[:] = (236, 230, 214)
     wall[:, ::max(6, W // 40)] *= 0.98
     im = _pil(wall.astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     n = max(1, min(len(x.media), 6))
     seg = x.dur / n
     i = min(n - 1, int(x.lt / seg))
@@ -3343,7 +3357,7 @@ def _height(x: Ctx):
     p = _out(min(1.0, lt / 0.35))
     card = _card_img(x.img(i, int(pw), int(ph)), max(6, int(pw * 0.04)), int(pw * 0.14))
     _drop(im, card, cx, cy + (1 - p) * H * 0.2, (-3 if i % 2 else 3) * p, 0.45)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     ps = _parts(x.text, "1 歲|2 歲|3 歲|4 歲|5 歲|6 歲")
     lab = ps[i] if i < len(ps) else ""
     if lab:
@@ -3436,7 +3450,7 @@ def _party(x: Ctx):
     yy = np.linspace(0, 1, H)[:, None, None]
     bg = np.array([255, 236, 200], np.float32) * (1 - yy) + np.array([255, 200, 215], np.float32) * yy
     im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     cols = [(240, 80, 100), (255, 190, 50), (80, 180, 240), (120, 200, 110), (190, 110, 230)]
     rng = random.Random(x.seed)
     # 彩紙往下飄
@@ -3473,7 +3487,7 @@ def _party(x: Ctx):
     card = _card_img(x.img(i, int(pw * sc), int(ph * sc)), max(5, int(pw * 0.025)))
     _drop(im, card, W / 2, H * (0.5 if W >= H else 0.47), (-2 if i % 2 else 2), 0.4)
     # 彩旗（上方兩串）
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     for row in range(2):
         y0 = H * (0.03 + 0.05 * row)
         nflag = 11 if W >= H else 7
@@ -3520,7 +3534,7 @@ def _blocks(x: Ctx):
     mat[::g] *= 0.94
     mat[:, ::g] *= 0.94
     im = _pil(mat.astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     n = max(1, min(len(x.media), 4))
     seg = x.dur / n
     i = min(n - 1, int(x.lt / seg))
@@ -3558,7 +3572,7 @@ def _blocks(x: Ctx):
         for sx in (0.3, 0.7):
             cx_, cy_ = x0 + c * bw + bw * sx, yb - sr * 0.25
             if r == 0 or True:
-                d = ImageDraw.Draw(im)
+                d = _dr(im)
                 avg = tuple(int(v) for v in tile.reshape(-1, 3).mean(0))
                 d.ellipse([cx_ - sr, cy_ - sr * 0.55, cx_ + sr, cy_ + sr * 0.55], fill=tuple(min(255, v + 30) for v in avg) + (255,),
                           outline=tuple(max(0, v - 40) for v in avg) + (255,))
@@ -3611,7 +3625,7 @@ def _boarding(x: Ctx):
     yy = np.linspace(0, 1, H)[:, None, None]
     bg = np.array([40, 110, 190], np.float32) * (1 - yy) + np.array([120, 190, 240], np.float32) * yy
     im = _pil(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8))
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     rng = random.Random(x.seed)
     for k in range(5):                                     # 雲
         cx_ = (rng.uniform(0, 1) * W - x.lt * S * 0.05 * (1 + k % 2)) % (W * 1.3) - W * 0.15
@@ -3827,7 +3841,7 @@ def _contact(x: Ctx):
     x0 = (W - fw * cols) / 2
     y0 = (H - tot_h) / 2
     im = _pil(paper)
-    d = ImageDraw.Draw(im)
+    d = _dr(im)
     best = 0
     for r in range(rows):
         sy = y0 + r * (strip_h + S * 0.02)
@@ -3858,7 +3872,7 @@ def _contact(x: Ctx):
             a = -math.pi * 0.6 + k / 48 * math.pi * 2.15
             pts.append((bx + math.cos(a) * fw * 0.6, by + math.sin(a) * fh * 0.68))
         if len(pts) > 1:
-            d = ImageDraw.Draw(im)
+            d = _dr(im)
             d.line(pts, fill=(220, 30, 40, 255), width=max(3, int(S * 0.008)), joint="curve")
     out = _np(im)
     zf = min(W / (fw * 0.92), H / fh) * 0.98
@@ -3919,7 +3933,7 @@ def _video_call(x: Ctx):
     ring = min(1.6, x.dur * 0.22)
     if x.lt < ring:                                       # 撥號中：模糊背景、頭像一圈一圈波紋
         im = _pil(_blur_bg(x.m(0), W, H, 0.5, 24))
-        d = ImageDraw.Draw(im, "RGBA")
+        d = _dr(im)
         r = S * 0.13
         cx, cy = W / 2, H * 0.4
         for k in range(3):
@@ -3949,7 +3963,7 @@ def _video_call(x: Ctx):
         bl = _blur_bg(x.m(0), W, H, 1.0, 24)
         frame = (frame.astype(np.float32) * conn + bl.astype(np.float32) * (1 - conn)).astype(np.uint8)
     im = _pil(frame)
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     # 上方：名字＋通話時間（漸層暗條讓字清楚）
     bar = Image.new("RGBA", (W, int(S * 0.2)), (0, 0, 0, 0))
     g = Image.linear_gradient("L").resize((W, bar.height)).transpose(Image.FLIP_TOP_BOTTOM)
@@ -4001,7 +4015,7 @@ def _video_call(x: Ctx):
 
 
 def _call_buttons(im, W, H, S, hang):
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     r = S * 0.055
     y = H - S * 0.13
     gap = S * 0.2
@@ -4222,7 +4236,7 @@ def _news(x: Ctx):
         frame = frame.copy()
         frame[:, cut:] = prev[:, cut:]
     im = _pil(frame)
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     m = S * 0.04
     # 左上 LIVE＋時間
     fs = int(S * 0.036)
@@ -4304,7 +4318,7 @@ def _morning(x: Ctx):
         a = _e(q / 0.1)
         frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
     im = _pil(frame)
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     # 四個角的花
     rnd = random.Random(x.seed)
     cols = [(255, 120, 160, 235), (255, 90, 90, 235), (255, 180, 60, 235), (200, 120, 255, 235)]
@@ -4370,7 +4384,7 @@ def _ktv_screen(x: Ctx):
         frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
     frame = _grade(frame, "暖")
     im = _pil(frame)
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     m = S * 0.05
     # 開頭：歌名大字（前 1.6 秒），之後縮到左上角
     title, singer = ps[0], ps[1] if len(ps) > 1 else ""
@@ -4474,7 +4488,7 @@ def _weather(x: Ctx):
         a = _e(q / 0.1)
         frame = (frame.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
     im = _pil(frame)
-    d = ImageDraw.Draw(im, "RGBA")
+    d = _dr(im)
     m = S * 0.045
     # 上方標題列
     hs = int(S * 0.05)
@@ -4518,3 +4532,401 @@ def _weather(x: Ctx):
             _text(im, (bx + cell * 0.68, by + cell * 0.38), f"{temps[k][1]}°", int(cell * 0.14), (255, 255, 255),
                   "latin", shadow=False)
     return _np(im)
+
+
+# ---------------------------------------------------------------- v3.13 節慶場景
+SCENES.update({
+    "聖誕卡片": (4, "Merry Christmas|聖誕快樂|願你平安喜樂|新的一年 一切美好",
+              "雪花飄的夜裡，一張聖誕卡片打開：一邊是照片（一張張換），一邊是手寫祝福（字：英文標題|祝福一句一句）"),
+    "紅包袋開封": (3, "恭喜發財|新年快樂|萬事如意|紅包拿來",
+               "紅包袋滑進來、封口打開，照片像紅包一樣抽出來放大，金色祝福字＋金幣灑下，一張照片一個紅包"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=6)
+def _night_bg(W, H, top, bot):
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    a, b = np.array(top, np.float32), np.array(bot, np.float32)
+    g = a + (b - a) * y
+    yy, xx = np.ogrid[0:H, 0:W]
+    v = 1 - 0.35 * (((xx / W - 0.5) ** 2) * 2 + ((yy / H - 0.5) ** 2) * 2)
+    return np.clip(np.broadcast_to(g, (H, W, 3)) * np.clip(v, 0, 1)[:, :, None], 0, 255).astype(np.uint8)
+
+
+def _snowfall(d, W, H, t, seed, n=70, scale=1.0):
+    rnd = random.Random(seed)
+    S = min(W, H)
+    for k in range(n):
+        x0, sp, ph, r = rnd.random(), 0.05 + rnd.random() * 0.09, rnd.random(), S * (0.003 + rnd.random() * 0.007) * scale
+        y = ((ph + t * sp) % 1.08 - 0.04) * H
+        x = x0 * W + math.sin(t * 1.3 + k) * S * 0.02
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, int(140 + 110 * (r / (S * 0.01 * scale)) / 1.0) if r else 0))
+
+
+def _xmas_tree(d, cx, top, h, t):
+    """程式畫的聖誕樹：三層三角形、金星、會閃的彩球。"""
+    w = h * 0.72
+    for k, (y0, y1, ww) in enumerate(((0.12, 0.45, 0.5), (0.3, 0.7, 0.75), (0.5, 0.92, 1.0))):
+        d.polygon([(cx, top + h * y0), (cx - w * ww / 2, top + h * y1), (cx + w * ww / 2, top + h * y1)],
+                  fill=(30 + k * 8, 120 + k * 10, 60, 255))
+    d.rectangle([cx - h * 0.05, top + h * 0.92, cx + h * 0.05, top + h], fill=(110, 70, 40, 255))
+    sr = h * 0.09
+    d.polygon(_star5(cx, top + h * 0.1, sr, sr * 0.42), fill=(255, 215, 80, 255))
+    cols = [(230, 40, 50), (255, 210, 60), (80, 160, 255), (255, 255, 255)]
+    for k, (fx_, fy_) in enumerate(((-0.08, 0.36), (0.1, 0.42), (-0.2, 0.6), (0.18, 0.64), (0.02, 0.56),
+                                    (-0.3, 0.84), (0.28, 0.86), (-0.06, 0.8), (0.12, 0.76))):
+        tw = 0.6 + 0.4 * math.sin(t * 4 + k * 1.9)
+        r = h * 0.03
+        c = cols[k % 4]
+        d.ellipse([cx + fx_ * h - r, top + fy_ * h - r, cx + fx_ * h + r, top + fy_ * h + r],
+                  fill=tuple(int(v * tw) for v in c) + (255,))
+
+
+@lru_cache(maxsize=8)
+def _xmas_cover(w, h, title):
+    im = Image.new("RGBA", (w, h), (20, 90, 55, 255))
+    d = _dr(im)
+    b = max(2, int(min(w, h) * 0.04))
+    d.rectangle([b, b, w - b - 1, h - b - 1], outline=(225, 185, 90, 255), width=max(2, b // 3))
+    rnd = random.Random(7)
+    for _ in range(26):
+        x, y, r = rnd.random() * w, rnd.random() * h, min(w, h) * (0.004 + rnd.random() * 0.008)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 170))
+    th = h * (0.5 if h > w * 0.9 else 0.55)
+    _xmas_tree(d, w / 2, h * 0.12, th, 0.0)
+    fs = _fit(title, _k(title, "script"), w * 0.82, h * 0.16)
+    _text(im, (w / 2, h * 0.82), title, fs, (240, 200, 100), _k(title, "script"), shadow=False)
+    return im
+
+
+@lru_cache(maxsize=8)
+def _cream_page(w, h, seed):
+    pg = Image.fromarray(_paper(w, h, (250, 244, 230), seed, 4)).convert("RGBA")
+    d = ImageDraw.Draw(pg, "RGBA")
+    b = max(2, int(min(w, h) * 0.035))
+    d.rectangle([b, b, w - b - 1, h - b - 1], outline=(200, 40, 50, 255), width=max(1, b // 4))
+    # 角落冬青葉＋紅果
+    for (cx, cy, sx, sy) in ((b * 2.2, b * 2.2, 1, 1), (w - b * 2.2, h - b * 2.2, -1, -1)):
+        L = min(w, h) * 0.07
+        for a in (0.2, 0.9):
+            ex, ey = cx + sx * math.cos(a) * L, cy + sy * math.sin(a) * L
+            d.polygon([(cx, cy), ((cx + ex) / 2 - sy * L * 0.18, (cy + ey) / 2 + sx * L * 0.18), (ex, ey),
+                       ((cx + ex) / 2 + sy * L * 0.18, (cy + ey) / 2 - sx * L * 0.18)], fill=(40, 130, 70, 255))
+        r = L * 0.16
+        for k in range(3):
+            ox, oy = cx + sx * (k - 1) * r * 1.4 + sx * r, cy + sy * ((k % 2) * r * 1.2) + sy * r
+            d.ellipse([ox - r, oy - r, ox + r, oy + r], fill=(210, 30, 40, 255))
+    return pg
+
+
+# -------- 74 聖誕卡片
+@_sc("聖誕卡片")
+def _xmas_card(x: Ctx):
+    """雪夜裡一張聖誕卡片打開：照片頁（照片一張張換）＋手寫祝福頁。直式是上下翻開。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "Merry Christmas|聖誕快樂|願你平安喜樂|新的一年 一切美好", 2)
+    land = W >= H
+    bg = _night_bg(W, H, (14, 30, 60), (60, 15, 25)).copy()
+    im = _pil(bg)
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, "RGBA")
+    # 背景散景光點
+    rnd = random.Random(x.seed + 3)
+    for k in range(10):
+        bx, by, br = rnd.random() * W, rnd.random() * H, S * (0.03 + rnd.random() * 0.05)
+        c = [(255, 200, 90), (230, 60, 60), (90, 200, 120)][k % 3]
+        tw = 0.5 + 0.5 * math.sin(x.lt * 1.5 + k)
+        d.ellipse([bx - br, by - br, bx + br, by + br], fill=c + (int(30 + 25 * tw),))
+    # 卡片一頁大小
+    if land:
+        pw = int(min(W * 0.4, H * 0.86 * 0.8))
+        ph = int(pw * 1.25)
+    else:
+        ph = int(min(H * 0.4, W * 0.86 * 0.8))
+        pw = int(ph * 1.25)
+    po = _e(min(1.0, max(0.0, (x.lt - 0.5) / 0.9)))          # 打開進度
+    intro = _back(min(1.0, x.lt / 0.5), 1.3)
+    cxm, cym = W / 2, H / 2 + (1 - intro) * H * 0.7
+    # 書背位置：關起來時封面在正中間，打開後書背在正中間
+    if land:
+        sx, sy = cxm - pw / 2 * (1 - po), cym
+    else:
+        sx, sy = cxm, cym - ph / 2 * (1 - po)
+    # 照片頁（左／上）與文字頁（右／下）
+    photo_pg = _cream_page(pw, ph, 5).copy()
+    n = max(1, min(6, len(x.media)))
+    t_open = 1.4
+    if x.lt < t_open:
+        i, q = 0, 0.0
+    else:
+        span = max(0.1, (x.dur - t_open) / n)
+        i = min(n - 1, int((x.lt - t_open) / span))
+        q = (x.lt - t_open - i * span) / span
+    m_ = int(min(pw, ph) * 0.09)
+    iw, ih = pw - m_ * 2, ph - m_ * 2 - int(ph * 0.08)
+    pic = x.img(i, iw, ih)
+    if i > 0 and q < 0.15:
+        a = _e(q / 0.15)
+        pic = (pic.astype(np.float32) * a + x.img(i - 1, iw, ih).astype(np.float32) * (1 - a)).astype(np.uint8)
+    photo_pg.paste(Image.fromarray(pic), (m_, m_))
+    pd = ImageDraw.Draw(photo_pg, "RGBA")
+    pd.rectangle([m_ - 3, m_ - 3, m_ + iw + 2, m_ + ih + 2], outline=(215, 175, 80, 255), width=3)
+    _text(photo_pg, (pw / 2, m_ + ih + (ph - m_ - ih) / 2), "♥ " + str(i + 1) + " / " + str(n), int(ph * 0.04),
+          (170, 50, 50), "latin", shadow=False)
+    text_pg = _cream_page(pw, ph, 9).copy()
+    head = ps[0]
+    hs = _fit(head, _k(head, "script"), pw * 0.8, ph * 0.13)
+    _text(text_pg, (pw / 2, ph * 0.2), head, hs, (190, 30, 40), _k(head, "script"), shadow=False)
+    lines = ps[1:] or ["聖誕快樂"]
+    t_w = t_open - 0.2
+    per = min(1.3, max(0.5, (x.dur - t_w) / max(1, len(lines)) * 0.7))
+    ls = min(int(ph * 0.085), min(_fit(L, "hand", pw * 0.8, ph * 0.08) for L in lines))
+    for k, L in enumerate(lines):
+        p = (x.lt - t_w - k * per) / max(0.3, per * 0.8)
+        if p <= 0:
+            break
+        cut = max(1, int(round(len(L) * min(1.0, p))))
+        yk = ph * 0.38 + k * ls * 1.55
+        if yk > ph * 0.86:
+            break
+        _text(text_pg, (pw / 2, yk), L[:cut], ls, (60, 40, 30), "hand", shadow=False)
+    # 小聖誕樹在文字頁底部
+    _xmas_tree(ImageDraw.Draw(text_pg, "RGBA"), pw / 2, ph * 0.76 if len(lines) < 3 else ph * 0.8, ph * 0.16, x.lt)
+    cover = _xmas_cover(pw, ph, head)
+
+    def put(pg, cx, cy, sc_, shade=0.0):
+        """把一頁（RGBA）以 cx,cy 為中心貼上；sc_ 是翻頁方向上的縮放（0~1）。"""
+        if sc_ <= 0.01:
+            return
+        if land:
+            pg2 = pg.resize((max(1, int(pw * sc_)), ph), Image.BILINEAR)
+        else:
+            pg2 = pg.resize((pw, max(1, int(ph * sc_))), Image.BILINEAR)
+        if shade > 0:
+            dk = Image.new("RGBA", pg2.size, (0, 0, 0, int(160 * shade)))
+            pg2 = Image.alpha_composite(pg2, dk)
+        _ac(im, pg2, int(cx - pg2.width / 2), int(cy - pg2.height / 2))
+
+    # 陰影（只在看得到的頁面下面）
+    c0 = math.cos(math.pi * po)
+    ext = max(0.0, -c0)
+    sh_w = pw * (1 + ext) if land else pw
+    sh_h = ph if land else ph * (1 + ext)
+    shx = sx - (pw * ext if land else pw / 2) + S * 0.012
+    shy = sy - (ph / 2 if land else ph * ext) + S * 0.02
+    d.rounded_rectangle([shx, shy, shx + sh_w, shy + sh_h], radius=S * 0.01, fill=(0, 0, 0, 90))
+    im.alpha_composite(ov)
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, "RGBA")
+    # 文字頁（固定在右／下）
+    if land:
+        put(text_pg, sx + pw / 2, sy, 1.0)
+    else:
+        put(text_pg, sx, sy + ph / 2, 1.0)
+    # 封面翻開：前半段是封面越來越窄（往書背收），後半段是照片頁從書背展開
+    c_ = math.cos(math.pi * po)
+    if c_ > 0:
+        if land:
+            put(cover, sx + pw * c_ / 2, sy, c_, (1 - c_) * 0.5)
+        else:
+            put(cover, sx, sy + ph * c_ / 2, c_, (1 - c_) * 0.5)
+    else:
+        a_ = -c_
+        if land:
+            put(photo_pg, sx - pw * a_ / 2, sy, a_, (1 - a_) * 0.4)
+        else:
+            put(photo_pg, sx, sy - ph * a_ / 2, a_, (1 - a_) * 0.4)
+    if po > 0.02:
+        # 書背的摺線
+        if land:
+            d.line([sx, sy - ph / 2, sx, sy + ph / 2], fill=(150, 120, 90, 160), width=2)
+        else:
+            d.line([sx - pw / 2, sy, sx + pw / 2, sy], fill=(150, 120, 90, 160), width=2)
+        im.alpha_composite(ov)
+        ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov, "RGBA")
+    _snowfall(d, W, H, x.lt, x.seed, 80)
+    # 打開瞬間金色亮粉
+    if 0.4 < po < 1.0 or (x.lt - 0.5) < 1.6:
+        g = max(0.0, 1 - abs(x.lt - 1.2) / 0.8)
+        for k in range(24):
+            a = k / 24 * 2 * math.pi + x.seed
+            rr = S * (0.1 + 0.35 * (x.lt - 0.6)) * (0.6 + 0.4 * ((k * 37) % 10) / 10)
+            px, py = W / 2 + math.cos(a) * rr, H / 2 + math.sin(a) * rr
+            r = S * 0.008
+            if g > 0:
+                d.polygon(_star5(px, py, r * 1.6, r * 0.6), fill=(255, 220, 120, int(230 * g)))
+    im.alpha_composite(ov)
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _red_bg(W, H):
+    bg = _night_bg(W, H, (150, 15, 20), (90, 5, 10)).astype(np.float32)
+    # 淡淡的金色回紋
+    im = Image.new("L", (W, H), 0)
+    d = _dr(im)
+    S = min(W, H)
+    st = max(16, int(S * 0.09))
+    for yy in range(0, H + st, st):
+        for xx in range((yy // st % 2) * st // 2, W + st, st):
+            r = st * 0.28
+            d.ellipse([xx - r, yy - r, xx + r, yy + r], outline=60, width=max(1, st // 24))
+            d.ellipse([xx - r * 0.45, yy - r * 0.45, xx + r * 0.45, yy + r * 0.45], outline=45, width=max(1, st // 30))
+    m = np.asarray(im, np.float32)[:, :, None] / 255.0
+    out = bg * (1 - m) + np.array([240, 190, 90], np.float32) * m
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=6)
+def _envelope(ew, eh, label):
+    """紅包袋：回傳 (後片, 前面口袋, 封口正面, 封口背面)。"""
+    gold = (238, 196, 92, 255)
+    back = Image.new("RGBA", (ew, eh), (150, 18, 26, 255))
+    front = Image.new("RGBA", (ew, eh), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(front, "RGBA")
+    rr = max(2, int(ew * 0.05))
+    fd.rounded_rectangle([0, 0, ew - 1, eh - 1], radius=rr, fill=(205, 28, 36, 255))
+    # 微微漸層
+    g = Image.linear_gradient("L").resize((ew, eh)).point(lambda v: int(v * 0.25))
+    dk = Image.new("RGBA", (ew, eh), (60, 0, 0, 0))
+    dk.putalpha(Image.composite(g, Image.new("L", (ew, eh), 0), front.split()[3]))
+    front = Image.alpha_composite(front, dk)
+    fd = ImageDraw.Draw(front, "RGBA")
+    b = int(ew * 0.06)
+    fd.rounded_rectangle([b, b, ew - b - 1, eh - b - 1], radius=rr, outline=gold, width=max(2, ew // 90))
+    cr = ew * 0.24
+    ccx, ccy = ew / 2, eh * 0.52
+    fd.ellipse([ccx - cr, ccy - cr, ccx + cr, ccy + cr], fill=(240, 200, 100, 255))
+    fd.ellipse([ccx - cr * 0.86, ccy - cr * 0.86, ccx + cr * 0.86, ccy + cr * 0.86], outline=(190, 30, 36, 255),
+               width=max(2, ew // 120))
+    _text(front, (ccx, ccy), "福", int(cr * 1.25), (200, 25, 30), "title", shadow=False)
+    lab = label[:4]
+    _text(front, (ew / 2, eh * 0.84), lab, _fit(lab, "title", ew * 0.66, eh * 0.08), gold[:3], "title", shadow=False)
+    fh = int(eh * 0.34)
+    flap_f = Image.new("RGBA", (ew, fh), (0, 0, 0, 0))
+    ImageDraw.Draw(flap_f, "RGBA").polygon([(0, 0), (ew - 1, 0), (ew / 2, fh - 1)], fill=(185, 22, 30, 255),
+                                           outline=gold, width=max(2, ew // 120))
+    flap_b = Image.new("RGBA", (ew, fh), (0, 0, 0, 0))
+    ImageDraw.Draw(flap_b, "RGBA").polygon([(0, fh - 1), (ew - 1, fh - 1), (ew / 2, 0)], fill=(165, 20, 28, 255),
+                                           outline=gold, width=max(2, ew // 120))
+    return back, front, flap_f, flap_b
+
+
+def _coins(d, W, H, t, seed, n=22, a=1.0):
+    rnd = random.Random(seed)
+    S = min(W, H)
+    for k in range(n):
+        x0, sp, ph = rnd.random(), 0.25 + rnd.random() * 0.3, rnd.random()
+        y = ((ph + t * sp) % 1.15 - 0.1) * H
+        x = x0 * W + math.sin(t * 2 + k) * S * 0.015
+        r = S * (0.012 + rnd.random() * 0.01)
+        sq = abs(math.cos(t * 4 + k))
+        rx = max(1.0, r * sq)
+        d.ellipse([x - rx, y - r, x + rx, y + r], fill=(245, 200, 80, int(235 * a)), outline=(190, 140, 40, int(255 * a)))
+        if rx > r * 0.5:
+            d.rectangle([x - rx * 0.25, y - r * 0.25, x + rx * 0.25, y + r * 0.25], outline=(190, 140, 40, int(255 * a)))
+
+
+# -------- 75 紅包袋開封
+@_sc("紅包袋開封")
+def _red_envelope(x: Ctx):
+    """一張照片一個紅包：紅包袋滑進來、封口打開、照片抽出來放大，金色祝福字、金幣灑下。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, "恭喜發財|新年快樂|萬事如意|紅包拿來", 1)
+    n = max(1, min(5, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg                                         # 這個紅包走了幾秒
+    im = _pil(_red_bg(W, H).copy())
+    d = _dr(im)
+    ew = int(S * 0.42)
+    eh = int(ew * 1.45)
+    back, front, flap_f, flap_b = _envelope(ew, eh, ps[0])
+    # 時間點（秒，短的段落按比例縮）
+    k_ = min(1.0, seg / 2.6)
+    t_in, t_flap, t_up, t_big = 0.35 * k_, 0.75 * k_, 1.25 * k_, 1.75 * k_
+    p_in = _back(min(1.0, lt / max(0.05, t_in)), 1.2)
+    p_flap = _e((lt - t_in) / max(0.05, t_flap - t_in))
+    p_up = _e((lt - t_flap) / max(0.05, t_up - t_flap))
+    p_big = _e((lt - t_up) / max(0.05, t_big - t_up))
+    # 上一張照片飛走
+    if i > 0 and lt < t_in + 0.1:
+        pw0, ph0 = int(min(W * 0.82, H * 0.7 * 4 / 3)), int(min(W * 0.82, H * 0.7 * 4 / 3) * 0.75)
+        if not (W >= H):
+            pw0, ph0 = int(W * 0.84), int(W * 0.84 * 1.25)
+        a = 1 - _e(lt / max(0.05, t_in + 0.1))
+        card = _card_img(x.img(i - 1, pw0, ph0), max(4, int(S * 0.012)), color=(250, 230, 170))
+        _drop(im, card, W / 2 + (1 - a) * W * 0.8, H * 0.46 - (1 - a) * H * 0.2, -(1 - a) * 25, 0.4)
+    ecx = W / 2
+    ecy = H * (0.6 if W >= H else 0.58) + (1 - p_in) * H * 0.9 + p_big * H * 0.8
+    ex0, ey0 = int(ecx - ew / 2), int(ecy - eh / 2)
+    # 照片卡大小：先是紅包裡的小卡，最後放大
+    cw_s = int(ew * 0.82)
+    ch_s = int(cw_s * 0.75)
+    if W >= H:
+        cw_b = int(min(W * 0.62, H * 0.7 * 4 / 3))
+        ch_b = int(cw_b * 0.75)
+    else:
+        cw_b = int(W * 0.84)
+        ch_b = int(cw_b * 1.25)
+    cw = int(cw_s + (cw_b - cw_s) * p_big)
+    ch = int(ch_s + (ch_b - ch_s) * p_big)
+    rise = p_up * (ch_s * 0.95 + eh * 0.1)
+    ccx = ecx + (W / 2 - ecx) * p_big
+    big_cy = H * (0.44 if W >= H else 0.42)
+    ccy0 = ey0 + ch_s / 2 + eh * 0.06 - rise
+    ccy = ccy0 + (big_cy - ccy0) * p_big
+    # 後片
+    if p_big < 1:
+        _ac(im, back, ex0, ey0)
+        # 封口背面（打開後在上面）
+        if p_flap > 0.5:
+            fs_ = (p_flap - 0.5) * 2
+            fb = flap_b.resize((ew, max(1, int(flap_b.height * fs_))), Image.BILINEAR)
+            _ac(im, fb, ex0, ey0 - fb.height)
+    # 照片卡
+    border = max(4, int(S * 0.012))
+    pic = x.img(i, max(4, cw - border * 2), max(4, ch - border * 2))
+    card = _card_img(pic, border, color=(250, 230, 170))
+    ang = (1 - p_big) * 0 + math.sin(lt * 2) * 1.2 * p_big
+    if p_big < 0.02:
+        # 還在紅包裡：只畫露出紅包上緣的部分
+        vis = int(ey0 - (ccy - card.height / 2))
+        if vis > 0:
+            part = card.crop((0, 0, card.width, min(card.height, vis)))
+            _ac(im, part, int(ccx - card.width / 2), int(ccy - card.height / 2))
+    else:
+        _drop(im, card, ccx, ccy, ang, 0.45 * p_big)
+    # 前面口袋＋封口
+    if p_big < 1:
+        fa = 1 - p_big
+        fr = front if fa >= 0.99 else _fade(front, fa)
+        _ac(im, fr, ex0, ey0)
+        if p_flap <= 0.5:
+            fs_ = 1 - p_flap * 2
+            ff = flap_f.resize((ew, max(1, int(flap_f.height * fs_))), Image.BILINEAR)
+            _ac(im, ff if fa >= 0.99 else _fade(ff, fa), ex0, ey0)
+    # 金幣與金字
+    if lt > t_up:
+        ca = min(1.0, (lt - t_up) / 0.4)
+        _coins(d, W, H, lt - t_up, x.seed + i, 22, ca)
+    if lt > t_big - 0.15:
+        a = _out((lt - t_big + 0.15) / 0.45)
+        line = ps[i % len(ps)]
+        fs = _fit(line, "title", W * 0.84, S * 0.13)
+        ty = big_cy + ch_b / 2 + (H - (big_cy + ch_b / 2)) * 0.48
+        ty = min(ty, H - fs * 0.8)
+        _text(im, (W / 2, ty + (1 - a) * S * 0.04), line, int(fs * (0.8 + 0.2 * _back(a, 2.0))), (255, 222, 110),
+              "title", stroke=max(2, fs // 12), stroke_fill=(140, 10, 15), alpha=int(255 * a))
+    return _np(im)
+
+
+def _fade(img, a):
+    r = img.copy()
+    al = r.split()[3].point(lambda v: int(v * max(0.0, min(1.0, a))))
+    r.putalpha(al)
+    return r

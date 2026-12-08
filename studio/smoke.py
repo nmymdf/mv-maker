@@ -1821,10 +1821,43 @@ def run_smoke(app, w):
                     o_ = _el.render(n_, 1.3, 5, W_, H_)
                     if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 60:
                         bad.append(f"el {n_} {W_}x{H_}")
-            for n_ in ("新春紅包", "聖誕燈串", "演唱會應援"):
+            for n_ in ("新春紅包", "聖誕燈串", "演唱會應援", "聖誕賀卡", "紅包開好運"):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS or any(o[0] not in _el.ELEMENTS for o in t_["overlays"]):
                     bad.append("hot " + n_)
+            # 節慶場景：聖誕卡片、紅包袋開封（直式橫式、各時間點都畫得出來）；建議素材不能有英文標籤
+            from . import scenes as _scn
+            phs2_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("聖誕卡片", "紅包袋開封"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.8, 1.5, 3.0, 5.8):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs2_, W_, H_, lt_, 6, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 8:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_ in _hot.HOT:
+                if any(ch_.isascii() and ch_.isalpha() for ch_ in _hot.need_hint(n_).replace("建議素材", "")):
+                    bad.append("hint " + n_)
+                    break
+            # 半透明的框真的是半透明（不是變全黑）
+            from PIL import Image as _Im
+            im_ = _Im.new("RGBA", (8, 8), (200, 0, 0, 255))
+            _scn._dr(im_).rectangle([0, 0, 7, 7], fill=(0, 0, 0, 128))
+            if not (90 <= im_.getpixel((3, 3))[0] <= 110):
+                bad.append("blend")
+            # 語音字幕太長自動切句（照逐字時間、標點），每句最多兩行
+            from .subs import split_long as _sl
+            from .app_ai import _wrap_sub as _ws
+            t_ = "今天我們一家人一起去海邊玩，天氣非常好，大家都很開心，晚上還吃了好吃的海鮮大餐，真是美好的一天"
+            ws_ = [{"word": ch_, "start": i_ * 0.2, "end": i_ * 0.2 + 0.18} for i_, ch_ in enumerate(t_)]
+            out_ = _sl([{"start": 0, "end": len(t_) * 0.2, "text": t_, "words": ws_}], 11)
+            if len(out_) < 3 or any(len(_ws(o["text"], 11)) > 2 or max(len(x) for x in _ws(o["text"], 11)) > 14 for o in out_) \
+                    or "".join(o["text"] for o in out_) != t_ or any(o["end"] <= o["start"] for o in out_):
+                bad.append(f"split_long {[o['text'] for o in out_]}")
+            from .tpl2 import build_pro as _bp3
+            pz_ = Project.new("9:16")
+            _bp3(pz_, "紅包開好運", phs2_ * 3, None, "測試")
+            if "音效：金幣" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx 紅包")
             # Q / W：主軌三段 0~4、4~8、8~12，播放位置 6
             saved_ = w.p
             pp_ = Project()
