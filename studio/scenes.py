@@ -97,7 +97,7 @@ SCENES = {
 }
 NAMES = ["無"] + list(SCENES)
 # 只在第一輪出現的場景（歌比較長、範本重複時改成一般卡點）
-ONCE = {"倒數計時", "年份翻牌", "年度進度條", "名字速度", "回憶倒帶", "十二個月", "旅行路線"}
+ONCE = {"家族樹", "倒數計時", "年份翻牌", "年度進度條", "名字速度", "回憶倒帶", "十二個月", "旅行路線"}
 
 
 # ---------------------------------------------------------------- 小工具
@@ -6943,4 +6943,481 @@ def _chalk_board(x: Ctx):
             px, py = tipx + (rnd.random() - 0.5) * fs * 0.6, tipy + rnd.random() * fs * 0.8
             r = S * 0.002 * (1 + rnd.random())
             d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 150))
+    return _np(im)
+
+
+# ================================================================ v3.16 囍帖喜宴、毛孩日記
+SCENES.update({
+    "囍帖喜宴": (5, "百年好合|永結同心|執子之手 與子偕老|{year} 我們結婚了|謝謝大家的祝福",
+             "大紅喜帖：金色雙囍的兩扇門往兩邊打開，裡面是金框照片一張張換，金字祝福一句一句浮出來，金粉和花瓣飄（婚禮、結婚紀念、金婚；字：一張一句）"),
+    "毛孩日記": (5, "我家的寶貝|今天也很乖|散步時間到|最愛你了|{year} 毛孩日記",
+             "暖暖的米黃底：腳印一步一步走過畫面，照片用白邊相框彈進來，下面骨頭名牌寫一句話，小愛心冒出來（狗狗、貓咪、寵物；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _wedding_bg(W, H):
+    """喜帖底：深紅放射漸層＋淡淡的金色雙囍花紋＋金邊框（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.sqrt(((xx - W / 2) / (W * 0.62)) ** 2 + ((yy - H * 0.45) / (H * 0.62)) ** 2)
+    k = np.clip(r, 0, 1.2)[:, :, None]
+    c0, c1 = np.array([176, 26, 36], np.float32), np.array([96, 8, 18], np.float32)
+    bg = c0 * (1 - k / 1.2) + c1 * (k / 1.2)
+    im = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 淡淡的小囍字花紋（交錯排）
+    pat = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(pat)
+    f = _font("serif", max(8, int(S * 0.06)))
+    step = S * 0.16
+    row = 0
+    y = step * 0.4
+    while y < H + step:
+        x0 = step * 0.4 + (step / 2 if row % 2 else 0)
+        while x0 < W + step:
+            pd.text((x0, y), "囍", font=f, fill=(255, 200, 120, 22), anchor="mm")
+            x0 += step
+        y += step * 0.8
+        row += 1
+    im.alpha_composite(pat)
+    d = ImageDraw.Draw(im)
+    m = S * 0.03
+    lw = max(2, int(S * 0.006))
+    d.rectangle([m, m, W - m, H - m], outline=(226, 184, 96), width=lw)
+    d.rectangle([m + lw * 2.5, m + lw * 2.5, W - m - lw * 2.5, H - m - lw * 2.5], outline=(226, 184, 96), width=max(1, lw // 2))
+    # 四角金色回紋角花
+    c = S * 0.07
+    for sx, sy in ((m, m), (W - m, m), (m, H - m), (W - m, H - m)):
+        dx, dy = (1 if sx < W / 2 else -1), (1 if sy < H / 2 else -1)
+        pts = [(sx, sy + dy * c), (sx + dx * c * 0.55, sy + dy * c), (sx + dx * c * 0.55, sy + dy * c * 0.55),
+               (sx + dx * c * 0.25, sy + dy * c * 0.55), (sx + dx * c * 0.25, sy + dy * c * 0.25),
+               (sx + dx * c, sy + dy * c * 0.25), (sx + dx * c, sy)]
+        d.line(pts, fill=(236, 196, 110), width=lw, joint="curve")
+    return im
+
+
+@lru_cache(maxsize=4)
+def _xi_cover(w, h):
+    """喜帖封面（兩扇門合起來的樣子，RGBA）：紅底金邊、中間金色大囍字在圓形裡。"""
+    q = 2
+    W, H = w * q, h * q
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    grad = np.array([198, 30, 40], np.float32) * (1 - yy) + np.array([150, 14, 26], np.float32) * yy
+    body = Image.fromarray(np.broadcast_to(grad, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    im.alpha_composite(body)
+    lw = max(2, int(S * 0.012))
+    d.rectangle([lw, lw, W - lw - 1, H - lw - 1], outline=(236, 196, 110), width=lw)
+    d.rectangle([lw * 3, lw * 3, W - lw * 3 - 1, H - lw * 3 - 1], outline=(236, 196, 110), width=max(1, lw // 2))
+    R = S * 0.3
+    cx, cy = W / 2, H / 2
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(236, 196, 110))
+    d.ellipse([cx - R * 0.92, cy - R * 0.92, cx + R * 0.92, cy + R * 0.92], fill=(176, 20, 32))
+    f = _font("serif", int(R * 1.25))
+    d.text((cx, cy), "囍", font=f, fill=(246, 208, 120), anchor="mm")
+    # 上下金色雲紋（簡單的弧線）
+    for sy in (H * 0.12, H * 0.88):
+        for k in (-1, 1):
+            bx = cx + k * W * 0.2
+            d.arc([bx - S * 0.1, sy - S * 0.05, bx + S * 0.1, sy + S * 0.05], 180 if sy < cy else 0,
+                  360 if sy < cy else 180, fill=(236, 196, 110), width=lw)
+    d.line([(W / 2, lw * 3), (W / 2, H - lw * 3)], fill=(110, 6, 16), width=max(1, lw // 2))   # 兩扇門的縫
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@_sc("囍帖喜宴")
+def _xi_invite(x: Ctx):
+    """第一段：喜帖兩扇門往兩邊打開；裡面金框照片一張張換（慢慢推近），金字一句一句浮出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["囍帖喜宴"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _wedding_bg(W, H).copy()
+    # 金色光點慢慢往上飄
+    rnd = random.Random(x.seed + 5)
+    for k in range(16):
+        r0 = S * (0.03 + rnd.random() * 0.05)
+        sp = _glow_sprite(r0, (255, 210, 130))
+        px = rnd.random() * W
+        py = (rnd.random() * H - x.lt * S * (0.03 + rnd.random() * 0.05)) % (H + r0 * 2) - r0
+        _ac(im, _fade(sp, 0.25 + 0.25 * math.sin(x.lt * 2 + k)), int(px - r0), int(py - r0))
+    # 照片大小與位置
+    if land:
+        ph = int(H * 0.6)
+        pw = int(ph * 4 / 3)
+        pcy = H * 0.43
+    else:
+        pw = int(W * 0.74)
+        ph = int(pw * 4 / 3)
+        pcy = H * 0.42
+    pcx = W / 2
+    bd = max(4, int(S * 0.014))
+    zoom = 1.0 + 0.06 * q
+    big = x.img(i, int(pw * zoom), int(ph * zoom))
+    oy, ox = (big.shape[0] - ph) // 2, (big.shape[1] - pw) // 2
+    pic = big[oy:oy + ph, ox:ox + pw]
+    if i > 0 and lt < 0.45:
+        pb = x.img(i - 1, int(pw * 1.06), int(ph * 1.06))
+        oy2, ox2 = (pb.shape[0] - ph) // 2, (pb.shape[1] - pw) // 2
+        prev = pb[oy2:oy2 + ph, ox2:ox2 + pw]
+        a = _e(lt / 0.45)
+        pic = (pic.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    card = _card_img(pic, bd, color=(232, 190, 100))
+    dd = ImageDraw.Draw(card)
+    dd.rectangle([bd // 2, bd // 2, card.width - bd // 2 - 1, card.height - bd // 2 - 1], outline=(255, 232, 170), width=max(1, bd // 4))
+    _drop(im, card, pcx, pcy, 0, 0.5)
+    # 兩扇門（只有第一張：先合著，大囍字發亮一下，再往兩邊打開）
+    k_ = min(1.0, seg * 0.55 / 1.6)
+    op = 1.0 if i > 0 else _e((lt - 0.45 * k_) / (1.1 * k_)) if k_ > 0 else 1.0
+    if op < 1:
+        cw, ch = card.width, card.height
+        cov = _xi_cover(cw, ch)
+        if lt < 0.45 * k_:                                 # 合著時囍字微微發光
+            g = _glow_sprite(min(cw, ch) * 0.45, (255, 220, 140))
+            _ac(im, _fade(g, 0.4 + 0.3 * math.sin(lt * 9)), int(pcx - g.width / 2), int(pcy - g.height / 2))
+        half = cw // 2
+        x_left = int(pcx - cw / 2)
+        y_top = int(pcy - ch / 2)
+        for side in (0, 1):
+            door = cov.crop((0, 0, half, ch)) if side == 0 else cov.crop((half, 0, cw, ch))
+            ww = max(1, int(half * math.cos(op * math.pi * 0.5)))
+            door = door.resize((ww, ch), Image.BILINEAR)
+            if op > 0:                                     # 越打開越暗（轉到側面）
+                dk = Image.new("RGBA", door.size, (40, 0, 6, int(110 * op)))
+                dk.putalpha(Image.fromarray(np.minimum(np.asarray(door.split()[3]), int(110 * op)).astype(np.uint8)))
+                door.alpha_composite(dk)
+            dx = x_left if side == 0 else x_left + cw - ww
+            _ac(im, door, dx, y_top)
+    # 金字（門開了以後才出現）
+    line = ps[i % len(ps)]
+    t0 = 0.3 if i > 0 else 1.6 * k_
+    a = max(0.0, min(1.0, (lt - t0) / 0.5))
+    if a > 0:
+        rows = [line.replace(" ", "　")] if land else (line.split(" ") if " " in line else [line])
+        maxw = W * (0.78 if land else 0.84)
+        area_h = (H - (pcy + ph / 2 + bd)) * 0.62
+        fs = min(_fit(r_, _k(r_, "serif"), maxw, area_h / len(rows) * 0.85) for r_ in rows)
+        fs = min(fs, int(S * (0.1 if land else 0.11)))
+        base_y = (pcy + ph / 2 + bd + H - S * 0.04) / 2
+        lh = fs * 1.2
+        dy = (1 - _out(a)) * S * 0.025
+        for r_i, r_ in enumerate(rows):
+            ty = base_y + (r_i - (len(rows) - 1) / 2) * lh + dy
+            _text(im, (W / 2, ty), r_, fs, (250, 214, 130), _k(r_, "serif"), stroke=max(1, fs // 16),
+                  stroke_fill=(110, 20, 10), shadow=True, alpha=int(255 * a))
+    # 花瓣（紅、粉、金）從上面飄落
+    d = _dr(im)
+    rnd = random.Random(x.seed + 9)
+    for k in range(18):
+        sp = 0.05 + rnd.random() * 0.07
+        px = rnd.random() * W + math.sin(x.lt * 1.3 + k) * S * 0.03
+        py = (rnd.random() * H + x.lt * S * sp * 2) % (H + S * 0.05) - S * 0.025
+        r = S * (0.008 + rnd.random() * 0.008)
+        col = [(255, 120, 140, 220), (255, 200, 210, 220), (246, 206, 120, 230)][k % 3]
+        ang = x.lt * (1.5 + rnd.random()) + k
+        pts = [(px + math.cos(ang + b) * r * (1.6 if b in (0, math.pi) else 0.8), py + math.sin(ang + b) * r * (1.6 if b in (0, math.pi) else 0.8))
+               for b in (0, math.pi / 2, math.pi, math.pi * 1.5)]
+        d.polygon(pts, fill=col)
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _pet_bg(W, H):
+    """米黃底＋淡淡的點點（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    im = Image.fromarray(_paper_c(W, H, (250, 236, 206), 7, 4)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    step = S * 0.09
+    r = S * 0.006
+    row = 0
+    y = step / 2
+    while y < H:
+        x0 = step / 2 + (step / 2 if row % 2 else 0)
+        while x0 < W:
+            d.ellipse([x0 - r, y - r, x0 + r, y + r], fill=(240, 214, 170))
+            x0 += step
+        y += step * 0.7
+        row += 1
+    return im
+
+
+@lru_cache(maxsize=8)
+def _paw_img(r, col):
+    """一個腳印（RGBA）：大肉球＋四個小趾頭。"""
+    q = 3
+    R = int(r * q)
+    sz = R * 3
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = sz / 2
+    d.ellipse([c - R * 0.62, c - R * 0.2, c + R * 0.62, c + R * 0.72], fill=col)
+    for ang, dist, rr in ((-58, 0.92, 0.25), (-20, 1.05, 0.27), (20, 1.05, 0.27), (58, 0.92, 0.25)):
+        a = math.radians(ang - 90)
+        tx, ty = c + math.cos(a) * R * dist, c + 0.1 * R + math.sin(a) * R * dist
+        d.ellipse([tx - R * rr, ty - R * rr * 1.2, tx + R * rr, ty + R * rr * 1.2], fill=col)
+    return im.resize((max(2, sz // q), max(2, sz // q)), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _bone_img(w, h):
+    """骨頭名牌（RGBA）：淡奶油色、咖啡色邊。"""
+    q = 2
+    W, H = w * q, h * q
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    m = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(m)
+    r = H * 0.3
+    md.rounded_rectangle([r * 1.2, H * 0.22, W - r * 1.2, H * 0.78], radius=H * 0.18, fill=255)
+    for cx in (r * 1.15, W - r * 1.15):
+        for cy in (H * 0.3, H * 0.7):
+            md.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+    edge = m.filter(ImageFilter.MaxFilter(max(3, int(H * 0.06) // 2 * 2 + 1)))
+    im.paste((126, 82, 48, 255), (0, 0), edge)
+    fill = Image.new("RGBA", (W, H), (255, 246, 226, 255))
+    im.paste(fill, (0, 0), m)
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@_sc("毛孩日記")
+def _pet_diary(x: Ctx):
+    """腳印一步一步走過畫面；照片白邊相框彈進來（微微傾斜）；骨頭名牌寫一句；愛心從角落冒出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["毛孩日記"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _pet_bg(W, H).copy()
+    # 腳印：每一張照片從一邊走到另一邊（橫式走在下面、直式走在最下面），一步一步出現再慢慢淡掉
+    steps = 12
+    pr = S * 0.03
+    paw = _paw_img(pr, (190, 140, 96, 255))
+    flip = i % 2 == 1
+    x_a, x_b = (W * 0.05, W * 0.62) if land else (W * 0.08, W * 0.92)
+    y_line = H * (0.9 if land else 0.925)
+    p_r = paw.rotate(-90 if not flip else 90, expand=True, resample=Image.BILINEAR)
+    for s_ in range(steps):
+        ts = s_ / steps * seg * 0.7
+        if lt < ts:
+            break
+        u = (s_ + 0.5) / steps
+        px = x_a + (x_b - x_a) * (1 - u if flip else u)
+        py = y_line + (1 if s_ % 2 else -1) * pr * 0.8
+        age = lt - ts
+        a = min(1.0, age / 0.12) * max(0.3, 1 - age / (seg * 1.5))
+        _ac(im, _fade(p_r, a * 0.7), int(px - p_r.width / 2), int(py - p_r.height / 2))
+    # 照片（白邊、圓角、微微傾斜，彈進來）
+    if land:
+        ph = int(H * 0.62)
+        pw = int(ph * 4 / 3)
+        pcx, pcy = W * 0.42, H * 0.45
+    else:
+        pw = int(W * 0.78)
+        ph = int(pw * 1.05)
+        pcx, pcy = W / 2, H * 0.42
+    bd = max(5, int(S * 0.018))
+    pin = _back(min(1.0, lt / 0.5), 1.8)
+    pic = x.img(i, pw, ph)
+    card = _round_img(np.asarray(_card_img(pic, bd).convert("RGB")), bd * 1.6)
+    sc = max(0.05, 0.3 + 0.7 * pin)
+    if sc < 0.999:
+        card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+    ang = [-3, 2.5, -2, 3, -2.5, 2][i % 6] + math.sin(x.lt * 1.6) * 0.6
+    _drop(im, _fade(card, min(1.0, lt / 0.15)), pcx, pcy, ang, 0.4)
+    # 骨頭名牌（橫式在右下、直式在照片下面），輕輕晃
+    line = ps[i % len(ps)]
+    if land:
+        bw, bh = int(W * 0.28), int(H * 0.17)
+        bcx, bcy = W * 0.815, H * 0.6
+    else:
+        bw, bh = int(W * 0.78), int(H * 0.11)
+        bcx, bcy = W / 2, H * 0.78
+    ta = _out(max(0.0, min(1.0, (lt - 0.3) / 0.4)))
+    if ta > 0:
+        bone = _bone_img(bw, bh).copy()
+        fs = min(_fit(line, _k(line, "round"), bw * 0.62, bh * 0.42), int(S * 0.08))
+        _text(bone, (bw / 2, bh / 2), line, fs, (110, 66, 34), _k(line, "round"), shadow=False)
+        bang = math.sin(x.lt * 2.4) * 3 * (1 - 0.6 * min(1.0, lt / 2))
+        bone = bone.rotate(bang, expand=True, resample=Image.BILINEAR)
+        yo = (1 - ta) * S * 0.12
+        _drop(im, _fade(bone, ta), bcx, bcy + yo, 0, 0.3)
+    # 愛心：照片右上角一顆一顆冒出來往上飄
+    d = _dr(im)
+    hx0 = pcx + pw / 2 * 0.85
+    hy0 = pcy - ph / 2 * 0.9
+    for k in range(4):
+        t = lt - 0.5 - k * 0.35
+        if t <= 0:
+            continue
+        t = t % 1.6
+        hs = S * (0.026 + 0.008 * (k % 2)) * _back(min(1.0, t / 0.3))
+        hx = hx0 + math.sin(t * 3 + k) * S * 0.015 + (k - 1.5) * S * 0.035 + t * S * 0.02
+        hy = hy0 - t * S * 0.1 - (k % 2) * S * 0.03
+        a = max(0.0, 1 - t / 1.6)
+        col = [(240, 90, 110), (255, 140, 160)][k % 2]
+        d.polygon(_heart_poly(hx, hy, hs, 28), fill=col + (int(230 * a),))
+    return _np(im)
+
+
+# ================================================================ v3.16 家族樹
+SCENES.update({
+    "家族樹": (7, "我們這一家",
+            "一棵大樹慢慢長出來，家人的照片一張一張掛在樹枝上（圓框、輕輕搖），下面緞帶寫標題（全家福、三代同堂、家族聚會；字：標題|第 1 張的名字|第 2 張的名字…，名字可以不填）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+_TREE_POS = {
+    True: [(0.5, 0.2), (0.3, 0.29), (0.7, 0.29), (0.15, 0.5), (0.85, 0.5), (0.33, 0.6), (0.67, 0.6)],
+    False: [(0.5, 0.2), (0.24, 0.31), (0.76, 0.31), (0.2, 0.5), (0.8, 0.5), (0.33, 0.66), (0.67, 0.66)],
+}
+
+
+def _tree_slots(n, land):
+    pos = _TREE_POS[land]
+    order = {1: [0], 2: [1, 2], 3: [0, 1, 2], 4: [1, 2, 3, 4], 5: [0, 1, 2, 3, 4], 6: [1, 2, 3, 4, 5, 6]}.get(n, list(range(7)))
+    return [pos[k] for k in order]
+
+
+@lru_cache(maxsize=6)
+def _tree_img(W, H, n):
+    """樹（RGBA，透明底）：樹幹、往每個照片位置的樹枝、樹葉。"""
+    land = W >= H
+    S = min(W, H)
+    q = 2
+    im = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    tx, ty = W / 2 * q, H * (0.56 if land else 0.64) * q
+    bx, by = W / 2 * q, H * 1.02 * q
+    tw = S * (0.07 if land else 0.09) * q
+    bark = (120, 82, 50, 255)
+    d.polygon([(bx - tw * 1.2, by), (tx - tw * 0.45, ty), (tx + tw * 0.45, ty), (bx + tw * 1.2, by)], fill=bark)
+    # 樹根
+    for sgn in (-1, 1):
+        d.polygon([(bx + sgn * tw * 0.8, by - tw * 0.6), (bx + sgn * tw * 2.4, by), (bx + sgn * tw * 0.4, by)], fill=bark)
+    slots = _tree_slots(n, land)
+    rnd = random.Random(n * 31 + W)
+    leaf_cols = [(96, 160, 80), (120, 182, 92), (78, 140, 70), (140, 196, 104)]
+    # 樹葉（先畫，樹枝在上面一點點）
+    blobs = []
+    for (px, py) in slots + [(0.5, 0.3), (0.4, 0.42), (0.6, 0.42)]:
+        for _ in range(9):
+            r = S * rnd.uniform(0.05, 0.09) * q
+            ox, oy = rnd.uniform(-1, 1) * S * 0.09 * q, rnd.uniform(-1, 0.6) * S * 0.08 * q
+            blobs.append((px * W * q + ox, py * H * q + oy, r, rnd.choice(leaf_cols)))
+    for cx, cy, r, col in blobs:
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col + (235,))
+    for cx, cy, r, col in blobs[::3]:                         # 亮面
+        d.ellipse([cx - r * 0.55, cy - r * 0.7, cx + r * 0.25, cy - r * 0.05], fill=(190, 226, 140, 90))
+    for (px, py) in slots:
+        ex, ey = px * W * q, py * H * q
+        mx, my = tx + (ex - tx) * 0.4, min(ty, ey) - S * 0.06 * q        # 控制點往上：樹枝先往上再彎出去
+        pts = [(tx + 2 * (1 - u) * u * (mx - tx) + u * u * (ex - tx),
+                ty + 2 * (1 - u) * u * (my - ty) + u * u * (ey - ty)) for u in [k / 16 for k in range(17)]]
+        for k in range(16):
+            wdt = tw * 0.42 * (1 - k / 16) + q * 2
+            d.line([pts[k], pts[k + 1]], fill=bark, width=max(2, int(wdt)))
+    return im.resize((W, H), Image.LANCZOS)
+
+
+@_sc("家族樹")
+def _family_tree(x: Ctx):
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["家族樹"][1])
+    title = ps[0]
+    names = ps[1:]
+    n = max(1, min(7, len(x.media)))
+    # 背景：淡淡的天空到草地
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([214, 236, 246], np.float32) * (1 - yy) + np.array([246, 240, 214], np.float32) * yy
+    bg = np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)
+    im = Image.fromarray(bg).convert("RGBA")
+    d = _dr(im)
+    d.ellipse([-W * 0.3, H * 0.86, W * 1.3, H * 1.4], fill=(150, 196, 110, 255))      # 草地
+    g = _glow_sprite(S * 0.35, (255, 246, 200))
+    _ac(im, _fade(g, 0.7), int(W * 0.85 - g.width / 2), int(H * 0.1 - g.height / 2))
+    # 樹長出來（前 0.8 秒從下面往上露出＋淡入）
+    grow = _out(min(1.0, x.lt / 0.8))
+    tree = _tree_img(W, H, n)
+    if grow < 1:                                               # 從樹根往上長大
+        sc0 = 0.25 + 0.75 * grow
+        tw2, th2 = max(2, int(W * sc0)), max(2, int(H * sc0))
+        small = _fade(tree.resize((tw2, th2), Image.BILINEAR), grow)
+        tree = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        tree.alpha_composite(small, ((W - tw2) // 2, H - th2))
+    im.alpha_composite(tree)
+    # 照片一張一張掛上去
+    slots = _tree_slots(n, land)
+    r = S * (0.105 if land else 0.13) * (1.0 if n <= 5 else 0.9)
+    step = min(0.9, max(0.25, (x.dur * 0.55 - 0.8) / n))
+    fsn = int(r * 0.42)
+    for k, (px, py) in enumerate(slots):
+        t = x.lt - 0.6 - k * step
+        if t <= 0:
+            continue
+        sc = _back(min(1.0, t / 0.45), 2.0)
+        rr = max(2, int(r * sc))
+        sw = math.sin(x.lt * 1.4 + k * 1.7) * 2.5
+        cx, cy = px * W, py * H + math.sin(x.lt * 1.4 + k * 1.7) * S * 0.004
+        pic = x.img(k, rr * 2, rr * 2)
+        ci = _circle_img(pic)
+        ring = max(3, int(rr * 0.09))
+        fr = Image.new("RGBA", (rr * 2 + ring * 2, rr * 2 + ring * 2), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fr)
+        fd.ellipse([0, 0, fr.width - 1, fr.height - 1], fill=(255, 250, 238, 255))
+        fd.ellipse([ring * 0.4, ring * 0.4, fr.width - 1 - ring * 0.4, fr.height - 1 - ring * 0.4], outline=(214, 170, 90, 255),
+                   width=max(1, ring // 3))
+        fr.alpha_composite(ci, (ring, ring))
+        _drop(im, fr, cx, cy, sw, 0.35)
+        if k < len(names) and names[k] and sc > 0.9:
+            nm = names[k]
+            fs = min(fsn, _fit(nm, _k(nm, "round"), r * 2.2, r * 0.5))
+            _text(im, (cx, cy + rr + ring + fs * 0.7), nm, fs, (90, 60, 30), _k(nm, "round"), stroke=max(2, fs // 7),
+                  stroke_fill=(255, 252, 240), shadow=False, alpha=int(255 * min(1.0, (sc - 0.9) * 10)))
+    # 標題緞帶（照片都掛上去以後才出現）
+    t_t = x.lt - 0.6 - n * step + 0.2
+    a = max(0.0, min(1.0, t_t / 0.5))
+    if a > 0:
+        maxw = W * (0.5 if land else 0.78)
+        fs = min(_fit(title, _k(title, "title"), maxw, S * (0.085 if land else 0.1)), int(S * (0.09 if land else 0.11)))
+        f = _font(_k(title, "title"), fs)
+        tw_ = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(title, font=f)
+        rw, rh = tw_ + fs * 1.6, fs * 1.55
+        ry = H * (0.88 if land else 0.885) + (1 - _out(a)) * S * 0.04
+        rib = Image.new("RGBA", (int(rw + rh * 1.2), int(rh * 1.3)), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(rib)
+        o = rh * 0.6
+        for sgn in (0, 1):                                    # 兩邊燕尾
+            x0 = 0 if sgn == 0 else rib.width - o * 1.4
+            yv = rh * 0.3
+            if sgn == 0:
+                rd.polygon([(x0, yv), (x0 + o * 1.4, yv), (x0 + o * 1.4, yv + rh * 0.9), (x0, yv + rh * 0.9), (x0 + o * 0.5, yv + rh * 0.45)], fill=(150, 30, 40, 255))
+            else:
+                rd.polygon([(x0, yv), (x0 + o * 1.4, yv), (x0 + o * 0.9, yv + rh * 0.45), (x0 + o * 1.4, yv + rh * 0.9), (x0, yv + rh * 0.9)], fill=(150, 30, 40, 255))
+        rd.rectangle([o, 0, rib.width - o, rh], fill=(200, 44, 54, 255))
+        rd.line([(o, rh * 0.12), (rib.width - o, rh * 0.12)], fill=(240, 200, 120, 255), width=max(1, int(rh * 0.04)))
+        rd.line([(o, rh * 0.88), (rib.width - o, rh * 0.88)], fill=(240, 200, 120, 255), width=max(1, int(rh * 0.04)))
+        _text(rib, (rib.width / 2, rh * 0.5), title, fs, (255, 244, 220), _k(title, "title"), shadow=False)
+        _drop(im, _fade(rib, a), W / 2, ry, 0, 0.35)
+    # 落葉（幾片小葉子慢慢飄）
+    d = _dr(im)
+    rnd = random.Random(x.seed + 21)
+    for k in range(7):
+        px = (rnd.random() * W + x.lt * S * 0.03 * (1 + rnd.random())) % W
+        py = (rnd.random() * H * 0.6 + x.lt * S * 0.05 * (0.6 + rnd.random())) % (H * 0.85)
+        lr = S * 0.01
+        ang = x.lt * 2 + k
+        pts = [(px + math.cos(ang) * lr * 1.6, py + math.sin(ang) * lr * 1.6), (px + math.cos(ang + 1.57) * lr * 0.6, py + math.sin(ang + 1.57) * lr * 0.6),
+               (px - math.cos(ang) * lr * 1.6, py - math.sin(ang) * lr * 1.6), (px - math.cos(ang + 1.57) * lr * 0.6, py - math.sin(ang + 1.57) * lr * 0.6)]
+        d.polygon(pts, fill=(120, 176, 84, 200))
     return _np(im)

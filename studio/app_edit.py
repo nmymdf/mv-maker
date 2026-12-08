@@ -301,6 +301,20 @@ class EditActions:
         self.after_edit()
         self.say(f"音量 {int(round(cs[0].volume * 100))}%")
 
+    def audio_fade_toggle(self):
+        """Ctrl+Alt+F：選取片段的聲音淡入淡出 1 秒（片段短就用三分之一長度）；再按一次拿掉。"""
+        cs = [c for c in self.selected_clips() if c.has_audio()]
+        if not cs:
+            self.say("先在時間軸上點選有聲音的片段", "warn")
+            return
+        on = all(c.fade_in > 0.05 and c.fade_out > 0.05 for c in cs)
+        self.checkpoint()
+        for c in cs:
+            v = 0.0 if on else round(min(1.0, c.dur / 3), 2)
+            c.fade_in = c.fade_out = v
+        self.after_edit()
+        self.say("已拿掉聲音淡入淡出" if on else f"聲音淡入淡出 {len(cs)} 個片段（再按一次 Ctrl+Alt+F 拿掉）")
+
     def shuttle(self, k):
         """J / K / L：J 倒退 5 秒（播放中就接著播）、K 暫停、L 播放。"""
         if k == 0:

@@ -989,6 +989,24 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.02, "翻頁"))
+        elif sc == "囍帖喜宴":                           # 喜帖打開「魔法閃亮」＋掌聲、每換一張「鈴聲」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            k_ = min(1.0, c.dur / n_ * 0.55 / 1.6)
+            ev.append((c.start + 0.45 * k_, "魔法閃亮"))
+            ev.append((c.start + 1.4 * k_, "掌聲"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "鈴聲"))
+        elif sc == "家族樹":                             # 每掛上一張「啵」、緞帶出來「魔法閃亮」
+            n_ = max(1, min(7, len(getattr(c, "scene_media", None) or [1])))
+            step_ = min(0.9, max(0.25, (c.dur * 0.55 - 0.8) / n_))
+            for k in range(n_):
+                ev.append((c.start + 0.6 + k * step_, "啵"))
+            ev.append((c.start + 0.6 + n_ * step_ - 0.2, "魔法閃亮"))
+        elif sc == "毛孩日記":                           # 照片彈進來「啵」、名牌出來「可愛叮咚」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "啵"))
+                ev.append((c.start + c.dur / n_ * k + 0.4, "可愛叮咚"))
         elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
             n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

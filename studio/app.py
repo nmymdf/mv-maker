@@ -738,6 +738,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("N", self.toggle_snap_key)                        # 吸附開關
         sc("Ctrl+Up", lambda: self.volume_step(1))           # 選取片段音量 ±10%
         sc("Ctrl+Down", lambda: self.volume_step(-1))
+        sc("Ctrl+Alt+F", self.audio_fade_toggle)             # 聲音淡入淡出 1 秒（再按拿掉）
         sc("Ctrl+Shift+Right", lambda: self.select_side(True))
         sc("Ctrl+Shift+Left", lambda: self.select_side(False))
         sc("Alt+C", self.focus_crop)
