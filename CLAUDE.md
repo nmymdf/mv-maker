@@ -190,4 +190,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 125 款;scenes._dr 半透明混合;tpl2 場景段不疊 words 大字;autodirector.detect_holiday;快速鍵 Q/W、Ctrl+Shift+B、Ctrl+Shift+←/→、J/K/L(app_edit.shuttle)、
   Ctrl+↑↓(volume_step);cards 祝福賀卡 14 張(字卡 82);stickers 54(_shine 半透明疊上去,快取 stickers_v3);smoke s_v313/s_v314。
 - v3.15.0(12/9 發布,含 v3.13/v3.14):scenes 康乃馨花束(_carnation/_bouquet/_pink_bg/_heart_img 快取)、金牌老爸(_medal_parts/_gold_rays)、中秋賞月(_moon_sky/_moon_disk/_cloud_img/_mooncake_plate/_osmanthus)、教室黑板(_chalkboard/_chalk_text)共 87;hot 母親節花束/金牌老爸/中秋團圓/謝謝老師(129 款),中秋→東方古風、教師節→溫馨木吉他;
-  app_more._style_for 母親節/父親節→溫馨木吉他;app_edit.swap_neighbor(Alt+Shift+←/→,轉場 trans 留在原位、linked 聲音跟著)、default_transition(Ctrl+T 淡入淡出);sfx 粉筆寫字(77);cards 教師節快樂(83);smoke s_v315。
+  app_more._style_for 母親節/父親節→溫馨木吉他;app_edit.swap_neighbor(Alt+Shift+←/→,轉場 trans 留在原位、linked 聲音跟著)、default_transition(Ctrl+T 淡入淡出);sfx 粉筆寫字(77);cards 教師節快樂(83);autodirector.holiday_of 加 情人節/母親節/父親節/中秋(_MOON)/教師節;smoke s_v315。

@@ -2140,6 +2140,17 @@ def run_smoke(app, w):
             x_ = _sx.SFX["粉筆寫字"][1]()
             if list(_sx.SFX)[-1] != "粉筆寫字" or not np.isfinite(x_).all() or float(np.abs(x_).max()) < 0.1:
                 bad.append("sfx 粉筆寫字")
+            import datetime as _dt
+            from . import autodirector as _ad
+            from .tpl2 import PRO as _PRO
+            for d_, h_ in (((2026, 5, 10), "母親節"), ((2026, 5, 7), "母親節"), ((2027, 5, 9), "母親節"), ((2026, 8, 8), "父親節"),
+                           ((2026, 9, 25), "中秋"), ((2025, 10, 5), "中秋"), ((2026, 9, 28), "教師節"), ((2026, 2, 14), "情人節"),
+                           ((2026, 5, 20), ""), ((2026, 7, 1), "")):
+                if _ad.holiday_of(_dt.datetime(*d_, 15, 0)) != h_:
+                    bad.append(f"holiday {d_} {_ad.holiday_of(_dt.datetime(*d_, 15, 0))}")
+            for h_, ns_ in _ad.HOLIDAY_TPL.items():
+                if not any(n_ in _PRO for n_ in ns_):
+                    bad.append("HOLIDAY_TPL " + h_)
             # Alt+Shift+← / →：交換片段，空白保留、轉場留在原位、只要一次復原
             saved_ = w.p
             pp_ = Project()

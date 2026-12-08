@@ -20,8 +20,21 @@ _CNY = {2018: (2, 16), 2019: (2, 5), 2020: (1, 25), 2021: (2, 12), 2022: (2, 1),
         2032: (2, 11)}
 
 
+# 中秋（農曆 8/15）的國曆日期
+_MOON = {2018: (9, 24), 2019: (9, 13), 2020: (10, 1), 2021: (9, 21), 2022: (9, 10), 2023: (9, 29), 2024: (9, 17),
+         2025: (10, 6), 2026: (9, 25), 2027: (9, 15), 2028: (10, 3), 2029: (9, 22), 2030: (9, 12), 2031: (10, 1),
+         2032: (9, 19)}
+
+
+def _mothers_day(y):
+    """五月第二個星期日。"""
+    d = datetime.date(y, 5, 1)
+    return d + datetime.timedelta(days=(6 - d.weekday()) % 7 + 7)
+
+
 def holiday_of(d) -> str:
-    """一個日期是不是節日：聖誕（12/20~12/26）、跨年（12/30~1/2）、新春（農曆初一前 3 天到後 6 天）。"""
+    """一個日期是不是節日：聖誕（12/20~12/26）、跨年（12/30~1/2）、新春（農曆初一前 3 天到後 6 天）、
+    情人節（2/13~2/15）、母親節（五月第二個星期日前 3 天到隔天）、父親節（8/7~8/9）、中秋（前 2 天到隔天）、教師節（9/27~9/29）。"""
     import datetime
     md = (d.month, d.day)
     if (12, 20) <= md <= (12, 26):
@@ -33,6 +46,18 @@ def holiday_of(d) -> str:
         diff = (d.date() - datetime.date(d.year, *c)).days
         if -3 <= diff <= 6:
             return "新春"
+    dd = d.date() if hasattr(d, "date") else d
+    if (2, 13) <= md <= (2, 15):
+        return "情人節"
+    if -3 <= (dd - _mothers_day(d.year)).days <= 1:
+        return "母親節"
+    if (8, 7) <= md <= (8, 9):
+        return "父親節"
+    m = _MOON.get(d.year)
+    if m and -2 <= (dd - datetime.date(d.year, *m)).days <= 1:
+        return "中秋"
+    if (9, 27) <= md <= (9, 29):
+        return "教師節"
     return ""
 
 
@@ -53,7 +78,8 @@ def detect_holiday(paths) -> str:
     return h if h and n >= 3 and n >= 0.6 * len(hs) else ""
 
 
-HOLIDAY_TPL = {"聖誕": ["聖誕燈串", "聖誕快樂"], "跨年": ["跨年倒數"], "新春": ["新春紅包"]}
+HOLIDAY_TPL = {"聖誕": ["聖誕燈串", "聖誕快樂"], "跨年": ["跨年倒數"], "新春": ["新春紅包"], "情人節": ["情人節告白"],
+               "母親節": ["母親節花束"], "父親節": ["金牌老爸"], "中秋": ["中秋團圓"], "教師節": ["謝謝老師"]}
 
 
 def pick_template(mus, has_lyrics: bool, style: str, info: dict, seed: int = 0) -> str:
