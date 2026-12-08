@@ -7943,3 +7943,152 @@ def _sakura(x: Ctx):
         ang = x.lt * (1 + rnd.random() * 1.5) + k
         d.polygon(_petal_pts(px, py, r * (0.7 + 0.3 * abs(math.sin(x.lt * 2 + k))), ang), fill=cols[k % 3])
     return _np(im)
+
+
+# ================================================================ v3.17 雪花水晶球
+SCENES.update({
+    "雪花水晶球": (5, "冬天的回憶|聖誕快樂|一起過冬天|願你溫暖|{year} 冬天",
+              "深藍冬夜：照片在水晶球裡，每換一張球搖一下、雪花在球裡轉起來再慢慢落下，木頭底座金牌寫一句話，外面也飄雪（冬天、聖誕、下雪；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _globe_bg(W, H):
+    """冬夜：深藍漸層、暖色散景、下面木頭桌面（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    im = Image.fromarray(_night_bg(W, H, (14, 26, 58), (34, 48, 88)).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 5 + H * 3)
+    for k in range(14):
+        r0 = S * (0.03 + rnd.random() * 0.05)
+        col = [(255, 200, 120), (255, 170, 110), (200, 220, 255)][k % 3]
+        g = _gsp(r0, col)
+        _ac(im, _fade(g, 0.35 + rnd.random() * 0.3), int(rnd.random() * W - r0), int(rnd.random() * H * 0.7 - r0))
+    ty = H * (0.86 if land else 0.8)
+    y = np.linspace(0, 1, max(2, int(H - ty)), dtype=np.float32)[:, None, None]
+    wood = np.array([96, 62, 40], np.float32) * (1 - y) + np.array([60, 36, 24], np.float32) * y
+    tb = Image.fromarray(np.broadcast_to(wood, (int(H - ty), W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(tb)
+    for k in range(6):
+        yy = tb.height * (0.15 + k * 0.16)
+        d.line([(0, yy), (W, yy + S * 0.01 * math.sin(k))], fill=(70, 44, 28, 255), width=max(1, int(S * 0.003)))
+    im.alpha_composite(tb, (0, int(ty)))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _globe_base(w, h):
+    """水晶球的木頭底座＋金色名牌（RGBA）。"""
+    q = 2
+    W_, H_ = int(w * q), int(h * q)
+    im = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([W_ * 0.12, 0, W_ * 0.88, H_ * 0.22], fill=(150, 100, 60, 255))
+    d.polygon([(W_ * 0.12, H_ * 0.11), (W_ * 0.88, H_ * 0.11), (W_ * 0.98, H_ * 0.9), (W_ * 0.02, H_ * 0.9)], fill=(120, 74, 44, 255))
+    d.ellipse([W_ * 0.02, H_ * 0.8, W_ * 0.98, H_], fill=(96, 58, 34, 255))
+    d.polygon([(W_ * 0.02, H_ * 0.9), (W_ * 0.98, H_ * 0.9), (W_ * 0.98, H_ * 0.9), (W_ * 0.02, H_ * 0.9)], fill=(96, 58, 34, 255))
+    # 亮面
+    d.polygon([(W_ * 0.2, H_ * 0.16), (W_ * 0.3, H_ * 0.16), (W_ * 0.22, H_ * 0.86), (W_ * 0.1, H_ * 0.86)], fill=(170, 116, 72, 160))
+    # 金牌
+    d.rounded_rectangle([W_ * 0.2, H_ * 0.3, W_ * 0.8, H_ * 0.72], radius=H_ * 0.06, fill=(222, 182, 96, 255), outline=(255, 226, 150, 255), width=max(2, int(H_ * 0.025)))
+    return im.resize((max(2, W_ // q), max(2, H_ // q)), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _globe_glass(R):
+    """玻璃球的反光與邊（RGBA，蓋在照片上）。"""
+    q = 2
+    D = int(R * 2 * q)
+    im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, D - 1, D - 1], outline=(220, 236, 255, 200), width=max(2, int(D * 0.012)))
+    # 邊緣淡藍（玻璃厚度）
+    ring = Image.new("L", (D, D), 0)
+    rd = ImageDraw.Draw(ring)
+    rd.ellipse([0, 0, D - 1, D - 1], fill=90)
+    rd.ellipse([D * 0.06, D * 0.06, D * 0.94, D * 0.94], fill=0)
+    ring = ring.filter(ImageFilter.GaussianBlur(D * 0.02))
+    blue = Image.new("RGBA", (D, D), (200, 226, 255, 0))
+    blue.putalpha(ring)
+    im.alpha_composite(blue)
+    # 左上大反光弧、右下小反光
+    hl = Image.new("L", (D, D), 0)
+    hd = ImageDraw.Draw(hl)
+    hd.arc([D * 0.1, D * 0.1, D * 0.9, D * 0.9], 200, 250, fill=200, width=int(D * 0.04))
+    hd.ellipse([D * 0.7, D * 0.66, D * 0.76, D * 0.72], fill=150)
+    hl = hl.filter(ImageFilter.GaussianBlur(D * 0.008))
+    wh = Image.new("RGBA", (D, D), (255, 255, 255, 0))
+    wh.putalpha(hl)
+    im.alpha_composite(wh)
+    return im.resize((int(R * 2), int(R * 2)), Image.LANCZOS)
+
+
+@_sc("雪花水晶球")
+def _snow_globe(x: Ctx):
+    """照片在水晶球裡；換張時球搖一下、雪在球裡轉起來再慢慢落下；底座金牌寫一句；外面也飄雪。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["雪花水晶球"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _globe_bg(W, H).copy()
+    R = int(S * (0.34 if land else 0.46))
+    cx, cy = W / 2, H * (0.4 if land else 0.45)
+    shake = math.sin(lt * 26) * S * 0.012 * max(0.0, 1 - lt / 0.6)
+    gx = cx + shake
+    # 底座（在球下面）
+    bw, bh = int(R * 1.7), int(R * 0.62)
+    by = cy + R * 0.78
+    base = _globe_base(bw, bh).copy()
+    line = ps[i % len(ps)]
+    ta = max(0.0, min(1.0, (lt - 0.3) / 0.5))
+    fs = min(_fit(line, _k(line, "serif"), bw * 0.54, bh * 0.28), int(S * 0.07))
+    _text(base, (bw / 2, bh * 0.51), line, fs, (110, 52, 20), _k(line, "serif"), shadow=False, alpha=int(255 * ta))
+    sh = _gsp(R * 0.9, (0, 0, 0))
+    _ac(im, _fade(sh, 0.5), int(cx - sh.width / 2), int(by + bh * 0.8 - sh.height / 2))
+    _ac(im, base, int(gx - bw / 2), int(by))
+    # 球裡的照片（圓形，微微推近；換張淡入）
+    D = R * 2
+    z = 1.0 + 0.06 * q
+    big = x.img(i, int(D * z), int(D * z))
+    o = (big.shape[0] - D) // 2
+    pic = big[o:o + D, o:o + D]
+    if i > 0 and lt < 0.5:
+        pb = x.img(i - 1, int(D * 1.06), int(D * 1.06))
+        o2 = (pb.shape[0] - D) // 2
+        a = _e(lt / 0.5)
+        pic = (pic.astype(np.float32) * a + pb[o2:o2 + D, o2:o2 + D].astype(np.float32) * (1 - a)).astype(np.uint8)
+    inner = _circle_img(np.ascontiguousarray(pic))
+    _ac(im, inner, int(gx - R), int(cy - R))
+    # 球裡的雪：換張時轉起來（速度慢慢變小），一直往下落，只在球裡
+    d = _dr(im)
+    rnd = random.Random(x.seed + 13)
+    spin = 2.2 * max(0.0, 1 - lt / (seg * 0.7)) if (i > 0 or x.lt > 0.2) else 0.0
+    for k in range(60):
+        r0 = rnd.random() ** 0.5 * R * 0.9
+        a0 = rnd.random() * math.pi * 2 + spin * lt * (0.6 + rnd.random())
+        fall = (lt * R * (0.06 + rnd.random() * 0.08)) % (R * 1.8)
+        px = gx + math.cos(a0) * r0
+        py = cy + math.sin(a0) * r0 * 0.9 + fall - R * 0.2
+        if (px - gx) ** 2 + (py - cy) ** 2 > (R * 0.93) ** 2:
+            py = py - R * 1.8 * (1 if py > cy else 0)
+            if (px - gx) ** 2 + (py - cy) ** 2 > (R * 0.93) ** 2:
+                continue
+        rr = S * (0.003 + rnd.random() * 0.004)
+        d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(255, 255, 255, 220))
+    glass = _globe_glass(R)
+    _ac(im, glass, int(gx - R), int(cy - R))
+    # 外面飄雪
+    d = _dr(im)
+    rnd = random.Random(x.seed + 17)
+    for k in range(40):
+        sp = 0.04 + rnd.random() * 0.06
+        px = (rnd.random() * W + math.sin(x.lt * 0.9 + k) * S * 0.02) % W
+        py = (rnd.random() * H + x.lt * S * sp * 1.5) % H
+        rr = S * (0.002 + rnd.random() * 0.004)
+        d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(255, 255, 255, 170))
+    return _np(im)

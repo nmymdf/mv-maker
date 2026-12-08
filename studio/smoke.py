@@ -2277,14 +2277,14 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("露營營火", "沙灘寫字", "櫻花樹下"):
+            for n_ in ("露營營火", "沙灘寫字", "櫻花樹下", "雪花水晶球"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.8, 1.4, 2.6, 5.5, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
             for n_, sfx_, st_ in (("露營夜話", "音效：營火劈啪", "溫馨木吉他"), ("沙灘寫字", "音效：海浪", "夏日海灘"),
-                                  ("櫻花季", "音效：鳥叫", None)):
+                                  ("櫻花季", "音效：鳥叫", None), ("冬日水晶球", "音效：雪橇鈴鐺", "聖誕鈴聲")):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)

@@ -1022,6 +1022,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.1, "鳥叫"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "音樂盒"))
+        elif sc == "雪花水晶球":                         # 開場「雪橇鈴鐺」、每搖一下「鈴聲」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.1, "雪橇鈴鐺"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "鈴聲"))
         elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
             n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
