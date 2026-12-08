@@ -2033,6 +2033,12 @@ def run_smoke(app, w):
                 finally:
                     e_.close()
             import numpy as np
+            from . import cards as _cd
+            for n_ in ("情人節快樂", "元宵節快樂"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    o_ = _cd.render(n_, 2.5, 5.0, W_, H_)
+                    if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
+                        bad.append(f"card {n_} {W_}x{H_}")
             from . import musicgen as _mg
             from .app_more import _style_for
             x_ = _mg.generate("浪漫情歌", 20, 3)

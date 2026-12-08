@@ -1550,3 +1550,61 @@ def _新婚快樂(k):
     _confetti(k, 26, seed=13, alpha=a * k.pin(0.8, 0.4))
     k.chars(k.line(1), k.W / 2, k.H * 0.36 + 230 * k.u * b, 70 * b, (255, 230, 170), kind="serif", spacing=0.2, shadow=6,
             fn=lambda i, n: (0, 12 * k.u * (1 - k.pin(0.8 + i * 0.08, 0.5)), k.pin(0.8 + i * 0.08, 0.5) * a, 1))
+
+
+# ---------------------------------------------------------------- v3.14 情人節、元宵節
+@card("祝福賀卡", "情人節快樂\nHappy Valentine's Day", dur=5.0, accent="#E8336D")
+def _情人節快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    rng = np.random.default_rng(21)
+    for i in range(22):                                  # 愛心從下往上飄
+        x = rng.random() * k.W
+        sp = 0.07 + rng.random() * 0.08
+        y = (1.1 - ((rng.random() + k.t * sp) % 1.2)) * k.H
+        _heart(k, x + math.sin(k.t * 1.8 + i) * 16 * k.u, y, (10 + rng.random() * 18) * k.u,
+               (255, 110 + int(rng.random() * 90), 150 + int(rng.random() * 60)), a * 0.7 * k.pin(0, 0.5))
+    p = k.pin(0, 0.6, _back)
+    hb = 1 + 0.07 * max(0.0, math.sin(k.t * 6.5)) * k.pin(0.7, 0.3)      # 心跳
+    cy = k.H * 0.34
+    _heart(k, k.W / 2, cy, 112 * k.u * b * p * hb, (255, 190, 210), a * 0.22)
+    _heart(k, k.W / 2, cy, 92 * k.u * b * p * hb, k.acc, a)
+    k.chars(k.line(0), k.W / 2, k.H * 0.6, 120 * b, (255, 255, 255), kind="round", spacing=0.08, shadow=8,
+            stroke=8, stroke_col=k.acc,
+            fn=lambda i, n: (0, -30 * k.u * (1 - k.pin(0.4 + i * 0.08, 0.45, _back)),
+                             k.pin(0.4 + i * 0.08, 0.3) * a, 1))
+    k.text(k.line(1), k.W / 2, k.H * 0.6 + 120 * k.u * b, 64 * b, (255, 220, 232), kind="script",
+           alpha=k.pin(1.3, 0.6) * a, shadow=6)
+
+
+@card("祝福賀卡", "元宵節快樂\n團團圓圓 花好月圓", dur=5.0, accent="#C8102E")
+def _元宵節快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    p = k.pin(0, 0.8, _out_cubic)
+    # 滿月（發光）從下面升上來
+    mr = 110 * k.u * b
+    my = k.H * 0.3 + (1 - p) * k.H * 0.15
+    k.circle(k.W / 2, my, mr * 1.6, (255, 236, 170), a * 0.12 * p)
+    k.circle(k.W / 2, my, mr * 1.25, (255, 236, 170), a * 0.18 * p)
+    k.circle(k.W / 2, my, mr, (255, 232, 160), a * p)
+    # 兩邊垂下來的紅燈籠（搖一搖）
+    for side in (-1, 1):
+        for j in range(2 if k.wide else 1):
+            lx = k.W / 2 + side * (k.W * (0.3 + 0.13 * j) if k.wide else k.W * 0.33)
+            ly0 = -10 * k.u
+            drop = k.pin(0.2 + j * 0.2, 0.7, _back)
+            ly = k.H * (0.16 + 0.07 * j) * drop
+            sw = math.sin(k.t * 1.7 + side + j) * 10 * k.u
+            r = 58 * k.u * b * (1.0 if k.wide else 1.35)
+            k.vline(lx, ly0, ly - r * 0.8, (120, 40, 20), 3 * k.u, a)
+            k.rect(lx + sw - r * 0.45, ly - r * 0.95, lx + sw + r * 0.45, ly - r * 0.75, (230, 180, 70), a)
+            k.circle(lx + sw, ly, r, k.acc, a)
+            k.circle(lx + sw - r * 0.3, ly - r * 0.3, r * 0.35, (255, 120, 100), a * 0.5)
+            k.rect(lx + sw - r * 0.45, ly + r * 0.75, lx + sw + r * 0.45, ly + r * 0.95, (230, 180, 70), a)
+            k.vline(lx + sw, ly + r * 0.95, ly + r * 1.6, (240, 190, 80), 4 * k.u, a)
+    k.embers(24, (255, 214, 120), a * k.pin(0.6, 0.6), seed=17)
+    k.chars(k.line(0), k.W / 2, k.H * 0.6, 120 * b, (255, 222, 130), kind="serif", spacing=0.15, shadow=8,
+            fn=lambda i, n: (0, 0, k.pin(0.5 + i * 0.14, 0.4) * a, 1.4 - 0.4 * k.pin(0.5 + i * 0.14, 0.4, _out_cubic)))
+    k.text(k.line(1), k.W / 2, k.H * 0.6 + 110 * k.u * b, 52 * b, (255, 240, 210), kind="serif", spacing=0.2,
+           alpha=k.pin(1.5, 0.6) * a, shadow=6)

@@ -185,3 +185,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   stickers +10 節慶(共 50)、sfx 雪橇鈴鐺/鞭炮(共 76)、P(sfx_set=) 節日音效組(_SFX_SETS 新春/聖誕)、musicgen 聖誕鈴聲(sleigh)/新春喜氣(festive,_gong)共 13 種。smoke s_v313。
   再加:musicgen 新年倒數(drums="countdown",_crash,副歌前一小節衝刺,共 14);場景 天燈祈福/元宵燈會(_glow_sprite、_lantern_sky,共 79)+ hot 天燈許願/元宵團圓(121 款);
   smoke s_v313 用 demo.build("hotmy") 建 6 款節日範本並用 Engine 畫一格(用完 close)。
+- v3.13.0~v3.14.0(dev,12/9 發布為 v3.14.0):元素 +18(123)、節慶貼圖 10(50)、音效 76、配樂 15 種(聖誕鈴聲/新春喜氣/新年倒數/浪漫情歌 ballad 鼓+_snap)、
+  scenes 共 82(早安圖/KTV/天氣預報/聖誕卡片/紅包袋開封/新春春聯/禮物開箱/天燈祈福/元宵燈會/愛心信封/夾娃娃機(_claw_machine 快取)/煙火夜空(_skyline 快取)),
+  hot 124 款;scenes._dr 半透明混合;tpl2 場景段不疊 words 大字;autodirector.detect_holiday;快速鍵 Q/W、Ctrl+Shift+B、Ctrl+Shift+←/→、J/K/L(app_edit.shuttle)、
+  Ctrl+↑↓(volume_step);cards 祝福賀卡 14 張(字卡 82);smoke s_v313/s_v314。
