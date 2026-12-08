@@ -922,6 +922,14 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(4, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.02, "相機連拍" if k == 0 else "相機快門"))
+        elif sc == "禮物開箱":
+            n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ / 2.6)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 1.0 * k_, "啵"))
+        elif sc == "新春春聯":
+            ev.append((c.start + 0.05, "鞭炮"))
         elif sc == "聖誕卡片":
             ev.append((c.start + 0.55, "雪橇鈴鐺"))
         elif sc == "紅包袋開封":

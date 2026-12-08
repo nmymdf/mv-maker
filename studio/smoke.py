@@ -1821,14 +1821,14 @@ def run_smoke(app, w):
                     o_ = _el.render(n_, 1.3, 5, W_, H_)
                     if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 60:
                         bad.append(f"el {n_} {W_}x{H_}")
-            for n_ in ("新春紅包", "聖誕燈串", "演唱會應援", "聖誕賀卡", "紅包開好運"):
+            for n_ in ("新春紅包", "聖誕燈串", "演唱會應援", "聖誕賀卡", "紅包開好運", "新春春聯", "驚喜禮物"):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS or any(o[0] not in _el.ELEMENTS for o in t_["overlays"]):
                     bad.append("hot " + n_)
             # 節慶場景：聖誕卡片、紅包袋開封（直式橫式、各時間點都畫得出來）；建議素材不能有英文標籤
             from . import scenes as _scn
             phs2_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("聖誕卡片", "紅包袋開封"):
+            for n_ in ("聖誕卡片", "紅包袋開封", "新春春聯", "禮物開箱"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.8, 1.5, 3.0, 5.8):
                         o_ = _scn._FX[n_](_scn.Ctx(phs2_, W_, H_, lt_, 6, 0.5, _scn.SCENES[n_][1], 3))
