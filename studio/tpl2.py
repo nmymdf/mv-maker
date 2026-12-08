@@ -1007,6 +1007,21 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "啵"))
                 ev.append((c.start + c.dur / n_ * k + 0.4, "可愛叮咚"))
+        elif sc == "露營營火":                           # 開場「營火劈啪」、每換一張「啵」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.1, "營火劈啪"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "啵"))
+        elif sc == "沙灘寫字":                           # 每次浪打上來「海浪」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "海浪"))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * (k + 0.8), "海浪"))
+        elif sc == "櫻花樹下":                           # 開場「鳥叫」、每換一張「音樂盒」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.1, "鳥叫"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "音樂盒"))
         elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
             n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

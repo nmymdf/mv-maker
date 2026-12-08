@@ -301,6 +301,52 @@ class EditActions:
         self.after_edit()
         self.say(f"音量 {int(round(cs[0].volume * 100))}%")
 
+    def dur_step(self, d):
+        """Ctrl+Shift+↑ / ↓：選取片段長 / 短 0.5 秒，同一軌後面的片段跟著往後推 / 往前接（排照片很快）。
+        影片、聲音不能超過原始檔長度；最短 0.2 秒。連按只算一次復原。"""
+        cs = [c for c in self.selected_clips() if not (self.p.track(c.track) and self.p.track(c.track).locked)]
+        if not cs:
+            self.say("先在時間軸上點選片段（Ctrl+Shift+↑ 長 0.5 秒、↓ 短 0.5 秒）", "warn")
+            return
+        key = tuple(c.id for c in cs)
+        now = time.time()
+        if getattr(self, "_dur_step", None) != key or now - getattr(self, "_dur_t", 0) > 1.5:
+            self.checkpoint()
+        self._dur_step, self._dur_t = key, now
+        ids = {c.id for c in cs}
+        changed = 0
+        for c in sorted(cs, key=lambda c: -c.start):
+            old_end, old_dur = c.end, c.dur
+            nd = max(0.2, round(c.dur + 0.5 * d, 3))
+            if c.src_len > 0 and c.kind in ("video", "audio") and c.dur > 0:
+                rate = c.src_span() / c.dur
+                avail = (c.src_len - c.src_in) if not c.reverse else c.src_len
+                if rate > 0:
+                    nd = min(nd, max(old_dur, round(avail / rate, 3)) if d > 0 else nd)
+            delta = round(nd - old_dur, 3)
+            if abs(delta) < 1e-6:
+                continue
+            c.dur = nd
+            changed += 1
+            # 分離出去的聲音（同時開始、一樣長）一起改
+            for x in self.p.clips:
+                if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
+                        and abs(x.dur - old_dur) < 1e-3 and x.id not in ids:
+                    x.dur = nd
+            moved = set()
+            for x in self.p.clips:
+                if x.track == c.track and x.id != c.id and x.start >= old_end - 1e-6:
+                    x.start = round(max(0.0, x.start + delta), 3)
+                    moved.add(x.id)
+            for x in self.p.clips:
+                if x.linked and x.linked in moved and x.track != c.track:
+                    x.start = round(max(0.0, x.start + delta), 3)
+        self.after_edit()
+        if changed:
+            self.say(f"片段長度 {cs[0].dur:.1f} 秒（後面的片段跟著移）")
+        else:
+            self.say("已經是最長 / 最短了", "warn")
+
     def audio_fade_toggle(self):
         """Ctrl+Alt+F：選取片段的聲音淡入淡出 1 秒（片段短就用三分之一長度）；再按一次拿掉。"""
         cs = [c for c in self.selected_clips() if c.has_audio()]

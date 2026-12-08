@@ -193,3 +193,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   app_more._style_for 母親節/父親節→溫馨木吉他;app_edit.swap_neighbor(Alt+Shift+←/→,轉場 trans 留在原位、linked 聲音跟著)、default_transition(Ctrl+T 淡入淡出);sfx 粉筆寫字(77);cards 教師節快樂(83);autodirector.holiday_of 加 情人節/母親節/父親節/中秋(_MOON)/教師節;smoke s_v315。
 - v3.16.0(12/9 第 2 版):scenes 囍帖喜宴(_wedding_bg/_xi_cover 兩扇門 cos 壓扁打開)、毛孩日記(_pet_bg/_paw_img/_bone_img)、家族樹(_tree_img/_TREE_POS/_tree_slots,ONCE,字:標題|名字…)共 90;
   hot 囍帖喜宴/毛孩日記/我們這一家(132 款);tpl2 三個場景的音效;_style_for 婚禮/喜帖/金婚→浪漫情歌;app_edit.audio_fade_toggle(Ctrl+Alt+F);smoke s_v316。
+- v3.17.0(dev,12/10 發布):scenes 露營營火(_camp_bg/_tent_img/_flame/_logs_img,_gsp 快取光點)、沙灘寫字(_beach_bg,numpy 海水/浪花/濕沙,浪在每張 0.8 打上來、下一張 0.16 退)、
+  櫻花樹下(_sakura_bg 遞迴樹枝+花、_petal_pts)共 93;hot 露營夜話/沙灘寫字/櫻花季(135 款),hot._TAG_WORDS 補中文;tpl2 三場景音效;_style_for 露營/營火→溫馨木吉他;
+  app_edit.dur_step(Ctrl+Shift+↑↓ 片段長短 0.5 秒、同軌後面跟著移、linked 聲音一起);smoke s_v317。

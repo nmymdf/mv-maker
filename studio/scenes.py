@@ -7421,3 +7421,525 @@ def _family_tree(x: Ctx):
                (px - math.cos(ang) * lr * 1.6, py - math.sin(ang) * lr * 1.6), (px - math.cos(ang + 1.57) * lr * 0.6, py - math.sin(ang + 1.57) * lr * 0.6)]
         d.polygon(pts, fill=(120, 176, 84, 200))
     return _np(im)
+
+
+# ================================================================ v3.17 露營營火、沙灘寫字、櫻花樹下
+SCENES.update({
+    "露營營火": (5, "今晚的星星好多|圍著營火聊天|一起露營去|好想再來一次|{year} 露營日記",
+             "夜晚營地：星空、樹林剪影、帳篷透出暖光，上面一串小燈泡閃，營火跳動、火星往上飄，照片像拍立得被火光照亮，手寫字一句一句出來（露營、烤肉、夜遊；字：一張一句）"),
+    "沙灘寫字": (5, "我們的夏天|海邊的約定|一起看海|浪花帶走煩惱|{year} 夏天",
+             "從上往下看的沙灘：拍立得照片放在沙上，手指在沙上一字一字寫，海浪打上來把字沖掉，退下去換下一張（海邊、度假、夏天；字：一張一句）"),
+    "櫻花樹下": (5, "櫻花盛開的季節|和你一起賞花|春天來了|花開的時候想起你|{year} 春天",
+             "粉藍天空、兩邊櫻花樹枝開滿花，花瓣一直飄，照片用白色圓角相框慢慢換，粉紅字一句一句浮出來（賞花、春天、日本旅行、浪漫；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=48)
+def _gsp(r, col):
+    """快取的柔和光點（同樣大小顏色不用每格重畫）。"""
+    return _glow_sprite(int(r), tuple(col))
+
+
+@lru_cache(maxsize=4)
+def _camp_bg(W, H):
+    """營地夜空：深藍漸層、星星、銀河淡光、遠山、樹林剪影、地面（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    im = Image.fromarray(_night_bg(W, H, (8, 12, 34), (44, 30, 52)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 3 + H)
+    hor = H * (0.7 if land else 0.74)
+    for _ in range(int(W * H / 5000) + 30):
+        sx, sy = rnd.random() * W, rnd.random() * hor * 0.95
+        r = S * (0.0012 + rnd.random() * 0.0026)
+        a = int(110 + rnd.random() * 145)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 250, 235, a))
+    # 銀河：一條斜斜的淡光
+    band = Image.new("L", (W // 4 + 1, H // 4 + 1), 0)
+    bd = ImageDraw.Draw(band)
+    bd.line([(0, band.height * 0.55), (band.width, band.height * 0.05)], fill=70, width=max(2, int(band.height * 0.18)))
+    band = band.filter(ImageFilter.GaussianBlur(max(2, band.height * 0.08))).resize((W, H), Image.BILINEAR)
+    glow = Image.new("RGBA", (W, H), (190, 170, 230, 0))
+    glow.putalpha(band)
+    im.alpha_composite(glow)
+    d = ImageDraw.Draw(im, "RGBA")
+    # 遠山
+    pts = [(0, H)]
+    for k in range(13):
+        px = W * k / 12
+        pts.append((px, hor - S * (0.06 + 0.07 * abs(math.sin(k * 1.7 + 0.3)))))
+    pts.append((W, H))
+    d.polygon(pts, fill=(26, 26, 50, 255))
+    # 樹林剪影（尖尖的松樹）
+    x0 = -S * 0.02
+    while x0 < W + S * 0.05:
+        th = S * (0.08 + rnd.random() * 0.1)
+        tw = th * 0.42
+        base = hor + S * 0.02
+        for lv in range(3):
+            yb = base - th * lv * 0.28
+            d.polygon([(x0 - tw * (1 - lv * 0.22), yb), (x0 + tw * (1 - lv * 0.22), yb), (x0, yb - th * 0.55)], fill=(10, 12, 20, 255))
+        x0 += tw * (0.9 + rnd.random() * 0.8)
+    d.rectangle([0, hor + S * 0.02, W, H], fill=(18, 14, 16, 255))
+    # 草地上的小草
+    for _ in range(int(W / S * 60)):
+        gx = rnd.random() * W
+        gy = hor + S * 0.02 + rnd.random() * (H - hor)
+        gh = S * (0.008 + rnd.random() * 0.012)
+        d.line([(gx, gy), (gx + gh * 0.3, gy - gh)], fill=(34, 30, 28, 255), width=max(1, int(S * 0.002)))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _tent_img(w):
+    """帳篷（RGBA）：深色三角形，門口透出暖暖的燈光。"""
+    q = 2
+    W_, H_ = int(w * q), int(w * 0.78 * q)
+    im = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    top = (W_ * 0.5, H_ * 0.04)
+    d.polygon([top, (W_ * 0.98, H_), (W_ * 0.02, H_)], fill=(52, 40, 52, 255))
+    d.polygon([top, (W_ * 0.98, H_), (W_ * 0.62, H_)], fill=(38, 30, 40, 255))
+    d.polygon([(W_ * 0.5, H_ * 0.3), (W_ * 0.66, H_), (W_ * 0.34, H_)], fill=(255, 184, 96, 255))
+    d.polygon([(W_ * 0.5, H_ * 0.3), (W_ * 0.66, H_), (W_ * 0.56, H_)], fill=(232, 140, 70, 255))
+    d.line([top, (W_ * 0.5, -H_ * 0.05)], fill=(60, 50, 50, 255), width=max(2, int(W_ * 0.012)))
+    return im.resize((max(2, W_ // q), max(2, H_ // q)), Image.LANCZOS)
+
+
+def _flame(w, h, t, seed):
+    """營火火焰（RGBA，小圖）：好幾條火舌一起跳，外紅內黃。"""
+    W_, H_ = max(8, int(w)), max(8, int(h))
+    im = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx, base = W_ / 2, H_ * 0.98
+    for layer, (col, sc) in enumerate((((232, 70, 30, 235), 1.0), ((255, 140, 40, 240), 0.74), ((255, 220, 120, 250), 0.45))):
+        for k in range(5):
+            ox = (k - 2) * W_ * 0.14 * sc
+            fh = H_ * sc * (0.55 + 0.45 * (1 - abs(k - 2) / 2.5)) * (0.86 + 0.14 * math.sin(t * (9 + k) + seed + k * 1.7 + layer))
+            bw = W_ * 0.3 * sc
+            left, right = [], []
+            for j in range(9):
+                s = j / 8
+                hw = bw / 2 * (1 - s) ** 0.85 * (1 + 0.35 * math.sin(math.pi * s))
+                sw = math.sin(t * 7 + s * 3.2 + k * 1.3 + seed) * bw * 0.22 * s
+                y = base - s * fh
+                left.append((cx + ox - hw + sw, y))
+                right.append((cx + ox + hw + sw, y))
+            d.polygon(left + right[::-1], fill=col)
+    return im.filter(ImageFilter.GaussianBlur(max(1, W_ * 0.012)))
+
+
+@lru_cache(maxsize=4)
+def _logs_img(w):
+    q = 2
+    W_, H_ = int(w * q), int(w * 0.34 * q)
+    im = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
+    lw = H_ * 0.34
+    for ang, col in ((14, (96, 60, 38, 255)), (-14, (112, 72, 44, 255))):
+        lg = Image.new("RGBA", (int(W_ * 0.9), int(lw)), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lg)
+        ld.rounded_rectangle([0, 0, lg.width - 1, lg.height - 1], radius=lw / 2, fill=col)
+        ld.line([(lw, lw * 0.35), (lg.width - lw, lw * 0.35)], fill=(70, 44, 28, 255), width=max(1, int(lw * 0.08)))
+        ld.ellipse([lg.width - lw, 0, lg.width - 1, lg.height - 1], fill=(200, 150, 100, 255))
+        ld.ellipse([lg.width - lw * 0.72, lw * 0.28, lg.width - lw * 0.28, lw * 0.72], outline=(150, 100, 60, 255), width=max(1, int(lw * 0.06)))
+        lg = lg.rotate(ang, expand=True, resample=Image.BICUBIC)
+        im.alpha_composite(lg, (int((W_ - lg.width) / 2), int(H_ - lg.height)))
+    # 底下一圈石頭
+    d = ImageDraw.Draw(im)
+    for k in range(7):
+        sx = W_ * (0.08 + 0.84 * k / 6)
+        r = H_ * 0.16
+        d.ellipse([sx - r * 1.3, H_ - r * 1.6, sx + r * 1.3, H_], fill=(84, 80, 86, 255) if k % 2 else (104, 98, 100, 255))
+    return im.resize((max(2, W_ // q), max(2, H_ // q)), Image.LANCZOS)
+
+
+@_sc("露營營火")
+def _campfire(x: Ctx):
+    """星空營地；營火跳動、火星往上飄；拍立得照片被火光照得暖暖的（一閃一閃）；上面一串小燈泡；手寫字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["露營營火"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _camp_bg(W, H).copy()
+    flick = 0.5 + 0.5 * math.sin(x.lt * 11) * math.sin(x.lt * 7.3 + 1)
+    # 營火位置
+    fcx, fcy = (W * 0.8, H * 0.86) if land else (W * 0.66, H * 0.875)
+    fw = S * 0.24
+    # 地上的火光（大片暖光，跟著閃）
+    g = _gsp(S * 0.5, (255, 120, 50))
+    _ac(im, _fade(g, 0.32 + 0.1 * flick), int(fcx - g.width / 2), int(fcy - g.height / 2))
+    # 帳篷
+    tent = _tent_img(int(S * (0.3 if land else 0.34)))
+    tx, ty = (W * 0.1, H * 0.9) if land else (W * 0.2, H * 0.9)
+    tg = _gsp(S * 0.12, (255, 170, 90))
+    _ac(im, _fade(tg, 0.4 + 0.15 * flick), int(tx - tg.width / 2), int(ty - tent.height * 0.3 - tg.height / 2))
+    _ac(im, tent, int(tx - tent.width / 2), int(ty - tent.height))
+    # 一串小燈泡（垂一點點，輪流閃）
+    d = _dr(im)
+    y_a, sag = H * 0.05, H * (0.06 if land else 0.035)
+    pts = [(W * k / 30, y_a + sag * 4 * (k / 30) * (1 - k / 30)) for k in range(31)]
+    d.line(pts, fill=(30, 26, 24, 255), width=max(1, int(S * 0.003)))
+    nb = 11 if land else 7
+    for k in range(nb):
+        u = (k + 0.5) / nb
+        bx, by = W * u, y_a + sag * 4 * u * (1 - u) + S * 0.014
+        tw = 0.6 + 0.4 * math.sin(x.lt * 2.2 + k * 1.9)
+        col = [(255, 214, 120), (255, 170, 110), (255, 236, 170)][k % 3]
+        gl = _gsp(S * 0.04, col)
+        _ac(im, _fade(gl, 0.55 * tw), int(bx - gl.width / 2), int(by - gl.height / 2))
+        r = S * 0.008
+        d.ellipse([bx - r, by - r * 1.3, bx + r, by + r * 1.3], fill=col + (255,))
+    # 照片（拍立得，被火光照亮）
+    if land:
+        ph = int(H * 0.5)
+        pw = int(ph * 4 / 3)
+        pcx, pcy = W * 0.4, H * 0.45
+    else:
+        pw = int(W * 0.74)
+        ph = int(pw * 0.96)
+        pcx, pcy = W / 2, H * 0.43
+    bd = max(4, int(S * 0.014))
+
+    def warm(a):
+        k_ = 0.94 + 0.08 * flick
+        f = np.array([1.06 * k_, 0.98 * k_, 0.84 * k_], np.float32)
+        return np.clip(a.astype(np.float32) * f, 0, 255).astype(np.uint8)
+    pic = warm(x.img(i, pw, ph))
+    card = _card_img(pic, bd, bottom=bd * 4)
+    ang = [-3, 2.5, -2, 3, -2.5, 2][i % 6]
+    a_in = _out(min(1.0, lt / 0.5))
+    if i > 0 and lt < 0.5:
+        prev = _card_img(warm(x.img(i - 1, pw, ph)), bd, bottom=bd * 4)
+        _drop(im, _fade(prev, 1 - a_in), pcx, pcy, [-3, 2.5, -2, 3, -2.5, 2][(i - 1) % 6], 0.5)
+    _drop(im, _fade(card, a_in), pcx, pcy - (1 - a_in) * S * 0.04, ang, 0.5)
+    # 照片上一層暖光（跟著火閃）
+    gl = _gsp(S * 0.42, (255, 150, 70))
+    _ac(im, _fade(gl, 0.1 + 0.06 * flick), int(pcx - gl.width / 2), int(pcy - gl.height / 2))
+    # 木頭、火焰、火星
+    logs = _logs_img(int(fw))
+    _ac(im, logs, int(fcx - logs.width / 2), int(fcy - logs.height * 0.7))
+    fl = _flame(fw * 0.9, S * 0.3, x.lt, x.seed % 7)
+    _ac(im, fl, int(fcx - fl.width / 2), int(fcy - logs.height * 0.35 - fl.height))
+    core = _gsp(S * 0.1, (255, 220, 140))
+    _ac(im, _fade(core, 0.55 + 0.2 * flick), int(fcx - core.width / 2), int(fcy - logs.height * 0.4 - S * 0.08 - core.height / 2))
+    d = _dr(im)
+    rnd = random.Random(x.seed + 3)
+    for k in range(22):
+        per = 1.3 + rnd.random() * 1.2
+        ph0 = rnd.random() * per
+        age = (x.lt + ph0) % per / per
+        sx = fcx + (rnd.random() - 0.5) * fw * 0.5 + math.sin(x.lt * 3 + k) * S * 0.02 * age
+        sy = fcy - logs.height * 0.4 - S * 0.1 - age * S * (0.3 + rnd.random() * 0.25)
+        r = S * 0.0035 * (1 - age * 0.6)
+        a = int(255 * (1 - age) ** 1.3)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 190 + int(50 * rnd.random()), 90, a))
+    # 手寫字（一張一句）
+    line = ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - 0.35) / 0.5))
+    if a > 0:
+        if land:
+            rows = line.split(" ") if " " in line else [line]
+            if len(rows) == 1 and _fit(line, _k(line, "hand"), W * 0.3, H * 0.13) < S * 0.055 and len(line) > 4:
+                h_ = (len(line) + 1) // 2
+                rows = [line[:h_], line[h_:]]
+            maxw, maxh = W * 0.3, H * 0.13
+            cx_, cy_ = W * 0.8, H * 0.38
+        else:
+            rows = [line]
+            maxw, maxh = W * 0.86, H * 0.07
+            cx_, cy_ = W / 2, H * 0.13
+        fs = min(_fit(r_, _k(r_, "hand"), maxw, maxh) for r_ in rows)
+        fs = min(fs, int(S * 0.1))
+        lh = fs * 1.25
+        for r_i, r_ in enumerate(rows):
+            ty = cy_ + (r_i - (len(rows) - 1) / 2) * lh + (1 - _out(a)) * S * 0.02
+            _text(im, (cx_, ty), r_, fs, (255, 228, 170), _k(r_, "hand"), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+# -------- 沙灘寫字
+@lru_cache(maxsize=4)
+def _beach_bg(W, H):
+    """從上往下看的沙灘：沙子顆粒、幾個貝殼和海星（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    base = _paper_c(W, H, (234, 212, 172), 11, 9).copy()
+    im = Image.fromarray(base).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W + H * 5)
+    for _ in range(int(W * H / 900)):
+        sx, sy = rnd.random() * W, rnd.random() * H
+        r = S * 0.0015 * (0.6 + rnd.random())
+        c = (200, 176, 136, 140) if rnd.random() < 0.6 else (252, 240, 214, 150)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=c)
+    # 沙紋（淡淡的波浪線）
+    for k in range(9):
+        yb = H * (0.05 + k * 0.1)
+        pts = [(W * j / 24, yb + math.sin(j * 0.8 + k) * S * 0.006) for j in range(25)]
+        d.line(pts, fill=(214, 190, 150, 90), width=max(1, int(S * 0.004)))
+    deco = [((0.07, 0.12), "star"), ((0.93, 0.1), "shell"), ((0.9, 0.5), "shell2"), ((0.08, 0.56), "shell")] if land else \
+        [((0.1, 0.06), "star"), ((0.9, 0.07), "shell"), ((0.08, 0.6), "shell2"), ((0.92, 0.62), "star")]
+    for (u, v), kind in deco:
+        cx, cy = W * u, H * v
+        r = S * 0.045
+        sh = [(cx + S * 0.006, cy + S * 0.008)]
+        if kind == "star":
+            for off, col in ((sh[0], (180, 150, 110, 120)), ((cx, cy), (236, 124, 76, 255))):
+                d.polygon(_star5(off[0], off[1], r, r * 0.45, -90 + 12), fill=col)
+            for k in range(5):
+                a_ = math.radians(-90 + 12 + k * 72)
+                for j in (0.35, 0.6):
+                    px, py = cx + math.cos(a_) * r * j, cy + math.sin(a_) * r * j
+                    d.ellipse([px - r * 0.05, py - r * 0.05, px + r * 0.05, py + r * 0.05], fill=(255, 200, 160, 255))
+        else:
+            rr = r * (0.8 if kind == "shell" else 0.65)
+            col = (250, 226, 214, 255) if kind == "shell" else (246, 200, 170, 255)
+            d.pieslice([sh[0][0] - rr, sh[0][1] - rr, sh[0][0] + rr, sh[0][1] + rr], 200, 340, fill=(180, 150, 110, 110))
+            d.pieslice([cx - rr, cy - rr, cx + rr, cy + rr], 200, 340, fill=col)
+            for k in range(6):
+                a_ = math.radians(205 + k * 26)
+                d.line([(cx, cy), (cx + math.cos(a_) * rr * 0.95, cy + math.sin(a_) * rr * 0.95)], fill=(214, 170, 150, 255), width=max(1, int(rr * 0.06)))
+            d.ellipse([cx - rr * 0.18, cy - rr * 0.1, cx + rr * 0.18, cy + rr * 0.2], fill=col)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _yy(W, H):
+    return np.arange(H, dtype=np.float32)[:, None]
+
+
+@_sc("沙灘寫字")
+def _beach_write(x: Ctx):
+    """拍立得照片放在沙上；手指在沙上一字一字寫；海浪打上來把字沖掉、退下去換下一張。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["沙灘寫字"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _beach_bg(W, H).copy()
+    # 版面
+    if land:
+        ph = int(H * 0.44)
+        pw = int(ph * 4 / 3)
+        pcx, pcy = W / 2, H * 0.31
+        ty, rest, reach = H * 0.7, H * 0.87, H * 0.6
+    else:
+        pw = int(W * 0.72)
+        ph = int(pw * 1.05)
+        pcx, pcy = W / 2, H * 0.34
+        ty, rest, reach = H * 0.69, H * 0.85, H * 0.6
+    # 照片（拍立得躺在沙上）
+    bd = max(4, int(S * 0.014))
+    ang = [-4, 3, -2.5, 4, -3, 2.5][i % 6]
+    a_in = _out(min(1.0, lt / 0.45))
+    if i > 0 and lt < 0.45:
+        prev = _card_img(x.img(i - 1, pw, ph), bd, bottom=bd * 4)
+        _drop(im, _fade(prev, 1 - min(1.0, lt / 0.2)), pcx, pcy, [-4, 3, -2.5, 4, -3, 2.5][(i - 1) % 6], 0.45)
+    card = _card_img(x.img(i, pw, ph), bd, bottom=bd * 4)
+    sc = 1.12 - 0.12 * a_in
+    if sc > 1.001:
+        card = card.resize((int(card.width * sc), int(card.height * sc)), Image.BILINEAR)
+    _drop(im, _fade(card, a_in), pcx, pcy, ang, 0.45 + 0.15 * (1 - a_in))
+    # 浪：每張快結束時打上來，下一張開始時退下去
+    T_IN, T_OUT = 0.8, 0.16
+    if q >= T_IN:
+        wv = _e((q - T_IN) / (1 - T_IN))
+    elif i > 0 and q < T_OUT:
+        wv = 1 - _e(q / T_OUT)
+    else:
+        wv = 0.0
+    idle = 0.5 + 0.5 * math.sin(x.lt * 1.4)
+    # 沙上的字（刻出來：亮邊＋暗字），一字一字寫，浪來了就被沖掉
+    line = ps[i % len(ps)]
+    w0, w1 = 0.12 if i > 0 else 0.05, 0.6
+    nch = len(line)
+    shown = int(round(nch * max(0.0, min(1.0, (q - w0) / (w1 - w0)))))
+    ta = 1.0 - (_e((q - T_IN) / 0.12) if q >= T_IN else 0.0)
+    if shown > 0 and ta > 0:
+        sub = line[:shown]
+        kind = _k(line, "hand")
+        fs = min(_fit(line, kind, W * (0.7 if land else 0.86), H * (0.11 if land else 0.075)), int(S * 0.12))
+        f = _font(kind, fs)
+        full_w = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=f)
+        x0 = W / 2 - full_w / 2
+        o = max(1, fs * 0.05)
+        _text(im, (x0 + o, ty + o), sub, fs, (252, 238, 210), kind, anchor="lm", shadow=False, alpha=int(230 * ta))
+        _text(im, (x0, ty), sub, fs, (150, 116, 78), kind, anchor="lm", shadow=False, alpha=int(255 * ta))
+        # 指尖（寫字中才有）：一個小小的圓影子
+        if q < w1 and shown < nch:
+            tip_x = x0 + ImageDraw.Draw(Image.new("L", (4, 4))).textlength(sub, font=f)
+            g = _gsp(fs * 0.35, (120, 90, 60))
+            _ac(im, _fade(g, 0.5), int(tip_x - g.width / 2 + fs * 0.1), int(ty - g.height / 2 + fs * 0.2))
+    out = np.asarray(im.convert("RGB")).astype(np.float32)
+    # 濕沙：浪剛退的地方比較暗
+    xs = np.arange(W, dtype=np.float32)
+    ripple = (np.sin(xs / W * 9.0 + x.lt * 1.7) * 0.5 + np.sin(xs / W * 23.0 - x.lt * 2.3) * 0.25) * S * 0.012
+    if i > 0 and q < 0.45:
+        wet_edge = reach + ripple * 1.4
+        y0 = int(max(0, wet_edge.min()))
+        sub_ = out[y0:]
+        yy = _yy(W, H)[y0:]
+        m = np.clip((yy - wet_edge[None, :]) / (S * 0.06), 0, 1) * (0.2 * (1 - q / 0.45))
+        sub_ *= (1 - m)[:, :, None]
+    # 海水
+    top = rest - (rest - reach) * wv - S * 0.02 * idle
+    edge = top + ripple
+    y0 = int(max(0, edge.min() - S * 0.03))
+    yy = _yy(W, H)[y0:]
+    dpt = (yy - edge[None, :])
+    water = np.clip((yy - edge[None, :] * 0.5 - rest * 0.5) / (H * 0.2), 0, 1) * np.clip(dpt / (S * 0.1), 0, 1)
+    inside = (dpt > 0).astype(np.float32)
+    a_w = inside * (0.34 + 0.46 * water)
+    c_sh, c_dp = np.array([150, 222, 214], np.float32), np.array([24, 126, 156], np.float32)
+    col = c_sh + (c_dp - c_sh) * water[:, :, None]
+    sub_ = out[y0:]
+    sub_[:] = sub_ * (1 - a_w[:, :, None]) + col * a_w[:, :, None]
+    # 白色浪花（邊緣一條＋後面幾條細的）
+    fw = S * 0.018
+    foam = np.clip(1 - np.abs(dpt - fw * 0.6) / fw, 0, 1) ** 1.5
+    foam2 = np.clip(1 - np.abs(dpt - S * 0.06 - np.sin(xs / W * 15 + x.lt * 2)[None, :] * S * 0.008) / (fw * 0.4), 0, 1) * 0.5
+    fa = np.clip(foam * 0.92 + foam2 * inside, 0, 1)
+    sub_[:] = sub_ * (1 - fa[:, :, None]) + 250 * fa[:, :, None]
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+# -------- 櫻花樹下
+def _petal_pts(cx, cy, r, ang):
+    """一片櫻花花瓣（尖端有個小缺口）。"""
+    pts = []
+    for k in range(12):
+        t = k / 12 * math.pi * 2
+        px, py = math.cos(t) * r * 1.0, math.sin(t) * r * 0.62
+        if abs(math.cos(t) - 1) < 0.05:                 # 缺口
+            px *= 0.78
+        pts.append((cx + px * math.cos(ang) - py * math.sin(ang), cy + px * math.sin(ang) + py * math.cos(ang)))
+    return pts
+
+
+@lru_cache(maxsize=4)
+def _sakura_bg(W, H):
+    """粉藍天空、遠山、左右上角的櫻花樹枝開滿花（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    g = np.array([176, 214, 244], np.float32) * (1 - y) + np.array([252, 230, 238], np.float32) * y
+    im = Image.fromarray(np.broadcast_to(g, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    # 遠處粉色山丘（先畫遮罩再模糊，邊不會變黑）
+    for k_, (col, base, amp) in enumerate((((244, 204, 220), 0.8, 0.06), ((238, 186, 206), 0.88, 0.04))):
+        m = Image.new("L", (W // 4 + 1, H // 4 + 1), 0)
+        w4, h4 = m.size
+        pts = [(0, h4)] + [(w4 * j / 40, h4 * (base - amp * (0.6 * math.sin(j / 40 * 5.5 + k_ * 2) + 0.4 * math.sin(j / 40 * 13 + k_))))
+                           for j in range(41)] + [(w4, h4)]
+        ImageDraw.Draw(m).polygon(pts, fill=200)
+        m = m.filter(ImageFilter.GaussianBlur(max(1, w4 * 0.006))).resize((W, H), Image.BILINEAR)
+        hl = Image.new("RGBA", (W, H), col + (0,))
+        hl.putalpha(m)
+        im.alpha_composite(hl)
+    # 樹枝＋花（畫在 2 倍大再縮小，邊比較平滑）
+    q = 2
+    lay = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    rnd = random.Random(W * 11 + H)
+    tips = []
+
+    def branch(x0, y0, ang, ln, wd, depth):
+        x1, y1 = x0 + math.cos(ang) * ln, y0 + math.sin(ang) * ln
+        d.line([(x0, y0), (x1, y1)], fill=(78, 48, 48, 255), width=max(1, int(wd)))
+        d.ellipse([x1 - wd / 2, y1 - wd / 2, x1 + wd / 2, y1 + wd / 2], fill=(78, 48, 48, 255))
+        if depth <= 0 or ln < S * q * 0.02:
+            tips.append((x1, y1))
+            return
+        tips.append(((x0 + x1) / 2, (y0 + y1) / 2))
+        for da in (-0.45 - rnd.random() * 0.3, 0.3 + rnd.random() * 0.3):
+            branch(x1, y1, ang + da, ln * (0.62 + rnd.random() * 0.12), wd * 0.62, depth - 1)
+    land = W >= H
+    L = S * q * (0.24 if land else 0.2)
+    branch(-S * q * 0.02, H * q * 0.02, 0.35, L, S * q * 0.03, 4)
+    branch(W * q + S * q * 0.02, H * q * 0.06, math.pi - 0.3, L * 0.85, S * q * 0.026, 4)
+    pinks = [(255, 192, 208), (255, 214, 226), (248, 170, 192), (255, 236, 242)]
+    for (tx, ty) in tips:
+        for _ in range(5):
+            fx, fy = tx + (rnd.random() - 0.5) * S * q * 0.06, ty + (rnd.random() - 0.5) * S * q * 0.05
+            r = S * q * (0.008 + rnd.random() * 0.007)
+            col = pinks[rnd.randrange(4)]
+            for k in range(5):
+                a = k / 5 * math.pi * 2 + rnd.random()
+                px, py = fx + math.cos(a) * r * 0.9, fy + math.sin(a) * r * 0.9
+                d.ellipse([px - r * 0.7, py - r * 0.7, px + r * 0.7, py + r * 0.7], fill=col + (255,))
+            d.ellipse([fx - r * 0.3, fy - r * 0.3, fx + r * 0.3, fy + r * 0.3], fill=(236, 110, 140, 255))
+    lay = lay.resize((W, H), Image.LANCZOS)
+    im.alpha_composite(lay)
+    return im
+
+
+@_sc("櫻花樹下")
+def _sakura(x: Ctx):
+    """櫻花樹枝開滿花、花瓣一直飄；白色圓角相框照片慢慢推近、一張張淡入；粉紅字浮出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["櫻花樹下"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _sakura_bg(W, H).copy()
+    # 柔和光點（散景）
+    rnd = random.Random(x.seed + 4)
+    for k in range(7):
+        r0 = S * (0.04 + rnd.random() * 0.05)
+        g = _gsp(r0, (255, 255, 255))
+        px = (rnd.random() * W + x.lt * S * 0.01 * (1 + k % 3)) % (W + r0 * 2) - r0
+        py = rnd.random() * H * 0.8
+        _ac(im, _fade(g, 0.25 + 0.15 * math.sin(x.lt * 1.2 + k)), int(px - r0), int(py - r0))
+    # 照片（白色圓角相框，慢慢推近，淡入換張）
+    if land:
+        ph = int(H * 0.56)
+        pw = int(ph * 4 / 3)
+        pcx, pcy = W / 2, H * 0.44
+        ty = H * 0.86
+    else:
+        pw = int(W * 0.78)
+        ph = int(pw * 1.1)
+        pcx, pcy = W / 2, H * 0.45
+        ty = H * 0.8
+    bd = max(5, int(S * 0.016))
+
+    def pic_of(k, qq):
+        z = 1.0 + 0.07 * qq
+        big = x.img(k, int(pw * z), int(ph * z))
+        oy, ox = (big.shape[0] - ph) // 2, (big.shape[1] - pw) // 2
+        return big[oy:oy + ph, ox:ox + pw]
+    pic = pic_of(i, q)
+    if i > 0 and lt < 0.6:
+        a = _e(lt / 0.6)
+        pic = (pic.astype(np.float32) * a + pic_of(i - 1, 1.0).astype(np.float32) * (1 - a)).astype(np.uint8)
+    card = _round_img(np.asarray(_card_img(pic, bd).convert("RGB")), bd * 1.8)
+    _drop(im, card, pcx, pcy, 0, 0.35)
+    # 字（粉紅、白邊）
+    line = ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - 0.4) / 0.6))
+    if a > 0:
+        kind = _k(line, "serif")
+        fs = min(_fit(line, kind, W * (0.72 if land else 0.86), H * (0.1 if land else 0.065)), int(S * 0.1))
+        _text(im, (W / 2, ty + (1 - _out(a)) * S * 0.02), line, fs, (214, 78, 118), kind, stroke=max(2, fs // 10),
+              stroke_fill=(255, 255, 255), shadow=True, alpha=int(255 * a))
+    # 花瓣飄（前面也有，會飄過照片）
+    d = _dr(im)
+    rnd = random.Random(x.seed + 8)
+    cols = [(255, 190, 206, 235), (255, 214, 226, 235), (248, 168, 190, 235)]
+    for k in range(30):
+        sp = 0.06 + rnd.random() * 0.08
+        r = S * (0.008 + rnd.random() * 0.008)
+        px = (rnd.random() * W * 1.2 + x.lt * S * sp * 0.8 + math.sin(x.lt * 1.4 + k) * S * 0.03) % (W + r * 4) - r * 2
+        py = (rnd.random() * H + x.lt * S * sp * 1.6) % (H + r * 4) - r * 2
+        ang = x.lt * (1 + rnd.random() * 1.5) + k
+        d.polygon(_petal_pts(px, py, r * (0.7 + 0.3 * abs(math.sin(x.lt * 2 + k))), ang), fill=cols[k % 3])
+    return _np(im)
