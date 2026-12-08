@@ -669,6 +669,11 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.canvas.show_grid = self.b_grid.isChecked()
         self.canvas.update()
 
+    def toggle_snap_key(self):
+        self._toggle("snapping")
+        if hasattr(self, "b_snap"):
+            self.b_snap.setChecked(self.snapping)
+
     def _toggle(self, attr):
         setattr(self, attr, not getattr(self, attr))
         self.say(("開啟" if getattr(self, attr) else "關閉") + {"snapping": "吸附"}.get(attr, attr))
@@ -727,6 +732,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("J", lambda: self.shuttle(-1))                   # J 倒退 5 秒、K 暫停、L 播放
         sc("K", lambda: self.shuttle(0))
         sc("L", lambda: self.shuttle(1))
+        sc("N", self.toggle_snap_key)                        # 吸附開關
         sc("Ctrl+Up", lambda: self.volume_step(1))           # 選取片段音量 ±10%
         sc("Ctrl+Down", lambda: self.volume_step(-1))
         sc("Ctrl+Shift+Right", lambda: self.select_side(True))

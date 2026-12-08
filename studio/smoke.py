@@ -2070,6 +2070,11 @@ def run_smoke(app, w):
                 w.shuttle(0)
                 if w.playing:
                     bad.append("K")
+                sn_ = w.snapping
+                w.toggle_snap_key()
+                if w.snapping == sn_ or (hasattr(w, "b_snap") and w.b_snap.isChecked() != w.snapping):
+                    bad.append("N snap")
+                w.toggle_snap_key()
             finally:
                 w.hist = hist_
                 w.p = saved_
