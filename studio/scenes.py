@@ -896,22 +896,32 @@ def _vhs_fx(img, lt, seed, strength=1.0, rewind=False):
 @_sc("VHS 錄影帶")
 def _vhs(x: Ctx):
     W, H = x.W, x.H
+    S = min(W, H)
     i = int(x.lt / (x.beat * 2))
     out = _vhs_fx(x.img(i, W, H), x.lt, x.seed)
     im = _pil(out)
-    f = _font("latin", int(H * 0.06))
+    fs = int(S * 0.06)
+    f = _font("latin", fs)
     d = _dr(im)
-    m = H * 0.07
-    d.text((m, m), "PLAY ▶" if int(x.lt * 1.5) % 2 == 0 or x.lt > 2 else "PLAY", font=f, fill=(240, 240, 240, 255),
-           anchor="lt")
-    d.text((W - m, m), "SP", font=f, fill=(240, 240, 240, 255), anchor="rt")
+    m = S * 0.07
+    wc = (240, 240, 240, 255)
+    d.text((m, m), "PLAY", font=f, fill=wc, anchor="lt")
+    if int(x.lt * 1.5) % 2 == 0 or x.lt > 2:          # ▶（英文字型沒有這個符號，用畫的）
+        tx = m + d.textlength("PLAY ", font=f)
+        d.polygon([(tx, m + fs * 0.08), (tx, m + fs * 0.84), (tx + fs * 0.66, m + fs * 0.46)], fill=wc)
+    d.text((W - m, m), "SP", font=f, fill=wc, anchor="rt")
     import datetime
     dt = datetime.date.today()
     mon = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"][dt.month - 1]
-    d.text((m, H - m), f"{mon}. {dt.day:02d} {dt.year}", font=f, fill=(240, 240, 240, 255), anchor="lb")
     secs = 10 * 3600 + 24 * 60 + x.lt
-    d.text((W - m, H - m), f"AM {int(secs // 3600):02d}:{int(secs % 3600 // 60):02d}:{int(secs % 60):02d}", font=f,
-           fill=(240, 240, 240, 255), anchor="rb")
+    clock = f"AM {int(secs // 3600):02d}:{int(secs % 3600 // 60):02d}:{int(secs % 60):02d}"
+    date = f"{mon}. {dt.day:02d} {dt.year}"
+    if W >= H:
+        d.text((m, H - m), date, font=f, fill=wc, anchor="lb")
+        d.text((W - m, H - m), clock, font=f, fill=wc, anchor="rb")
+    else:                                              # 直式：日期、時間上下兩行（不然會疊在一起）
+        d.text((m, H - m - fs * 1.25), clock, font=f, fill=wc, anchor="lb")
+        d.text((m, H - m), date, font=f, fill=wc, anchor="lb")
     return _vignette(_np(im), 0.25)
 
 
@@ -998,8 +1008,10 @@ def _then_now(x: Ctx):
     if pos < 0.999:
         r = int(H * 0.035)
         d.ellipse([cut - r, H / 2 - r, cut + r, H / 2 + r], fill=(255, 255, 255, 255))
-        f = _font("latin", int(r * 1.1))
-        d.text((cut, H / 2), "◀▶", font=f, fill=(30, 30, 30, 255), anchor="mm")
+        a_ = r * 0.42                                  # ◀▶ 用畫的（英文字型沒有這兩個符號）
+        for sx_ in (-1, 1):
+            d.polygon([(cut + sx_ * r * 0.12, H / 2 - a_), (cut + sx_ * r * 0.12, H / 2 + a_),
+                       (cut + sx_ * (r * 0.12 + a_ * 1.2), H / 2)][::sx_ if sx_ > 0 else 1], fill=(30, 30, 30, 255))
     size = _fit(labs[0], _k(labs[0]), W * 0.3, H * 0.13)
     _text(im, (min(cut, W) / 2 if pos < 0.99 else W / 2, H * 0.12), labs[0], size, (255, 236, 200))
     if pos < 0.99:
@@ -1463,8 +1475,16 @@ def _rewind(x: Ctx):
         i = (n - 1 - idx) % n
         out = _vhs_fx(x.img(i, W, H), x.lt, x.seed, 1.6, rewind=True)
         im = _pil(out)
-        f = _font("latin", int(H * 0.07))
-        _dr(im).text((H * 0.07, H * 0.07), "◀◀ REWIND", font=f, fill=(240, 240, 240, 255), anchor="lt")
+        S_ = min(W, H)
+        fs_ = int(S_ * 0.07)
+        f = _font("latin", fs_)
+        d_ = _dr(im)
+        m_ = S_ * 0.07
+        for k_ in range(2):                            # ◀◀ 用畫的（英文字型沒有這個符號）
+            x0_ = m_ + k_ * fs_ * 0.5
+            d_.polygon([(x0_ + fs_ * 0.55, m_ + fs_ * 0.1), (x0_ + fs_ * 0.55, m_ + fs_ * 0.85), (x0_, m_ + fs_ * 0.47)],
+                       fill=(240, 240, 240, 255))
+        d_.text((m_ + fs_ * 1.35, m_), "REWIND", font=f, fill=(240, 240, 240, 255), anchor="lt")
         return _np(im)
     k = (x.u - stop) / (1 - stop)
     img = _grade(x.img(0, W, H), "泛黃")
