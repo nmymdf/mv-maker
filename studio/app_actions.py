@@ -935,6 +935,7 @@ class Actions:
         """快速鍵（和 Filmora 一樣的按法）。用小字表格顯示，不用大視窗。"""
         rows = [
             ("播放", "空白鍵 播放/暫停　Ctrl+/ 停止　Home / End 開頭 / 結尾　, / . 上一格 / 下一格"),
+            ("", "J 倒退 5 秒　K 暫停　L 播放　Ctrl+↑ / ↓ 選取片段音量大 / 小 10%"),
             ("", "Shift+← / → 前後 1 秒　↑ / ↓ 上一個 / 下一個剪接點　Shift+↑ / ↓ 上一個 / 下一個標記"),
             ("", "Shift+Home / End 到選取片段的頭 / 尾　Alt+Enter 或 F11 全螢幕　Ctrl+Alt+S 截圖"),
             ("剪輯", "S 或 Ctrl+B 分割　Delete 刪除（點空白也可以）　Shift+Delete 波紋刪除　Alt+Delete 接起空白"),

@@ -724,6 +724,11 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Q", lambda: self.ripple_trim("start"))           # 剪映：刪左邊並接上
         sc("W", lambda: self.ripple_trim("end"))             # 剪映：刪右邊並接上
         sc("Ctrl+Shift+B", self.split_all_tracks)
+        sc("J", lambda: self.shuttle(-1))                   # J 倒退 5 秒、K 暫停、L 播放
+        sc("K", lambda: self.shuttle(0))
+        sc("L", lambda: self.shuttle(1))
+        sc("Ctrl+Up", lambda: self.volume_step(1))           # 選取片段音量 ±10%
+        sc("Ctrl+Down", lambda: self.volume_step(-1))
         sc("Ctrl+Shift+Right", lambda: self.select_side(True))
         sc("Ctrl+Shift+Left", lambda: self.select_side(False))
         sc("Alt+C", self.focus_crop)

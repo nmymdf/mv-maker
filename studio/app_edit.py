@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import time
 
 from PySide6.QtWidgets import QMenu
 
@@ -281,6 +282,39 @@ class EditActions:
             c.mute = on
         self.after_edit()
         self.say("靜音" if on else "取消靜音")
+
+    def volume_step(self, d):
+        """Ctrl+↑ / ↓：選取片段音量大一點 / 小一點（每次 10%，0~300%）。連按只算一次復原。"""
+        cs = [c for c in self.selected_clips() if c.has_audio()]
+        if not cs:
+            self.say("先在時間軸上點選有聲音的片段", "warn")
+            return
+        key = tuple(c.id for c in cs)
+        now = time.time()
+        if getattr(self, "_vol_step", None) != key or now - getattr(self, "_vol_t", 0) > 1.5:
+            self.checkpoint()
+        self._vol_step, self._vol_t = key, now
+        for c in cs:
+            c.volume = round(max(0.0, min(3.0, c.volume + 0.1 * d)), 2)
+            if d > 0 and c.mute:
+                c.mute = False
+        self.after_edit()
+        self.say(f"音量 {int(round(cs[0].volume * 100))}%")
+
+    def shuttle(self, k):
+        """J / K / L：J 倒退 5 秒（播放中就接著播）、K 暫停、L 播放。"""
+        if k == 0:
+            self.pause()
+        elif k > 0:
+            if not (self.playing or self.want_play):
+                self.play()
+        else:
+            was = self.playing
+            if was:
+                self.pause()
+            self.set_playhead(max(0.0, self.playhead - 5))
+            if was:
+                self.play()
 
     # ------------------------------------------------------------ 顏色標籤 / 彩色標記
     def set_color_mark(self, color):

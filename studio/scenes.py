@@ -5579,3 +5579,547 @@ def _lantern_fest(x: Ctx):
         _text(im, (W / 2, by_ + bh_ / 2), line, fs, (255, 222, 120), "serif", stroke=max(1, fs // 22),
               stroke_fill=(120, 50, 10), alpha=int(255 * a), shadow=False)
     return _np(im)
+
+
+# ================================================================ v3.14 情人節信封、夾娃娃機
+SCENES.update({
+    "愛心信封": (4, "給最愛的你|我愛你|謝謝你一直在|永遠在一起",
+             "粉紅色信封飄進來，愛心封蠟啵一聲彈開、信封打開，照片從裡面抽出來放大，愛心飄上去（情人節、告白、紀念日；字：一封信一句）"),
+    "夾娃娃機": (4, "抓到你了！|今天的戰利品|超幸運|再來一次",
+             "可愛夾娃娃機：爪子移過去、往下抓起一顆扭蛋、丟進出口，扭蛋打開照片彈出來放大（一張照片抓一次；字：一次一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _env_parts(w, h, col, inner):
+    """信封：背面（內襯）、前面口袋（左右下三片）、蓋子（三角形，關著／打開兩種）。"""
+    back = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    db = ImageDraw.Draw(back, "RGBA")
+    db.rounded_rectangle([0, 0, w - 1, h - 1], radius=max(2, w // 60), fill=inner + (255,))
+    front = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    df = ImageDraw.Draw(front, "RGBA")
+    dk = tuple(max(0, v - 18) for v in col)
+    df.polygon([(0, 0), (w * 0.52, h * 0.58), (0, h)], fill=dk + (255,))
+    df.polygon([(w, 0), (w * 0.48, h * 0.58), (w, h)], fill=dk + (255,))
+    df.polygon([(0, h), (w / 2, h * 0.46), (w, h)], fill=col + (255,))
+    df.line([(0, h - 1), (w / 2, h * 0.46), (w, h - 1)], fill=tuple(max(0, v - 40) for v in col) + (120,),
+            width=max(1, w // 160))
+    return back, front
+
+
+def _env_flap(w, h, col, open_):
+    """蓋子：open_=0 蓋著（尖端往下），1 完全打開（尖端往上）。中間時壓扁。"""
+    k = math.cos(open_ * math.pi)            # 1 → -1
+    tip = h * 0.56 * k
+    hh = int(abs(tip)) + 2
+    im = Image.new("RGBA", (w, max(3, hh)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    shade = tuple(max(0, v - (10 if k > 0 else 30)) for v in col)
+    if k >= 0:
+        d.polygon([(0, 0), (w, 0), (w / 2, hh - 1)], fill=shade + (255,))
+        d.line([(0, 0), (w / 2, hh - 1), (w, 0)], fill=tuple(max(0, v - 45) for v in col) + (110,), width=max(1, w // 160))
+        return im, 0
+    d.polygon([(0, hh - 1), (w, hh - 1), (w / 2, 0)], fill=shade + (255,))
+    return im, -(hh - 1)
+
+
+@_sc("愛心信封")
+def _love_letter(x: Ctx):
+    """一張照片一封信：信封飄進來、愛心封蠟彈開、蓋子翻開、照片抽出來放大，愛心飄上去。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["愛心信封"][1], 1)
+    n = max(1, min(5, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    k_ = min(1.0, seg * 0.62 / 2.2)          # 動作最多用 6 成時間，照片要停久一點
+    t_in, t_seal, t_open, t_pull, t_big = 0.45 * k_, 0.75 * k_, 1.15 * k_, 1.6 * k_, 2.2 * k_
+    bg = _night_bg(W, H, (255, 222, 230), (246, 170, 190)) if i % 2 == 0 else _night_bg(W, H, (255, 236, 222), (240, 180, 196))
+    im = _pil(bg)
+    # 背景飄的淡淡愛心（一直往上）
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, "RGBA")
+    rnd = random.Random(x.seed)
+    for kk in range(22):
+        hs = S * (0.012 + rnd.random() * 0.03)
+        hx = rnd.random() * W + math.sin(x.lt * 0.8 + kk) * S * 0.02
+        hy = (rnd.random() * (H + hs * 4) - x.lt * S * (0.04 + rnd.random() * 0.05)) % (H + hs * 4) - hs * 2
+        d.polygon(_heart_poly(hx, hy, hs), fill=(255, 255, 255, int(70 + rnd.random() * 70)))
+    im.alpha_composite(ov)
+    ew = int(min(W * 0.62, S * 0.9) if land else W * 0.82)
+    eh = int(ew * 0.64)
+    col = [(250, 196, 208), (255, 214, 196), (246, 206, 226)][i % 3]
+    inner = (196, 58, 92)
+    back, front = _env_parts(ew, eh, col, inner)
+    cx = W / 2
+    cy_env = H * (0.6 if land else 0.6)
+    pin = _out(min(1.0, lt / max(0.05, t_in)))
+    ex = cx - (1 - pin) * W * 0.8
+    ey = cy_env + math.sin(lt * 3) * S * 0.006
+    ang_env = (1 - pin) * 14
+    p_open = _e((lt - t_open) / 0.4)
+    p_pull = _e((lt - t_pull) / max(0.1, t_big - t_pull))
+    p_big = _e((lt - t_big + 0.15) / 0.55)
+    env_a = 1 - _e((lt - t_big) / 0.4)
+    # 照片卡片大小（放大前 / 放大後）
+    if land:
+        cw_b = int(min(W * 0.58, H * 0.68 * 4 / 3))
+        ch_b = int(cw_b * 0.75)
+    else:
+        cw_b = int(W * 0.8)
+        ch_b = int(cw_b * 1.2)
+    cw_s = int(ew * 0.84)
+    ch_s = int(cw_s * ch_b / cw_b)
+    if ch_s > eh * 0.86:                   # 卡片要塞得進信封
+        ch_s = int(eh * 0.86)
+        cw_s = int(ch_s * cw_b / ch_b)
+    cw = int(cw_s + (cw_b - cw_s) * p_big)
+    ch = int(ch_s + (ch_b - ch_s) * p_big)
+    big_cy = H * (0.42 if land else 0.4)
+    top = ey - eh / 2
+    cy_in = top + ch_s / 2 + eh * 0.08
+    cy_out = top - ch_s * 0.18
+    cy_card = cy_in + (cy_out - cy_in) * p_pull
+    cy_card = cy_card + (big_cy - cy_card) * p_big
+    layer = Image.new("RGBA", (ew + 2, int(eh * 2.4)), (0, 0, 0, 0))
+    oy = int(eh * 1.2)                      # 信封上緣在 layer 的位置
+    show_env = env_a > 0.01
+    if show_env:
+        layer.alpha_composite(back, (1, oy))
+        if p_open > 0.5:
+            fl, fo = _env_flap(ew, eh, col, p_open)
+            layer.alpha_composite(fl, (1, oy + fo))
+    card = None
+    if lt > t_open:
+        bd = max(4, int(S * 0.012))
+        card = _card_img(x.img(i, max(4, cw - bd * 2), max(4, ch - bd * 2)), bd, color=(255, 252, 248))
+    if card is not None and p_big < 0.02:
+        # 卡片還在信封裡：畫在信封圖層上（夾在背面和前面口袋之間）
+        ry = int(oy + (cy_card - top) - card.height / 2)
+        vis = oy + eh - 2 - ry                  # 信封下緣以下看不到
+        if vis > 0:
+            _ac(layer, card.crop((0, 0, card.width, min(card.height, vis))), int(1 + ew / 2 - card.width / 2), ry)
+    if show_env:
+        layer.alpha_composite(front, (1, oy))
+        if p_open <= 0.5:
+            fl, fo = _env_flap(ew, eh, col, p_open)
+            layer.alpha_composite(fl, (1, oy + fo))
+        # 愛心封蠟：蓋子打開前在尖端，啵一下放大淡掉
+        p_seal = _e((lt - t_seal) / 0.3)
+        if p_seal < 1:
+            sr = ew * 0.075 * (1 + p_seal * 0.8)
+            sx, sy = 1 + ew / 2, oy + eh * 0.56
+            sl = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+            sd = ImageDraw.Draw(sl, "RGBA")
+            al = int(255 * (1 - p_seal))
+            sd.ellipse([sx - sr * 1.25, sy - sr * 1.15, sx + sr * 1.25, sy + sr * 1.25], fill=(170, 22, 52, al))
+            sd.polygon(_heart_poly(sx, sy + sr * 0.05, sr * 0.75), fill=(232, 70, 98, al))
+            layer.alpha_composite(sl)
+        if env_a < 0.99:
+            layer = _fade(layer, env_a)
+        if ang_env:
+            layer = layer.rotate(ang_env, expand=False, resample=Image.BILINEAR)
+        # 影子
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh, "RGBA").ellipse([ex - ew * 0.5, ey + eh * 0.46, ex + ew * 0.5, ey + eh * 0.62],
+                                           fill=(120, 30, 60, int(50 * env_a)))
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(S * 0.012)))
+        _ac(im, layer, int(ex - layer.width / 2), int(ey - eh / 2 - oy))
+    if card is not None and p_big >= 0.02:
+        ang = (1 - p_big) * -3 + p_big * math.sin(lt * 1.6) * 1.2
+        _drop(im, card, cx, cy_card, ang, 0.4)
+    # 愛心從信封噴出來往上飄
+    if lt > t_seal:
+        ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov, "RGBA")
+        rr = random.Random(x.seed + i * 13)
+        tt = lt - t_seal
+        for kk in range(14):
+            sp = 0.6 + rr.random() * 0.8
+            hx = cx + (rr.random() - 0.5) * ew * 0.8 + math.sin(tt * 2 + kk) * S * 0.03
+            hy = ey - tt * S * 0.22 * sp - rr.random() * S * 0.05
+            a = max(0.0, 1 - tt / 2.4)
+            hs = S * (0.018 + rr.random() * 0.025)
+            c_ = [(255, 70, 110), (255, 130, 160), (255, 255, 255)][kk % 3]
+            if a > 0:
+                d.polygon(_heart_poly(hx, hy, hs), fill=c_ + (int(230 * a),))
+        im.alpha_composite(ov)
+    # 一句話（草寫感的圓體，白邊）
+    if lt > t_big - 0.1:
+        a = _out((lt - t_big + 0.1) / 0.45)
+        line = ps[i % len(ps)]
+        fs = _fit(line, _k(line, "round"), W * 0.82, S * 0.11)
+        ty = min(H - fs * 0.8, big_cy + ch_b / 2 + (H - big_cy - ch_b / 2) * 0.5)
+        _text(im, (W / 2, ty + (1 - a) * S * 0.04), line, fs, (214, 40, 86), _k(line, "round"),
+              stroke=max(2, fs // 10), stroke_fill=(255, 255, 255), alpha=int(255 * a))
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _claw_machine(W, H, mw, mh, seed):
+    """夾娃娃機本體（不會動的部分）：外框、玻璃、燈、扭蛋堆、出口。回傳 (底圖, 前景玻璃反光, 扭蛋位置, 出口)。"""
+    rnd = random.Random(seed)
+    base = Image.fromarray(_night_bg(W, H, (60, 40, 110), (230, 120, 170))).convert("RGBA")
+    d = ImageDraw.Draw(base, "RGBA")
+    S = min(W, H)
+    # 背景小燈點
+    for _ in range(40):
+        bx, by = rnd.random() * W, rnd.random() * H
+        r = S * (0.004 + rnd.random() * 0.006)
+        d.ellipse([bx - r, by - r, bx + r, by + r], fill=(255, 230, 250, int(60 + rnd.random() * 90)))
+    x0, y0 = (W - mw) / 2, (H - mh) / 2
+    fr = mw * 0.06
+    # 機台外框（粉紅）＋招牌
+    d.rounded_rectangle([x0, y0, x0 + mw, y0 + mh], radius=mw * 0.06, fill=(255, 120, 170, 255))
+    d.rounded_rectangle([x0 + fr * 0.35, y0 + fr * 0.35, x0 + mw - fr * 0.35, y0 + mh - fr * 0.35],
+                        radius=mw * 0.05, outline=(255, 200, 225, 255), width=max(2, int(fr * 0.12)))
+    sign_h = mh * 0.12
+    d.rounded_rectangle([x0 + fr, y0 + fr * 0.6, x0 + mw - fr, y0 + fr * 0.6 + sign_h], radius=sign_h * 0.3,
+                        fill=(255, 236, 120, 255))
+    # 招牌邊的燈泡
+    nb = 12
+    for k in range(nb):
+        bx = x0 + fr + (mw - fr * 2) * (k + 0.5) / nb
+        for by in (y0 + fr * 0.6 + sign_h * 0.12, y0 + fr * 0.6 + sign_h * 0.88):
+            r = sign_h * 0.06
+            d.ellipse([bx - r, by - r, bx + r, by + r], fill=(255, 255, 255, 255))
+    # 玻璃區
+    gx0, gy0 = x0 + fr, y0 + fr * 0.6 + sign_h + fr * 0.4
+    gx1, gy1 = x0 + mw - fr, y0 + mh * 0.78
+    g = _night_bg(int(gx1 - gx0), int(gy1 - gy0), (150, 220, 255), (90, 150, 230))
+    base.paste(Image.fromarray(g).convert("RGBA"), (int(gx0), int(gy0)))
+    # 扭蛋堆（底下三層）
+    caps = []
+    gw = gx1 - gx0
+    r0 = gw * 0.075
+    cols = [(255, 90, 120), (255, 200, 60), (90, 200, 140), (110, 150, 255), (200, 120, 255), (255, 150, 60)]
+    for row in range(3):
+        y = gy1 - r0 * (0.9 + row * 1.45)
+        nx = int(gw / (r0 * 2.05)) - row
+        for k in range(max(1, nx)):
+            cxp = gx0 + gw * 0.3 + (gw * 0.68) * (k + 0.5 + row * 0.3) / max(1, nx) + (rnd.random() - 0.5) * r0 * 0.5
+            if cxp > gx1 - r0 * 0.9:
+                continue
+            caps.append((cxp, y + (rnd.random() - 0.5) * r0 * 0.4, r0 * (0.9 + rnd.random() * 0.15),
+                         cols[rnd.randrange(len(cols))]))
+    caps.sort(key=lambda c: c[1])
+    for (cxp, cyp, r, c) in caps:
+        _capsule(d, cxp, cyp, r, c)
+    # 出口（左下）：方形洞＋擋板
+    ox0, ox1 = gx0 + gw * 0.03, gx0 + gw * 0.26
+    oy0 = gy1 - gw * 0.2
+    d.rectangle([ox0, oy0, ox1, gy1], fill=(70, 40, 90, 255))
+    d.rectangle([ox0 - gw * 0.01, oy0 - gw * 0.015, ox1 + gw * 0.01, oy0 + gw * 0.012], fill=(255, 236, 120, 255))
+    # 下面控制台：搖桿、按鈕、投幣孔
+    py0 = gy1 + fr * 0.4
+    d.rounded_rectangle([x0 + fr * 0.6, py0, x0 + mw - fr * 0.6, y0 + mh - fr * 0.6], radius=mw * 0.03,
+                        fill=(255, 170, 205, 255))
+    ph = y0 + mh - fr * 0.6 - py0
+    jx, jy = x0 + mw * 0.3, py0 + ph * 0.5
+    d.line([(jx, jy), (jx, jy - ph * 0.35)], fill=(60, 60, 70, 255), width=max(2, int(ph * 0.07)))
+    d.ellipse([jx - ph * 0.14, jy - ph * 0.5, jx + ph * 0.14, jy - ph * 0.22], fill=(240, 50, 80, 255))
+    d.ellipse([jx - ph * 0.22, jy - ph * 0.06, jx + ph * 0.22, jy + ph * 0.1], fill=(70, 60, 80, 255))
+    for k, c in enumerate(((60, 200, 120), (255, 200, 40))):
+        bx = x0 + mw * (0.56 + k * 0.16)
+        d.ellipse([bx - ph * 0.15, jy - ph * 0.15, bx + ph * 0.15, jy + ph * 0.15], fill=c + (255,))
+        d.ellipse([bx - ph * 0.1, jy - ph * 0.14, bx + ph * 0.1, jy + ph * 0.04], fill=(255, 255, 255, 90))
+    # 玻璃反光（前景）
+    gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl, "RGBA")
+    gd.polygon([(gx0 + gw * 0.62, gy0), (gx0 + gw * 0.74, gy0), (gx0 + gw * 0.42, gy1), (gx0 + gw * 0.3, gy1)],
+               fill=(255, 255, 255, 40))
+    gd.polygon([(gx0 + gw * 0.8, gy0), (gx0 + gw * 0.84, gy0), (gx0 + gw * 0.52, gy1), (gx0 + gw * 0.48, gy1)],
+               fill=(255, 255, 255, 30))
+    gd.rectangle([gx0, gy0, gx1, gy1], outline=(255, 255, 255, 120), width=max(2, int(fr * 0.1)))
+    return base, gl, (gx0, gy0, gx1, gy1), (ox0, ox1, oy0), caps, r0, (x0 + mw / 2, y0 + fr * 0.6 + sign_h / 2, sign_h)
+
+
+def _capsule(d, cx, cy, r, col, a=255, open_=0.0):
+    """扭蛋：上半透明、下半彩色，中間一條線。open_ 時上下分開。"""
+    gap = r * 0.9 * open_
+    d.pieslice([cx - r, cy - r + gap * 0, cx + r, cy + r], 0, 180, fill=col + (a,))
+    d.pieslice([cx - r, cy - r - gap, cx + r, cy + r - gap], 180, 360, fill=(255, 255, 255, int(a * 0.55)))
+    d.arc([cx - r, cy - r - gap, cx + r, cy + r - gap], 180, 360, fill=(255, 255, 255, a), width=max(1, int(r * 0.08)))
+    d.line([(cx - r, cy), (cx + r, cy)], fill=tuple(max(0, v - 50) for v in col) + (a,), width=max(1, int(r * 0.1)))
+    d.ellipse([cx - r * 0.55, cy - r * 0.8 - gap, cx - r * 0.15, cy - r * 0.45 - gap], fill=(255, 255, 255, int(a * 0.8)))
+
+
+def _claw(d, cx, top, y, w, close):
+    """爪子：吊線＋頭＋三根爪（close 0 打開，1 合起來）。"""
+    lw = max(2, int(w * 0.06))
+    d.line([(cx, top), (cx, y)], fill=(90, 90, 100, 255), width=lw)
+    d.rounded_rectangle([cx - w * 0.28, y - w * 0.12, cx + w * 0.28, y + w * 0.16], radius=w * 0.08,
+                        fill=(200, 205, 215, 255), outline=(120, 120, 135, 255), width=max(1, lw // 2))
+    spread = w * (0.55 - 0.33 * close)
+    for sgn in (-1, 1):
+        x1 = cx + sgn * w * 0.22
+        mx, my = cx + sgn * spread, y + w * 0.5
+        ex, ey = cx + sgn * spread * (0.55 + 0.1 * (1 - close)), y + w * 0.82
+        d.line([(x1, y + w * 0.12), (mx, my), (ex, ey)], fill=(170, 175, 190, 255), width=lw, joint="curve")
+    d.line([(cx, y + w * 0.16), (cx, y + w * 0.7)], fill=(170, 175, 190, 255), width=lw)
+
+
+@_sc("夾娃娃機")
+def _claw_game(x: Ctx):
+    """一張照片抓一次：爪子移過去 → 往下 → 抓起扭蛋 → 移到出口放開 → 扭蛋打開，照片彈出來放大。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["夾娃娃機"][1], 1)
+    n = max(1, min(5, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    if land:
+        mh = int(H * 0.94)
+        mw = int(min(W * 0.62, mh * 0.78))
+    else:
+        mw = int(W * 0.9)
+        mh = int(min(H * 0.78, mw * 1.45))
+    base, glass, (gx0, gy0, gx1, gy1), (ox0, ox1, oy0), caps, r0, (snx, sny, snh) = \
+        _claw_machine(W, H, mw, mh, x.seed % 7)
+    im = base.copy()
+    d = _dr(im)
+    # 招牌字（一閃一閃）
+    title = "夾娃娃"
+    blink = 0.75 + 0.25 * (math.sin(x.lt * 6) > 0)
+    _text(im, (snx, sny), title, int(snh * 0.7), (255, 80, 140), "round", stroke=max(2, int(snh * 0.06)),
+          stroke_fill=(255, 255, 255), alpha=int(255 * blink), shadow=False)
+    # 時間分配
+    k_ = min(1.0, seg * 0.62 / 2.55)
+    t_move, t_down, t_grab, t_up, t_carry, t_drop, t_pop = (0.5 * k_, 0.95 * k_, 1.15 * k_, 1.6 * k_, 2.05 * k_,
+                                                           2.35 * k_, 2.55 * k_)
+    # 要抓的扭蛋放在扭蛋堆最上面（每次位置不同）
+    top_y = min((c[1] for c in caps), default=gy1 - r0)
+    rr_ = random.Random(x.seed + i * 31)
+    tx = gx0 + (gx1 - gx0) * (0.42 + rr_.random() * 0.45)
+    tr = r0 * 1.05
+    ty = top_y - r0 * 1.1
+    tc = [(255, 90, 120), (255, 200, 60), (90, 200, 140), (110, 150, 255), (200, 120, 255)][i % 5]
+    home_x = (gx0 + gx1) / 2 + (gx1 - gx0) * 0.2
+    chute_x = (ox0 + ox1) / 2
+    cw_ = (gx1 - gx0) * 0.24
+    rail = gy0 + cw_ * 0.1
+    hi = gy0 + (gy1 - gy0) * 0.12
+    low = ty - cw_ * 0.72
+    if lt < t_move:
+        cx = home_x + (tx - home_x) * _e(lt / t_move); cy = hi; close = 0; carry = False
+    elif lt < t_down:
+        cx = tx; cy = hi + (low - hi) * _e((lt - t_move) / (t_down - t_move)); close = 0; carry = False
+    elif lt < t_grab:
+        cx = tx; cy = low; close = _e((lt - t_down) / (t_grab - t_down)); carry = False
+    elif lt < t_up:
+        cx = tx; cy = low + (hi - low) * _e((lt - t_grab) / (t_up - t_grab)); close = 1; carry = True
+    elif lt < t_carry:
+        cx = tx + (chute_x - tx) * _e((lt - t_up) / (t_carry - t_up)); cy = hi; close = 1; carry = True
+    else:
+        cx = chute_x; cy = hi; close = 1 - _e((lt - t_carry) / 0.15); carry = False
+    cx += math.sin(lt * 9) * cw_ * 0.02 * (1 if carry else 0)
+    # 爪子上方滑軌
+    d.rectangle([gx0, rail - cw_ * 0.05, gx1, rail + cw_ * 0.05], fill=(150, 150, 165, 255))
+    d.rounded_rectangle([cx - cw_ * 0.3, rail - cw_ * 0.1, cx + cw_ * 0.3, rail + cw_ * 0.1], radius=cw_ * 0.05,
+                        fill=(110, 110, 125, 255))
+    cr = tr * 1.05
+    if carry:
+        _capsule(d, cx, cy + cw_ * 0.72, cr, tc)
+    elif lt >= t_carry:
+        # 掉進出口
+        pf = _e((lt - t_carry) / max(0.1, t_drop - t_carry))
+        yy = cy + cw_ * 0.72 + (oy0 + cr * 0.6 - cy - cw_ * 0.72) * pf
+        if lt < t_drop + 0.05:
+            _capsule(d, chute_x, yy, cr, tc)
+    elif lt < t_grab:
+        _capsule(d, tx, ty, tr, tc)
+    _claw(d, cx, rail, cy, cw_, close)
+    im.alpha_composite(glass)
+    # 扭蛋從出口彈出來打開 → 照片放大
+    if lt >= t_drop:
+        pp = _e((lt - t_drop) / 0.35)
+        bx = chute_x + (W / 2 - chute_x) * pp
+        by = oy0 + (H * 0.5 - oy0) * pp - math.sin(pp * math.pi) * S * 0.12
+        po = _e((lt - t_pop) / 0.25)
+        big_r = cr * (1 + 1.6 * pp)
+        ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov, "RGBA")
+        if po < 1:
+            _capsule(od, bx, by, big_r, tc, a=int(255 * (1 - po * 0.9)), open_=po)
+        im.alpha_composite(ov)
+        if lt >= t_pop:
+            pb = _back(min(1.0, (lt - t_pop) / 0.45), 1.5)
+            if land:
+                cwb = int(min(W * 0.56, H * 0.66 * 4 / 3)); chb = int(cwb * 0.75)
+            else:
+                cwb = int(W * 0.8); chb = int(cwb * 1.2)
+            cw = max(8, int(cwb * max(0.05, pb)))
+            ch = max(8, int(chb * max(0.05, pb)))
+            bd = max(3, int(S * 0.012))
+            card = _card_img(x.img(i, max(4, cw - bd * 2), max(4, ch - bd * 2)), bd)
+            big_cy = H * (0.44 if land else 0.42)
+            ccy = by + (big_cy - by) * min(1.0, pb)
+            _drop(im, card, W / 2, ccy, math.sin(lt * 2) * 1.5 * min(1.0, pb), 0.45)
+            ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            _confetti(ImageDraw.Draw(ov, "RGBA"), W, H, lt - t_pop, x.seed + i * 7, W / 2, ccy,
+                      max(0.0, 1 - (lt - t_pop) / 2.0))
+            im.alpha_composite(ov)
+            a = _out((lt - t_pop - 0.25) / 0.4)
+            if a > 0:
+                line = ps[i % len(ps)]
+                fs = _fit(line, _k(line, "round"), W * 0.82, S * 0.11)
+                ty_ = min(H - fs * 0.8, big_cy + chb / 2 + fs * 0.8)
+                _text(im, (W / 2, ty_ + (1 - a) * S * 0.04), line, fs, (255, 70, 130), _k(line, "round"),
+                      stroke=max(2, fs // 10), stroke_fill=(255, 255, 255), alpha=int(255 * a))
+    return _np(im)
+
+
+# ================================================================ v3.14 煙火夜空
+SCENES.update({
+    "煙火夜空": (4, "新年快樂|{next}|願望都實現|一起跨年",
+             "跨年夜城市天際線，一發煙火衝上去在空中炸開，照片在煙火中間亮起來、金字浮出，下一發換下一張（跨年、慶祝、生日；字：一發一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _skyline(W, H, seed):
+    """夜空＋城市天際線剪影（窗戶小燈），回傳 RGBA。"""
+    bg = _night_bg(W, H, (6, 8, 30), (40, 26, 70))
+    im = Image.fromarray(bg).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(seed)
+    S = min(W, H)
+    for _ in range(int(W * H / 5000) + 30):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.7
+        r = S * 0.0018 * (0.5 + rnd.random())
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 255, int(60 + rnd.random() * 120)))
+    base = H * (0.84 if W >= H else 0.88)
+    for layer, (col, hmin, hmax, wmin, wmax) in enumerate((((26, 22, 52), 0.08, 0.22, 0.04, 0.09),
+                                                           ((12, 10, 26), 0.05, 0.16, 0.05, 0.11))):
+        x = -rnd.random() * S * 0.05
+        while x < W:
+            bw = S * (wmin + rnd.random() * (wmax - wmin))
+            bh = S * (hmin + rnd.random() * (hmax - hmin))
+            top = base - bh + layer * S * 0.03
+            d.rectangle([x, top, x + bw, H], fill=col + (255,))
+            if rnd.random() < 0.25:
+                d.polygon([(x + bw * 0.2, top), (x + bw * 0.5, top - bh * 0.25), (x + bw * 0.8, top)], fill=col + (255,))
+            if layer == 1:
+                for wy in np.arange(top + S * 0.015, H - S * 0.01, S * 0.022):
+                    for wx in np.arange(x + bw * 0.15, x + bw * 0.85, S * 0.018):
+                        if rnd.random() < 0.16:
+                            d.rectangle([wx, wy, wx + S * 0.007, wy + S * 0.009],
+                                        fill=(255, 214, 140, int(70 + rnd.random() * 110)))
+            x += bw + S * rnd.random() * 0.01
+    # 中間一棟最高的塔（一節一節往上）
+    tx = W * 0.5
+    seg_h = S * 0.06
+    for k in range(6):
+        w_ = S * (0.07 - k * 0.009)
+        y1 = base - k * seg_h
+        d.polygon([(tx - w_ / 2, y1), (tx + w_ / 2, y1), (tx + w_ * 0.42, y1 - seg_h), (tx - w_ * 0.42, y1 - seg_h)],
+                  fill=(18, 16, 36, 255))
+    d.rectangle([tx - S * 0.003, base - 6 * seg_h - S * 0.07, tx + S * 0.003, base - 6 * seg_h], fill=(18, 16, 36, 255))
+    d.rectangle([tx - S * 0.03, base, tx + S * 0.03, H], fill=(18, 16, 36, 255))
+    return im
+
+
+_FW_COLS = [(255, 210, 90), (255, 90, 130), (120, 200, 255), (170, 255, 150), (220, 140, 255), (255, 150, 60)]
+
+
+@_sc("煙火夜空")
+def _fireworks(x: Ctx):
+    """一張照片一發煙火：火箭衝上去 → 炸開（照片在中間亮起來）→ 字浮出。背景一直有小煙火。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["煙火夜空"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _skyline(W, H, x.seed % 5).copy()
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, "RGBA")
+    # 背景遠方的小煙火（一直放）
+    for kk in range(5):
+        per = 1.7 + kk * 0.37
+        tt = (x.lt + kk * 0.9) % per
+        rr = random.Random(int((x.lt + kk * 0.9) // per) * 17 + kk + x.seed)
+        bx, by = W * (0.1 + rr.random() * 0.8), H * (0.15 + rr.random() * 0.35)
+        if tt < 1.3:
+            pp = _out(tt / 1.3)
+            a = 1 - tt / 1.3
+            col = _FW_COLS[rr.randrange(len(_FW_COLS))]
+            R = S * 0.09 * pp
+            for k in range(18):
+                ang = k / 18 * 2 * math.pi
+                px, py = bx + math.cos(ang) * R, by + math.sin(ang) * R + tt * tt * S * 0.03
+                r = S * 0.004
+                d.ellipse([px - r, py - r, px + r, py + r], fill=col + (int(200 * a),))
+    k_ = min(1.0, seg / 2.8)
+    t_up, t_boom = 0.55 * k_, 0.55 * k_
+    cx = W / 2 + (-1 if i % 2 else 1) * (W * 0.12 if land else 0)
+    cy = H * (0.4 if land else 0.38)
+    col = _FW_COLS[i % len(_FW_COLS)]
+    if lt < t_up:                                    # 火箭往上衝，尾巴火花
+        p = _out(lt / t_up)
+        ry = H * 0.92 + (cy - H * 0.92) * p
+        for k in range(10):
+            ty_ = ry + k * S * 0.012
+            r = S * 0.006 * (1 - k / 10)
+            d.ellipse([cx - r, ty_ - r, cx + r, ty_ + r], fill=(255, 230, 170, int(240 * (1 - k / 10))))
+    im.alpha_composite(ov)
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))          # 主煙火畫在照片上面
+    d = ImageDraw.Draw(ov, "RGBA")
+    if lt >= t_up:
+        tb = lt - t_boom
+        pb = _out(min(1.0, tb / 0.9))
+        a = max(0.0, 1 - tb / 2.4)
+        R = S * (0.62 if land else 0.6) * pb
+        rr = random.Random(x.seed + i * 29)
+        # 兩層火花：外圈長尾、內圈小點，慢慢往下掉
+        for ring, (cnt, rk, sz) in enumerate(((48, 1.0, 0.007), (30, 0.62, 0.005))):
+            for k in range(cnt):
+                ang = k / cnt * 2 * math.pi + ring * 0.1
+                rk2 = rk * (0.92 + rr.random() * 0.16)
+                fall = tb * tb * S * 0.025
+                px, py = cx + math.cos(ang) * R * rk2, cy + math.sin(ang) * R * rk2 + fall
+                qx, qy = cx + math.cos(ang) * R * rk2 * 0.8, cy + math.sin(ang) * R * rk2 * 0.8 + fall * 0.8
+                c_ = col if ring == 0 else (255, 245, 220)
+                tw = 0.6 + 0.4 * math.sin(x.lt * 30 + k)
+                d.line([(qx, qy), (px, py)], fill=c_ + (int(160 * a * tw),), width=max(1, int(S * 0.003)))
+                r = S * sz
+                d.ellipse([px - r, py - r, px + r, py + r], fill=c_ + (int(255 * a * tw),))
+        # 炸開那一下的閃光
+        if tb < 0.25:
+            fl = _glow_sprite(int(S * 0.25), (255, 240, 210))
+            _ac(ov, _fade(fl, 1 - tb / 0.25), int(cx - fl.width / 2), int(cy - fl.height / 2))
+    # 照片：炸開後在中間亮起來（圓角卡片，外圈發光）
+    if lt >= t_boom + 0.2:
+        tb = lt - t_boom - 0.2
+        pa = _out(min(1.0, tb / 0.5))
+        if land:
+            pw = int(min(W * 0.44, H * 0.56 * 4 / 3)); ph_ = int(pw * 0.75)
+        else:
+            pw = int(W * 0.7); ph_ = int(pw * 1.2)
+        sc_ = 0.6 + 0.4 * _back(pa, 1.3)
+        pw_, ph2 = max(8, int(pw * sc_)), max(8, int(ph_ * sc_))
+        gl = _glow_sprite(int(max(pw_, ph2) * 0.75), col)
+        _ac(im, _fade(gl, 0.5 * pa), int(cx - gl.width / 2), int(cy - gl.height / 2))
+        card = _round_img(x.img(i, pw_, ph2), S * 0.02)
+        bd = Image.new("RGBA", (pw_ + 6, ph2 + 6), (0, 0, 0, 0))
+        ImageDraw.Draw(bd).rounded_rectangle([0, 0, pw_ + 5, ph2 + 5], radius=S * 0.022, fill=(255, 236, 190, 255))
+        bd.alpha_composite(card, (3, 3))
+        if pa < 0.99:
+            bd = _fade(bd, pa)
+        _drop(im, bd, cx, cy, 0, 0.0)
+        a = _out((tb - 0.35) / 0.45)
+        if a > 0:
+            line = ps[i % len(ps)]
+            fs = _fit(line, _k(line, "serif"), W * 0.8, S * 0.11)
+            ty = min(H * 0.86 - fs * 0.6, cy + ph_ / 2 + fs * 0.9)
+            _text(im, (W / 2, ty + (1 - a) * S * 0.03), line, fs, (255, 222, 130), _k(line, "serif"),
+                  stroke=max(1, fs // 16), stroke_fill=(120, 60, 10), alpha=int(255 * a))
+    im.alpha_composite(ov)
+    return _np(im)

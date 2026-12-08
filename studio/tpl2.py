@@ -947,6 +947,27 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             k_ = min(1.0, seg_ / 2.6)
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.75 * k_, "金幣"))
+        elif sc == "愛心信封":                           # 封蠟彈開「啵」、照片放大時愛心
+            n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ * 0.62 / 2.2)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.75 * k_, "啵"))
+                ev.append((c.start + seg_ * k + 2.1 * k_, "愛心彈出"))
+        elif sc == "煙火夜空":                           # 每一發：往上衝「嗖」、炸開「煙火」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ / 2.8)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "上升嗖"))
+                ev.append((c.start + seg_ * k + 0.5 * k_, "煙火"))
+        elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
+            n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            k_ = min(1.0, seg_ * 0.62 / 2.55)
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 1.0 * k_, "八位元跳"))
+                ev.append((c.start + seg_ * k + 2.55 * k_, "成功"))
         pri.extend(ev[ev0:])
         del ev[ev0:]
     if tp.get("sfx_set") and not has_title:          # 節日範本沒有片頭字卡：開場就放節日音效（鞭炮／雪橇鈴）
@@ -1573,6 +1594,8 @@ def build_pro(p: Project, name: str, media: list[str], music: str | None = None,
         wi = 0
         for k, (a, d, c) in enumerate(slots_made):
             if k == 0 or k % tp["word_every"] or a < title_end - 0.05:
+                continue
+            if getattr(c, "scene", "無") not in ("無", "", None):     # 爆款場景自己有字，不要再疊大字蓋住
                 continue
             w = _add(p, "text", tx, a, d, text=tp["words"][wi % len(tp["words"])], font_size=220,
                      name="大字")

@@ -1996,6 +1996,85 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v313")
 
+    def s_v314():
+        """v3.14：情人節信封、夾娃娃機場景（直式橫式）＋範本與音效、J/K/L、Ctrl+↑↓ 音量。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("愛心信封", "夾娃娃機", "煙火夜空"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.8, 1.4, 2.0, 2.6, 3.5, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 8:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_, sfx_ in (("情人節告白", "音效：愛心彈出"), ("夾娃娃驚喜", "音效：八位元跳"), ("煙火跨年", "音效：煙火")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:4]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 1.5)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 8:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
+            import numpy as np
+            from . import musicgen as _mg
+            from .app_more import _style_for
+            x_ = _mg.generate("浪漫情歌", 20, 3)
+            if not (x_.ndim == 2 and 0.03 < float(np.sqrt((x_ ** 2).mean())) < 0.6) or not np.isfinite(x_).all():
+                bad.append("music 浪漫情歌")
+            if _style_for(_hot.HOT["情人節告白"]) != "浪漫情歌" or _style_for(_hot.HOT["夾娃娃驚喜"]) != "可愛童趣":
+                bad.append("style_for v314")
+            # Ctrl+↑↓ 音量：連按只算一次復原；J 倒退 5 秒
+            saved_ = w.p
+            pp_ = Project()
+            c_ = Clip("video", pp_.main_track().id, 0, 12, [m for m in saved_.media if m.lower().endswith(".mp4")][0])
+            pp_.clips.append(c_)
+            w.p = pp_
+            from .model import History as _Hi
+            hist_ = w.hist
+            w.hist = _Hi()
+            try:
+                w.select([c_.id])
+                n0_ = len(w.hist.undo_stack)
+                w.volume_step(1)
+                w.volume_step(1)
+                w.volume_step(-1)
+                if abs(c_.volume - 1.1) > 1e-6 or len(w.hist.undo_stack) != n0_ + 1:
+                    bad.append(f"volume {c_.volume} {len(w.hist.undo_stack) - n0_}")
+                w.set_playhead(8)
+                w.shuttle(-1)
+                if abs(w.playhead - 3) > 0.01:
+                    bad.append(f"J {w.playhead}")
+                w.shuttle(0)
+                if w.playing:
+                    bad.append("K")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v314 bad={bad}")
+        if bad:
+            report.append("FAIL v314")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -2010,7 +2089,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

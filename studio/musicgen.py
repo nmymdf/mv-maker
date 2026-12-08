@@ -29,6 +29,7 @@ STYLES = {
     "聖誕鈴聲": (126, 0, ["I", "IV", "ii", "V"], "sleigh", "bell", "雪橇鈴一直搖＋鐘琴，聖誕節、冬天、交換禮物"),
     "新春喜氣": (120, 2, ["I", "V", "vi", "IV"], "festive", "zheng", "古箏＋鑼鼓，過年、拜年、團圓、紅包"),
     "新年倒數": (128, 5, ["vi", "IV", "I", "V"], "countdown", "saw", "越來越快的鼓聲衝到副歌、大鈸爆開，跨年倒數、煙火、派對"),
+    "浪漫情歌": (76, 3, ["I", "iii", "vi", "IV"], "ballad", "epiano", "電鋼琴慢情歌、彈指聲、溫柔貝斯，情人節、告白、紀念日"),
 }
 NAMES = list(STYLES)
 
@@ -184,6 +185,16 @@ def _gong(dur=1.6, amp=0.5):
     ph = 2 * np.pi * np.cumsum(f) / SR
     x = np.sin(ph) + 0.6 * np.sin(ph * 2.4) + 0.35 * np.sin(ph * 3.9)
     return (x * np.exp(-t * 2.2) * np.minimum(1, t / 0.01) * amp).astype(np.float32)
+
+
+def _snap(rng, dur=0.07):
+    """彈指：很短的高頻噪音＋一點點共鳴。"""
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = rng.standard_normal(n).astype(np.float32)
+    x = x - np.concatenate([[0], x[:-1]]) * 0.6
+    x = x * np.exp(-t * 70) * 0.5 + np.sin(2 * np.pi * 1800 * t) * np.exp(-t * 90) * 0.25
+    return x.astype(np.float32)
 
 
 def _add(buf, x, at):
@@ -389,6 +400,16 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 _add(L, _hat(rng, 0.03) * 0.8, bt + beat / 2)
                 if i_ == 0 and sec == "chorus" and b % 4 == 0:
                     _add(L, _gong(1.6, 0.45), bt)
+            elif drums == "ballad":                             # 慢情歌：大鼓 1、2.5 拍，2、4 拍彈指，副歌加輕輕的小鼓
+                if i_ == 0 or (i_ == 2 and sec == "chorus"):
+                    _add(L, _kick(0.3, 0.6 * energy), bt)
+                if i_ == 1:
+                    _add(L, _kick(0.22, 0.4 * energy), bt + beat / 2)
+                if i_ in (1, 3):
+                    _add(L, _snap(rng) * 0.55, bt)
+                    if sec == "chorus":
+                        _add(L, _snare(rng, 0.2, soft=True) * 0.3, bt)
+                _add(L, _hat(rng, 0.04) * 0.25, bt + beat / 2)
             elif drums == "soft":
                 if i_ == 0:
                     _add(L, _kick(0.25, 0.55), bt)
