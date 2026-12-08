@@ -1937,7 +1937,7 @@ def run_smoke(app, w):
             from . import stickers as _st, sfx as _sx, musicgen as _mg
             from .app_more import _style_for
             from .tpl2 import build_pro as _bp
-            if len(_st.STICKERS) < 50 or _st.STICKERS.index("長大了") != 39 or _st.STICKERS[-1] != "聖誕快樂":
+            if len(_st.STICKERS) < 50 or _st.STICKERS.index("長大了") != 39 or _st.STICKERS.index("聖誕快樂") != 49:
                 bad.append(f"stickers {len(_st.STICKERS)}")
             for n_ in _st.STICKERS[40:]:
                 im_ = _st._draw(n_)
