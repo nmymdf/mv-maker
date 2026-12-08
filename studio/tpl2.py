@@ -961,6 +961,10 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "上升嗖"))
                 ev.append((c.start + seg_ * k + 0.5 * k_, "煙火"))
+        elif sc == "畢業紀念冊":                         # 換一頁「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.02, "翻頁"))
         elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
             n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

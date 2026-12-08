@@ -2004,13 +2004,13 @@ def run_smoke(app, w):
             from .tpl2 import build_pro as _bp
             from .engine import Engine as _Eg
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("愛心信封", "夾娃娃機", "煙火夜空"):
+            for n_ in ("愛心信封", "夾娃娃機", "煙火夜空", "畢業紀念冊"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.8, 1.4, 2.0, 2.6, 3.5, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
-            for n_, sfx_ in (("情人節告白", "音效：愛心彈出"), ("夾娃娃驚喜", "音效：八位元跳"), ("煙火跨年", "音效：煙火")):
+            for n_, sfx_ in (("情人節告白", "音效：愛心彈出"), ("夾娃娃驚喜", "音效：八位元跳"), ("煙火跨年", "音效：煙火"), ("青春畢業冊", "音效：翻頁")):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)

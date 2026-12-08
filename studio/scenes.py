@@ -6123,3 +6123,135 @@ def _fireworks(x: Ctx):
                   stroke=max(1, fs // 16), stroke_fill=(120, 60, 10), alpha=int(255 * a))
     im.alpha_composite(ov)
     return _np(im)
+
+
+# ================================================================ v3.14 畢業紀念冊
+SCENES.update({
+    "畢業紀念冊": (5, "畢業快樂|友誼長存|前程似錦|不要忘了我|{year} 畢業",
+              "木桌上的畢業紀念冊：左頁四格小照片貼著膠帶，右頁大照片一張張換，旁邊用麥克筆一筆一筆寫上留言、畫星星（畢業、同學會、班遊；字：一張一句留言）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _doodle_star(d, cx, cy, r, col, w, u=1.0):
+    """手畫星星（五角星一筆畫，u = 畫到多少 0~1）。"""
+    pts = [(cx + r * math.sin(k * 4 * math.pi / 5), cy - r * math.cos(k * 4 * math.pi / 5)) for k in range(6)]
+    seg = _partial(pts, u)
+    if len(seg) > 1:
+        d.line(seg, fill=col, width=w, joint="curve")
+
+
+@_sc("畢業紀念冊")
+def _yearbook(x: Ctx):
+    """一張照片一頁留言：書本攤開，左頁小照片牆、右頁大照片，麥克筆留言一筆一筆寫出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["畢業紀念冊"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = Image.fromarray(_wood(W, H, 5)).convert("RGBA")
+    # 書（攤開）：橫式左右兩頁、直式上下兩頁
+    if land:
+        bw, bh = int(W * 0.9), int(H * 0.86)
+    else:
+        bw, bh = int(W * 0.9), int(H * 0.86)
+    bx, by = (W - bw) // 2, (H - bh) // 2
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([bx + S * 0.01, by + S * 0.02, bx + bw + S * 0.01, by + bh + S * 0.02], fill=(0, 0, 0, 110))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(S * 0.015)))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rounded_rectangle([bx - S * 0.012, by - S * 0.012, bx + bw + S * 0.012, by + bh + S * 0.012], radius=S * 0.012,
+                        fill=(26, 52, 98, 255))                   # 深藍封面邊
+    paper = Image.fromarray(_paper(bw, bh, (248, 244, 232), 9, 5)).convert("RGBA")
+    pd_ = _dr(paper)
+    # 中間書溝陰影
+    if land:
+        for k in range(18):
+            a = int(60 * (1 - k / 18))
+            pd_.line([(bw / 2 - k, 0), (bw / 2 - k, bh)], fill=(90, 70, 40, a))
+            pd_.line([(bw / 2 + k, 0), (bw / 2 + k, bh)], fill=(90, 70, 40, a))
+    else:
+        for k in range(18):
+            a = int(60 * (1 - k / 18))
+            pd_.line([(0, bh / 2 - k), (bw, bh / 2 - k)], fill=(90, 70, 40, a))
+            pd_.line([(0, bh / 2 + k), (bw, bh / 2 + k)], fill=(90, 70, 40, a))
+    im.alpha_composite(paper, (bx, by))
+    # 頁面區域
+    if land:
+        pa = (bx + bw * 0.04, by + bh * 0.06, bx + bw * 0.46, by + bh * 0.94)       # 小照片牆
+        pb = (bx + bw * 0.54, by + bh * 0.06, bx + bw * 0.96, by + bh * 0.94)       # 大照片＋留言
+    else:
+        pb = (bx + bw * 0.06, by + bh * 0.03, bx + bw * 0.94, by + bh * 0.47)
+        pa = (bx + bw * 0.06, by + bh * 0.53, bx + bw * 0.94, by + bh * 0.97)
+    # 頁首「Class of 年」
+    ttl = "Class of " + str(__import__("datetime").date.today().year)
+    if land:
+        fs = int(S * 0.045)
+        _text(im, ((pa[0] + pa[2]) / 2, pa[1] + fs * 0.6), ttl, fs, (26, 52, 98), "script", shadow=False)
+        gy0 = pa[1] + fs * 1.5
+    else:
+        fs = int(S * 0.06)
+        _text(im, ((pa[0] + pa[2]) / 2, pa[1] + fs * 0.55), ttl, fs, (26, 52, 98), "script", shadow=False)
+        gy0 = pa[1] + fs * 1.3
+    # 左頁（直式下半）：2×2 小照片，名字標籤用手寫
+    gw, gh = pa[2] - pa[0], pa[3] - gy0
+    cols, rows = 2, 2
+    cw_ = gw / cols
+    ch_ = gh / rows
+    for k in range(4):
+        r_, c_ = divmod(k, cols)
+        idx = (i + 1 + k) % len(x.media)
+        tw = int(min(cw_ * 0.78, ch_ * 0.7 * 4 / 3))
+        th = int(tw * 0.75)
+        ccx = pa[0] + cw_ * (c_ + 0.5)
+        ccy = gy0 + ch_ * (r_ + 0.42)
+        bd = max(2, int(S * 0.006))
+        card = _card_img(x.img(idx, tw, th), bd)
+        ang = ((k * 37 + x.seed) % 7 - 3) * 0.8
+        _drop(im, card, ccx, ccy, ang, 0.3)
+        tape = Image.new("RGBA", (int(tw * 0.3), int(th * 0.13)), (240, 225, 150, 190))
+        _drop(im, tape, ccx, ccy - th / 2 - bd, ang + 3, 0)
+    # 右頁（直式上半）：大照片
+    big_w = int(min((pb[2] - pb[0]) * 0.86, (pb[3] - pb[1]) * 0.66 * 4 / 3))
+    big_h = int(big_w * 0.75)
+    bcx = (pb[0] + pb[2]) / 2
+    bcy = pb[1] + (pb[3] - pb[1]) * 0.4
+    pin = _back(min(1.0, lt / 0.45), 1.3)
+    bd = max(3, int(S * 0.01))
+    card = _card_img(x.img(i, big_w, big_h), bd)
+    if pin < 0.999:
+        sc = max(0.05, 0.7 + 0.3 * pin)
+        card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+        card = _fade(card, min(1.0, lt / 0.25))
+    _drop(im, card, bcx, bcy, -1.5, 0.35)
+    # 麥克筆留言：一個字一個字寫出來＋手畫星星、愛心
+    line = ps[i % len(ps)]
+    k_ = min(1.0, seg * 0.6 / 1.6)
+    t_w = 0.35 * k_
+    u = max(0.0, min(1.0, (lt - t_w) / (1.0 * k_)))
+    nch = int(round(len(line) * u))
+    ink = [(214, 40, 60), (30, 90, 200), (20, 140, 90), (150, 60, 190)][i % 4]
+    if nch > 0:
+        shown = line[:nch]
+        fs = _fit(line, _k(line, "marker"), (pb[2] - pb[0]) * 0.86, (pb[3] - pb[1]) * 0.14)
+        ty = bcy + big_h / 2 + (pb[3] - bcy - big_h / 2) * 0.5
+        # 寫一半時文字靠左對齊到最後的位置（不要跳來跳去）：先量整句寬度
+        f = _font(_k(line, "marker"), fs)
+        full_w = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=f)
+        lay = Image.new("RGBA", (int(full_w + fs), int(fs * 1.8)), (0, 0, 0, 0))
+        _text(lay, (fs / 2, lay.height / 2), shown, fs, ink, _k(line, "marker"), anchor="lm", shadow=False)
+        lay = lay.rotate(-3, expand=True, resample=Image.BILINEAR)
+        _ac(im, lay, int(bcx - lay.width / 2), int(ty - lay.height / 2))
+    us = max(0.0, min(1.0, (lt - t_w - 1.0 * k_) / 0.4))
+    if us > 0:
+        d = ImageDraw.Draw(im, "RGBA")
+        r = S * 0.03
+        sx, sy = bcx + big_w / 2 - r * 0.2, bcy - big_h / 2 - r * 0.1
+        _doodle_star(d, sx, sy, r, ink + (255,), max(2, int(S * 0.005)), us)
+        if us >= 1:
+            hp = _heart_poly(bcx - big_w / 2 + r * 0.3, bcy + big_h / 2 - r * 0.2, r * 0.7)
+            d.line(hp + [hp[0]], fill=ink + (255,), width=max(2, int(S * 0.005)))
+    return _np(im)
