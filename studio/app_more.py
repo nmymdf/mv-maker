@@ -83,7 +83,7 @@ def _style_for(t: dict) -> str:
         return "輕快流行"
     if any(k in desc for k in ("跨年", "倒數", "煙火")):
         return "新年倒數"
-    if any(k in desc for k in ("古風", "國風", "武俠", "山水")):
+    if any(k in desc for k in ("古風", "國風", "武俠", "山水", "中秋")):
         return "東方古風"
     if any(k in desc for k in ("寶寶", "寶貝", "孩子", "萌寵", "寵物", "童年")):
         return "可愛童趣"

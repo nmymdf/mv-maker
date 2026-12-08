@@ -966,6 +966,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.15, "愛心彈出"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "可愛叮咚"))
+        elif sc == "中秋賞月":                           # 月亮升起「魔法閃亮」、每換一張「鈴聲」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.3, "魔法閃亮"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "鈴聲"))
         elif sc == "金牌老爸":                           # 金牌掉下來「咕咚」、每張閃光「魔法閃亮」、第一張掌聲
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.5, "咕咚落下"))

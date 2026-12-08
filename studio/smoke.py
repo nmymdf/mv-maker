@@ -2099,19 +2099,19 @@ def run_smoke(app, w):
             from .tpl2 import build_pro as _bp
             from .engine import Engine as _Eg
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("康乃馨花束", "金牌老爸"):
+            for n_ in ("康乃馨花束", "金牌老爸", "中秋賞月"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.8, 1.4, 2.6, 5.5, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
             from .app_more import _style_for
-            for n_, sfx_ in (("母親節花束", "音效：可愛叮咚"), ("金牌老爸", "音效：魔法閃亮")):
+            for n_, sfx_ in (("母親節花束", "音效：可愛叮咚"), ("金牌老爸", "音效：魔法閃亮"), ("中秋團圓", "音效：鈴聲")):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)
                     continue
-                if _style_for(t_) != "溫馨木吉他":
+                if _style_for(t_) != ("東方古風" if n_ == "中秋團圓" else "溫馨木吉他"):
                     bad.append("style_for " + n_)
                 pz_ = Project.new("9:16")
                 _bp(pz_, n_, phs_ * 3, None, "測試")

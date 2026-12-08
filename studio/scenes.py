@@ -6601,3 +6601,197 @@ def _medal_dad(x: Ctx):
         _text(im, (W / 2, by_), line, fs, (255, 236, 170), _k(line), stroke=max(1, fs // 16), stroke_fill=(120, 20, 20),
               shadow=False, alpha=int(255 * a))
     return _np(im)
+
+
+# ================================================================ v3.15 中秋賞月
+SCENES.update({
+    "中秋賞月": (5, "中秋節快樂|月圓人團圓|花好月圓|但願人長久|{year} 中秋",
+             "中秋夜空：大大的滿月裡照片一張張浮現，雲慢慢飄過月亮，桂花枝、盤子上的月餅，金色字一句一句亮起來（中秋、團圓、家庭聚會；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _moon_sky(W, H):
+    """中秋夜空：深藍漸層、星星（快取）。"""
+    im = Image.fromarray(_night_bg(W, H, (10, 16, 46), (34, 40, 86))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 3 + H)
+    S = min(W, H)
+    for _ in range(int(W * H / 5000) + 30):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.8
+        r = S * 0.002 * (0.5 + rnd.random())
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 235, int(80 + 140 * rnd.random())))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _moon_disk(R):
+    """滿月（RGBA，半徑 R）：淡黃、柔和的坑洞。"""
+    sz = R * 2 + 2
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    c = sz / 2
+    dist = np.sqrt((xx - c) ** 2 + (yy - c) ** 2) / R
+    shade = 1 - 0.18 * np.clip(dist, 0, 1) ** 2
+    rnd = np.random.RandomState(7)
+    tex = np.zeros((sz, sz), np.float32)
+    for _ in range(14):
+        cx_, cy_ = rnd.uniform(0.25, 0.75) * sz, rnd.uniform(0.25, 0.75) * sz
+        r_ = rnd.uniform(0.06, 0.22) * R
+        tex += np.exp(-(((xx - cx_) ** 2 + (yy - cy_) ** 2) / (2 * r_ * r_))) * rnd.uniform(0.04, 0.12)
+    col = np.stack([255 * (shade - tex * 0.9), 240 * (shade - tex), 190 * (shade - tex * 1.2)], -1)
+    a = np.clip((1 - dist) * R, 0, 1) * 255
+    out = np.dstack([np.clip(col, 0, 255), a]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+@lru_cache(maxsize=6)
+def _cloud_img(w, seed):
+    """一朵扁扁的雲（RGBA，白藍色半透明）。"""
+    h = int(w * 0.5)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(seed)
+    base = h * 0.66
+    for k in range(6):
+        cx = w * (0.22 + 0.56 * k / 5)
+        r = h * (0.17 + rnd.random() * 0.06) * (1.45 if 2 <= k <= 3 else 1.0)
+        d.ellipse([cx - r * 1.2, base - r * 1.6, cx + r * 1.2, base + r * 0.4], fill=(200, 210, 240, 255))
+    d.rounded_rectangle([w * 0.12, base - h * 0.12, w * 0.88, base + h * 0.06], radius=h * 0.09, fill=(200, 210, 240, 255))
+    im = im.filter(ImageFilter.GaussianBlur(max(1, h * 0.06)))
+    return _fade(im, 0.55)
+
+
+@lru_cache(maxsize=6)
+def _mooncake_plate(S):
+    """盤子上的三個月餅（RGBA）。"""
+    w, h = int(S * 0.5), int(S * 0.3)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([w * 0.02, h * 0.55, w * 0.98, h * 0.98], fill=(235, 235, 240, 255))           # 盤子
+    d.ellipse([w * 0.08, h * 0.6, w * 0.92, h * 0.93], fill=(250, 250, 252, 255))
+    d.ellipse([w * 0.06, h * 0.58, w * 0.94, h * 0.95], outline=(70, 110, 190, 255), width=max(1, int(S * 0.004)))
+    for cx, cy, r in ((0.3, 0.6, 0.17), (0.7, 0.6, 0.17), (0.5, 0.45, 0.2)):
+        cx, cy, r = w * cx, h * cy, w * r
+        # 側面（厚度）
+        d.ellipse([cx - r, cy - r * 0.42 + r * 0.22, cx + r, cy + r * 0.42 + r * 0.22], fill=(170, 100, 40, 255))
+        d.rectangle([cx - r, cy, cx + r, cy + r * 0.22], fill=(170, 100, 40, 255))
+        # 上面（花邊）
+        pts = []
+        for k in range(48):
+            a = k / 48 * 2 * math.pi
+            rr = r * (1.0 if k % 4 < 2 else 0.93)
+            pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr * 0.42))
+        d.polygon(pts, fill=(214, 146, 64, 255))
+        d.ellipse([cx - r * 0.68, cy - r * 0.29, cx + r * 0.68, cy + r * 0.29], outline=(160, 92, 30, 255), width=max(1, int(r * 0.05)))
+        d.ellipse([cx - r * 0.5, cy - r * 0.2, cx + r * 0.5, cy + r * 0.2], fill=(226, 160, 78, 255))
+        d.line([(cx - r * 0.3, cy), (cx + r * 0.3, cy)], fill=(160, 92, 30, 255), width=max(1, int(r * 0.05)))
+        d.line([(cx, cy - r * 0.13), (cx, cy + r * 0.13)], fill=(160, 92, 30, 255), width=max(1, int(r * 0.05)))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _osmanthus(S, flip):
+    """桂花枝（RGBA）：深色枝條、綠葉、一簇簇小黃花。"""
+    w, h = int(S * 0.5), int(S * 0.42)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(int(S) + 3)
+    main = [(0, h * 0.05), (w * 0.3, h * 0.18), (w * 0.62, h * 0.34), (w * 0.95, h * 0.42)]
+    d.line(main, fill=(60, 40, 30, 255), width=max(2, int(S * 0.008)), joint="curve")
+    for k in range(1, 4):
+        bx, by = main[k]
+        tx, ty = bx + w * 0.08, by + h * (0.3 + rnd.random() * 0.2)
+        d.line([(bx, by), (tx, ty)], fill=(60, 40, 30, 255), width=max(1, int(S * 0.005)))
+        for m in range(4):                                   # 葉子
+            u = (m + 1) / 5
+            lx, ly = bx + (tx - bx) * u, by + (ty - by) * u
+            sgn = 1 if m % 2 else -1
+            L = S * 0.045
+            ex, ey = lx + sgn * L, ly - L * 0.2
+            nx, ny = -(ey - ly) * 0.3, (ex - lx) * 0.3
+            mx, my = (lx + ex) / 2, (ly + ey) / 2
+            d.polygon([(lx, ly), (mx + nx, my + ny), (ex, ey), (mx - nx, my - ny)], fill=(46, 110, 60, 255))
+        for _ in range(16):                                  # 小黃花
+            u = rnd.random()
+            fx_, fy_ = bx + (tx - bx) * u + (rnd.random() - 0.5) * S * 0.04, by + (ty - by) * u + (rnd.random() - 0.5) * S * 0.04
+            r = S * 0.006
+            d.ellipse([fx_ - r, fy_ - r, fx_ + r, fy_ + r], fill=(255, 196, 60, 255))
+    if flip:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    return im
+
+
+@_sc("中秋賞月")
+def _moon_festival(x: Ctx):
+    """一張照片一句：照片在滿月裡浮現（月亮花紋慢慢淡掉），雲飄過，桂花枝和月餅，金字淡入。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["中秋賞月"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _moon_sky(W, H).copy()
+    R = int(S * (0.33 if land else 0.38))
+    rise = _out(min(1.0, x.lt / 1.2))
+    mcx, mcy = W / 2, H * (0.43 if land else 0.4) + (1 - rise) * S * 0.15
+    # 月暈
+    g = _glow_sprite(R * 1.9, (255, 225, 150))
+    _ac(im, g, int(mcx - g.width / 2), int(mcy - g.height / 2))
+    moon = _moon_disk(R).copy()
+    # 照片在月亮裡：月亮花紋淡掉、照片浮出來（邊緣保留一圈月光）
+    pr = int(R * 0.93)
+    pic = x.img(i, pr * 2, pr * 2)
+    if i > 0 and lt < 0.5:
+        prev = x.img(i - 1, pr * 2, pr * 2)
+        a = _e(lt / 0.5)
+        pic = (pic.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    show = _e(min(1.0, x.lt / 1.4))
+    warm = (pic.astype(np.float32) * np.array([1.04, 1.0, 0.9], np.float32)).clip(0, 255).astype(np.uint8)
+    ci = _circle_img(warm)
+    yy, xx = np.ogrid[0:pr * 2, 0:pr * 2]
+    dd = np.sqrt((xx - pr + 0.5) ** 2 + (yy - pr + 0.5) ** 2) / pr
+    edge = np.clip((1 - dd) / 0.18, 0, 1)                    # 邊緣羽化成月光
+    al = (np.asarray(ci.split()[3]).astype(np.float32) * edge * show).astype(np.uint8)
+    ci.putalpha(Image.fromarray(al))
+    moon.alpha_composite(ci, (moon.width // 2 - pr, moon.height // 2 - pr))
+    _ac(im, moon, int(mcx - moon.width / 2), int(mcy - moon.height / 2))
+    # 雲（兩朵，慢慢飄過月亮下緣）
+    for k, (yy_, sp, wk) in enumerate(((0.62, 0.035, 0.9), (0.2, -0.025, 0.7))):
+        cw = int(R * 2 * wk)
+        cl = _cloud_img(cw, k + 1)
+        cx_ = (((x.lt * sp + k * 0.5) % 1.4) - 0.2) * W
+        cy_ = mcy - R + R * 2 * yy_
+        _ac(im, cl, int(cx_ - cl.width / 2), int(cy_ - cl.height / 2))
+    # 桂花枝（左上）、月餅（右下）
+    br = _osmanthus(int(S * (1.35 if land else 1.2)), False)
+    sway = math.sin(x.lt * 1.1) * 1.5
+    brr = br.rotate(sway, expand=True, resample=Image.BILINEAR)
+    _ac(im, brr, int(-S * 0.02), int(-S * 0.02))
+    mc = _mooncake_plate(int(S * (1.15 if land else 1.2)))
+    if land:
+        _ac(im, mc, int(W - mc.width - S * 0.03), int(H - mc.height - S * 0.01))
+    else:
+        _ac(im, mc, int(W - mc.width - S * 0.02), int(H - mc.height - S * 0.03))
+    # 飄落桂花
+    d = _dr(im)
+    rnd = random.Random(x.seed + 9)
+    for k in range(18):
+        px = rnd.random() * W + math.sin(x.lt + k) * S * 0.03
+        py = ((rnd.random() + x.lt * (0.05 + rnd.random() * 0.05)) % 1.1 - 0.05) * H
+        r = S * (0.004 + rnd.random() * 0.004)
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 200, 80, 220))
+    # 金字
+    line = ps[i % len(ps)]
+    a = min(1.0, max(0.0, (lt - 0.45) / 0.6))
+    if a > 0:
+        if land:
+            ty, maxw, mh = H * 0.89, W * 0.5, S * 0.1
+        else:
+            ty, maxw, mh = H * 0.71, W * 0.8, S * 0.11
+        fs = _fit(line, _k(line, "serif"), maxw, mh)
+        _text(im, (W / 2, ty), line, fs, (255, 214, 120), _k(line, "serif"), stroke=max(1, fs // 18),
+              stroke_fill=(90, 50, 10), shadow=True, alpha=int(255 * a))
+    return _np(im)
