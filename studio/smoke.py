@@ -2130,6 +2130,11 @@ def run_smoke(app, w):
                         bad.append("hotmy frame " + n_)
                 finally:
                     e_.close()
+            import numpy as np
+            from . import sfx as _sx
+            x_ = _sx.SFX["粉筆寫字"][1]()
+            if list(_sx.SFX)[-1] != "粉筆寫字" or not np.isfinite(x_).all() or float(np.abs(x_).max()) < 0.1:
+                bad.append("sfx 粉筆寫字")
             # Alt+Shift+← / →：交換片段，空白保留、轉場留在原位、只要一次復原
             saved_ = w.p
             pp_ = Project()
@@ -2152,6 +2157,13 @@ def run_smoke(app, w):
                 w.swap_neighbor(-1)                       # 已經是第一個：不動
                 if abs(b_.start) > 1e-6:
                     bad.append("swap first")
+                # Ctrl+T：沒選片段 → 播放位置最近的剪接點加淡入淡出
+                w.sel = []
+                a_.trans = "無"
+                w.set_playhead(3.3)
+                w.default_transition()
+                if a_.trans != "淡入淡出" or b_.trans != "無":
+                    bad.append(f"ctrl+t {a_.trans} {b_.trans}")
             finally:
                 w.hist = hist_
                 w.p = saved_

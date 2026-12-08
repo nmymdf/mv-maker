@@ -417,6 +417,28 @@ class EditActions:
         self.timeline.ensure_visible(c.start)
         self.say("已和" + ("前" if n < 0 else "後") + "一個片段交換位置", "ok")
 
+    def default_transition(self):
+        """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
+        已經有轉場的不動；連按一次就好，一次復原。"""
+        cs = [c for c in self.selected_clips() if c.is_visual() and c.start > 0.01]
+        if not cs:
+            main = self.p.main_track().id
+            cand = [c for c in self.p.track_clips(main) if c.start > 0.01 and c.is_visual()]
+            if cand:
+                c = min(cand, key=lambda c: abs(c.start - self.playhead))
+                if abs(c.start - self.playhead) <= 2.0:
+                    cs = [c]
+        cs = [c for c in cs if c.trans in ("", "無")]
+        if not cs:
+            self.say("播放位置附近沒有可以加轉場的剪接點（或已經有轉場）", "warn")
+            return
+        self.checkpoint()
+        for c in cs:
+            c.trans = "淡入淡出"
+            c.trans_dur = round(max(0.2, min(0.8, c.dur * 0.4, c.trans_dur or 0.6)), 2)
+        self.after_edit(audio=False)
+        self.say(f"加上轉場「淡入淡出」（{len(cs)} 個剪接點）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

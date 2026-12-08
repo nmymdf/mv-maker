@@ -907,6 +907,29 @@ def _鞭炮():
     return _stereo(_norm(x, 0.7))
 
 
+@_s("生活")
+def _粉筆寫字():
+    """粉筆在黑板上寫字：一筆一筆沙沙的摩擦聲（高頻雜訊，筆畫間短暫停）。"""
+    d = 1.1
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(23)
+    t0 = 0.02
+    while t0 < d - 0.12:
+        L = int(SR * (0.07 + rng.random() * 0.12))
+        i = int(t0 * SR)
+        L = min(L, n - i)
+        tt = np.arange(L, dtype=np.float32) / SR
+        nz = rng.normal(0, 1, L).astype(np.float32)
+        hp = nz - _lp_fast(nz, 2500)
+        grit = 0.6 + 0.4 * (rng.random(L) > 0.5)              # 顆粒感
+        env = np.clip(np.sin(np.pi * tt / max(1e-3, tt[-1] if L > 1 else 1)), 0, 1) ** 0.6
+        x[i:i + L] += hp * grit.astype(np.float32) * env * (0.6 + rng.random() * 0.4)
+        t0 += L / SR + 0.03 + rng.random() * 0.06
+    x *= _env(n, 0.005, 0.08)
+    return _stereo(_norm(x, 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir
