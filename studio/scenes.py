@@ -6255,3 +6255,349 @@ def _yearbook(x: Ctx):
             hp = _heart_poly(bcx - big_w / 2 + r * 0.3, bcy + big_h / 2 - r * 0.2, r * 0.7)
             d.line(hp + [hp[0]], fill=ink + (255,), width=max(2, int(S * 0.005)))
     return _np(im)
+
+
+# ================================================================ v3.15 母親節康乃馨、金牌老爸
+SCENES.update({
+    "康乃馨花束": (5, "媽媽我愛您|謝謝您的愛|母親節快樂|永遠是您的寶貝|{year} 母親節",
+              "粉紅色的母親節：愛心相框裡照片一張張換，兩邊康乃馨花束輕輕搖，花瓣飄下來，手寫祝福一句一句出現（母親節、感謝媽媽、阿嬤；字：一張一句）"),
+    "金牌老爸": (5, "全世界最棒的爸爸|謝謝您 爸爸|父親節快樂|您是我的英雄|{year} 父親節",
+             "金色光芒裡一面大金牌擺盪進來，照片在金牌中間，彩帶飄、星星閃，下面緞帶寫著祝福（父親節、最棒的老師、得獎、表揚；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=12)
+def _carnation(r, hue):
+    """一朵康乃馨（RGBA）：皺皺的花瓣一圈一圈往內，越裡面越深。hue 0 粉紅、1 紅、2 淡粉。"""
+    r = max(6, int(r))
+    base = [((255, 150, 180), (235, 80, 125)), ((235, 60, 80), (170, 20, 45)), ((255, 200, 215), (240, 130, 165))][hue % 3]
+    q = 3                                       # 先畫大再縮小（邊緣平滑）
+    R = r * q
+    im = Image.new("RGBA", (R * 2 + 4, R * 2 + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = R + 2
+    rnd = random.Random(r * 7 + hue)
+    for L in range(4):
+        rr = R * (1.0 - L * 0.22)
+        k = L / 3
+        col = tuple(int(base[0][j] * (1 - k) + base[1][j] * k) for j in range(3))
+        n = 14 - L * 2
+        for m in range(n):
+            a = m / n * 2 * math.pi + L * 0.4
+            pr = rr * (0.34 + rnd.random() * 0.08)
+            px, py = c + math.cos(a) * (rr - pr), c + math.sin(a) * (rr - pr)
+            # 花瓣邊緣鋸齒（康乃馨的皺邊）
+            pts = []
+            for s in range(18):
+                b = s / 18 * 2 * math.pi
+                j = pr * (1 + (0.16 if s % 2 else -0.04))
+                pts.append((px + math.cos(b) * j, py + math.sin(b) * j))
+            d.polygon(pts, fill=col + (255,))
+            d.line(pts + [pts[0]], fill=tuple(max(0, v - 35) for v in col) + (120,), width=max(1, q))
+    im = im.resize((r * 2 + 2, r * 2 + 2), Image.LANCZOS)
+    return im
+
+
+@lru_cache(maxsize=6)
+def _bouquet(S, flip):
+    """康乃馨花束（RGBA）：牛皮紙包裝、綠葉、緞帶蝴蝶結。flip=True 左右相反。"""
+    w, h = int(S * 0.42), int(S * 0.56)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx = w * 0.5
+    # 葉子
+    for a, L in ((-1.1, 0.62), (-0.6, 0.7), (-0.2, 0.74), (0.25, 0.72), (0.65, 0.7), (1.1, 0.6)):
+        bx, by = cx, h * 0.55
+        tx, ty = bx + math.sin(a) * h * L * 0.75, by - math.cos(a) * h * L * 0.75
+        nx, ny = (ty - by) * 0.18, -(tx - bx) * 0.18
+        mx, my = (bx + tx) / 2, (by + ty) / 2
+        d.polygon([(bx, by), (mx + nx, my + ny), (tx, ty), (mx - nx, my - ny)], fill=(70, 140, 70, 255))
+        d.line([(bx, by), (tx, ty)], fill=(45, 100, 50, 255), width=max(1, int(S * 0.003)))
+    # 花
+    # 滿天星（白色小花點）
+    rnd = random.Random(int(S) + 11)
+    for _ in range(60):
+        a = (rnd.random() - 0.5) * 2.4
+        L = h * (0.2 + rnd.random() * 0.33)
+        sx, sy = cx + math.sin(a) * L, h * 0.52 - math.cos(a) * L
+        rr = S * (0.004 + rnd.random() * 0.004)
+        d.ellipse([sx - rr, sy - rr, sx + rr, sy + rr], fill=(255, 255, 255, 235))
+    spots = [(0.5, 0.15, 0.085, 0), (0.29, 0.22, 0.08, 1), (0.71, 0.21, 0.08, 2), (0.4, 0.32, 0.085, 2),
+             (0.62, 0.31, 0.08, 0), (0.18, 0.37, 0.07, 0), (0.83, 0.36, 0.07, 1), (0.5, 0.43, 0.08, 1),
+             (0.3, 0.44, 0.07, 1), (0.7, 0.44, 0.07, 2)]
+    for fx_, fy_, fr, hue in spots:
+        fl = _carnation(int(S * fr), hue)
+        im.alpha_composite(fl, (int(w * fx_ - fl.width / 2), int(h * fy_ - fl.height / 2)))
+    # 包裝紙（牛皮紙三角錐）
+    d = ImageDraw.Draw(im)
+    top = h * 0.46
+    d.polygon([(w * 0.08, top), (w * 0.92, top), (cx + w * 0.07, h * 0.98), (cx - w * 0.07, h * 0.98)], fill=(214, 176, 128, 255))
+    d.polygon([(w * 0.08, top), (cx, top + h * 0.06), (cx - w * 0.07, h * 0.98)], fill=(196, 156, 108, 255))
+    d.polygon([(w * 0.92, top), (cx, top + h * 0.06), (cx + w * 0.07, h * 0.98)], fill=(226, 190, 144, 255))
+    # 緞帶蝴蝶結
+    by_ = h * 0.72
+    rb = S * 0.05
+    rcol = (230, 70, 110, 255)
+    d.polygon([(cx, by_), (cx - rb * 1.4, by_ - rb * 0.7), (cx - rb * 1.4, by_ + rb * 0.7)], fill=rcol)
+    d.polygon([(cx, by_), (cx + rb * 1.4, by_ - rb * 0.7), (cx + rb * 1.4, by_ + rb * 0.7)], fill=rcol)
+    d.polygon([(cx - rb * 0.2, by_), (cx - rb * 0.7, by_ + rb * 1.6), (cx - rb * 0.2, by_ + rb * 1.4)], fill=(200, 50, 90, 255))
+    d.polygon([(cx + rb * 0.2, by_), (cx + rb * 0.7, by_ + rb * 1.6), (cx + rb * 0.2, by_ + rb * 1.4)], fill=(200, 50, 90, 255))
+    d.ellipse([cx - rb * 0.35, by_ - rb * 0.35, cx + rb * 0.35, by_ + rb * 0.35], fill=(250, 110, 150, 255))
+    if flip:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _pink_bg(W, H):
+    """粉紅漸層＋散景小光點（固定，快取）。"""
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top = np.array([255, 228, 236], np.float32)
+    bot = np.array([250, 196, 214], np.float32)
+    a = (top * (1 - yy) + bot * yy) * np.ones((1, W, 1), np.float32)
+    im = Image.fromarray(a.astype(np.uint8)).convert("RGBA")
+    S = min(W, H)
+    rnd = random.Random(5)
+    for _ in range(26):
+        g = _glow_sprite(S * (0.03 + rnd.random() * 0.06), (255, 255, 255))
+        g = _fade(g, 0.35 + rnd.random() * 0.4)
+        im.alpha_composite(g, (int(rnd.random() * W - g.width / 2) % max(1, W - g.width), int(rnd.random() * H * 0.9) % max(1, H - g.height)))
+    return im
+
+
+def _heart_img(img, border):
+    """照片裁成愛心（白邊）。"""
+    h, w = img.shape[:2]
+    q = 2
+    m = Image.new("L", (w * q, h * q), 0)
+    pts = _heart_poly(w * q / 2, h * q * 0.47, w * q * 0.5, 80)
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    m = m.resize((w, h), Image.LANCZOS)
+    pic = Image.fromarray(img).convert("RGBA")
+    pic.putalpha(m)
+    out = Image.new("RGBA", (w + border * 2, h + border * 2), (0, 0, 0, 0))
+    big = m.resize((w + border * 2, h + border * 2), Image.LANCZOS)
+    wh = Image.new("RGBA", out.size, (255, 255, 255, 255))
+    wh.putalpha(big)
+    out.alpha_composite(wh)
+    out.alpha_composite(pic, (border, border))
+    return out
+
+
+@_sc("康乃馨花束")
+def _carnations(x: Ctx):
+    """一張照片一句話：愛心相框跳進來、照片慢慢推近，兩邊花束搖，花瓣往下飄，手寫字一句一句淡入。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["康乃馨花束"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _pink_bg(W, H).copy()
+    # 愛心相框
+    hs = int(S * (0.68 if land else 0.8))
+    hcx, hcy = W / 2, H * (0.44 if land else 0.4)
+    pop = _back(min(1.0, lt / 0.5), 1.4) if i == 0 else 1.0
+    beat = 1 + 0.015 * math.sin(x.lt * 2 * math.pi / max(0.3, x.beat * 2))
+    sz = max(8, int(hs * max(0.05, pop) * beat))
+    z = 1.04 + 0.06 * q
+    pic = x.img(i, int(sz * z), int(sz * z))
+    o = (pic.shape[0] - sz) // 2
+    pic = np.ascontiguousarray(pic[o:o + sz, o:o + sz])
+    if i > 0 and lt < 0.4:                      # 換照片：舊的淡出
+        prev = x.img(i - 1, sz, sz)
+        a = _e(lt / 0.4)
+        pic = (pic.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    bd = max(3, int(S * 0.014))
+    hm = _heart_img(pic, bd)
+    _drop(im, hm, hcx, hcy, 0, 0.35)
+    # 花束（左右下角，輕輕搖）
+    for side in (0, 1):
+        b = _bouquet(int(S * (0.95 if land else 0.82)), bool(side))
+        ang = math.sin(x.lt * 1.6 + side * 1.3) * 2.2
+        r = b.rotate(ang, expand=True, resample=Image.BILINEAR)
+        bx_ = W * (0.12 if land else 0.14) if side == 0 else W * (0.88 if land else 0.86)
+        by_ = H - r.height * 0.42
+        _ac(im, r, int(bx_ - r.width / 2), int(by_ - r.height / 2))
+    # 飄落花瓣
+    d = _dr(im)
+    rnd = random.Random(x.seed)
+    for k in range(22):
+        sp = 0.08 + rnd.random() * 0.1
+        px = (rnd.random() * W + math.sin(x.lt * 1.3 + k) * S * 0.04)
+        py = ((rnd.random() + x.lt * sp) % 1.15 - 0.08) * H
+        pr = S * (0.007 + rnd.random() * 0.008)
+        rot = x.lt * 2 + k
+        dx, dy = math.cos(rot) * pr, math.sin(rot) * pr * 0.55
+        col = [(240, 90, 130), (255, 160, 190), (225, 50, 80)][k % 3]
+        d.ellipse([px - abs(dx) - pr * 0.4, py - abs(dy) - pr * 0.3, px + abs(dx) + pr * 0.4, py + abs(dy) + pr * 0.3],
+                  fill=col + (210,))
+    # 手寫祝福
+    line = ps[i % len(ps)]
+    a = min(1.0, max(0.0, (lt - 0.35) / 0.5))
+    if a > 0:
+        maxw = W * (0.56 if land else 0.66)
+        ty = H * (0.9 if land else 0.715)
+        fs = _fit(line, _k(line, "hand"), maxw, S * (0.1 if land else 0.095))
+        dy = (1 - _out(a)) * S * 0.03
+        _text(im, (W / 2, ty + dy), line, fs, (205, 40, 95), _k(line, "hand"), stroke=max(2, fs // 12),
+              stroke_fill=(255, 255, 255), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _medal_parts(R):
+    """金牌（RGBA，直徑 2R）：外圈齒輪狀金邊、內圈凹槽、上面一圈星星。照片另外貼在中間。"""
+    q = 2
+    RR = R * q
+    sz = RR * 2 + 4
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = sz / 2
+    # 外圈鋸齒（勳章邊）
+    pts = []
+    for k in range(72):
+        a = k / 72 * 2 * math.pi
+        rr = RR * (1.0 if k % 2 == 0 else 0.94)
+        pts.append((c + math.cos(a) * rr, c + math.sin(a) * rr))
+    d.polygon(pts, fill=(196, 140, 30, 255))
+    # 金色漸層圓（亮的在左上）
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    g = np.clip(((xx - c * 0.6) * -0.5 + (yy - c * 0.6) * -0.7) / RR * 0.5 + 0.6, 0, 1)
+    gold = np.stack([200 + 55 * g, 150 + 70 * g, 30 + 60 * g, np.zeros_like(g)], -1)
+    dist = np.sqrt((xx - c) ** 2 + (yy - c) ** 2)
+    gold[..., 3] = np.where(dist < RR * 0.9, 255, 0)
+    im.alpha_composite(Image.fromarray(gold.astype(np.uint8), "RGBA"))
+    d = ImageDraw.Draw(im)
+    d.ellipse([c - RR * 0.9, c - RR * 0.9, c + RR * 0.9, c + RR * 0.9], outline=(150, 100, 20, 255), width=int(RR * 0.02))
+    d.ellipse([c - RR * 0.7, c - RR * 0.7, c + RR * 0.7, c + RR * 0.7], fill=(150, 100, 20, 255))   # 照片底
+    # 一圈小星星
+    for k in range(12):
+        a = k / 12 * 2 * math.pi - math.pi / 2
+        sx, sy = c + math.cos(a) * RR * 0.8, c + math.sin(a) * RR * 0.8
+        sp = _star5(sx, sy, RR * 0.055, RR * 0.023)
+        d.polygon(sp, fill=(255, 240, 170, 255))
+    return im.resize((R * 2 + 2, R * 2 + 2), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _gold_rays(W, H):
+    """深藍底＋金色放射光（RGBA，轉動用：比畫面大）。"""
+    D = int(math.hypot(W, H) * 2) + 4
+    im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = D / 2
+    for k in range(24):
+        a0 = k / 24 * 2 * math.pi
+        a1 = a0 + math.pi / 24
+        d.polygon([(c, c), (c + math.cos(a0) * D, c + math.sin(a0) * D), (c + math.cos(a1) * D, c + math.sin(a1) * D)],
+                  fill=(70, 120, 220, 70))
+    return im
+
+
+@_sc("金牌老爸")
+def _medal_dad(x: Ctx):
+    """金牌擺盪進來、照片在中間，光芒慢慢轉，彩帶飄，下面緞帶寫字（一張照片一句）。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["金牌老爸"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    # 背景：深藍漸層＋轉動光芒
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    bg = (np.array([24, 44, 96], np.float32) * (1 - yy) + np.array([10, 20, 52], np.float32) * yy) * np.ones((1, W, 1), np.float32)
+    im = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
+    rays = _gold_rays(W, H).rotate(x.lt * 6, resample=Image.BILINEAR)
+    R = int(S * (0.3 if land else 0.36))
+    mcx, mcy = W / 2, H * (0.47 if land else 0.43)
+    _ac(im, rays, int(mcx - rays.width / 2), int(mcy - rays.height / 2))
+    g = _glow_sprite(R * 1.6, (255, 220, 120))
+    _ac(im, _fade(g, 0.55), int(mcx - g.width / 2), int(mcy - g.height / 2))
+    # 掛帶（從上面兩條紅藍緞帶接到金牌）
+    d = _dr(im)
+    swing = math.sin(x.lt * 2.2) * (6.0 * math.exp(-lt * 1.2) + 1.2)          # 每張剛換的時候擺比較大
+    drop = 1.0 if i > 0 else _out(min(1.0, lt / 0.6))
+    top_y = -S * 0.05
+    my = top_y + (mcy - top_y) * drop
+    ang = math.radians(swing)
+    px = mcx + math.sin(ang) * (my - top_y) * 0.15
+    rw = R * 0.32
+    for sgn, col in ((-1, (200, 40, 50, 255)), (1, (30, 80, 190, 255))):
+        x0 = mcx + sgn * R * 0.9
+        d.polygon([(x0 - rw / 2, top_y), (x0 + rw / 2, top_y), (px + sgn * rw * 0.1 + rw / 2, my - R * 0.85),
+                   (px + sgn * rw * 0.1 - rw / 2, my - R * 0.85)], fill=col)
+    # 金牌＋照片
+    med = _medal_parts(R).copy()
+    pr = int(R * 0.68)
+    pic = x.img(i, pr * 2, pr * 2)
+    if i > 0 and lt < 0.35:
+        prev = x.img(i - 1, pr * 2, pr * 2)
+        a = _e(lt / 0.35)
+        pic = (pic.astype(np.float32) * a + prev.astype(np.float32) * (1 - a)).astype(np.uint8)
+    ci = _circle_img(pic)
+    med.alpha_composite(ci, (med.width // 2 - pr, med.height // 2 - pr))
+    # 亮光一閃（每張照片剛出現時從左上掃到右下）
+    sw = (lt - 0.3) / 0.6
+    if 0 < sw < 1:
+        sh = Image.new("L", med.size, 0)
+        sd = ImageDraw.Draw(sh)
+        k = -med.width + sw * med.width * 2.4
+        sd.polygon([(k, 0), (k + med.width * 0.18, 0), (k + med.width * 0.18 + med.height * 0.6, med.height),
+                    (k + med.height * 0.6, med.height)], fill=150)
+        sh = Image.fromarray(np.minimum(np.asarray(sh), np.asarray(med.split()[3])))
+        wl = Image.new("RGBA", med.size, (255, 255, 240, 0))
+        wl.putalpha(sh)
+        med.alpha_composite(wl)
+    _drop(im, med, px, my, -swing, 0.45)
+    # 閃爍星星
+    d = _dr(im)
+    rnd = random.Random(x.seed + 3)
+    for k in range(16):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.95
+        tw = 0.5 + 0.5 * math.sin(x.lt * (2 + rnd.random() * 3) + k)
+        rs = S * (0.008 + rnd.random() * 0.012) * tw
+        if rs > 1:
+            d.polygon(_star5(sx, sy, rs, rs * 0.42), fill=(255, 235, 160, int(220 * tw)))
+    # 飄的彩帶
+    for k in range(18):
+        px_ = (rnd.random() * W + math.sin(x.lt + k) * S * 0.03)
+        py_ = ((rnd.random() + x.lt * (0.07 + rnd.random() * 0.06)) % 1.1 - 0.05) * H
+        r_ = S * 0.012
+        rot = x.lt * 4 + k
+        dx, dy = math.cos(rot) * r_, math.sin(rot) * r_ * 0.4
+        c = [(255, 210, 60), (240, 80, 80), (90, 160, 255), (255, 255, 255)][k % 4]
+        d.polygon([(px_ - dx, py_ - dy - r_ * 0.3), (px_ + dx, py_ + dy - r_ * 0.3), (px_ + dx, py_ + dy + r_ * 0.3),
+                   (px_ - dx, py_ - dy + r_ * 0.3)], fill=c + (220,))
+    # 下面的緞帶橫幅＋字
+    line = ps[i % len(ps)]
+    a = min(1.0, max(0.0, (lt - 0.25) / 0.45))
+    if a > 0:
+        bw = W * (0.66 if land else 0.72)
+        bh = S * (0.12 if land else 0.13)
+        by_ = H * (0.88 if land else 0.76)
+        sc = 0.6 + 0.4 * _back(a, 1.5)
+        bw2, bh2 = bw * sc, bh * sc
+        bx0 = W / 2 - bw2 / 2
+        ban = Image.new("RGBA", (int(bw2 + bh2 * 1.6), int(bh2 * 1.5)), (0, 0, 0, 0))
+        bd_ = ImageDraw.Draw(ban)
+        off = bh2 * 0.8
+        tail = (160, 25, 35, int(255 * a))
+        bd_.polygon([(0, bh2 * 0.35), (off + bh2 * 0.2, bh2 * 0.35), (off + bh2 * 0.2, bh2 * 1.35), (0, bh2 * 1.35),
+                     (bh2 * 0.35, bh2 * 0.85)], fill=tail)
+        e = ban.width
+        bd_.polygon([(e, bh2 * 0.35), (e - off - bh2 * 0.2, bh2 * 0.35), (e - off - bh2 * 0.2, bh2 * 1.35), (e, bh2 * 1.35),
+                     (e - bh2 * 0.35, bh2 * 0.85)], fill=tail)
+        bd_.rectangle([off, 0, e - off, bh2], fill=(210, 40, 50, int(255 * a)))
+        bd_.line([(off, bh2 * 0.1), (e - off, bh2 * 0.1)], fill=(255, 210, 90, int(255 * a)), width=max(1, int(bh2 * 0.04)))
+        bd_.line([(off, bh2 * 0.9), (e - off, bh2 * 0.9)], fill=(255, 210, 90, int(255 * a)), width=max(1, int(bh2 * 0.04)))
+        _ac(im, ban, int(bx0 - off), int(by_ - bh2 / 2))
+        fs = _fit(line, _k(line), bw2 * 0.84, bh2 * 0.62)
+        _text(im, (W / 2, by_), line, fs, (255, 236, 170), _k(line), stroke=max(1, fs // 16), stroke_fill=(120, 20, 20),
+              shadow=False, alpha=int(255 * a))
+    return _np(im)

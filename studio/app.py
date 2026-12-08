@@ -715,6 +715,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Right", lambda: self.select_neighbor(1))
         sc("Alt+Left", lambda: self.arrow(-1, False))
         sc("Alt+Right", lambda: self.arrow(1, False))
+        sc("Alt+Shift+Left", lambda: self.swap_neighbor(-1))     # 和前 / 後一個片段交換
+        sc("Alt+Shift+Right", lambda: self.swap_neighbor(1))
         sc("Alt+Up", lambda: self.nudge_track(-1))
         sc("Alt+Down", lambda: self.nudge_track(1))
         sc("Shift+Up", lambda: self.goto_marker(-1))

@@ -189,3 +189,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   scenes 共 83(早安圖/KTV/天氣預報/聖誕卡片/紅包袋開封/新春春聯/禮物開箱/天燈祈福/元宵燈會/愛心信封/夾娃娃機(_claw_machine 快取)/煙火夜空(_skyline 快取)/畢業紀念冊),
   hot 125 款;scenes._dr 半透明混合;tpl2 場景段不疊 words 大字;autodirector.detect_holiday;快速鍵 Q/W、Ctrl+Shift+B、Ctrl+Shift+←/→、J/K/L(app_edit.shuttle)、
   Ctrl+↑↓(volume_step);cards 祝福賀卡 14 張(字卡 82);stickers 54(_shine 半透明疊上去,快取 stickers_v3);smoke s_v313/s_v314。
+- v3.15.0(12/9 發布,含 v3.13/v3.14):scenes 康乃馨花束(_carnation/_bouquet/_pink_bg/_heart_img 快取)、金牌老爸(_medal_parts/_gold_rays)共 85;hot 母親節花束/金牌老爸(127 款);
+  app_more._style_for 母親節/父親節→溫馨木吉他;app_edit.swap_neighbor(Alt+Shift+←/→,轉場 trans 留在原位、linked 聲音跟著);smoke s_v315。

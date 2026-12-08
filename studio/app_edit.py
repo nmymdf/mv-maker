@@ -379,6 +379,44 @@ class EditActions:
             self.set_playhead(cs[i].start)
             self.timeline.ensure_visible(cs[i].start)
 
+    def swap_neighbor(self, n):
+        """Alt+Shift+← / →：選取的片段和同一軌前一個 / 後一個片段交換位置（排照片順序很快；中間空白保留）。"""
+        c = self.primary_clip()
+        if not c:
+            self.say("先在時間軸上點選一個片段", "warn")
+            return
+        tr = self.p.track(c.track)
+        if tr is not None and getattr(tr, "locked", False):
+            self.say("這一軌鎖住了", "warn")
+            return
+        cs = self.p.track_clips(c.track)
+        i = next((k for k, x in enumerate(cs) if x.id == c.id), None)
+        j = None if i is None else i + n
+        if j is None or not (0 <= j < len(cs)):
+            self.say("已經是第一個 / 最後一個片段", "warn")
+            return
+        o = cs[j]
+        if (c.group and c.group == o.group) or c.group or o.group:
+            self.say("群組裡的片段不能交換（先 Ctrl+Alt+G 取消群組）", "warn")
+            return
+        a, b = (o, c) if n < 0 else (c, o)          # a 在前、b 在後
+        gap = round(b.start - a.end, 3)
+        s0 = a.start
+        self.checkpoint()
+        na, nb = round(s0 + b.dur + max(0.0, gap), 3), round(s0, 3)
+        for x, ns in ((a, na), (b, nb)):              # 分離出來的聲音跟著一起移
+            lk = self.p.clip(x.linked) if x.linked else None
+            if lk is not None and lk.track != x.track:
+                lk.start = round(max(0.0, lk.start + ns - x.start), 3)
+        a.start, b.start = na, nb
+        # 轉場留在原來的位置（第一個的進場、接縫的轉場不跟著跑）
+        a.trans, b.trans = b.trans, a.trans
+        a.trans_dur, b.trans_dur = b.trans_dur, a.trans_dur
+        self.after_edit()
+        self.set_playhead(c.start)
+        self.timeline.ensure_visible(c.start)
+        self.say("已和" + ("前" if n < 0 else "後") + "一個片段交換位置", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()
