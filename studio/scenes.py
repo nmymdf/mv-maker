@@ -5220,3 +5220,342 @@ def _gift(x: Ctx):
         _ac(im, body, int(gx - bw / 2 + shake), int(gy))
         _ac(im, lid, int(gx - lid.width / 2 + shake), int(gy - lid.height + bh * 0.06 - (abs(shake) * 1.5)))
     return _np(im)
+
+
+SCENES.update({
+    "天燈祈福": (4, "平安喜樂|身體健康|心想事成|闔家幸福",
+             "夜空裡一盞一盞天燈帶著照片和願望慢慢升上去，遠處滿天天燈、山的剪影（一張照片一盞燈，字：一盞燈一個願望）"),
+    "元宵燈會": (4, "元宵節快樂|團團圓圓|花好月圓|燈火闌珊",
+             "滿月夜，上面一串紅燈籠搖晃，中間大紅燈籠的圓窗裡放照片，燈籠轉一圈換下一張，下面垂著紅紙金字（字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=16)
+def _glow_sprite(r, col):
+    """柔和圓形光暈（RGBA），中間亮、往外淡。"""
+    r = max(2, int(r))
+    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
+    d = np.sqrt(xx * xx + yy * yy) / r
+    a = np.clip(1 - d, 0, 1) ** 2.2
+    out = np.zeros((2 * r + 1, 2 * r + 1, 4), np.uint8)
+    out[..., :3] = col
+    out[..., 3] = (a * 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+@lru_cache(maxsize=4)
+def _lantern_sky(W, H):
+    """平溪夜空：深藍到橘紅的天、星星、兩層山的剪影。"""
+    bg = _night_bg(W, H, (14, 18, 48), (120, 58, 52)).astype(np.float32)
+    im = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 7 + H)
+    S = min(W, H)
+    for _ in range(int(W * H / 6000) + 20):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.6
+        r = S * 0.0022 * (0.5 + rnd.random())
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 240, int(90 + 120 * rnd.random())))
+    for layer, (col, base, amp) in enumerate((((40, 30, 52), 0.80, 0.07), ((18, 14, 26), 0.88, 0.05))):
+        pts = [(0, H)]
+        ph = rnd.random() * 6
+        for k in range(41):
+            px = W * k / 40
+            py = H * base - H * amp * (0.6 * math.sin(k * 0.45 + ph) + 0.4 * math.sin(k * 1.3 + ph * 2))
+            pts.append((px, py))
+        pts.append((W, H))
+        d.polygon(pts, fill=col + (255,))
+    # 山谷裡的小燈火
+    for _ in range(26):
+        sx, sy = rnd.random() * W, H * (0.9 + rnd.random() * 0.09)
+        r = S * 0.004
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 200, 120, 200))
+    return im
+
+
+def _small_lantern(d, cx, cy, s, a=1.0):
+    """遠方的小天燈（梯形＋亮亮的底）。"""
+    tw, bw, h = s, s * 0.8, s * 1.15
+    d.polygon([(cx - tw / 2, cy - h / 2), (cx + tw / 2, cy - h / 2), (cx + bw / 2, cy + h / 2), (cx - bw / 2, cy + h / 2)],
+              fill=(255, 168, 70, int(230 * a)))
+    d.polygon([(cx - bw * 0.42, cy), (cx + bw * 0.42, cy), (cx + bw / 2, cy + h / 2), (cx - bw / 2, cy + h / 2)],
+              fill=(255, 225, 140, int(230 * a)))
+
+
+def _sky_lantern_img(lw, lh, pic, wish):
+    """一盞大天燈：上寬下窄的紙燈、裡面的火讓紙發亮、正面印照片、紅字寫願望。"""
+    pad = int(lw * 0.1)
+    im = Image.new("RGBA", (lw + pad * 2, lh + pad * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    bw = lw * 0.8
+    x0 = pad
+    top, bot = pad, pad + lh
+    cx = pad + lw / 2
+    poly = [(x0 + lw * 0.04, top), (x0 + lw * 0.96, top), (x0 + lw, top + lh * 0.06),
+            (cx + bw / 2, bot), (cx - bw / 2, bot), (x0, top + lh * 0.06)]
+    # 紙：上面暗黃、下面被火照得很亮
+    mask = Image.new("L", im.size, 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    g = np.linspace(0, 1, im.size[1], dtype=np.float32)[:, None]
+    paper = np.zeros((im.size[1], im.size[0], 4), np.uint8)
+    c0, c1 = np.array((236, 150, 70), np.float32), np.array((255, 236, 170), np.float32)
+    paper[..., :3] = np.broadcast_to((c0 + (c1 - c0) * g ** 1.4)[:, None, :], (im.size[1], im.size[0], 3)).astype(np.uint8)
+    paper[..., 3] = np.asarray(mask)
+    im = Image.alpha_composite(im, Image.fromarray(paper, "RGBA"))
+    d = ImageDraw.Draw(im, "RGBA")
+    # 竹骨（兩邊與中間淡淡的線）
+    rib = (150, 80, 30, 120)
+    for f in (0.33, 0.67):
+        d.line([(x0 + lw * f, top + 2), (cx - bw / 2 + bw * f, bot - 2)], fill=rib, width=max(1, lw // 120))
+    d.line(poly + [poly[0]], fill=(170, 90, 30, 200), width=max(1, lw // 90))
+    # 照片（暖色、像印在紙上）
+    pw = int(lw * 0.62)
+    ph = int(min(lh * 0.5, pw * 0.82))
+    if pic is not None:
+        p = pic.astype(np.float32)
+        p = p * np.array((1.0, 0.9, 0.74), np.float32) + np.array((26, 12, 0), np.float32)
+        p = np.clip(p, 0, 255).astype(np.uint8)
+        pim = Image.fromarray(np.ascontiguousarray(p[:ph, :pw])).convert("RGBA")
+        pim.putalpha(236)
+        py = int(top + lh * 0.12)
+        im.alpha_composite(pim, (int(cx - pw / 2), py))
+        d.rectangle([cx - pw / 2, py, cx + pw / 2, py + ph], outline=(170, 70, 30, 180), width=max(1, lw // 140))
+    else:
+        py = int(top + lh * 0.12)
+    # 願望（紅色毛筆字，自動縮到放得下）
+    if wish:
+        fs = _fit(wish, "hand", lw * 0.7, lh * 0.2)
+        _text(im, (cx, py + ph + (bot - py - ph) * 0.45), wish, fs, (190, 25, 25), "hand", shadow=False)
+    # 底部開口與火
+    d.ellipse([cx - bw * 0.4, bot - lh * 0.03, cx + bw * 0.4, bot + lh * 0.03], fill=(150, 70, 25, 200))
+    d.ellipse([cx - bw * 0.3, bot - lh * 0.018, cx + bw * 0.3, bot + lh * 0.018], fill=(255, 210, 120, 220))
+    return im, pad, ph
+
+
+# -------- 78 天燈祈福
+@_sc("天燈祈福")
+def _sky_lanterns(x: Ctx):
+    """一張照片一盞天燈：從山谷升起、左右輕飄，換下一盞時前一盞越飄越高越小，滿天遠處天燈。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, "平安喜樂|身體健康|心想事成|闔家幸福", 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    im = _lantern_sky(W, H).copy()
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, "RGBA")
+    # 遠處一直往上飄的小天燈（有光暈）
+    rnd = random.Random(x.seed + 3)
+    glow_l = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    for k in range(34):
+        sp = 0.025 + rnd.random() * 0.05
+        yy = ((rnd.random() - x.lt * sp) % 1.15) - 0.1
+        px = rnd.random() * W + math.sin(x.lt * 0.6 + k) * S * 0.01
+        py = H * (0.92 - yy * 0.95)
+        s = S * (0.012 + 0.03 * (1 - yy) ** 1.5 * rnd.random() + 0.006)
+        a = min(1.0, max(0.0, (0.95 - yy) * 2.5)) * min(1.0, max(0.0, (py - H * 0.02) / (H * 0.1)))
+        if a <= 0.02:
+            continue
+        gs = _glow_sprite(int(s * 1.6), (255, 150, 60))
+        _ac(glow_l, _fade(gs, a * 0.55), int(px - gs.width / 2), int(py - gs.height / 2))
+        _small_lantern(d, px, py, s, a)
+    im.alpha_composite(glow_l)
+    im.alpha_composite(ov)
+    # 已經放走的天燈：越來越高、越來越小
+    lw0 = int(S * (0.42 if land else 0.6))
+    lh0 = int(lw0 * 1.3)
+    for j in range(max(0, i - 3), i + 1):
+        t_rel = x.lt - j * seg                         # 這盞燈點起來多久了
+        e_in = _out(min(1.0, t_rel / max(0.3, seg * 0.35)))
+        gone = max(0.0, t_rel - seg * 0.82) / max(0.5, seg)
+        scale = (0.88 + 0.12 * e_in) * (1 / (1 + gone * 2.6))
+        lw, lh = max(8, int(lw0 * scale)), max(10, int(lh0 * scale))
+        cy = H * 1.15 - (H * 1.15 - H * (0.47 if land else 0.45)) * e_in - gone * H * 0.55 - (t_rel * S * 0.012)
+        cx = W / 2 + math.sin(t_rel * 0.9 + j) * S * 0.025 + (j - i) * 0 + gone * S * 0.35 * (1 if j % 2 else -1)
+        if cy + lh < -H * 0.05:
+            continue
+        a = 1.0 if j == i else max(0.0, 1 - gone * 0.7)
+        if j == i or gone < 1.4:
+            pic = x.img(j, int(lw * 0.62), int(min(lh * 0.5, lw * 0.62 * 0.82))) if lw > 40 else None
+            lim, pad, _ = _sky_lantern_img(lw, lh, pic, ps[j % len(ps)] if lw > 60 else "")
+            # 燈的光暈（火光照亮周圍）
+            gs = _glow_sprite(int(lw * 0.95), (255, 160, 70))
+            flick = 0.85 + 0.15 * math.sin(x.lt * 9 + j * 2)
+            _ac(im, _fade(gs, 0.55 * flick * a), int(cx - gs.width / 2), int(cy - gs.height / 2 + lh * 0.1))
+            ang = math.sin(t_rel * 1.1 + j) * 2.5
+            lr = lim.rotate(ang, expand=True, resample=Image.BILINEAR)
+            if a < 0.99:
+                lr = _fade(lr, a)
+            _ac(im, lr, int(cx - lr.width / 2), int(cy - lr.height / 2))
+            # 底下的火
+            for fr_, fc_ in ((0.22, (255, 170, 60)), (0.1, (255, 245, 200))):
+                fl = _glow_sprite(max(3, int(lw * fr_)), fc_)
+                _ac(im, _fade(fl, flick * a), int(cx - fl.width / 2 - math.sin(math.radians(ang)) * lh * 0.5),
+                    int(cy + lh / 2 - fl.height / 2 - lh * 0.01))
+    # 一開始（第一盞）上方寫「放天燈」
+    if x.lt < 2.2:
+        a = min(1.0, x.lt / 0.5) * min(1.0, (2.2 - x.lt) / 0.5)
+        line = "祈 福"
+        fs = int(S * 0.11)
+        _text(im, (W / 2, H * 0.085), line, fs, (255, 226, 160), "serif", stroke=max(1, fs // 24),
+              stroke_fill=(120, 50, 10), alpha=int(255 * a))
+    return _np(im)
+
+
+def _round_lantern_img(R, pic, phase):
+    """大紅燈籠：圓胖的燈身、金色上下蓋、圓窗照片、金色流蘇。phase 0~1 用來畫左右轉（窗戶跟著變窄）。"""
+    w, h = int(R * 2.3), int(R * 3.3)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    cx, cy = w / 2, R * 1.35
+    # 燈身：橫向漸層讓它看起來是圓的
+    body = np.zeros((int(R * 2), int(R * 2.2), 4), np.uint8)
+    xx = np.linspace(-1, 1, body.shape[1], dtype=np.float32)
+    shade = 0.55 + 0.45 * np.sqrt(np.clip(1 - xx ** 2, 0, 1))
+    col = np.array((215, 30, 30), np.float32)
+    body[..., :3] = np.broadcast_to((col[None, :] * shade[:, None])[None], (body.shape[0], body.shape[1], 3)).astype(np.uint8)
+    m = Image.new("L", (body.shape[1], body.shape[0]), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, body.shape[1] - 1, body.shape[0] - 1], fill=255)
+    body[..., 3] = np.asarray(m)
+    bim = Image.fromarray(body, "RGBA")
+    bd = ImageDraw.Draw(bim, "RGBA")
+    # 燈籠的骨架線（隨轉動移動）
+    bw_, bh_ = bim.size
+    for k in range(-3, 4):
+        f = math.sin((k / 3.5) * math.pi / 2 + phase * math.pi * 2 / 7)
+        lx = bw_ / 2 + f * bw_ / 2 * 0.97
+        bd.arc([bw_ / 2 - abs(lx - bw_ / 2), 0, bw_ / 2 + abs(lx - bw_ / 2), bh_ - 1], 0, 360, fill=(140, 10, 10, 120),
+               width=max(1, int(R * 0.015)))
+    im.alpha_composite(bim, (int(cx - bw_ / 2), int(cy - bh_ / 2)))
+    d = ImageDraw.Draw(im, "RGBA")
+    # 圓窗照片
+    if pic is not None:
+        pr = int(R * 0.72)
+        pim = Image.fromarray(np.ascontiguousarray(pic[:pr * 2, :pr * 2])).convert("RGBA")
+        mk = Image.new("L", pim.size, 0)
+        ImageDraw.Draw(mk).ellipse([0, 0, pim.width - 1, pim.height - 1], fill=255)
+        pim.putalpha(mk)
+        im.alpha_composite(pim, (int(cx - pim.width / 2), int(cy - pim.height / 2)))
+        d.ellipse([cx - pr, cy - pr, cx + pr, cy + pr], outline=(250, 205, 90, 255), width=max(2, int(R * 0.05)))
+        d.ellipse([cx - pr * 1.07, cy - pr * 1.07, cx + pr * 1.07, cy + pr * 1.07], outline=(170, 110, 30, 255),
+                  width=max(1, int(R * 0.015)))
+    # 上下金蓋
+    gold, dk = (236, 186, 70, 255), (150, 100, 30, 255)
+    for yy, hh in ((cy - R * 1.02, R * 0.2), (cy + R * 0.86, R * 0.2)):
+        d.rounded_rectangle([cx - R * 0.55, yy, cx + R * 0.55, yy + hh], radius=R * 0.05, fill=gold, outline=dk,
+                            width=max(1, int(R * 0.02)))
+    d.line([(cx, 0), (cx, cy - R * 1.02)], fill=dk, width=max(2, int(R * 0.03)))
+    # 流蘇
+    ty = cy + R * 1.06
+    d.ellipse([cx - R * 0.12, ty - R * 0.02, cx + R * 0.12, ty + R * 0.2], fill=gold)
+    for k in range(13):
+        fx = cx - R * 0.22 + R * 0.44 * k / 12
+        d.line([(cx + (fx - cx) * 0.3, ty + R * 0.15), (fx, h - 2)], fill=(200, 20, 30, 255), width=max(1, int(R * 0.025)))
+    return im, cy
+
+
+# -------- 79 元宵燈會
+@_sc("元宵燈會")
+def _lantern_fest(x: Ctx):
+    """滿月夜：上面一串紅燈籠搖晃；中間大燈籠圓窗放照片，轉半圈換下一張；下面垂著紅紙金字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, "元宵節快樂|團團圓圓|花好月圓|燈火闌珊", 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = Image.fromarray(_night_bg(W, H, (16, 14, 44), (70, 22, 40))).convert("RGBA")
+    # 滿月
+    mr = S * (0.1 if land else 0.065)
+    mx, my = (W * 0.85, H * 0.36) if land else (W * 0.88, H * 0.19)
+    g = _glow_sprite(int(mr * 2.4), (255, 230, 170))
+    _ac(im, _fade(g, 0.5), int(mx - g.width / 2), int(my - g.height / 2))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 240, 200, 255))
+    d.ellipse([mx - mr * 0.5, my - mr * 0.2, mx - mr * 0.15, my + mr * 0.15], fill=(240, 222, 180, 255))
+    d.ellipse([mx + mr * 0.2, my + mr * 0.25, mx + mr * 0.5, my + mr * 0.55], fill=(242, 225, 185, 255))
+    # 遠方散景燈火
+    rnd = random.Random(x.seed + 5)
+    bk = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    for k in range(26):
+        bx, by = rnd.random() * W, H * (0.55 + rnd.random() * 0.45)
+        br = S * (0.02 + rnd.random() * 0.035)
+        tw = 0.6 + 0.4 * math.sin(x.lt * 1.5 + k)
+        gs = _glow_sprite(int(br), (255, 120 + int(rnd.random() * 80), 60))
+        _ac(bk, _fade(gs, 0.45 * tw), int(bx - gs.width / 2), int(by - gs.height / 2))
+    im.alpha_composite(bk)
+    # 上面一串燈籠（繩子是下垂的弧線）
+    d = ImageDraw.Draw(im, "RGBA")
+    nL = 7 if land else 5
+    sag = H * 0.05
+    rope = [(W * k / 40, H * 0.05 + sag * math.sin(math.pi * k / 40)) for k in range(41)]
+    d.line(rope, fill=(60, 30, 20, 255), width=max(2, int(S * 0.006)))
+    for k in range(nL):
+        fx = (k + 0.5) / nL
+        if abs(fx - 0.5) < 0.08:                     # 中間讓給大燈籠
+            continue
+        rx_, ry_ = W * fx, H * 0.05 + sag * math.sin(math.pi * fx)
+        r = S * 0.035
+        sw = math.sin(x.lt * 2.0 + k * 0.9) * 0.18
+        lx, ly = rx_ + math.sin(sw) * r * 2.2, ry_ + math.cos(sw) * r * 2.2
+        gs = _glow_sprite(int(r * 2.6), (255, 90, 40))
+        _ac(im, _fade(gs, 0.5), int(lx - gs.width / 2), int(ly - gs.height / 2))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.line([(rx_, ry_), (lx, ly - r * 0.9)], fill=(60, 30, 20, 255), width=max(1, int(S * 0.003)))
+        d.ellipse([lx - r * 1.15, ly - r * 0.9, lx + r * 1.15, ly + r * 0.9], fill=(225, 35, 30, 255))
+        d.ellipse([lx - r * 0.55, ly - r * 0.9, lx + r * 0.55, ly + r * 0.9], outline=(160, 15, 15, 255),
+                  width=max(1, int(r * 0.08)))
+        d.rectangle([lx - r * 0.45, ly - r * 1.05, lx + r * 0.45, ly - r * 0.8], fill=(230, 180, 60, 255))
+        d.rectangle([lx - r * 0.45, ly + r * 0.8, lx + r * 0.45, ly + r * 1.05], fill=(230, 180, 60, 255))
+        d.line([(lx, ly + r * 1.05), (lx, ly + r * 1.7)], fill=(220, 30, 30, 255), width=max(1, int(r * 0.15)))
+    # 中間大燈籠：每張照片前後半秒轉半圈換照片
+    R = S * (0.22 if land else 0.3)
+    turn = min(0.5, seg * 0.18)
+    ph = 1.0
+    if i > 0 and lt < turn:
+        ph = lt / turn
+        k_img = i if ph >= 0.5 else i - 1
+    else:
+        k_img = i
+    sq = abs(math.cos(ph * math.pi)) if ph < 1 else 1.0
+    pr = int(R * 0.72)
+    pic = x.img(k_img, pr * 2, pr * 2)
+    lim, lcy = _round_lantern_img(int(R), pic, x.lt * 0.15)
+    if sq < 0.999:
+        lim = lim.resize((max(2, int(lim.width * max(0.08, sq))), lim.height), Image.BILINEAR)
+    sway = math.sin(x.lt * 1.4) * 2.2
+    top_y = H * (0.12 if land else 0.2)
+    e_in = _back(min(1.0, x.lt / 0.7), 1.4)
+    cy0 = top_y - (1 - e_in) * H * 0.6
+    gl = _glow_sprite(int(R * 1.9), (255, 110, 50))
+    _ac(im, _fade(gl, 0.55), int(W / 2 - gl.width / 2), int(cy0 + lcy - gl.height / 2))
+    lr = lim.rotate(sway, expand=True, resample=Image.BILINEAR, center=(lim.width / 2, 0))
+    _ac(im, lr, int(W / 2 - lr.width / 2), int(cy0 - (lr.height - lim.height) / 2))
+    # 下面紅紙金字（每張照片換一句，從上往下垂下來）
+    line = ps[k_img % len(ps)]
+    a = _out(min(1.0, max(0.0, (lt - turn * (1 if i else 0) - 0.2) / 0.45))) if i or x.lt > 0.6 else 0.0
+    if a > 0:
+        if land:
+            # 紅紙橫幅放在燈籠下面
+            fs = _fit(line, "serif", W * 0.6, S * 0.1)
+            bw_ = int(fs * len(line) * 1.0 + fs * 1.2)
+            bh_ = int(fs * 1.6)
+            by_ = cy0 + lim.height + S * 0.02 - (1 - a) * S * 0.05
+            by_ = min(by_, H - bh_ - S * 0.03)
+        else:
+            fs = _fit(line, "serif", W * 0.8, S * 0.12)
+            bw_ = int(min(W * 0.9, fs * len(line) * 1.0 + fs * 1.2))
+            bh_ = int(fs * 1.6)
+            by_ = min(H - bh_ - S * 0.12, cy0 + lim.height + S * 0.05) - (1 - a) * S * 0.05
+        ban = Image.new("RGBA", (bw_, bh_), (196, 24, 30, 255))
+        bdr = ImageDraw.Draw(ban, "RGBA")
+        bdr.rectangle([3, 3, bw_ - 4, bh_ - 4], outline=(236, 190, 90, 255), width=max(1, bh_ // 22))
+        ban = _fade(ban, a)
+        _drop(im, ban, W / 2, by_ + bh_ / 2, 0, 0.4 * a)
+        _text(im, (W / 2, by_ + bh_ / 2), line, fs, (255, 222, 120), "serif", stroke=max(1, fs // 22),
+              stroke_fill=(120, 50, 10), alpha=int(255 * a), shadow=False)
+    return _np(im)

@@ -183,3 +183,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   場景 聖誕卡片/紅包袋開封/新春春聯/禮物開箱(共 77)+ hot 聖誕賀卡/紅包開好運/新春春聯/驚喜禮物(119 款);scenes._latin 0x2000 以上符號改用中文字型(Bebas 沒有 ♥★);scenes._dr:在不透明整張畫面上用混合模式畫(PIL 在 RGBA 圖上預設是取代,
   半透明會變實心;AV_SCENE_NOBLEND=1 可關掉比較);subs.split_long(語音字幕照逐字時間切句,直式一行 11 字);hot._TAG_WORDS 英文標籤翻中文;
   stickers +10 節慶(共 50)、sfx 雪橇鈴鐺/鞭炮(共 76)、P(sfx_set=) 節日音效組(_SFX_SETS 新春/聖誕)、musicgen 聖誕鈴聲(sleigh)/新春喜氣(festive,_gong)共 13 種。smoke s_v313。
+  再加:musicgen 新年倒數(drums="countdown",_crash,副歌前一小節衝刺,共 14);場景 天燈祈福/元宵燈會(_glow_sprite、_lantern_sky,共 79)+ hot 天燈許願/元宵團圓(121 款);
+  smoke s_v313 用 demo.build("hotmy") 建 6 款節日範本並用 Engine 畫一格(用完 close)。

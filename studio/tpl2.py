@@ -930,6 +930,15 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + seg_ * k + 1.0 * k_, "啵"))
         elif sc == "新春春聯":
             ev.append((c.start + 0.05, "鞭炮"))
+        elif sc == "天燈祈福":
+            ev.append((c.start + 0.05, "營火劈啪"))
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k, "上升嗖"))
+        elif sc == "元宵燈會":
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(1, n_):                       # 大燈籠轉一圈換照片時「叮鈴」
+                ev.append((c.start + c.dur / n_ * k + 0.2, "鈴聲"))
         elif sc == "聖誕卡片":
             ev.append((c.start + 0.55, "雪橇鈴鐺"))
         elif sc == "紅包袋開封":

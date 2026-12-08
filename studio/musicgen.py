@@ -28,6 +28,7 @@ STYLES = {
     "夏日海灘": (100, 7, ["I", "V", "vi", "IV"], "tropical", "marimba", "木琴＋反拍節奏，海邊、度假、夏天"),
     "聖誕鈴聲": (126, 0, ["I", "IV", "ii", "V"], "sleigh", "bell", "雪橇鈴一直搖＋鐘琴，聖誕節、冬天、交換禮物"),
     "新春喜氣": (120, 2, ["I", "V", "vi", "IV"], "festive", "zheng", "古箏＋鑼鼓，過年、拜年、團圓、紅包"),
+    "新年倒數": (128, 5, ["vi", "IV", "I", "V"], "countdown", "saw", "越來越快的鼓聲衝到副歌、大鈸爆開，跨年倒數、煙火、派對"),
 }
 NAMES = list(STYLES)
 
@@ -154,6 +155,16 @@ def _hat(rng, dur=0.06, open_=False):
     return (noise * np.exp(-t * (12 if open_ else 60)) * 0.25).astype(np.float32)
 
 
+def _crash(rng, dur=1.6, amp=0.5):
+    """大鈸：高頻噪音＋金屬泛音，慢慢消失。"""
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    noise = rng.normal(0, 1, n).astype(np.float32)
+    noise = noise - _lp(noise, 5000)
+    ring = sum(np.sin(2 * np.pi * f * t) for f in (3150.0, 4720.0, 6380.0)) * 0.15
+    return ((noise + ring) * np.exp(-t * 2.6) * amp).astype(np.float32)
+
+
 def _jingle(rng, amp=0.3):
     """雪橇鈴：幾個高頻金屬泛音一起響。"""
     n = int(0.18 * SR)
@@ -266,18 +277,45 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 tb = np.arange(int(beat * 0.95 * SR), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(wm - 12) * tb) * np.exp(-tb * 4) * 0.5 * energy).astype(np.float32)
                 _add(L, bn, t0 + i_ * beat)
-        elif sec != "intro" or drums == "edm":
-            for i_ in range(4 if drums in ("pop", "edm", "tropical", "sleigh", "festive") else 2):
-                bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical", "sleigh", "festive") else 2))
+        elif sec != "intro" or drums in ("edm", "countdown"):
+            for i_ in range(4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2):
+                bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2))
                 bn = _note(_hz(root + off - 12), beat * 0.9, "pluck", rnd, 0.0)
                 tb = np.arange(len(bn), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(root + off - 12) * tb) * np.exp(-tb * 3) * 0.45 * energy).astype(np.float32)
                 _add(L, bn, bt)
+        # ---- 新年倒數：副歌前一小節小鼓越打越密＋白噪音往上衝，副歌第一拍大鈸＋重低音
+        if drums == "countdown":
+            if b == chorus_from - 1:
+                hits_ = [0, 1, 2, 3, 3.5] + [2 + k_ * 0.25 for k_ in range(8)] + [3 + k_ * 0.125 for k_ in range(8)]
+                for k_, pos in enumerate(sorted(set(hits_))):
+                    _add(L, _snare(rng, 0.12) * (0.25 + 0.5 * pos / 4), t0 + pos * beat)
+                nr = int(bar * SR)
+                tr = np.linspace(0, 1, nr, dtype=np.float32)
+                noise = rng.standard_normal(nr).astype(np.float32)
+                noise = noise - np.concatenate([[0], noise[:-1]]) * (0.95 - 0.6 * tr)   # 越來越亮
+                _add(M, noise * tr ** 2 * 0.12, t0)
+            if b == chorus_from or (sec == "chorus" and (b - chorus_from) % 8 == 0):
+                _add(L, _crash(rng, 1.6, 0.5), t0)
+                _add(L, _kick(0.8, 1.5), t0)
         # ---- 鼓
-        if drums == "none" or (sec == "intro" and drums not in ("edm",)):
+        if drums == "none" or (sec == "intro" and drums not in ("edm", "countdown")):
             continue
         for i_ in range(4):
             bt = t0 + i_ * beat
+            if drums == "countdown":
+                if sec == "intro":                              # 前奏：只有心跳般的大鼓（每 2 拍）
+                    if i_ % 2 == 0:
+                        _add(L, _kick(0.3, 0.6), bt)
+                    continue
+                if b == chorus_from - 1:                        # 衝刺小節：大鼓每拍
+                    _add(L, _kick(0.25, 0.8), bt)
+                    continue
+                _add(L, _kick(0.35, 1.05 * energy), bt)
+                _add(L, _hat(rng, open_=sec == "chorus") * 0.8, bt + beat / 2)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng) * 0.6 * energy, bt)
+                continue
             if drums == "edm":
                 _add(L, _kick(0.35, 1.0 * energy), bt)
                 _add(L, _hat(rng, open_=True) * 0.8, bt + beat / 2)

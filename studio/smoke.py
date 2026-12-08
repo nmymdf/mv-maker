@@ -1958,6 +1958,38 @@ def run_smoke(app, w):
                 _bp(pz_, n_, phs_ * 4, None, "測試")
                 if want_ not in [c_.name for c_ in pz_.clips]:
                     bad.append("sfx in " + n_)
+            # v3.13 元宵：天燈祈福、元宵燈會場景（直式橫式）、配樂「新年倒數」、剪同款預覽用新節日場景真的畫得出來
+            from . import scenes as _scn, demo as _dm
+            phs2_ = phs_
+            for n_ in ("天燈祈福", "元宵燈會"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.9, 2.2, 4.1, 7.5):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs2_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 8:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            x_ = _mg.generate("新年倒數", 30, 3)
+            if not (x_.ndim == 2 and 0.03 < float(np.sqrt((x_ ** 2).mean())) < 0.6) or not np.isfinite(x_).all():
+                bad.append("music 新年倒數")
+            if _style_for(_hot.HOT["跨年倒數"]) != "新年倒數" or _style_for(_hot.HOT["生日快樂"]) != "輕快流行":
+                bad.append("style_for 跨年")
+            from .engine import Engine as _Eg
+            for n_ in ("聖誕賀卡", "紅包開好運", "新春春聯", "驚喜禮物", "天燈許願", "元宵團圓"):
+                if _hot.HOT.get(n_, {}).get("cat") not in _hot.HOT_CATS:
+                    bad.append("hot cat " + n_)
+                    continue
+                _dm.MY_MEDIA[n_ + "|t"] = phs2_[:4]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_ or t1_ <= t0_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 1.2)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 8:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
         except Exception:
             bad.append("exception2 " + traceback.format_exc()[-500:])
         report.append(f"v313 bad={bad}")
