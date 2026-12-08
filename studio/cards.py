@@ -1608,3 +1608,37 @@ def _元宵節快樂(k):
             fn=lambda i, n: (0, 0, k.pin(0.5 + i * 0.14, 0.4) * a, 1.4 - 0.4 * k.pin(0.5 + i * 0.14, 0.4, _out_cubic)))
     k.text(k.line(1), k.W / 2, k.H * 0.6 + 110 * k.u * b, 52 * b, (255, 240, 210), kind="serif", spacing=0.2,
            alpha=k.pin(1.5, 0.6) * a, shadow=6)
+
+
+# ---------------------------------------------------------------- v3.15 教師節
+@card("祝福賀卡", "教師節快樂\n老師 謝謝您", dur=5.0, accent="#2F855A")
+def _教師節快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    cx, cy = k.W / 2, k.H * 0.34
+    # 打開的書（從中間翻開）
+    p = k.pin(0, 0.7, _back)
+    bw, bh = 150 * k.u * b, 100 * k.u * b
+    for side in (-1, 1):
+        w = bw * p
+        pts = [(cx, cy - bh * 0.55), (cx + side * w, cy - bh * 0.7), (cx + side * w, cy + bh * 0.45), (cx, cy + bh * 0.6)]
+        k.poly(pts, (250, 248, 236), a)
+        for j in range(4):                           # 書頁上的線
+            y = cy - bh * 0.35 + j * bh * 0.2
+            k.hline(min(cx, cx + side * w * 0.8), max(cx, cx + side * w * 0.8), y + (0 if side < 0 else 0),
+                    (190, 200, 210), 3 * k.u, a * p)
+    k.vline(cx, cy - bh * 0.55, cy + bh * 0.6, k.acc, 6 * k.u, a)
+    # 蘋果掉到書上彈一下
+    q = k.pin(0.5, 0.6, _back)
+    ar = 40 * k.u * b
+    ay = cy - bh * 0.6 - ar * 0.7 - (1 - q) * 220 * k.u
+    k.circle(cx - ar * 0.42, ay, ar * 0.72, (220, 40, 50), a * k.pin(0.5, 0.2))
+    k.circle(cx + ar * 0.42, ay, ar * 0.72, (220, 40, 50), a * k.pin(0.5, 0.2))
+    k.circle(cx, ay + ar * 0.15, ar * 0.75, (205, 30, 45), a * k.pin(0.5, 0.2))
+    k.circle(cx - ar * 0.45, ay - ar * 0.25, ar * 0.2, (255, 170, 170), a * 0.6 * k.pin(0.5, 0.2))
+    k.vline(cx, ay - ar * 1.05, ay - ar * 0.55, (110, 70, 30), 5 * k.u, a * k.pin(0.5, 0.2))
+    k.poly([(cx + 3 * k.u, ay - ar * 0.85), (cx + ar * 0.6, ay - ar * 1.15), (cx + ar * 0.2, ay - ar * 0.7)],
+           (70, 160, 80), a * k.pin(0.5, 0.2))
+    _bounce_chars(k, k.line(0), k.H * 0.62, 118 * b, (255, 255, 255), 0.9, stroke=9, stroke_col=k.acc)
+    k.text(k.line(1), k.W / 2, k.H * 0.62 + 112 * k.u * b, 54 * b, (210, 245, 220), kind="round",
+           alpha=k.pin(1.6, 0.5) * a, shadow=6)

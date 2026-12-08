@@ -2131,6 +2131,11 @@ def run_smoke(app, w):
                 finally:
                     e_.close()
             import numpy as np
+            from . import cards as _cd
+            for (W_, H_) in ((320, 180), (180, 320)):
+                o_ = _cd.render("教師節快樂", 2.5, 5.0, W_, H_)
+                if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
+                    bad.append(f"card 教師節快樂 {W_}x{H_}")
             from . import sfx as _sx
             x_ = _sx.SFX["粉筆寫字"][1]()
             if list(_sx.SFX)[-1] != "粉筆寫字" or not np.isfinite(x_).all() or float(np.abs(x_).max()) < 0.1:
