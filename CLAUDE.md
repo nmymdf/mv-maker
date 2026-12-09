@@ -206,5 +206,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   雨天窗邊(_rain_room 玻璃挖空、霧=縮小模糊、擦乾淨遮罩+霧上寫字遮罩)/摩天輪(_wheel_geo/_wheel_bg)共 102;hot 144 款;sfx 起跑槍/哨聲/鐵捲門(80);musicgen 懷舊華爾茲(16);
   fx4 轉場 90;elements 紙飛機/熱氣球/夜市燈泡串/玻璃雨滴(127);快速鍵 Ctrl+Shift+↑↓(dur_step)、Ctrl+Alt+L(dur_match)、Ctrl+Alt+R/H(倒過來/打亂,_sel_run/_reorder);smoke s_v317/s_v3172/s_v3173。
   再加(12/9 晚):scenes 書法卷軸(_ink_geo/_ink_bg/_ink_paper/_ink_field 墨暈遮罩/_brush_char/_brush_put 由上往下出現+墨暈/_seal_img/_brush_layout 橫式直排右到左)、
-  咖啡拉花(_cafe_geo/_cafe_bg/_foam/_heart_mask/_latte 拿鐵色/_swirl 攪拌 remap)、畫布油畫(_easel_geo/_studio_bg/_stroke_field 筆觸順序依面積排名/_canvas_tex/_oil)、鋼琴琴譜(_piano_geo/_piano_bg/_note_sprite)、露天電影院(_drivein_geo/_drivein_bg/_beam/_leader)共 107;
-  hot 墨香書法/咖啡時光/我的畫展/鋼琴演奏會/露天電影院(149 款);sfx 毛筆書寫/倒咖啡/放映機(83);musicgen 古典弦樂(timbre strings/pizz,共 17);hot._TAG_WORDS temple/dessert;app_edit.auto_motion_toggle(Ctrl+Alt+M,_AUTO_MOVES);花字 +4(TEXT_STYLES 51);smoke s_v3174。
+  咖啡拉花(_cafe_geo/_cafe_bg/_foam/_heart_mask/_latte 拿鐵色/_swirl 攪拌 remap)、畫布油畫(_easel_geo/_studio_bg/_stroke_field 筆觸順序依面積排名/_canvas_tex/_oil)、鋼琴琴譜(_piano_geo/_piano_bg/_note_sprite)、露天電影院(_drivein_geo/_drivein_bg/_beam/_leader)、手機鎖定畫面(_notif_card/_lock_icon)共 108;
+  hot 墨香書法/咖啡時光/我的畫展/鋼琴演奏會/露天電影院/家人訊息(150 款);sfx 毛筆書寫/倒咖啡/放映機(83);musicgen 古典弦樂(timbre strings/pizz,共 17);hot._TAG_WORDS temple/dessert;app_edit.auto_motion_toggle(Ctrl+Alt+M,_AUTO_MOVES);花字 +4(TEXT_STYLES 51);fx4 墨水暈開/漩渦攪拌(轉場 92);elements 梅花飄落/音符飄浮(129);smoke s_v3174。

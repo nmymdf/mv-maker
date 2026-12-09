@@ -2588,12 +2588,21 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("書法卷軸", "咖啡拉花", "畫布油畫", "鋼琴琴譜", "露天電影院"):
+            for n_ in ("書法卷軸", "咖啡拉花", "畫布油畫", "鋼琴琴譜", "露天電影院", "手機鎖定畫面"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 6:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            from . import elements as _el9, fx as _fx9
+            for n_ in ("梅花飄落", "音符飄浮"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    o_ = _el9.render(n_, 2.3, 6, W_, H_)
+                    if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
+                        bad.append(f"element {n_} {W_}x{H_}")
+            for n_ in ("墨水暈開", "漩渦攪拌"):
+                if n_ not in _fx9.TRANSITIONS:
+                    bad.append("transition " + n_)
             from .text import TEXT_STYLES as _TS, render_text as _rt
             for n_ in ("書法墨字", "咖啡手寫", "銀幕字幕", "琴鍵金字"):
                 c_ = Clip("text", "t", 0, 4, text="測試 Test")
@@ -2615,7 +2624,8 @@ def run_smoke(app, w):
             for n_, sfx_, sty_ in (("墨香書法", "音效：毛筆書寫", "東方古風"), ("咖啡時光", "音效：倒咖啡", "爵士咖啡"),
                                    ("我的畫展", "音效：魔法閃亮", "古典弦樂"),
                                    ("鋼琴演奏會", "音效：翻頁", "古典弦樂"),
-                                   ("露天電影院", "音效：放映機", "感人鋼琴")):
+                                   ("露天電影院", "音效：放映機", "感人鋼琴"),
+                                   ("家人訊息", "音效：通知音", None)):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)

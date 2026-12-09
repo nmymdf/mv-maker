@@ -1741,5 +1741,59 @@ def _玻璃雨滴(ctx):
         ctx.circle(x - R * 0.35, y - R * 0.4, max(1, R * 0.28), (255, 255, 255), 230)
 
 
+@_reg("粒子", "#F08AA0")
+def _梅花飄落(ctx):
+    """粉紅梅花瓣（五瓣小花和單片花瓣）慢慢轉著飄落（古風、新年、書法、長輩祝福）。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    r = ctx.rng(7)
+    n = int(26 * (W * H) / (1280 * 720)) + 12
+    xs, ph, sz, sp, kind = r.random(n), r.random(n), r.random(n), 0.05 + r.random(n) * 0.06, r.random(n)
+    col = ctx.col
+    for k in range(n):
+        y = ((ph[k] + ctx.t * sp[k]) % 1.1 - 0.05) * H
+        x = (xs[k] * W + np.sin(ctx.t * 0.9 + k) * 40 * s) % W
+        R = (10 + sz[k] * 12) * s
+        rot = ctx.t * (0.6 + sz[k]) + k
+        if kind[k] < 0.4:                                   # 整朵五瓣花
+            for j in range(5):
+                a = rot + j * 2 * np.pi / 5
+                ctx.circle(x + np.cos(a) * R * 0.75, y + np.sin(a) * R * 0.75, R * 0.55, col, 235)
+            ctx.circle(x, y, R * 0.32, (250, 220, 120), 255)
+        else:                                               # 單片花瓣（橢圓，轉的時候變窄）
+            ax = max(1, int(R * 0.8))
+            ay = max(1, int(R * 0.45 * (0.35 + 0.65 * abs(np.cos(rot * 1.3)))))
+            ang = int(np.degrees(rot)) % 360
+            cv2.ellipse(ctx.rgb, (int(x), int(y)), (ax, ay), ang, 0, 360, tuple(int(v) for v in col), -1, cv2.LINE_AA)
+            cv2.ellipse(ctx.a, (int(x), int(y)), (ax, ay), ang, 0, 360, 220, -1, cv2.LINE_AA)
+
+
+@_reg("裝飾", "#FFD98A")
+def _音符飄浮(ctx):
+    """金色音符（八分、十六分音符）一邊左右搖一邊往上飄、慢慢淡掉，會發光（音樂、唱歌、鋼琴、KTV）。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    r = ctx.rng(9)
+    n = int(14 * (W * H) / (1280 * 720)) + 8
+    xs, ph, sz, sp, kind = r.random(n), r.random(n), r.random(n), 0.06 + r.random(n) * 0.05, r.random(n)
+    col = ctx.col
+    for k in range(n):
+        u = (ph[k] + ctx.t * sp[k]) % 1.0
+        y = H * (1.05 - u * 1.15)
+        x = xs[k] * W + np.sin(ctx.t * 1.4 + k * 1.7) * 30 * s
+        R = (9 + sz[k] * 10) * s
+        al = int(255 * min(1.0, u * 5) * min(1.0, (1 - u) * 3))
+        if al <= 4:
+            continue
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (int(R * 1.25), int(R * 0.9)), -20, 0, 360, tuple(int(v) for v in col), -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (int(R * 1.25), int(R * 0.9)), -20, 0, 360, al, -1, cv2.LINE_AA)
+        sx = x + R * 1.05
+        ctx.line((sx, y), (sx, y - R * 3.6), col, al, max(2, R * 0.28))
+        if kind[k] < 0.5:                                   # 八分音符：一條旗
+            ctx.line((sx, y - R * 3.6), (sx + R * 1.4, y - R * 2.4), col, al, max(2, R * 0.35))
+        else:                                               # 十六分音符：兩條旗
+            for j in (0, 1):
+                ctx.line((sx, y - R * (3.6 - j * 1.0)), (sx + R * 1.4, y - R * (2.4 - j * 1.0)), col, al, max(2, R * 0.32))
+    ctx.glow(6, 1.4)
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]

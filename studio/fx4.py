@@ -14,7 +14,8 @@ from .fx2 import _ease, _grid, _mix, _over
 
 TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", "霓虹掃光", "縮小卡片",
                 "對焦切換", "快門開合", "新聞擦過", "卡片輪播",     # v3.12 +4
-                "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越"]     # v3.17 +4
+                "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越",     # v3.17 +4
+                "墨水暈開", "漩渦攪拌"]
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -348,3 +349,61 @@ def _magnifier(A, aA, B, aB, p, W, H):
         al = al.copy()
         al[mask > 0] = np.maximum(al[mask > 0], lb[mask > 0])
     return rgb, al
+
+
+@lru_cache(maxsize=6)
+def _ink_field(W, H):
+    """墨水暈開的場（中心小、邊緣大，加低頻雜訊讓邊緣不規則）。"""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    S = min(W, H)
+    r = np.hypot((xx - W / 2) / S, (yy - H / 2) / S)
+    r = r / max(1e-6, float(r.max()))
+    rng = np.random.default_rng(11)
+    nz = cv2.resize(rng.random((max(2, H // 40), max(2, W // 40))).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC)
+    nz2 = cv2.resize(rng.random((max(2, H // 10), max(2, W // 10))).astype(np.float32), (W, H))
+    f = r * 0.78 + (nz - 0.5) * 0.3 + (nz2 - 0.5) * 0.07
+    f.setflags(write=False)
+    return f
+
+
+@_t("墨水暈開")
+def _ink_bloom(A, aA, B, aB, p, W, H):
+    """像一滴墨滴進水裡：下一段從中間暈開（邊緣不規則、有一圈深色墨邊），慢慢蓋滿畫面。"""
+    f = _ink_field(W, H)
+    thr = -0.15 + 1.35 * _ease(p)
+    m = np.clip((thr - f) / 0.06, 0, 1)
+    edge = np.clip(1 - np.abs(thr - 0.03 - f) / 0.05, 0, 1) * (1 - p) * 0.75
+    rgb, al = _mix(A, aA, B, aB, m)
+    rgb = (rgb.astype(np.float32) * (1 - edge[:, :, None]) + np.array((22, 20, 26), np.float32) * edge[:, :, None])
+    return np.clip(rgb, 0, 255).astype(np.uint8), al
+
+
+@lru_cache(maxsize=4)
+def _polar(W, H):
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx, dy = xx - W / 2, yy - H / 2
+    r = np.hypot(dx, dy)
+    a = np.arctan2(dy, dx)
+    R = float(np.hypot(W, H) / 2)
+    for x_ in (r, a):
+        x_.setflags(write=False)
+    return r, a, R
+
+
+def _swirl_img(img, al, amt, W, H):
+    r, a, R = _polar(W, H)
+    k = amt * np.clip(1 - r / R, 0, 1) ** 2
+    mx = (W / 2 + np.cos(a + k) * r).astype(np.float32)
+    my = (H / 2 + np.sin(a + k) * r).astype(np.float32)
+    return (cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT),
+            cv2.remap(al, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT))
+
+
+@_t("漩渦攪拌")
+def _swirl_mix(A, aA, B, aB, p, W, H):
+    """像湯匙攪咖啡：前一段越轉越快捲進中間，換成下一段再慢慢轉回來停住。"""
+    q = _ease(p)
+    ra, la = _swirl_img(A, aA, 7.0 * q, W, H)
+    rb, lb = _swirl_img(B, aB, -7.0 * (1 - q), W, H)
+    m = np.full((H, W), np.clip((p - 0.35) / 0.3, 0, 1), np.float32)
+    return _mix(ra, la, rb, lb, m)

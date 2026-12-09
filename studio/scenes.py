@@ -10731,3 +10731,177 @@ def _drive_in(x: Ctx):
         _text(im, (cx, cy + sh / 2 - fs * 0.9), line, fs, (255, 255, 255), _k(line), stroke=max(1, int(fs * 0.08)),
               stroke_fill=(0, 0, 0), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.17 手機鎖定畫面
+SCENES.update({
+    "手機鎖定畫面": (4, "媽媽：今天有吃飯嗎？|爸爸：週末回家吃飯|妹妹：照片傳給你了|家人群組：我愛你們",
+               "手機鎖定畫面：照片當桌布（換張時淡入、慢慢推近），大大的時間和日期，通知卡片一則一則從上面滑下來堆疊"
+               "（直式整個畫面就是手機，橫式是手機放中間、後面模糊照片；字：一張一則通知，「名字：內容」）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _lock_icon(sz, col):
+    sz = max(6, int(sz))
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = max(1, sz // 9)
+    d.arc([sz * 0.25, sz * 0.05, sz * 0.75, sz * 0.6], 180, 360, fill=col, width=lw)
+    d.line([(sz * 0.25, sz * 0.33), (sz * 0.25, sz * 0.48)], fill=col, width=lw)
+    d.line([(sz * 0.75, sz * 0.33), (sz * 0.75, sz * 0.48)], fill=col, width=lw)
+    d.rounded_rectangle([sz * 0.14, sz * 0.45, sz * 0.86, sz * 0.98], radius=sz * 0.12, fill=col)
+    return im
+
+
+_APP_COLS = [((52, 199, 89), "訊息"), ((0, 160, 255), "聊天"), ((255, 149, 0), "相簿"), ((255, 59, 92), "提醒事項")]
+
+
+def _notif_card(w, h, line, k, S):
+    """一則通知（毛玻璃白色圓角卡片、App 圖示、名字、內容）。"""
+    card = Image.new("RGBA", (int(w), int(h)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle([0, 0, card.width - 1, card.height - 1], radius=h * 0.22, fill=(246, 246, 250, 225))
+    col, app = _APP_COLS[k % len(_APP_COLS)]
+    isz = h * 0.56
+    ix, iy = h * 0.2, (h - isz) / 2
+    d.rounded_rectangle([ix, iy, ix + isz, iy + isz], radius=isz * 0.24, fill=col + (255,))
+    d.ellipse([ix + isz * 0.24, iy + isz * 0.26, ix + isz * 0.76, iy + isz * 0.7], fill=(255, 255, 255, 255))
+    if "：" in line:
+        who, msg = line.split("：", 1)
+    elif ":" in line:
+        who, msg = line.split(":", 1)
+    else:
+        who, msg = app, line
+    tx = ix + isz + h * 0.2
+    tw = w - tx - h * 0.2
+    fs1 = max(8, int(h * 0.24))
+    f1 = _font(_k(who), fs1)
+    d.text((tx, h * 0.33), who, font=f1, fill=(20, 20, 24, 255), anchor="lm")
+    fsm = max(8, int(h * 0.18))
+    d.text((w - h * 0.22, h * 0.33), "現在", font=_font("title", fsm), fill=(120, 120, 128, 255), anchor="rm")
+    fs2 = min(max(8, int(h * 0.24)), _fit(msg.strip(), _k(msg), tw, h * 0.3))
+    d.text((tx, h * 0.68), msg.strip(), font=_font(_k(msg), fs2), fill=(40, 40, 46, 255), anchor="lm")
+    return card
+
+
+@_sc("手機鎖定畫面")
+def _lock_screen(x: Ctx):
+    """照片桌布＋大時鐘＋通知一則一則滑下來堆疊。"""
+    import datetime as _dt
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["手機鎖定畫面"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    land = W >= H
+    # 螢幕大小（直式 = 整個畫面；橫式 = 中間一支手機）
+    if land:
+        ph = int(H * 0.92)
+        pw = int(ph * 0.48)
+        bez = max(5, pw // 24)
+        sw_, sh_ = pw - bez * 2, ph - bez * 2
+        im = _pil(_blur_bg(x.m(i), W, H, 0.45))
+    else:
+        sw_, sh_ = W, H
+        im = None
+    Sx = min(sw_, sh_ * 0.56)
+    # 桌布：新的淡入（推近一點點）
+    z = 1.0 + 0.06 * q
+    cur = x.img(i, int(sw_ * z), int(sh_ * z))
+    oy, ox = (cur.shape[0] - sh_) // 2, (cur.shape[1] - sw_) // 2
+    wall = cur[oy:oy + sh_, ox:ox + sw_].astype(np.float32)
+    if i > 0 and lt < 0.5:
+        prev = x.img(i - 1, int(sw_ * 1.06), int(sh_ * 1.06))
+        py_, px_ = (prev.shape[0] - sh_) // 2, (prev.shape[1] - sw_) // 2
+        k = _e(lt / 0.5)
+        wall = prev[py_:py_ + sh_, px_:px_ + sw_].astype(np.float32) * (1 - k) + wall * k
+    # 上面稍微暗一點（字比較清楚）
+    g = np.linspace(0.72, 1.0, sh_, dtype=np.float32)[:, None, None]
+    g = np.minimum(g, 1.0) * np.where(np.arange(sh_)[:, None, None] > sh_ * 0.75, 0.86, 1.0)
+    scr = Image.fromarray(np.clip(wall * g, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 狀態列、鎖頭、日期、時間
+    d = ImageDraw.Draw(scr, "RGBA")
+    fsb = max(8, int(Sx * 0.045))
+    d.text((sw_ * 0.08, sh_ * 0.028), "5G", font=_font("title", fsb), fill=(255, 255, 255, 240), anchor="lm")
+    for k_ in range(4):                                  # 訊號格
+        hx_ = sw_ * 0.08 + fsb * (1.5 + k_ * 0.42)
+        d.rectangle([hx_, sh_ * 0.028 + fsb * (0.35 - 0.15 * k_), hx_ + fsb * 0.26, sh_ * 0.028 + fsb * 0.4],
+                    fill=(255, 255, 255, 240))
+    bx, by = sw_ * 0.9, sh_ * 0.028
+    d.rounded_rectangle([bx - fsb * 1.2, by - fsb * 0.42, bx + fsb * 0.2, by + fsb * 0.42], radius=fsb * 0.15,
+                        outline=(255, 255, 255, 230), width=max(1, fsb // 10))
+    d.rectangle([bx - fsb * 1.05, by - fsb * 0.28, bx - fsb * 0.1, by + fsb * 0.28], fill=(255, 255, 255, 230))
+    li = _lock_icon(Sx * 0.06, (255, 255, 255, 235))
+    scr.alpha_composite(li, (int(sw_ / 2 - li.width / 2), int(sh_ * 0.065)))
+    today = _dt.date.today()
+    wk = "一二三四五六日"[today.weekday()]
+    date_s = f"{today.month}月{today.day}日 星期{wk}"
+    _text(scr, (sw_ / 2, sh_ * 0.15), date_s, int(Sx * 0.06), (255, 255, 255), "title", shadow=True)
+    mins = 41 + i
+    clock = f"9:{mins:02d}"
+    _text(scr, (sw_ / 2, sh_ * 0.24), clock, int(Sx * 0.27), (255, 255, 255), "latin", shadow=True)
+    # 通知：一則一則從上面滑下來，新的在最上面（最多 3 則）
+    cw, chh = sw_ * 0.9, Sx * 0.2
+    top = sh_ * 0.42 if not land else sh_ * 0.4
+    t0 = min(0.6, seg * 0.25)
+    a_in = _back(min(1.0, max(0.0, (lt - t0) / 0.35)), 1.4) if lt >= t0 else 0.0
+    step = chh * 1.12
+    for j in range(max(0, i - 3), i + 1):
+        if j == i and lt < t0:
+            continue
+        if j == i:
+            y = top - (1 - a_in) * chh * 1.2
+            al_ = min(1.0, max(0.0, a_in))
+        else:
+            slot = (i - j - 1) + min(1.0, max(0.0, a_in))     # 新的一則滑下來時，舊的往下推
+            if slot > 2.6:
+                continue
+            y = top + slot * step
+            al_ = max(0.0, min(1.0, 1.0 - 0.18 * slot - max(0.0, slot - 2.0)))
+        line = ps[j % len(ps)]
+        card = _notif_card(cw, chh, line, j, Sx)
+        if al_ < 1:
+            card = _fade(card, al_)
+        _ac(scr, card, int((sw_ - cw) / 2), int(y))
+    # 下面的手電筒、相機、橫條
+    d = ImageDraw.Draw(scr, "RGBA")
+    br = Sx * 0.075
+    for cx_ in (sw_ * 0.16, sw_ * 0.84):
+        d.ellipse([cx_ - br, sh_ * 0.91 - br, cx_ + br, sh_ * 0.91 + br], fill=(40, 40, 44, 150))
+    d.rounded_rectangle([sw_ * 0.16 - br * 0.25, sh_ * 0.91 - br * 0.45, sw_ * 0.16 + br * 0.25, sh_ * 0.91 + br * 0.45],
+                        radius=br * 0.1, fill=(255, 255, 255, 230))
+    d.rounded_rectangle([sw_ * 0.84 - br * 0.45, sh_ * 0.91 - br * 0.3, sw_ * 0.84 + br * 0.45, sh_ * 0.91 + br * 0.33],
+                        radius=br * 0.1, fill=(255, 255, 255, 230))
+    d.ellipse([sw_ * 0.84 - br * 0.18, sh_ * 0.91 - br * 0.16, sw_ * 0.84 + br * 0.18, sh_ * 0.91 + br * 0.2],
+              fill=(40, 40, 44, 255))
+    d.rounded_rectangle([sw_ * 0.33, sh_ * 0.975, sw_ * 0.67, sh_ * 0.975 + max(3, Sx * 0.012)], radius=4,
+                        fill=(255, 255, 255, 235))
+    if not land:
+        return _np(scr)
+    body = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    db = ImageDraw.Draw(body)
+    db.rounded_rectangle([0, 0, pw - 1, ph - 1], radius=pw // 7, fill=(18, 18, 20, 255))
+    m = Image.new("L", (sw_, sh_), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, sw_ - 1, sh_ - 1], radius=pw // 9, fill=255)
+    body.paste(scr, (bez, bez), m)
+    db.rounded_rectangle([pw * 0.38, bez + ph * 0.012, pw * 0.62, bez + ph * 0.035], radius=ph // 60, fill=(0, 0, 0, 255))
+    sx, sy = int(W * 0.34 - pw / 2), (H - ph) // 2
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([sx + 10, sy + 18, sx + pw + 10, sy + ph + 18], radius=pw // 7, fill=(0, 0, 0, 140))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(H * 0.02)))
+    im.alpha_composite(body, (sx, sy))
+    # 橫式：右邊把這則通知寫成大字（名字小、內容大）
+    if lt >= t0:
+        line = ps[i % len(ps)]
+        who, msg = (line.split("：", 1) if "：" in line else ("", line))
+        ta = min(1.0, (lt - t0) / 0.4)
+        rx = W * 0.75
+        aw = W * 0.4
+        fs = min(_fit(msg, _k(msg), aw, H * 0.16), int(H * 0.11))
+        if who:
+            _text(im, (rx, H * 0.4), who, int(fs * 0.55), (200, 230, 255), _k(who), alpha=int(255 * ta))
+        _text(im, (rx, H * 0.52 + (1 - ta) * H * 0.03), msg, fs, (255, 255, 255), _k(msg),
+              stroke=max(1, int(fs * 0.05)), stroke_fill=(20, 30, 50), alpha=int(255 * ta))
+    return _np(im)
