@@ -1,8 +1,10 @@
-"""轉場再加（v3.10）：剪映、CapCut 最近流行的 6 種。
+"""轉場再加（v3.10、v3.12、v3.17）：剪映、CapCut 最近流行的 6 種。
 
 拉伸過渡、模糊上滑、模糊左滑、色塊掃過、霓虹掃光、縮小卡片。全部程式即時算（跟其他轉場一樣接在 fx.transition）。
 """
 from __future__ import annotations
+
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -11,7 +13,8 @@ from . import accel as _acc
 from .fx2 import _ease, _grid, _mix, _over
 
 TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", "霓虹掃光", "縮小卡片",
-                "對焦切換", "快門開合", "新聞擦過", "卡片輪播"]     # v3.12 +4
+                "對焦切換", "快門開合", "新聞擦過", "卡片輪播",     # v3.12 +4
+                "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越"]     # v3.17 +4
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -229,3 +232,119 @@ def _carousel(A, aA, B, aB, p, W, H):
     bg = np.full_like(A, 24)
     rgb, al = _over(ra, la, bg, np.full_like(aA, 255))
     return _over(rb, lb, rgb, al)
+
+
+# ---------------------------------------------------------------- v3.17
+@lru_cache(maxsize=4)
+def _shutter_tex(W, H):
+    """鐵捲門的鐵片（一條條橫的凹凸，最下面一條深色底條＋把手）。"""
+    S = min(W, H)
+    step = max(6, int(S * 0.03))
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    ph = (yy % step) / step
+    v = 150 + 40 * np.cos(ph * 2 * np.pi) - 30 * (ph > 0.85)
+    img = np.repeat(np.repeat(v, W, 1)[:, :, None], 3, 2)
+    img[..., 2] += 8
+    img = np.clip(img, 0, 255).astype(np.uint8)
+    img.flags.writeable = False
+    return img, step
+
+
+@_t("鐵捲門")
+def _rolling_door(A, aA, B, aB, p, W, H):
+    """鐵捲門拉下來蓋住前一段，再拉上去露出下一段（台灣夜市、店面開張）。"""
+    tex, step = _shutter_tex(W, H)
+    src, sa = (A, aA) if p < 0.5 else (B, aB)
+    q = _ease(p / 0.5) if p < 0.5 else 1 - _ease((p - 0.5) / 0.5)
+    h = int(H * q)
+    if h <= 0:
+        return src, sa
+    rgb = src.copy()
+    al = sa.copy()
+    rgb[:h] = tex[H - h:]
+    bar = max(3, int(step * 0.9))
+    y0 = max(0, h - bar)
+    rgb[y0:h] = (88, 92, 102)
+    hx = W // 2
+    hw = max(4, W // 30)
+    rgb[max(0, h - bar * 2 // 3):max(0, h - bar // 4), hx - hw:hx + hw] = (50, 52, 60)
+    sh = min(H - h, max(2, int(H * 0.03)))
+    if sh > 0:
+        g = np.linspace(0.55, 1.0, sh, dtype=np.float32)[:, None, None]
+        rgb[h:h + sh] = (rgb[h:h + sh].astype(np.float32) * g).astype(np.uint8)
+    al[:h] = 255
+    return rgb, al
+
+
+@_t("疊影溶解")
+def _double_dissolve(A, aA, B, aB, p, W, H):
+    """兩段像底片雙重曝光一樣「濾色」疊在一起，亮的地方先透出來，再慢慢只剩下一段。"""
+    a = A.astype(np.float32) / 255
+    b = B.astype(np.float32) / 255
+    ka, kb = min(1.0, 2 * (1 - p)), min(1.0, 2 * p)
+    scr = 1 - (1 - a * ka) * (1 - b * kb)
+    al = np.maximum((aA.astype(np.float32) * ka), (aB.astype(np.float32) * kb)).astype(np.uint8)
+    return np.clip(scr * 255, 0, 255).astype(np.uint8), al
+
+
+@_t("幻燈機換片")
+def _slide_projector(A, aA, B, aB, p, W, H):
+    """老幻燈機：前一張往右「喀」滑出去，中間閃一下黑和燈光，下一張從左邊滑進來，燈光閃爍一下才穩定。"""
+    if p < 0.45:
+        q = _ease(p / 0.45)
+        src, sa, dx = A, aA, q * W
+        k = 1 - 0.35 * q
+    elif p < 0.55:
+        bg = np.full_like(A, 10)
+        g = np.sin((p - 0.45) / 0.1 * np.pi)
+        bg[:] = (int(40 + 60 * g), int(36 + 54 * g), int(24 + 40 * g))
+        return bg, np.full_like(aA, 255)
+    else:
+        q = _ease((p - 0.55) / 0.45)
+        src, sa, dx = B, aB, -(1 - q) * W
+        k = 0.65 + 0.35 * q + 0.12 * np.sin(q * 40) * (1 - q)
+    M = np.float32([[1, 0, dx], [0, 1, 0]])
+    rgb, al = _affine(src, sa, M, W, H, cv2.BORDER_CONSTANT)
+    bg = np.full_like(A, 12)
+    rgb, al = _over(rgb, al, bg, np.full_like(aA, 255))
+    tint = 1 - (1 - np.array([1.0, 0.97, 0.88], np.float32)) * (1 - q if p >= 0.55 else q)
+    warm = tint * k
+    return np.clip(rgb.astype(np.float32) * warm, 0, 255).astype(np.uint8), al
+
+
+@_t("放大鏡穿越")
+def _magnifier(A, aA, B, aB, p, W, H):
+    """一個放大鏡從左邊移到中間，鏡片裡看到的是下一段（放大），然後鏡片越變越大蓋滿畫面。"""
+    S = min(W, H)
+    move = _ease(min(1.0, p / 0.55))
+    grow = _ease(max(0.0, (p - 0.5) / 0.5))
+    cx = W * (-0.1 + 0.6 * move)
+    cy = H * (0.6 - 0.1 * move)
+    r0 = S * 0.22
+    r = r0 + (np.hypot(W, H) * 0.75 - r0) * grow
+    z = 1.35 - 0.35 * grow
+    M = np.float32([[z, 0, cx - z * cx], [0, z, cy - z * cy]])
+    rb, lb = _affine(B, aB, M, W, H)
+    mask = np.zeros((H, W), np.uint8)
+    cv2.circle(mask, (int(cx), int(cy)), int(r), 255, -1, cv2.LINE_AA)
+    m = mask.astype(np.float32) / 255
+    rgb, al = _mix(A, aA, rb, lb, m)
+    if grow < 0.4:
+        rgb = rgb.copy()
+        rim = max(3, int(S * 0.018 * (1 - grow)))
+        cv2.circle(rgb, (int(cx), int(cy)), int(r), (40, 34, 30), rim, cv2.LINE_AA)
+        cv2.circle(rgb, (int(cx), int(cy)), int(r - rim * 0.6), (200, 170, 90), max(1, rim // 3), cv2.LINE_AA)
+        hl = (int(cx - r * 0.45), int(cy - r * 0.45))
+        if grow < 0.05:
+            ov = rgb.copy()
+            cv2.ellipse(ov, hl, (max(1, int(r * 0.2)), max(1, int(r * 0.08))), -40, 0, 360, (255, 255, 255), -1, cv2.LINE_AA)
+            rgb = cv2.addWeighted(ov, 0.55, rgb, 0.45, 0)
+        a_ = 1 - grow / 0.4
+        ang = np.radians(45)
+        x1, y1 = cx + np.cos(ang) * r, cy + np.sin(ang) * r
+        x2, y2 = cx + np.cos(ang) * (r + S * 0.28), cy + np.sin(ang) * (r + S * 0.28)
+        if a_ > 0.05:
+            cv2.line(rgb, (int(x1), int(y1)), (int(x2), int(y2)), (70, 44, 30), max(3, int(S * 0.045 * a_)), cv2.LINE_AA)
+        al = al.copy()
+        al[mask > 0] = np.maximum(al[mask > 0], lb[mask > 0])
+    return rgb, al

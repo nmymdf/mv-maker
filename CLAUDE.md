@@ -199,3 +199,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.17.0(dev,12/10 發布):scenes 露營營火/沙灘寫字/櫻花樹下/雪花水晶球/終點衝線(_trk 跑道幾何、_stadium_bg、_bib_card 背號、_tape 彩帶)/頒獎台(_award_bg 倒影、_podium_geo,三張一組)/新居入厝(_house_bg、_door_leaf)共 97;
   hot 露營夜話/沙灘寫字/櫻花季/冬日水晶球/運動會衝線/頒獎典禮/喬遷新居(139 款);sfx 起跑槍/哨聲(79);_style_for 運動會/衝線→熱血搖滾;
   app_edit.dur_step(Ctrl+Shift+↑↓)、dur_match(Ctrl+Alt+L,共用 _set_dur_ripple);smoke s_v317。
+- v3.17.0(dev,12/9 已發 2 版,12/10 發布):scenes 露營營火/沙灘寫字/櫻花樹下/雪花水晶球/終點衝線/頒獎台/新居入厝/登山攻頂(_hike_geo/_hike_path/_hike_bg/_hiker/_flag)/夜市(_market_geo/_market_bg)共 99;
+  hot 141 款(登頂紀念、夜市美食…);sfx 起跑槍/哨聲/鐵捲門(共 80);musicgen 懷舊華爾茲(drums="waltz" 三拍子 bpb=3、timbre "accordion",共 16);
+  fx4 轉場 鐵捲門/疊影溶解/幻燈機換片/放大鏡穿越(共 90);快速鍵 Ctrl+Shift+↑↓(dur_step)、Ctrl+Alt+L(dur_match)、Ctrl+Alt+R(reverse_order);smoke s_v317/s_v3172。

@@ -2380,6 +2380,23 @@ def run_smoke(app, w):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            from . import fx as _fx7
+            import numpy as _np7
+            for tn_ in ("鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越"):
+                if tn_ not in _fx7.TRANSITIONS:
+                    bad.append("transition missing " + tn_)
+                    continue
+                for (W_, H_) in ((160, 90), (90, 160)):
+                    A_ = _np7.full((H_, W_, 3), 40, _np7.uint8)
+                    B_ = _np7.full((H_, W_, 3), 200, _np7.uint8)
+                    al_ = _np7.full((H_, W_), 255, _np7.uint8)
+                    for pp7 in (0.0, 0.3, 0.7, 1.0):
+                        r_, a7 = _fx7.transition(tn_, (A_, al_), (B_, al_), pp7, W_, H_)
+                        if r_.shape != (H_, W_, 3) or a7.shape != (H_, W_):
+                            bad.append(f"transition {tn_} shape")
+                    r_, a7 = _fx7.transition(tn_, (A_, al_), (B_, al_), 1.0, W_, H_)
+                    if abs(float(r_.mean()) - 200) > 25:
+                        bad.append(f"transition {tn_} end {r_.mean():.0f}")
             if list(_sx.SFX)[79:80] != ["鐵捲門"]:
                 bad.append("sfx order 鐵捲門")
             if _sx.SFX["鐵捲門"][1]().shape[1] != 2:
