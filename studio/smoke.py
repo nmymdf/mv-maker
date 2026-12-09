@@ -2397,6 +2397,12 @@ def run_smoke(app, w):
                     r_, a7 = _fx7.transition(tn_, (A_, al_), (B_, al_), 1.0, W_, H_)
                     if abs(float(r_.mean()) - 200) > 25:
                         bad.append(f"transition {tn_} end {r_.mean():.0f}")
+            from . import elements as _el7
+            for en_ in ("紙飛機", "熱氣球", "夜市燈泡串"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    o_ = _el7.render(en_, 2.3, 6, W_, H_)
+                    if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
+                        bad.append(f"element {en_} {W_}x{H_}")
             if list(_sx.SFX)[79:80] != ["鐵捲門"]:
                 bad.append("sfx order 鐵捲門")
             if _sx.SFX["鐵捲門"][1]().shape[1] != 2:

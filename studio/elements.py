@@ -1645,5 +1645,78 @@ def _波點背景(ctx):
     _bg(ctx, img)
 
 
+# ---------------------------------------------------------------- v3.17
+@_reg("裝飾", "#FFFFFF")
+def _紙飛機(ctx):
+    """三架紙飛機從左下往右上飛過，後面拖著虛線。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    for k in range(3):
+        per = 4.5 + k * 1.3
+        u = ((ctx.t + k * 1.7) % per) / per * 1.4 - 0.2
+        y0 = H * (0.75 - 0.22 * k)
+        pts = []
+        for j in range(40):
+            v = u - j * 0.012
+            if v < -0.2:
+                break
+            pts.append((W * v, y0 - H * 0.25 * v + math.sin(v * 9 + k) * H * 0.04))
+        for j in range(0, len(pts) - 1, 3):
+            ctx.line(pts[j], pts[j + 1], (255, 255, 255), int(200 * (1 - j / 40)), max(1.5, 2.5 * s))
+        if len(pts) > 1:
+            (x, y), (x2, y2) = pts[0], pts[1]
+            ang = math.atan2(y - y2, x - x2)
+            L = 34 * s * (1 + 0.25 * (k == 0))
+            ca, sa = math.cos(ang), math.sin(ang)
+            nose = (x + ca * L, y + sa * L)
+            tail_l = (x - sa * L * 0.45, y + ca * L * 0.45)
+            tail_r = (x + sa * L * 0.45, y - ca * L * 0.45)
+            mid = (x + ca * L * 0.15, y + sa * L * 0.15)
+            ctx.poly([nose, tail_l, mid], _mix(ctx.col, (180, 190, 210), 0.15), 250)
+            ctx.poly([nose, mid, tail_r], ctx.col, 250)
+            ctx.line(nose, mid, (170, 180, 200), 250, max(1, 1.5 * s))
+
+
+@_reg("裝飾", "#FF7043")
+def _熱氣球(ctx):
+    """幾顆彩色熱氣球慢慢往上飄、左右輕輕晃（旅行、生日、祝福）。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    r = ctx.rng(3)
+    cols = [ctx.col, (255, 202, 40), (66, 165, 245), (102, 187, 106), (236, 64, 122)]
+    n = 5
+    xs, sp, sz = r.random(n), 0.5 + r.random(n) * 0.5, 0.6 + r.random(n) * 0.6
+    for k in range(n):
+        R = 46 * s * sz[k]
+        y = H + R * 2 - ((ctx.t * 0.05 * sp[k] + k / n) % 1.0) * (H + R * 5)
+        x = W * (0.08 + 0.84 * xs[k]) + math.sin(ctx.t * 0.8 + k) * 14 * s
+        col = cols[k % len(cols)]
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, tuple(int(v) for v in col), -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, 250, -1, cv2.LINE_AA)
+        ctx.poly([(x - R * 0.8, y + R * 0.6), (x + R * 0.8, y + R * 0.6), (x + R * 0.3, y + R * 1.45), (x - R * 0.3, y + R * 1.45)], col, 250)
+        light = _mix(col, (255, 255, 255), 0.45)
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (max(1, int(R * 0.35)), int(R * 1.1)), 0, 0, 360, tuple(int(v) for v in light), -1, cv2.LINE_AA)
+        for sx in (-1, 1):
+            ctx.line((x + sx * R * 0.28, y + R * 1.45), (x + sx * R * 0.2, y + R * 1.9), (90, 70, 50), 250, max(1, 1.5 * s))
+        ctx.rect(x - R * 0.25, y + R * 1.9, x + R * 0.25, y + R * 2.2, (140, 96, 60), 250)
+
+
+@_reg("邊框", "#FFE082")
+def _夜市燈泡串(ctx):
+    """上面一串彩色圓燈泡（夜市、派對），一顆一顆輪流亮。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    sag = H * 0.05
+    pts = [(W * k / 40, 8 * s + sag * math.sin(math.pi * k / 40)) for k in range(41)]
+    for p1, p2 in zip(pts, pts[1:]):
+        ctx.line(p1, p2, (40, 34, 30), 255, max(1.5, 2.5 * s))
+    n = 18 if W >= H else 11
+    for k in range(n):
+        u = (k + 0.5) / n
+        bx, by = W * u, 8 * s + sag * math.sin(math.pi * u)
+        col = _BULBS[k % len(_BULBS)] if k % 3 else ctx.col
+        on = 0.45 + 0.55 * (((k + int(ctx.t * 4)) % 4) != 0)
+        ctx.rect(bx - 3 * s, by, bx + 3 * s, by + 7 * s, (80, 80, 80), 255)
+        ctx.circle(bx, by + 20 * s, 14 * s, tuple(int(v * on + 30 * (1 - on)) for v in col), 255)
+    ctx.glow(10, 1.6)
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]
