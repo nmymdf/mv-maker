@@ -74,6 +74,11 @@ TEXT_STYLES: dict[str, dict] = {
              "bold": True},
     "長輩大字": {"color": "#FFFFFF", "stroke_color": "#000000", "stroke_w": 0.12, "shadow": True, "bold": True,
              "box": True, "box_color": "#000000", "box_opacity": 0.35},
+    "書法墨字": {"color": "#1A1614", "stroke_color": "#F4EEE0", "stroke_w": 0.08, "shadow": False, "letter_space": 0.06},
+    "咖啡手寫": {"color": "#5A3218", "stroke_color": "#F6E7CF", "stroke_w": 0.08, "shadow": True},
+    "銀幕字幕": {"color": "#FFFFFF", "stroke_color": "#000000", "stroke_w": 0.09, "shadow": False, "letter_space": 0.03},
+    "琴鍵金字": {"color": "grad:#FFE9A8:#D09A2E", "stroke_w": 0.0, "shadow": True, "box": True, "box_color": "#121014",
+             "box_opacity": 0.85, "letter_space": 0.1},
 }
 
 # 每個樣式搭配的專業字型（附帶字型找不到就不設定 → 用系統字型）
@@ -88,6 +93,7 @@ _STYLE_FONTS = {
     "海洋漸層": "ROUND", "紫色夢幻": "ROUND", "冰雪藍白": "ROUND", "火焰橘紅": "TITLE", "黑金奢華": "CINEMA",
     "漫畫爆炸": "MARKER", "復古霓虹黃": "ROUND", "粉筆字": "HAND", "綠底字卡": "TITLE", "藍底字卡": "TITLE",
     "黃底黑字": "TITLE", "粉底白字": "CUTE", "長輩大字": "TITLE",
+    "書法墨字": "HAND", "咖啡手寫": "HAND", "銀幕字幕": "TITLE", "琴鍵金字": "CINEMA",
 }
 
 

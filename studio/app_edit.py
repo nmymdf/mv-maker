@@ -390,6 +390,39 @@ class EditActions:
         self.after_edit()
         self.say("已拿掉聲音淡入淡出" if on else f"聲音淡入淡出 {len(cs)} 個片段（再按一次 Ctrl+Alt+F 拿掉）")
 
+    _AUTO_MOVES = ("慢推", "左飄", "拉遠", "右飄", "上搖", "推近", "下搖", "呼吸")
+
+    def auto_motion_toggle(self):
+        """Ctrl+Alt+M：選取的照片每張加不同的慢慢運鏡（推近、拉遠、左右飄、上下搖輪流）。
+        已經有關鍵影格的照片不動；全部都有了再按一次 → 確認後拿掉。"""
+        from .tpl2 import move_keys
+        import random as _rd
+        cs = sorted([c for c in self.selected_clips() if c.kind == "photo"], key=lambda c: (c.track, c.start))
+        if not cs:
+            self.say("先在時間軸上點選照片片段（可以 Ctrl+A 全選）", "warn")
+            return
+        todo = [c for c in cs if not c.keyframes]
+        if not todo:
+            if not self.confirm(f"拿掉 {len(cs)} 張照片的運鏡（關鍵影格）嗎？"):
+                return
+            self.checkpoint()
+            for c in cs:
+                c.keyframes = []
+            self.after_edit(audio=False)
+            self.say(f"已拿掉 {len(cs)} 張照片的運鏡")
+            return
+        self.checkpoint()
+        k0 = sum(1 for c in self.p.clips if c.kind == "photo" and c.keyframes) % len(self._AUTO_MOVES)
+        for j, c in enumerate(todo):
+            name = self._AUTO_MOVES[(k0 + j) % len(self._AUTO_MOVES)]
+            base = {k: getattr(c, k) for k in ("x", "y", "scale", "rotation", "opacity")}
+            ks = move_keys(name, c.dur, _rd.Random(j))
+            c.keyframes = [dict(base, **k) for k in ks]
+        self.after_edit(audio=False)
+        skip = len(cs) - len(todo)
+        self.say(f"{len(todo)} 張照片加了運鏡（推近、拉遠、左右飄輪流）" + (f"，{skip} 張已經有關鍵影格沒動" if skip else "")
+                 + "；全部都有了再按一次 Ctrl+Alt+M 可以拿掉")
+
     def shuttle(self, k):
         """J / K / L：J 倒退 5 秒（播放中就接著播）、K 暫停、L 播放。"""
         if k == 0:

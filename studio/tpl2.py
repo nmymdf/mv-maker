@@ -1049,6 +1049,40 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "腳步聲"))
                 ev.append((c.start + seg_ * k + tin_, "啵" if k < n_ - 1 else "歡樂號角"))
+        elif sc == "書法卷軸":                           # 每張開始寫字「毛筆書寫」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            t_open_ = min(0.9, c.dur * 0.15)
+            for k in range(n_):
+                t_in_ = min(1.4, seg_ * 0.4)
+                w0_ = t_in_ * 0.55 + (t_open_ * 0.6 if k == 0 else 0.0)
+                ev.append((c.start + seg_ * k + w0_, "毛筆書寫"))
+        elif sc == "咖啡拉花":                           # 每張拉花「倒咖啡」、換張攪拌「叮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                t_sw_ = min(0.7, seg_ * 0.2) if k > 0 else 0.0
+                if k > 0:
+                    ev.append((c.start + seg_ * k + 0.05, "叮"))
+                ev.append((c.start + seg_ * k + t_sw_, "倒咖啡"))
+        elif sc == "畫布油畫":                           # 每張開始畫「毛筆書寫」、畫完銅牌「魔法閃亮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            tp_ = max(0.6, min(seg_ * 0.55, 2.6))
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "毛筆書寫"))
+                ev.append((c.start + seg_ * k + tp_, "魔法閃亮"))
+        elif sc == "鋼琴琴譜":                           # 每次翻頁「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k, "翻頁"))
+        elif sc == "露天電影院":                         # 開場「放映機」、倒數完「倒數嗶」、每換一張「相機快門」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            tl_ = min(1.35, c.dur * 0.18)
+            ev.append((c.start + 0.02, "放映機"))
+            ev.append((c.start + tl_ - 0.05, "倒數嗶"))
+            for k in range(1, n_):
+                ev.append((c.start + tl_ + (c.dur - tl_) / n_ * k, "相機快門"))
         elif sc == "摩天輪":                             # 每輪到一個車廂「魔法閃亮」
             n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):

@@ -31,6 +31,8 @@ STYLES = {
     "新年倒數": (128, 5, ["vi", "IV", "I", "V"], "countdown", "saw", "越來越快的鼓聲衝到副歌、大鈸爆開，跨年倒數、煙火、派對"),
     "浪漫情歌": (76, 3, ["I", "iii", "vi", "IV"], "ballad", "epiano", "電鋼琴慢情歌、彈指聲、溫柔貝斯，情人節、告白、紀念日"),
     "懷舊華爾茲": (138, 7, ["I", "IV", "V", "I"], "waltz", "accordion", "手風琴三拍子圓舞曲（蹦－恰－恰），老照片、爺爺奶奶、懷舊老歌、跳舞"),
+    "古典弦樂": (80, 2, ["I", "V", "vi", "iii", "IV", "I", "IV", "V"], "none", "strings",
+             "弦樂四重奏：撥弦分解和弦、小提琴拉主旋律（揉弦）、大提琴長音，畫展、藝術、優雅的回憶"),
 }
 NAMES = list(STYLES)
 
@@ -128,6 +130,15 @@ def _note(freq, dur, timbre, rnd, vel=1.0):
         x = (_osc(freq, n, "square", rnd) * 0.5 + _osc(freq * 1.004, n, "saw", rnd) * 0.35
              + _osc(freq * 2.002, n, "square", rnd) * 0.18)
         x = _lp(x, 2200) * trem * _env(n, 0.03, 0.08, 0.85, 0.06) * 0.6
+    elif timbre == "strings":         # 弦樂（拉弓：慢慢起音、揉弦、柔和的鋸齒波）
+        t = np.arange(n, dtype=np.float32) / SR
+        vib = 1 + 0.005 * np.sin(2 * np.pi * 5.4 * t) * np.clip(t / 0.35, 0, 1)
+        ph = 2 * np.pi * np.cumsum(freq * vib) / SR
+        x = sum(np.sin(ph * h) * (0.5 / h) for h in (1, 2, 3, 4, 5, 6))
+        x = _lp(x.astype(np.float32), 3000) * _env(n, min(0.18, dur * 0.3), 0.1, 0.85, min(0.25, dur * 0.3)) * 0.7
+    elif timbre == "pizz":            # 撥弦（短、圓、很快消失）
+        t = np.arange(n, dtype=np.float32) / SR
+        x = (np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)) * np.exp(-t * 7) * _env(n, 0.002, 0.03, 1.0, 0.03)
     elif timbre == "saw":
         x = _osc(freq, n, "saw", rnd) + _osc(freq * 1.005, n, "saw", rnd)
         x = _lp(x * 0.4, 3200) * _env(n, 0.005, 0.1, 0.7, 0.05)
@@ -244,7 +255,7 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         motifs.append(notes)
     lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano",
                    "dist": "saw", "bell": "bell", "zheng": "zheng",
-                   "marimba": "marimba", "accordion": "accordion"}.get(timbre, "pluck")
+                   "marimba": "marimba", "accordion": "accordion", "strings": "strings"}.get(timbre, "pluck")
     for b in range(n_bars):
         t0 = b * bar
         deg = prog[b % len(prog)]
@@ -255,10 +266,11 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         sec = "intro" if b < intro else ("outro" if b >= n_bars - outro else ("chorus" if b >= chorus_from else "verse"))
         energy = {"intro": 0.5, "verse": 0.75, "chorus": 1.0, "outro": 0.45}[sec]
         # ---- 和弦鋪底
-        if timbre in ("pad", "piano", "epiano") or sec in ("chorus", "intro"):
+        if timbre in ("pad", "piano", "epiano", "strings") or sec in ("chorus", "intro"):
             for m in ch:
-                M_note = _note(_hz(m + 12), bar * 0.98, "pad" if timbre not in ("piano", "epiano") else timbre, rnd,
-                               0.16 * energy)
+                M_note = _note(_hz(m + (0 if timbre == "strings" else 12)), bar * 0.98,
+                               timbre if timbre in ("piano", "epiano", "strings") else "pad", rnd,
+                               (0.11 if timbre == "strings" else 0.16) * energy)
                 _add(M, M_note, t0)
         # ---- 分解和弦 / 刷弦（每半拍或每拍）
         step = beat / 2 if bpm < 110 else beat / 4 if drums == "edm" else beat / 2
@@ -281,7 +293,7 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         while tt < bar - 1e-6:
             m = ch[pattern[k % len(pattern)]] + 12 + (12 if (k // 4) % 2 and sec == "chorus" else 0)
             if timbre != "pad" or k % 2 == 0:
-                _add(M, _note(_hz(m), step * 1.8, timbre if timbre != "pad" else "pluck", rnd,
+                _add(M, _note(_hz(m), step * 1.8, {"pad": "pluck", "strings": "pizz"}.get(timbre, timbre), rnd,
                               0.22 * energy * (1.0 if k % 2 == 0 else 0.75)), t0 + tt)
             tt += step
             k += 1

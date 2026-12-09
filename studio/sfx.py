@@ -988,6 +988,70 @@ def _鐵捲門():
     return np.stack([_norm(x, 0.7), _norm(np.roll(x, 160), 0.7)], axis=1)
 
 
+@_s("生活")
+def _毛筆書寫():
+    """毛筆在宣紙上寫字：柔和的「唰－」一筆一筆（中低頻擦紙聲，有起筆頓、收筆輕）。"""
+    d = 1.2
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(41)
+    t0 = 0.03
+    while t0 < d - 0.2:
+        L = min(int(SR * (0.12 + rng.random() * 0.16)), n - int(t0 * SR))
+        i = int(t0 * SR)
+        tt = np.arange(L, dtype=np.float32) / max(1, L)
+        nz = rng.normal(0, 1, L).astype(np.float32)
+        band = _bp_fast(nz, 500, 2600)
+        env = (np.minimum(1.0, tt / 0.12) * np.clip((1 - tt) / 0.5, 0, 1)) ** 0.8
+        env *= 1.0 + 0.6 * np.exp(-tt * 18)                 # 起筆頓一下比較重
+        x[i:i + L] += band * env * (0.7 + rng.random() * 0.3)
+        t0 += L / SR + 0.06 + rng.random() * 0.08
+    x *= _env(n, 0.005, 0.1)
+    return _stereo(_norm(x, 0.4))
+
+
+@_s("生活")
+def _倒咖啡():
+    """倒咖啡／牛奶：細細的水流聲＋杯裡咕嚕小泡泡，音調慢慢升高（杯子變滿）。"""
+    d = 1.3
+    n = int(SR * d)
+    t = _t(d)
+    rng = np.random.default_rng(43)
+    nz = _noise(d, 44)
+    lo = 700 + 900 * t / d
+    stream = _bp_fast(nz, 600, 3200) * 0.5
+    x = stream * (0.6 + 0.4 * np.sin(2 * np.pi * 9 * t) ** 2)
+    k = 0.03
+    while k < d - 0.08:
+        i = int(k * SR)
+        m = min(n - i, int(0.05 * SR))
+        f = float(lo[i]) * (0.9 + rng.random() * 0.4)
+        tt = t[:m]
+        x[i:i + m] += np.sin(2 * np.pi * (f * tt + 400 * tt * tt)) * _exp_decay(m, 0.012) * (0.25 + rng.random() * 0.3)
+        k += 0.025 + rng.random() * 0.05
+    x *= _env(n, 0.05, 0.25)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _放映機():
+    """老式放映機：膠卷「喀喀喀」快速轉動（每秒 24 下）＋馬達低鳴，慢慢起來、慢慢停。"""
+    d = 1.6
+    n = int(SR * d)
+    t = _t(d)
+    x = np.sin(2 * np.pi * 96 * t) * 0.12 + np.sin(2 * np.pi * 192 * t) * 0.05
+    k = 0.0
+    while k < d:
+        i = int(k * SR)
+        m = min(n - i, int(0.012 * SR))
+        if m <= 0:
+            break
+        x[i:i + m] += _bp_fast(_noise(0.012, int(k * 997) + 5)[:m], 1500, 6000) * _exp_decay(m, 0.003) * 0.8
+        k += 1 / 24
+    x *= _env(n, 0.15, 0.3)
+    return _stereo(_norm(x.astype(np.float32), 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

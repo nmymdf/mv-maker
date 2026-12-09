@@ -2579,6 +2579,115 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v3173")
 
+    def s_v3174():
+        """v3.17（續 3）：書法卷軸、咖啡拉花、畫布油畫、鋼琴琴譜、露天電影院場景＋範本音效配樂、古典弦樂、Ctrl+Alt+M 照片運鏡。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sfx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("書法卷軸", "咖啡拉花", "畫布油畫", "鋼琴琴譜", "露天電影院"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 6:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            from .text import TEXT_STYLES as _TS, render_text as _rt
+            for n_ in ("書法墨字", "咖啡手寫", "銀幕字幕", "琴鍵金字"):
+                c_ = Clip("text", "t", 0, 4, text="測試 Test")
+                for k_, v_ in _TS.get(n_, {}).items():
+                    setattr(c_, k_, v_)
+                a_ = _rt(c_, 360) if n_ in _TS else None
+                if a_ is None or a_[..., 3].max() < 200 or "font" not in _TS[n_]:
+                    bad.append("text style " + n_)
+            for n_ in ("毛筆書寫", "倒咖啡", "放映機"):
+                a_ = _sfx.SFX[n_][1]()
+                if a_.ndim != 2 or a_.shape[0] < 20000 or abs(a_).max() < 0.1:
+                    bad.append("sfx " + n_)
+            if list(_sfx.SFX).index("鐵捲門") != 79:
+                bad.append("sfx order changed")
+            from . import musicgen as _mg2
+            a_ = _mg2.generate("古典弦樂", 10, 2)
+            if "古典弦樂" not in _mg2.NAMES or a_.shape[1] != 2 or abs(a_).max() < 0.3 or abs(a_).max() > 0.9:
+                bad.append("musicgen 古典弦樂")
+            for n_, sfx_, sty_ in (("墨香書法", "音效：毛筆書寫", "東方古風"), ("咖啡時光", "音效：倒咖啡", "爵士咖啡"),
+                                   ("我的畫展", "音效：魔法閃亮", "古典弦樂"),
+                                   ("鋼琴演奏會", "音效：翻頁", "古典弦樂"),
+                                   ("露天電影院", "音效：放映機", "感人鋼琴")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                if sty_ and _style_for(t_) != sty_:
+                    bad.append(f"style_for {n_} {_style_for(t_)}")
+                if "temple" in _hot.need_hint(n_) or "dessert" in _hot.need_hint(n_):
+                    bad.append("need_hint english " + n_)
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 2.5)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 6:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+M：照片加運鏡（不同的、已有關鍵影格不動、一次復原、全部都有再按 → 拿掉）
+        try:
+            from .model import History as _Hi
+            saved_ = w.p
+            hist_ = w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            phs_ = [m for m in saved_.media if m.lower().endswith(".jpg")] or [saved_.media[0]]
+            cl_ = [Clip("photo", tid_, k * 3.0, 3.0, phs_[0]) for k in range(4)]
+            cl_[2].keyframes = [{"t": 0.0, "ease": "線性", "scale": 1.5}]
+            pp_.clips += cl_
+            w.p = pp_
+            w.hist = _Hi()
+            try:
+                w.sel = [c_.id for c_ in cl_]
+                n0_ = len(w.hist.undo_stack)
+                w.auto_motion_toggle()
+                if len(w.hist.undo_stack) != n0_ + 1:
+                    bad.append("auto_motion undo")
+                if cl_[2].keyframes != [{"t": 0.0, "ease": "線性", "scale": 1.5}]:
+                    bad.append("auto_motion touched existing keys")
+                ks_ = [str(c_.keyframes) for c_ in (cl_[0], cl_[1], cl_[3])]
+                if any(not c_.keyframes for c_ in cl_) or len(set(ks_)) != 3:
+                    bad.append("auto_motion not varied")
+                if any(abs(c_.keyframes[-1]["t"] - c_.dur) > 1e-3 for c_ in (cl_[0], cl_[1], cl_[3])):
+                    bad.append("auto_motion last key time")
+                conf_ = w.confirm
+                w.confirm = lambda t_: True
+                try:
+                    w.auto_motion_toggle()                              # 全部都有 → 確認後拿掉
+                finally:
+                    w.confirm = conf_
+                if any(c_.keyframes for c_ in cl_):
+                    bad.append("auto_motion remove")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("auto_motion exception " + traceback.format_exc()[-400:])
+        report.append(f"v3174 bad={bad}")
+        if bad:
+            report.append("FAIL v3174")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -2593,7 +2702,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
