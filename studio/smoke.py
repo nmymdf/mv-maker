@@ -2588,7 +2588,7 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("書法卷軸", "咖啡拉花", "畫布油畫", "鋼琴琴譜", "露天電影院", "手機鎖定畫面"):
+            for n_ in ("書法卷軸", "咖啡拉花", "畫布油畫", "鋼琴琴譜", "露天電影院", "手機鎖定畫面", "飛機窗景", "瓶中信"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
@@ -2625,7 +2625,8 @@ def run_smoke(app, w):
                                    ("我的畫展", "音效：魔法閃亮", "古典弦樂"),
                                    ("鋼琴演奏會", "音效：翻頁", "古典弦樂"),
                                    ("露天電影院", "音效：放映機", "感人鋼琴"),
-                                   ("家人訊息", "音效：通知音", None)):
+                                   ("家人訊息", "音效：通知音", None),
+                                   ("靠窗的位子", "音效：開啟", "輕快流行"), ("瓶中信", "音效：啵", None)):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)

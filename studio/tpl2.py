@@ -1088,6 +1088,19 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + min(0.6, seg_ * 0.25), "通知音"))
+        elif sc == "飛機窗景":                           # 開場「風聲」、每次遮光板推上去「開啟」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.02, "風聲"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k, "開啟"))
+        elif sc == "瓶中信":                             # 開場「海浪」、每張塞子打開「啵」、信紙攤開「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "海浪"))
+            for k in range(n_):
+                tp_ = min(0.45, seg_ * 0.15)
+                ev.append((c.start + seg_ * k + tp_, "啵"))
+                ev.append((c.start + seg_ * k + tp_ + min(0.7, seg_ * 0.25) * 0.6, "翻頁"))
         elif sc == "摩天輪":                             # 每輪到一個車廂「魔法閃亮」
             n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):

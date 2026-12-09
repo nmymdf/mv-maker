@@ -10905,3 +10905,289 @@ def _lock_screen(x: Ctx):
         _text(im, (rx, H * 0.52 + (1 - ta) * H * 0.03), msg, fs, (255, 255, 255), _k(msg),
               stroke=max(1, int(fs * 0.05)), stroke_fill=(20, 30, 50), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.17 飛機窗景
+SCENES.update({
+    "飛機窗景": (4, "出發去旅行|飛越雲端|下一站 是哪裡|{year} 旅行日記",
+             "坐在飛機靠窗位：圓角機窗外是照片的風景，雲一層層飄過、機翼在下面；每換一張，遮光板拉下來再推上去，"
+             "旁邊大字寫這一站（旅行、出國、度假；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _plane_geo(W, H):
+    """(窗中心 x, y, 窗寬, 窗高, 字中心 x, y, 字寬)。"""
+    if W >= H:
+        wh = H * 0.72
+        return W * 0.33, H * 0.5, wh * 0.72, wh, W * 0.73, H * 0.5, W * 0.42
+    ww = W * 0.62
+    return W * 0.5, H * 0.4, ww, ww / 0.72, W * 0.5, H * 0.82, W * 0.86
+
+
+@lru_cache(maxsize=4)
+def _cabin(W, H):
+    """機艙牆（淺灰塑膠、弧形陰影）＋窗框（兩層圓角），窗裡挖空（RGBA，窗內 alpha=0），快取。"""
+    S = min(W, H)
+    cx, cy, ww, wh, *_ = _plane_geo(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    shade = 1 - 0.18 * ((xx - cx) / W) ** 2 - 0.25 * ((yy - cy) / H) ** 2
+    wall = np.array((214, 214, 218), np.float32) * shade[:, :, None]
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 外框（凹進去的面板）
+    fw, fh = ww * 1.42, wh * 1.28
+    d.rounded_rectangle([cx - fw / 2, cy - fh / 2, cx + fw / 2, cy + fh / 2], radius=fw * 0.42, fill=(196, 196, 202, 255))
+    d.rounded_rectangle([cx - fw / 2 + S * 0.006, cy - fh / 2 + S * 0.006, cx + fw / 2, cy + fh / 2], radius=fw * 0.42,
+                        outline=(240, 240, 244, 255), width=max(1, int(S * 0.006)))
+    d.rounded_rectangle([cx - ww / 2 - S * 0.02, cy - wh / 2 - S * 0.02, cx + ww / 2 + S * 0.02, cy + wh / 2 + S * 0.02],
+                        radius=ww * 0.46, fill=(150, 152, 160, 255))
+    m = Image.new("L", (W, H), 255)
+    ImageDraw.Draw(m).rounded_rectangle([cx - ww / 2, cy - wh / 2, cx + ww / 2, cy + wh / 2], radius=ww * 0.45, fill=0)
+    a = np.minimum(np.asarray(im.split()[3]), np.asarray(m))
+    im.putalpha(Image.fromarray(a))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _cloud_layer(w, h, seed):
+    """一層雲（白、軟邊），寬度是畫面兩倍方便捲動，RGBA。"""
+    rnd = random.Random(seed)
+    W2 = w * 2
+    im = Image.new("RGBA", (W2, h), (255, 255, 255, 0))
+    m = Image.new("L", (W2, h), 0)
+    d = ImageDraw.Draw(m)
+    for _ in range(9):
+        cx_, cy_ = rnd.random() * W2, h * (0.55 + rnd.random() * 0.45)
+        for _ in range(6):
+            r = h * (0.12 + rnd.random() * 0.2)
+            ox_, oy_ = (rnd.random() - 0.5) * r * 3, (rnd.random() - 0.5) * r * 0.8
+            d.ellipse([cx_ + ox_ - r * 1.3, cy_ + oy_ - r, cx_ + ox_ + r * 1.3, cy_ + oy_ + r], fill=210)
+    m = m.filter(ImageFilter.GaussianBlur(h * 0.04))
+    im.putalpha(m)
+    return im
+
+
+@_sc("飛機窗景")
+def _plane_window(x: Ctx):
+    """機窗外照片＋雲飄過＋機翼；換張遮光板拉下再推上；旁邊大字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["飛機窗景"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    cx, cy, ww, wh, tx, ty, tw = _plane_geo(W, H)
+    vw, vh = int(ww * 1.3), int(wh * 1.1)
+    im = Image.new("RGBA", (W, H), (120, 160, 210, 255))
+    # 窗外：照片（慢慢往左飄，像飛機在前進）
+    z = 1.12
+    big = x.img(i, int(vw * z), int(vh * z))
+    off = int((big.shape[1] - vw) * (0.15 + 0.7 * q))
+    oy = (big.shape[0] - vh) // 2
+    view = Image.fromarray(np.ascontiguousarray(big[oy:oy + vh, off:off + vw])).convert("RGBA")
+    # 雲（兩層，不同速度）
+    for k, (sp, hh, al) in enumerate(((0.06, 0.3, 0.6), (0.12, 0.22, 0.8))):
+        cl = _cloud_layer(vw, int(vh * hh), 21 + k * 7)
+        sx = int((x.lt * sp * vw) % vw)
+        layer = cl.crop((sx, 0, sx + vw, cl.height))
+        view.alpha_composite(_fade(layer, al), (0, vh - cl.height + int(vh * 0.06 * k)))
+    # 機翼（右下斜出去）
+    vd = ImageDraw.Draw(view, "RGBA")
+    vd.polygon([(vw * 0.25, vh), (vw * 1.05, vh * 0.62), (vw * 1.05, vh * 0.7), (vw * 0.5, vh)], fill=(200, 204, 214, 255))
+    vd.polygon([(vw * 0.25, vh), (vw * 1.05, vh * 0.62), (vw * 1.05, vh * 0.635), (vw * 0.3, vh)], fill=(236, 238, 244, 255))
+    im.alpha_composite(view, (int(cx - vw / 2), int(cy - vh / 2)))
+    # 遮光板：開頭推上去，最後拉下來（最後一張不拉）
+    t_o = min(0.6, seg * 0.2)
+    cover = 0.0
+    if lt < t_o:
+        cover = 1 - _e(lt / t_o) if (i > 0 or x.lt < t_o) else 0.0
+    elif i < n - 1 and seg - lt < t_o * 0.7:
+        cover = _e((t_o * 0.7 - (seg - lt)) / (t_o * 0.7))
+    if cover > 0.01:
+        d = ImageDraw.Draw(im, "RGBA")
+        bot = cy - wh / 2 + wh * cover
+        d.rectangle([cx - ww / 2, cy - wh / 2, cx + ww / 2, bot], fill=(232, 232, 236, 255))
+        d.rectangle([cx - ww / 2, bot - S * 0.018, cx + ww / 2, bot], fill=(205, 205, 212, 255))
+        d.rounded_rectangle([cx - ww * 0.12, bot - S * 0.03, cx + ww * 0.12, bot - S * 0.012], radius=S * 0.008,
+                            fill=(170, 170, 178, 255))
+    # 玻璃反光
+    gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(gl).polygon([(cx - ww * 0.3, cy - wh / 2), (cx - ww * 0.1, cy - wh / 2), (cx - ww * 0.5, cy + wh * 0.1),
+                                (cx - ww * 0.5, cy - wh * 0.18)], fill=(255, 255, 255, 34))
+    im.alpha_composite(gl)
+    im.alpha_composite(_cabin(W, H))
+    # 字
+    line = ps[i % len(ps)]
+    ta = max(0.0, min(1.0, (lt - t_o) / 0.4))
+    if i < n - 1:
+        ta *= max(0.0, min(1.0, (seg - lt) / 0.25))
+    if ta > 0:
+        fs = min(_fit(line, _k(line), tw, S * 0.14), int(S * 0.12))
+        _text(im, (tx, ty), line, fs, (40, 60, 100), _k(line), shadow=False, alpha=int(255 * ta))
+        d = ImageDraw.Draw(im, "RGBA")
+        lw = max(2, int(S * 0.005))
+        yl = ty + fs * 0.85
+        d.line([(tx - tw * 0.3 * ta, yl), (tx + tw * 0.3 * ta, yl)], fill=(230, 150, 60, int(255 * ta)), width=lw)
+        # 小飛機沿著線飛
+        px_ = tx - tw * 0.3 + tw * 0.6 * min(1.0, ta)
+        pr = S * 0.018
+        d.polygon([(px_ + pr * 1.6, yl), (px_ - pr, yl - pr * 0.45), (px_ - pr * 0.6, yl), (px_ - pr, yl + pr * 0.45)],
+                  fill=(230, 150, 60, int(255 * ta)))
+    return _np(im)
+
+
+# ================================================================ v3.17 瓶中信
+SCENES.update({
+    "瓶中信": (4, "寫給未來的你|海浪帶來的思念|願你一切都好|{year} 瓶中信",
+            "黃昏的海：玻璃瓶在海浪上漂，軟木塞「啵」一聲打開，泛黃的信紙捲著飛出來、在中間攤開，"
+            "上面是照片和手寫的一句話（思念、遠方的家人、紀念日；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _dusk_sea(W, H):
+    """黃昏天空（橘到紫）、太陽、海面（不透明 RGBA，快取）；海浪亮紋每格另外畫。"""
+    S = min(W, H)
+    hz = H * 0.5
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array((70, 50, 110), np.float32) * (1 - y * 2).clip(0, 1) + np.array((250, 150, 90), np.float32) * (y * 2).clip(0, 1)
+    sea_k = ((y * H - hz) / (H - hz)).clip(0, 1)
+    sea = np.array((90, 70, 110), np.float32) * (1 - sea_k) + np.array((20, 30, 60), np.float32) * sea_k
+    img = np.where(y * H < hz, sky, sea)
+    img = np.broadcast_to(img, (H, W, 3)).copy()
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    g = _gsp(S * 0.3, (255, 200, 120))
+    _ac(im, _fade(g, 0.8), int(W * 0.5 - g.width / 2), int(hz - g.height / 2))
+    # 太陽在海面上的倒影（一條直的光）
+    refl = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(refl).polygon([(W * 0.5 - S * 0.05, hz), (W * 0.5 + S * 0.05, hz), (W * 0.5 + S * 0.16, H),
+                                  (W * 0.5 - S * 0.16, H)], fill=90)
+    refl = refl.filter(ImageFilter.GaussianBlur(S * 0.04))
+    rl = Image.new("RGBA", (W, H), (255, 170, 110, 0))
+    rl.putalpha(refl)
+    im.alpha_composite(rl)
+    d = _dr(im)
+    r = S * 0.07
+    d.pieslice([W * 0.5 - r, hz - r, W * 0.5 + r, hz + r], 180, 360, fill=(255, 226, 150, 255))
+    return im
+
+
+def _bottle_img(sz, open_):
+    """玻璃瓶（橫躺），半透明綠、亮邊、軟木塞（open_ 時沒有塞子）。"""
+    w, h = int(sz * 1.6), int(sz * 0.62)
+    im = Image.new("RGBA", (w + 4, h + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([2, 2, w * 0.78, h], radius=h * 0.45, fill=(120, 200, 170, 150), outline=(220, 255, 240, 220),
+                        width=max(1, int(sz * 0.03)))
+    d.rectangle([w * 0.74, h * 0.34, w * 0.94, h * 0.68], fill=(120, 200, 170, 150))
+    d.line([(w * 0.1, h * 0.25), (w * 0.62, h * 0.25)], fill=(255, 255, 255, 170), width=max(1, int(sz * 0.04)))
+    d.rounded_rectangle([w * 0.2, h * 0.38, w * 0.66, h * 0.72], radius=h * 0.12, fill=(236, 214, 170, 230))   # 裡面的信
+    if not open_:
+        d.rectangle([w * 0.92, h * 0.36, w, h * 0.66], fill=(170, 120, 70, 255))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _parchment(w, h):
+    """泛黃信紙（邊緣焦黃、紙纖維），RGBA。"""
+    w, h = max(8, int(w)), max(8, int(h))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    e = np.minimum(np.minimum(xx, w - 1 - xx) / (w * 0.12), np.minimum(yy, h - 1 - yy) / (h * 0.12)).clip(0, 1)
+    rng = np.random.default_rng(w + h)
+    nz = cv2.resize(rng.random((h // 8 + 2, w // 8 + 2)).astype(np.float32), (w, h))
+    base = np.array((240, 224, 186), np.float32)
+    burn = np.array((170, 120, 60), np.float32)
+    k = (1 - e * (0.8 + 0.2 * nz))[:, :, None] ** 2
+    img = base * (1 - k) + burn * k + (nz[:, :, None] - 0.5) * 12
+    a = np.full((h, w), 255, np.float32)
+    return Image.fromarray(np.dstack([np.clip(img, 0, 255), a]).astype(np.uint8), "RGBA")
+
+
+@_sc("瓶中信")
+def _message_bottle(x: Ctx):
+    """瓶子在海浪上漂，塞子打開，信紙飛出來攤開（照片＋手寫字）。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["瓶中信"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _dusk_sea(W, H).copy()
+    hz = H * 0.5
+    d = _dr(im)
+    # 海面亮紋（往左右流動）
+    rnd = random.Random(7)
+    for k in range(40):
+        yy_ = hz + (H - hz) * (rnd.random() ** 1.6)
+        L = S * (0.03 + rnd.random() * 0.08) * (0.5 + (yy_ - hz) / (H - hz))
+        xx_ = (rnd.random() * W + x.lt * S * 0.03 * (1 if k % 2 else -1)) % W
+        near = abs(xx_ - W / 2) < W * 0.25
+        col = (255, 200, 140) if near else (170, 150, 190)
+        d.line([(xx_ - L / 2, yy_), (xx_ + L / 2, yy_)], fill=col + (int(90 + 100 * rnd.random()),), width=max(1, int(S * 0.004)))
+    # 瓶子（右下，跟著浪起伏）
+    bsz = S * 0.22
+    bx = W * (0.76 if land else 0.62)
+    by = H * (0.8 if land else 0.86) + math.sin(x.lt * 1.8) * S * 0.015
+    t_pop = min(0.45, seg * 0.15)
+    opened = lt >= t_pop
+    bottle = _bottle_img(bsz, opened).rotate(-12 + math.sin(x.lt * 1.8 + 0.6) * 8, expand=True, resample=Image.BILINEAR)
+    _ac(im, bottle, int(bx - bottle.width / 2), int(by - bottle.height / 2))
+    mouth = (bx + bsz * 0.75, by - bsz * 0.12)
+    d = _dr(im)
+    # 塞子彈飛
+    if opened and lt - t_pop < 0.6:
+        u = (lt - t_pop) / 0.6
+        cxp, cyp = mouth[0] + u * S * 0.12, mouth[1] - S * 0.25 * math.sin(u * math.pi * 0.9)
+        cr = bsz * 0.09
+        d.rectangle([cxp - cr, cyp - cr * 0.8, cxp + cr, cyp + cr * 0.8], fill=(170, 120, 70, 255))
+    # 信紙：從瓶口捲著飛到中間攤開
+    if land:
+        cw, chh, ccx, ccy = W * 0.44, H * 0.74, W * 0.42, H * 0.46
+    else:
+        cw, chh, ccx, ccy = W * 0.82, H * 0.56, W * 0.5, H * 0.4
+    t_fly = min(0.7, seg * 0.25)
+    if opened:
+        u = min(1.0, (lt - t_pop) / t_fly)
+        uo = _out(u)
+        unroll = _e(max(0.0, (lt - t_pop - t_fly * 0.6) / 0.5))
+        px_ = mouth[0] + (ccx - mouth[0]) * uo
+        py_ = mouth[1] + (ccy - mouth[1]) * uo - math.sin(u * math.pi) * S * 0.08
+        scl = 0.15 + 0.85 * uo
+        paper = _parchment(cw, chh).copy()
+        pd = ImageDraw.Draw(paper)
+        mg = cw * 0.08
+        pw_, ph_ = int(cw - mg * 2), int(chh * 0.62)
+        pic = x.img(i, pw_, ph_).astype(np.float32)
+        pic = pic * 0.88 + np.array((240, 224, 186), np.float32) * 0.12
+        paper.alpha_composite(Image.fromarray(pic.astype(np.uint8)).convert("RGBA"), (int(mg), int(mg)))
+        pd.rectangle([mg, mg, mg + pw_, mg + ph_], outline=(150, 110, 60, 255), width=max(1, int(S * 0.003)))
+        line = ps[i % len(ps)]
+        tu = max(0.0, min(1.0, (lt - t_pop - t_fly - 0.3) / max(0.5, min(seg * 0.35, 0.18 * len(line)))))
+        shown = line[:int(round(len(line) * tu))]
+        fs = min(_fit(line, _k(line, "hand"), cw * 0.84, chh * 0.2), int(S * 0.09))
+        f = _font(_k(line, "hand"), fs)
+        full_w = pd.textlength(line, font=f)
+        if shown:
+            pd.text((cw / 2 - full_w / 2, mg + ph_ + (chh - mg - ph_) / 2), shown, font=f, fill=(80, 46, 20, 255), anchor="lm")
+        # 捲起來的樣子：只顯示中間一條，兩端是捲筒
+        vis_h = max(4, int(chh * (0.08 + 0.92 * unroll)))
+        top_ = int((chh - vis_h) / 2)
+        card = paper.crop((0, top_, int(cw), top_ + vis_h))
+        if unroll < 0.999:
+            cd = ImageDraw.Draw(card)
+            rr = max(2, int(chh * 0.04))
+            for yy_ in (0, card.height - rr):
+                cd.rounded_rectangle([0, yy_, card.width - 1, yy_ + rr], radius=rr // 2, fill=(200, 170, 120, 255))
+        card = card.resize((max(2, int(card.width * scl)), max(2, int(card.height * scl))), Image.BILINEAR)
+        # 換張前：信紙往上飄走變淡
+        if i < n - 1 and seg - lt < 0.35:
+            a_ = (seg - lt) / 0.35
+            card = _fade(card, a_)
+            py_ -= (1 - a_) * S * 0.1
+        _drop(im, card, px_, py_, -2.0 + 4.0 * (1 - uo), 0.45)
+    return _np(im)
