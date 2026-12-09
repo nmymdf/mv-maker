@@ -626,6 +626,28 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"加上轉場「淡入淡出」（{len(cs)} 個剪接點）", "ok")
 
+    def transition_to_all(self):
+        """Ctrl+Alt+T（Filmora 的「套用到全部」）：把選取片段裡第一個有轉場的那一種，套到其他選取的片段；
+        只選一個有轉場的片段 → 套到同一軌的全部片段。一次復原。"""
+        sel = sorted([c for c in self.selected_clips() if c.is_visual()], key=lambda c: c.start)
+        src = next((c for c in sel if c.trans not in ("", "無")), None)
+        if src is None:
+            self.say("先選一個已經有轉場的片段（可以先按 Ctrl+T 或在左邊「轉場」套一個）", "warn")
+            return
+        targets = [c for c in sel if c is not src]
+        if not targets:
+            targets = [c for c in self.p.track_clips(src.track) if c is not src and c.is_visual()]
+        targets = [c for c in targets if c.start > 0.01 and (c.trans != src.trans or abs(c.trans_dur - src.trans_dur) > 1e-3)]
+        if not targets:
+            self.say("其他片段已經是同一種轉場了", "warn")
+            return
+        self.checkpoint()
+        for c in targets:
+            c.trans = src.trans
+            c.trans_dur = round(max(0.1, min(src.trans_dur, c.dur * 0.5)), 2)
+        self.after_edit(audio=False)
+        self.say(f"轉場「{src.trans}」套到 {len(targets)} 個片段（Ctrl+Z 復原）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

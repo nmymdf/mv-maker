@@ -2695,6 +2695,34 @@ def run_smoke(app, w):
                 w.refresh_all()
         except Exception:
             bad.append("auto_motion exception " + traceback.format_exc()[-400:])
+        # Ctrl+Alt+T：轉場套用到全部
+        try:
+            from .model import History as _Hi
+            saved_ = w.p
+            hist_ = w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            phs_ = [m for m in saved_.media if m.lower().endswith(".jpg")] or [saved_.media[0]]
+            cl_ = [Clip("photo", tid_, k * 3.0, 3.0, phs_[0]) for k in range(4)]
+            cl_[1].trans, cl_[1].trans_dur = "墨水暈開", 0.8
+            pp_.clips += cl_
+            w.p = pp_
+            w.hist = _Hi()
+            try:
+                w.sel = [cl_[1].id]
+                n0_ = len(w.hist.undo_stack)
+                w.transition_to_all()
+                if [c_.trans for c_ in cl_[1:]] != ["墨水暈開"] * 3 or len(w.hist.undo_stack) != n0_ + 1:
+                    bad.append(f"transition_to_all {[c_.trans for c_ in cl_]}")
+                if cl_[0].trans not in ("", "無"):
+                    bad.append("transition_to_all first clip")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("transition_to_all exception " + traceback.format_exc()[-400:])
         report.append(f"v3174 bad={bad}")
         if bad:
             report.append("FAIL v3174")

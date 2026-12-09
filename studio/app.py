@@ -739,6 +739,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Up", lambda: self.volume_step(1))           # 選取片段音量 ±10%
         sc("Ctrl+Down", lambda: self.volume_step(-1))
         sc("Ctrl+Alt+F", self.audio_fade_toggle)             # 聲音淡入淡出 1 秒（再按拿掉）
+        sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）
         sc("Ctrl+Alt+M", self.auto_motion_toggle)            # 選取的照片加不同的慢慢運鏡（再按確認後拿掉）
         sc("Ctrl+Shift+Up", lambda: self.dur_step(1))        # 選取片段長 / 短 0.5 秒，後面跟著移
         sc("Ctrl+Shift+Down", lambda: self.dur_step(-1))
