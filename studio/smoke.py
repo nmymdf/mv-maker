@@ -2365,6 +2365,99 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v317")
 
+    def s_v3172():
+        """v3.17（續）：登山攻頂、夜市場景＋範本音效配樂、鐵捲門音效、懷舊華爾茲（三拍子）、Ctrl+Alt+R 順序倒過來。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, musicgen as _mg, sfx as _sx
+            from .tpl2 import build_pro as _bp, PRO as _PRO
+            from .engine import Engine as _Eg
+            from .app_more import _style_for
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("登山攻頂", "夜市"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.8, 1.4, 2.6, 5.5, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 8:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            if list(_sx.SFX)[79:80] != ["鐵捲門"]:
+                bad.append("sfx order 鐵捲門")
+            if _sx.SFX["鐵捲門"][1]().shape[1] != 2:
+                bad.append("sfx 鐵捲門 shape")
+            # 懷舊華爾茲：三拍子（一小節 3 拍），長度對
+            st_ = _mg.STYLES.get("懷舊華爾茲")
+            if not st_ or st_[3] != "waltz":
+                bad.append("musicgen waltz missing")
+            else:
+                a_ = _mg.generate("懷舊華爾茲", 10, 2)
+                if a_.ndim != 2 or a_.shape[1] != 2 or abs(a_.shape[0] / _mg.SR - 12.0) > 2.5 or float(abs(a_).max()) < 0.2:
+                    bad.append(f"musicgen waltz audio {a_.shape}")
+            for n_ in ("阿公阿嬤", "黑白經典"):
+                if _style_for(_PRO[n_]) != "懷舊華爾茲":
+                    bad.append("style_for " + n_)
+            for n_, sfx_, sty_ in (("登頂紀念", "音效：腳步聲", "輕快流行"), ("夜市美食", "音效：鐵捲門", "輕快流行")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                if _style_for(t_) != sty_:
+                    bad.append(f"style_for {n_} {_style_for(t_)}")
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 2.5)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 8:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
+            # Ctrl+Alt+R：連續片段順序倒過來（空白、轉場留在原位、分離的聲音跟著走、一次復原）
+            saved_ = w.p
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            a_ = Clip("photo", tid_, 0, 2, phs_[0])
+            b_ = Clip("photo", tid_, 2.5, 3, phs_[-1])
+            c_ = Clip("photo", tid_, 5.5, 1, phs_[0])
+            d_ = Clip("photo", tid_, 8, 2, phs_[0])
+            b_.trans, b_.trans_dur = "淡入淡出", 0.5
+            pp_.clips += [a_, b_, c_, d_]
+            w.p = pp_
+            from .model import History as _Hi
+            hist_ = w.hist
+            w.hist = _Hi()
+            try:
+                w.sel = [a_.id, b_.id, c_.id]
+                n0_ = len(w.hist.undo_stack)
+                w.reverse_order()
+                if not (abs(c_.start - 0) < 1e-6 and abs(b_.start - 1.5) < 1e-6 and abs(a_.start - 4.5) < 1e-6
+                        and abs(d_.start - 8) < 1e-6 and len(w.hist.undo_stack) == n0_ + 1):
+                    bad.append(f"reverse_order {a_.start} {b_.start} {c_.start} {d_.start}")
+                if b_.trans != "淡入淡出" or (b_.trans_dur or 0) != 0.5:
+                    # 第 2 個位置的轉場留在原位 → 現在在第 2 個位置的是 b_ 本身（3 個倒過來中間不變）
+                    bad.append(f"reverse_order trans {b_.trans}")
+                w.sel = [c_.id, a_.id]                   # 中間夾著 b_ → 不做
+                w.reverse_order()
+                if abs(c_.start) > 1e-6 or abs(a_.start - 4.5) > 1e-6:
+                    bad.append("reverse_order non-contiguous should refuse")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v3172 bad={bad}")
+        if bad:
+            report.append("FAIL v3172")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -2379,7 +2472,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

@@ -506,6 +506,44 @@ class EditActions:
         self.timeline.ensure_visible(c.start)
         self.say("已和" + ("前" if n < 0 else "後") + "一個片段交換位置", "ok")
 
+    def reverse_order(self):
+        """Ctrl+Alt+R：同一軌選取的連續片段順序倒過來（照片投影片倒著排；中間空白、轉場留在原位，分離的聲音跟著走）。"""
+        c = self.primary_clip()
+        if not c:
+            self.say("先選同一軌兩個以上連在一起的片段（Ctrl+點選或 Ctrl+Shift+→）", "warn")
+            return
+        tr = self.p.track(c.track)
+        if tr is not None and getattr(tr, "locked", False):
+            self.say("這一軌鎖住了", "warn")
+            return
+        ids = set(self.sel)
+        cs = self.p.track_clips(c.track)
+        idx = [k for k, x in enumerate(cs) if x.id in ids]
+        if len(idx) < 2:
+            self.say("先選同一軌兩個以上連在一起的片段（Ctrl+點選或 Ctrl+Shift+→）", "warn")
+            return
+        if idx != list(range(idx[0], idx[-1] + 1)):
+            self.say("選取的片段中間夾著沒選的片段，先選連在一起的", "warn")
+            return
+        seq = [cs[k] for k in idx]
+        if any(x.group for x in seq):
+            self.say("群組裡的片段不能換順序（先 Ctrl+Alt+G 取消群組）", "warn")
+            return
+        gaps = [round(max(0.0, b.start - a.end), 3) for a, b in zip(seq, seq[1:])]
+        trans = [(x.trans, x.trans_dur) for x in seq]
+        self.checkpoint()
+        t = seq[0].start
+        for k, x in enumerate(reversed(seq)):
+            ns = round(t, 3)
+            lk = self.p.clip(x.linked) if x.linked else None
+            if lk is not None and lk.track != x.track:
+                lk.start = round(max(0.0, lk.start + ns - x.start), 3)
+            x.start = ns
+            x.trans, x.trans_dur = trans[k]
+            t = ns + x.dur + (gaps[k] if k < len(gaps) else 0.0)
+        self.after_edit()
+        self.say(f"{len(seq)} 個片段順序倒過來了", "ok")
+
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
         已經有轉場的不動；連按一次就好，一次復原。"""

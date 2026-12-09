@@ -8719,3 +8719,427 @@ def _new_home(x: Ctx):
         _confetti(d, W, H, t_, x.seed + 3, W / 2 - dw * 0.6, gy, a=max(0.0, 1 - t_ / 2.1), n=26)
         _confetti(d, W, H, t_, x.seed + 4, W / 2 + dw * 0.6, gy, a=max(0.0, 1 - t_ / 2.1), n=26)
     return _np(im)
+
+
+# ================================================================ v3.17 登山攻頂
+SCENES.update({
+    "登山攻頂": (4, "出發囉|一步一步往上爬|風景越來越美|我們攻頂了",
+             "清晨的山：步道虛線從山腳彎彎曲曲爬到山頂，小人一路往上走，每到一站跳出一張拍立得（下面手寫字），"
+             "走過的路變橘色、插上小紅旗，最後山頂插上大旗子、彩紙（登山、健行、爬山；字：一站一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _hike_geo(W, H):
+    """(主山多邊形, 步道控制點, 拍立得中心, 照片寬, 照片高)，座標都是像素。"""
+    S = min(W, H)
+    if W >= H:
+        mt = [(-0.05, 1.0), (0.2, 0.85), (0.4, 0.68), (0.55, 0.48), (0.65, 0.36), (0.7, 0.3), (0.76, 0.36),
+              (0.86, 0.5), (1.0, 0.6), (1.05, 1.0)]
+        tr = [(0.06, 0.97), (0.3, 0.92), (0.5, 0.86), (0.4, 0.76), (0.6, 0.68), (0.53, 0.57), (0.66, 0.46), (0.7, 0.3)]
+        cx, cy, pw, ph = 0.29 * W, 0.43 * H, S * 0.6, S * 0.45
+    else:
+        mt = [(-0.05, 1.0), (0.0, 0.82), (0.25, 0.7), (0.45, 0.58), (0.6, 0.5), (0.75, 0.58), (1.0, 0.66), (1.05, 1.0)]
+        tr = [(0.1, 0.98), (0.62, 0.95), (0.3, 0.87), (0.7, 0.8), (0.4, 0.72), (0.63, 0.64), (0.52, 0.58), (0.6, 0.5)]
+        cx, cy, pw, ph = 0.5 * W, 0.25 * H, S * 0.76, S * 0.56
+    mt = [(a * W, b * H) for a, b in mt]
+    tr = [(a * W, b * H) for a, b in tr]
+    return mt, tr, cx, cy, pw, ph
+
+
+@lru_cache(maxsize=4)
+def _hike_path(W, H):
+    """步道：控制點用 Catmull-Rom 變平滑，回傳 (點, 累積長度比例 0~1)。"""
+    _, tr, *_ = _hike_geo(W, H)
+    pts = []
+    P = [tr[0]] + tr + [tr[-1]]
+    for k in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[k - 1], P[k], P[k + 1], P[k + 2]
+        for j in range(16):
+            t = j / 16
+            t2, t3 = t * t, t * t * t
+            pts.append(tuple(0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2
+                                    + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3) for c in (0, 1)))
+    pts.append(tr[-1])
+    L = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        L.append(L[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    tot = L[-1] or 1.0
+    return pts, [v / tot for v in L]
+
+
+def _hike_at(W, H, f):
+    """步道上走了 f（0~1）的位置。"""
+    pts, L = _hike_path(W, H)
+    f = max(0.0, min(1.0, f))
+    for k in range(1, len(L)):
+        if L[k] >= f:
+            a = (f - L[k - 1]) / max(1e-9, L[k] - L[k - 1])
+            return pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * a, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * a
+    return pts[-1]
+
+
+@lru_cache(maxsize=4)
+def _hike_bg(W, H):
+    """清晨天空（藍到橘粉）、太陽光暈、兩層遠山、主山（山頂積雪）、整條步道虛線（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    mt, tr, *_ = _hike_geo(W, H)
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([74, 116, 190], np.float32) * (1 - y) ** 1.2 + np.array([252, 196, 160], np.float32) * (1 - (1 - y) ** 1.2)
+    im = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    sx, sy = (0.88 * W, 0.42 * H) if land else (0.22 * W, 0.47 * H)
+    g = _glow_sprite(S * 0.3, (255, 226, 170))
+    im.alpha_composite(g, (int(sx - g.width / 2), int(sy - g.height / 2)))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.ellipse([sx - S * 0.05, sy - S * 0.05, sx + S * 0.05, sy + S * 0.05], fill=(255, 240, 200, 255))
+    rnd = random.Random(W * 5 + H)
+    for layer, (base, amp, col) in enumerate((((0.5 if land else 0.56), 0.1, (150, 140, 186)), ((0.6 if land else 0.63), 0.08, (110, 120, 160)))):
+        ph = [rnd.random() * 6.28 for _ in range(3)]
+        poly = [(0, H)]
+        for k in range(0, W + 9, 8):
+            u = k / W
+            v = base + amp * (0.5 * math.sin(u * 5 + ph[0]) + 0.3 * math.sin(u * 11 + ph[1]) + 0.2 * math.sin(u * 23 + ph[2]))
+            poly.append((k, v * H))
+        poly.append((W, H))
+        d.polygon(poly, fill=col + (255,))
+    d.polygon(mt, fill=(62, 112, 82, 255))
+    # 主山陰影面（山頂右邊暗一點）、山頂積雪
+    pk = max(mt, key=lambda p: -p[1])
+    k_ = mt.index(pk)
+    d.polygon([pk] + mt[k_ + 1:] + [(pk[0], H)], fill=(48, 92, 68, 255))
+    sn = S * 0.07
+    d.polygon([(pk[0] - sn * 0.95, pk[1] + sn * 0.9), pk, (pk[0] + sn * 0.9, pk[1] + sn * 0.85),
+               (pk[0] + sn * 0.35, pk[1] + sn * 0.6), (pk[0] - sn * 0.1, pk[1] + sn * 0.95), (pk[0] - sn * 0.5, pk[1] + sn * 0.7)],
+              fill=(246, 248, 252, 255))
+    # 小樹
+    for _ in range(int(W / 18)):
+        tx, ty = rnd.random() * W, H * (0.72 + rnd.random() * 0.28)
+        if not d.im.getpixel((int(min(W - 1, tx)), int(min(H - 1, ty))))[1] < 130:
+            continue
+        r = S * (0.012 + rnd.random() * 0.012)
+        d.polygon([(tx, ty - r * 2.2), (tx - r, ty), (tx + r, ty)], fill=(34, 74, 52, 255))
+    # 步道虛線
+    pts, L = _hike_path(W, H)
+    w = max(2, int(S * 0.008))
+    for k in range(0, len(pts) - 1):
+        if (k // 2) % 2 == 0:
+            d.line([pts[k], pts[k + 1]], fill=(250, 240, 214, 230), width=w)
+    return im
+
+
+def _hiker(im, x0, y0, s, t, face=1):
+    """走路的小人（背包、登山杖），腳一前一後擺。"""
+    d = _dr(im)
+    sw = math.sin(t * 9) * 0.5
+    hip = (x0, y0 - s * 0.9)
+    for sg in (-1, 1):
+        a = sw * sg
+        d.line([hip, (x0 + math.sin(a) * s * 0.55, y0 - s * 0.05)], fill=(60, 50, 70, 255), width=max(2, int(s * 0.16)))
+    nk = (x0 + face * s * 0.08, y0 - s * 1.65)
+    d.rounded_rectangle([x0 - face * s * 0.5 - s * 0.22, y0 - s * 1.7, x0 - face * s * 0.5 + s * 0.22, y0 - s * 1.05],
+                        radius=s * 0.1, fill=(230, 120, 40, 255))                       # 背包
+    d.line([hip, nk], fill=(220, 60, 60, 255), width=max(3, int(s * 0.3)))
+    d.line([(nk[0], nk[1] + s * 0.25), (x0 + face * s * 0.6, y0 - s * 0.05)], fill=(120, 90, 60, 255), width=max(1, int(s * 0.08)))
+    r = s * 0.22
+    d.ellipse([nk[0] - r, nk[1] - r * 2.1, nk[0] + r, nk[1] - r * 0.1], fill=(250, 214, 180, 255))
+    d.chord([nk[0] - r * 1.05, nk[1] - r * 2.3, nk[0] + r * 1.05, nk[1] - r * 0.5], 180, 360, fill=(250, 200, 60, 255))
+
+
+def _flag(d, x0, y0, h, col, wave=0.0, big=False):
+    d.line([(x0, y0), (x0, y0 - h)], fill=(90, 70, 50, 255), width=max(2, int(h * (0.05 if big else 0.08))))
+    fw, fh = h * 0.6, h * 0.36
+    pts = []
+    for k in range(9):
+        u = k / 8
+        pts.append((x0 + fw * u, y0 - h + math.sin(u * 3 + wave) * fh * 0.12 * u))
+    for k in range(8, -1, -1):
+        u = k / 8
+        pts.append((x0 + fw * u * (0.92 if not big else 1.0), y0 - h + fh + math.sin(u * 3 + wave) * fh * 0.12 * u))
+    d.polygon(pts, fill=col + (255,))
+
+
+@lru_cache(maxsize=8)
+def _hike_cloud(r):
+    """扁扁的一團雲（幾顆柔和白點疊起來、壓扁）。"""
+    im = Image.new("RGBA", (r * 6, r * 2), (0, 0, 0, 0))
+    for k, (fx, fy, fr) in enumerate(((0.2, 0.6, 0.5), (0.38, 0.45, 0.75), (0.58, 0.5, 0.7), (0.78, 0.62, 0.5))):
+        g = _glow_sprite(r * fr * 1.6, (255, 255, 255))
+        g = g.resize((int(g.width * 1.8), g.height), Image.BILINEAR)
+        _ac(im, g, int(im.width * fx - g.width / 2), int(im.height * fy - g.height / 2))
+    return _fade(im, 0.6)
+
+
+@_sc("登山攻頂")
+def _hike(x: Ctx):
+    """小人沿著步道往上走，每到一站跳出一張拍立得（手寫字），最後山頂插大旗、彩紙。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["登山攻頂"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    mt, tr, cx, cy, pw, ph = _hike_geo(W, H)
+    im = _hike_bg(W, H).copy()
+    st = [(k + 1) / n for k in range(n)]                      # 每一站在步道上的位置
+    walk = min(1.0, lt / max(0.3, min(1.4, seg * 0.35)))
+    f = (st[i - 1] if i > 0 else 0.0) + (st[i] - (st[i - 1] if i > 0 else 0.0)) * _e(walk)
+    # 走過的路（橘色實線）
+    pts, L = _hike_path(W, H)
+    d = _dr(im)
+    w = max(3, int(S * 0.011))
+    done = [p for p, l in zip(pts, L) if l <= f] + [_hike_at(W, H, f)]
+    if len(done) > 1:
+        d.line(done, fill=(255, 140, 50, 255), width=w, joint="curve")
+    # 雲海（左右飄）
+    for k in range(4):
+        g = _hike_cloud(int(S * (0.1 + 0.03 * (k % 2))))
+        yy = H * ((0.6 if W >= H else 0.64) + 0.06 * (k % 2))
+        xx = ((k * 0.33 + x.lt * 0.012 * (1 + k % 2)) % 1.4 - 0.2) * W
+        _ac(im, g, int(xx - g.width / 2), int(yy - g.height / 2))
+    # 每一站的小旗子（到過的紅色，還沒到的白色）
+    d = _dr(im)
+    for k in range(n - 1):
+        px, py = _hike_at(W, H, st[k])
+        _flag(d, px, py, S * 0.05, (230, 50, 50) if f >= st[k] - 1e-6 else (250, 250, 250), x.lt * 3 + k)
+    # 山頂大旗（最後一站到了才插上去）
+    pk = tr[-1]
+    if i == n - 1 and walk >= 1.0:
+        up = _back(min(1.0, (lt - max(0.3, min(1.4, seg * 0.35))) / 0.5))
+        _flag(d, pk[0] + S * 0.004, pk[1] - S * 0.01, S * 0.16 * up, (230, 40, 40), x.lt * 4, big=True)
+    # 小人
+    hx, hy = _hike_at(W, H, f)
+    fx2, _ = _hike_at(W, H, min(1.0, f + 0.01))
+    _hiker(im, hx, hy, S * 0.042, x.lt if walk < 1.0 else 0.0, 1 if fx2 >= hx else -1)
+    # 拍立得：從那一站彈到中間；換站時前一張縮回小旗子
+    def card(k, a, frm):
+        img = x.img(k, pw, ph)
+        bd = int(S * 0.016)
+        c = _card_img(img, bd, int(S * 0.08))
+        line = ps[k % len(ps)].replace("{year}", "")
+        cd = ImageDraw.Draw(c)
+        fs = min(_fit(line, "hand", pw * 0.9, S * 0.055), int(S * 0.055))
+        _text(c, (c.width / 2, ph + bd + S * 0.04), line, fs, (60, 50, 44), "hand", shadow=False)
+        # 角落小紅旗貼紙
+        _flag(cd, c.width - bd * 2.5, bd * 5.5, bd * 4.5, (230, 50, 50))
+        sc = max(0.05, a)
+        c2 = c.resize((max(4, int(c.width * sc)), max(4, int(c.height * sc))), Image.BILINEAR)
+        px, py = frm
+        ccx, ccy = px + (cx - px) * a, py + (cy - py) * a
+        ang = (-3 + (k % 3) * 3) * a
+        _drop(im, c2, ccx, ccy, ang, 0.45)
+    t_in = max(0.3, min(1.4, seg * 0.35))
+    if lt >= t_in:
+        a = _back(min(1.0, (lt - t_in) / 0.45))
+        card(i, min(1.0, a) if a < 1 else 1.0, _hike_at(W, H, st[i]))
+    elif i > 0:
+        a = 1 - _e(lt / (t_in * 0.7))
+        if a > 0.02:
+            card(i - 1, a, _hike_at(W, H, st[i - 1]))
+    # 右上角「第 2 站 / 4」，最後一站「登頂！」
+    lab = "登頂！" if (i == n - 1 and walk >= 1.0) else f"第 {i + 1} 站 / {n}"
+    fs = int(S * 0.045)
+    bw_ = fs * (len(lab) * 0.75 + 1.4)
+    bx, by = W - S * 0.04 - bw_ / 2, S * 0.07
+    d = _dr(im)
+    d.rounded_rectangle([bx - bw_ / 2, by - fs * 0.85, bx + bw_ / 2, by + fs * 0.85], radius=fs * 0.85, fill=(255, 255, 255, 215))
+    _text(im, (bx, by), lab, fs, (230, 90, 30), "title", shadow=False)
+    if i == n - 1 and 0 < lt - t_in < 2.4:
+        d = _dr(im)
+        t_ = lt - t_in
+        _confetti(d, W, H, t_, x.seed + 5, pk[0], pk[1], a=max(0.0, 1 - t_ / 2.4), n=40)
+    return _np(im)
+
+
+# ================================================================ v3.17 夜市
+SCENES.update({
+    "夜市": (4, "逛夜市囉|好吃又好玩|今晚吃飽飽|{year} 夜市之旅",
+           "熱鬧夜市攤位：上面亮燈泡招牌寫字（一張一句，燈泡一閃一閃）、紅白條紋遮雨棚、紅燈籠輕晃，"
+           "攤位窗口的鐵捲門「刷」一聲拉上去露出照片，台子上熱湯冒煙，後面是夜市燈光（夜市、小吃、逛街；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _market_geo(W, H):
+    """(攤位左, 攤位右, 招牌上, 招牌下, 棚下, 窗上, 窗下, 檯面下)。"""
+    if W >= H:
+        x0, x1 = W * 0.2, W * 0.8
+        return x0, x1, H * 0.04, H * 0.19, H * 0.29, H * 0.31, H * 0.79, H * 0.93
+    x0, x1 = W * 0.06, W * 0.94
+    return x0, x1, H * 0.13, H * 0.23, H * 0.295, H * 0.31, H * 0.74, H * 0.84
+
+
+@lru_cache(maxsize=4)
+def _market_bg(W, H):
+    """夜空、遠處攤位燈光散景、兩邊別的攤位、地面倒影；中間攤位的柱子、遮雨棚、檯面、碗（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    x0, x1, s0, s1, a1, w0, w1, c1 = _market_geo(W, H)
+    im = Image.fromarray(_night_bg(W, H, (16, 14, 40), (50, 26, 44))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 11 + H)
+    cols = [(255, 190, 90), (255, 120, 80), (255, 230, 160), (120, 200, 255), (255, 110, 160)]
+    for _ in range(46):                                   # 遠處燈光散景
+        g = _glow_sprite(S * (0.02 + rnd.random() * 0.04), rnd.choice(cols))
+        gx, gy = rnd.random() * W, H * (0.2 + rnd.random() * 0.55)
+        im.alpha_composite(_fade(g, 0.35 + rnd.random() * 0.35), (int(gx - g.width / 2), int(max(0, gy - g.height / 2))))
+    d = ImageDraw.Draw(im, "RGBA")
+    # 兩邊別的攤位（橫式才看得到）
+    if W >= H:
+        for sg, col in ((-1, (40, 120, 200)), (1, (40, 160, 90))):
+            ex = x0 - W * 0.03 if sg < 0 else x1 + W * 0.03
+            ox = ex - W * 0.25 if sg < 0 else ex
+            d.rectangle([ox, a1 - H * 0.04, ox + W * 0.25, c1], fill=(60, 40, 40, 255))
+            d.rectangle([ox, w0 + H * 0.04, ox + W * 0.25, w1], fill=(255, 200, 120, 255))
+            for k in range(8):
+                xx = ox + W * 0.25 * k / 8
+                d.rectangle([xx, a1 - H * 0.1, xx + W * 0.25 / 16, a1 - H * 0.04], fill=col + (255,))
+                d.rectangle([xx + W * 0.25 / 16, a1 - H * 0.1, xx + W * 0.25 / 8, a1 - H * 0.04], fill=(245, 245, 245, 255))
+            for k in range(4):
+                bx = ox + W * 0.25 * (k + 0.5) / 4
+                d.ellipse([bx - S * 0.03, w0 + H * 0.1, bx + S * 0.03, w0 + H * 0.16], fill=(200, 140, 70, 255))
+            d.rectangle([ox, w1, ox + W * 0.25, c1], fill=(120, 80, 50, 255))
+            _dr(im).rectangle([ox, a1 - H * 0.1, ox + W * 0.25, c1], fill=(10, 8, 20, 110))     # 旁邊的攤位暗一點
+    else:                                                 # 直式：上面一串小燈泡
+        pts_ = [(k / 20 * W, H * 0.045 + math.sin(k / 20 * math.pi) * H * 0.03) for k in range(21)]
+        d.line(pts_, fill=(30, 24, 30, 255), width=max(1, int(S * 0.004)))
+        for k, (bx, by) in enumerate(pts_[1:-1]):
+            g = _glow_sprite(S * 0.03, cols[k % len(cols)])
+            im.alpha_composite(g, (int(bx - g.width / 2), int(by + S * 0.012 - g.height / 2)))
+            d = ImageDraw.Draw(im, "RGBA")
+            d.ellipse([bx - S * 0.009, by + S * 0.004, bx + S * 0.009, by + S * 0.022], fill=cols[k % len(cols)] + (255,))
+    # 地面
+    d.rectangle([0, c1, W, H], fill=(36, 28, 36, 255))
+    for k in range(10):
+        gx = rnd.random() * W
+        g = _glow_sprite(S * 0.05, rnd.choice(cols))
+        im.alpha_composite(_fade(g, 0.25), (int(gx - g.width / 2), int(min(H - g.height, c1 + (H - c1) * 0.2))))
+    d = ImageDraw.Draw(im, "RGBA")
+    # 攤位柱子與後牆
+    pw_ = S * 0.025
+    d.rectangle([x0, s1, x1, c1], fill=(70, 34, 30, 255))
+    for xx in (x0, x1 - pw_):
+        d.rectangle([xx, s1, xx + pw_, c1], fill=(150, 30, 30, 255))
+    # 遮雨棚（紅白條紋，下緣波浪）
+    nst = 12 if W >= H else 9
+    sw_ = (x1 - x0 + S * 0.06) / nst
+    ax0 = x0 - S * 0.03
+    for k in range(nst):
+        col = (214, 36, 40, 255) if k % 2 == 0 else (250, 246, 240, 255)
+        xa = ax0 + k * sw_
+        d.polygon([(xa + sw_ * 0.1, s1), (xa + sw_ * 0.9, s1), (xa + sw_, a1), (xa, a1)], fill=col)
+        d.pieslice([xa, a1 - sw_ * 0.5, xa + sw_, a1 + sw_ * 0.5], 0, 180, fill=col)
+    # 檯面（木頭）＋三碗湯
+    d.rectangle([x0 - S * 0.02, w1, x1 + S * 0.02, w1 + S * 0.03], fill=(160, 110, 66, 255))
+    d.rectangle([x0, w1 + S * 0.03, x1, c1], fill=(120, 76, 44, 255))
+    for k in range(int((c1 - w1) / (S * 0.02))):
+        yy = w1 + S * 0.03 + k * S * 0.02
+        d.line([(x0, yy), (x1, yy)], fill=(104, 64, 36, 255), width=1)
+    return im
+
+
+def _bowls(W, H):
+    x0, x1, s0, s1, a1, w0, w1, c1 = _market_geo(W, H)
+    S = min(W, H)
+    return [(x0 + (x1 - x0) * f, w1 - S * 0.004, S * 0.075) for f in (0.22, 0.5, 0.78)]
+
+
+@_sc("夜市")
+def _night_market(x: Ctx):
+    """攤位招牌燈泡閃、鐵捲門拉上去露出照片、紅燈籠搖、熱湯冒煙。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["夜市"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    x0, x1, s0, s1, a1, w0, w1, c1 = _market_geo(W, H)
+    im = _market_bg(W, H).copy()
+    # 窗口照片
+    m_ = S * 0.03
+    wx0, wx1 = int(x0 + m_), int(x1 - m_)
+    wy0, wy1 = int(w0), int(w1)
+    pw_, ph_ = wx1 - wx0, wy1 - wy0
+    z = 1.0 + 0.04 * q
+    big = x.img(i, int(pw_ * z), int(ph_ * z))
+    oy, ox = (big.shape[0] - ph_) // 2, (big.shape[1] - pw_) // 2
+    im.alpha_composite(Image.fromarray(np.ascontiguousarray(big[oy:oy + ph_, ox:ox + pw_])).convert("RGBA"), (wx0, wy0))
+    # 暖色燈光從上面照（窗口上緣亮）
+    g = Image.new("RGBA", (pw_, max(2, ph_ // 3)), (255, 200, 120, 0))
+    al = np.linspace(70, 0, g.height, dtype=np.float32)[:, None].repeat(pw_, 1).astype(np.uint8)
+    g.putalpha(Image.fromarray(al))
+    im.alpha_composite(g, (wx0, wy0))
+    # 鐵捲門：一開始拉上去（0.55 秒），最後 0.35 秒拉下來（最後一張不拉下）
+    t_up, t_dn = 0.55, 0.35
+    if lt < t_up and (i > 0 or True):
+        cov = 1 - _out(lt / t_up)
+    elif i < n - 1 and seg - lt < t_dn:
+        cov = _e(1 - (seg - lt) / t_dn)
+    else:
+        cov = 0.0
+    if cov > 0.01:
+        sh = int(ph_ * cov)
+        sl = Image.new("RGBA", (pw_, max(1, sh)), (150, 156, 164, 255))
+        sd = ImageDraw.Draw(sl)
+        step = max(4, int(S * 0.022))
+        for yy in range(sh - 1, -step, -step):
+            sd.line([(0, yy), (pw_, yy)], fill=(110, 116, 126, 255), width=max(1, step // 4))
+            sd.line([(0, yy - step // 2), (pw_, yy - step // 2)], fill=(185, 190, 198, 255), width=1)
+        sd.rectangle([0, max(0, sh - step), pw_, sh], fill=(96, 100, 110, 255))
+        sd.rectangle([pw_ * 0.45, max(0, sh - step * 0.8), pw_ * 0.55, max(0, sh - step * 0.3)], fill=(60, 62, 70, 255))
+        im.alpha_composite(sl, (wx0, wy0))
+    # 招牌（黃底紅字、燈泡一閃一閃）
+    d = _dr(im)
+    sx0, sx1 = x0 + (x1 - x0) * 0.04, x1 - (x1 - x0) * 0.04
+    d.rounded_rectangle([sx0, s0, sx1, s1 - S * 0.008], radius=S * 0.02, fill=(255, 214, 60, 255), outline=(200, 40, 40, 255),
+                        width=max(3, int(S * 0.01)))
+    line = ps[i % len(ps)]
+    ta = min(1.0, max(0.0, (lt - 0.1) / 0.3))
+    fs = min(_fit(line, _k(line), (sx1 - sx0) * 0.84, (s1 - s0) * 0.62), int(S * 0.09))
+    _text(im, ((sx0 + sx1) / 2, (s0 + s1) / 2 - S * 0.004), line, fs, (200, 30, 36), _k(line), shadow=False,
+          stroke=max(1, int(fs * 0.06)), stroke_fill=(255, 250, 230), alpha=int(255 * ta))
+    nb_ = max(8, int((sx1 - sx0) / (S * 0.045)))
+    r = S * 0.009
+    blink = x.nb % 2
+    d = _dr(im)
+    for k in range(nb_ + 1):
+        bx = sx0 + (sx1 - sx0) * k / nb_
+        for by in (s0 + S * 0.002, s1 - S * 0.01):
+            on = (k + blink) % 2 == 0
+            if on:
+                gl = _gsp(r * 3, (255, 240, 180))
+                _ac(im, gl, int(bx - gl.width / 2), int(by - gl.height / 2))
+            d = _dr(im)
+            d.ellipse([bx - r, by - r, bx + r, by + r], fill=(255, 250, 220, 255) if on else (180, 120, 60, 255))
+    # 紅燈籠（遮雨棚下兩邊，輕晃）
+    for sg in (-1, 1):
+        lx = (x0 - S * 0.07) if (sg < 0 and W >= H) else (x1 + S * 0.07) if W >= H else (x0 + S * 0.09) if sg < 0 else (x1 - S * 0.09)
+        ly0 = a1 + S * 0.02
+        sw = math.sin(x.lt * 2.0 + sg * 1.3) * 0.1
+        Lr = S * 0.05
+        cx_, cy_ = lx + math.sin(sw) * Lr, ly0 + math.cos(sw) * Lr
+        rr = S * 0.055
+        gl = _gsp(rr * 2.2, (255, 110, 70))
+        _ac(im, _fade(gl, 0.6), int(cx_ - gl.width / 2), int(cy_ + rr * 0.9 - gl.height / 2))
+        d = _dr(im)
+        d.line([(lx, ly0 - S * 0.02), (cx_, cy_)], fill=(40, 30, 30, 255), width=max(1, int(S * 0.003)))
+        d.ellipse([cx_ - rr, cy_, cx_ + rr, cy_ + rr * 1.75], fill=(220, 34, 38, 255))
+        d.rectangle([cx_ - rr * 0.45, cy_ - rr * 0.08, cx_ + rr * 0.45, cy_ + rr * 0.12], fill=(240, 190, 70, 255))
+        d.rectangle([cx_ - rr * 0.45, cy_ + rr * 1.65, cx_ + rr * 0.45, cy_ + rr * 1.85], fill=(240, 190, 70, 255))
+        d.line([(cx_, cy_ + rr * 1.85), (cx_, cy_ + rr * 2.4)], fill=(240, 190, 70, 255), width=max(1, int(S * 0.006)))
+        _text(im, (cx_, cy_ + rr * 0.88), "吃", int(rr * 0.9), (255, 220, 120), "title", shadow=False)
+    # 碗＋熱氣
+    for k, (bx, by, br) in enumerate(_bowls(W, H)):
+        d = _dr(im)
+        d.chord([bx - br, by - br * 0.75, bx + br, by + br * 0.75], 0, 180, fill=(245, 245, 240, 255))
+        d.arc([bx - br, by - br * 0.75, bx + br, by + br * 0.75], 0, 180, fill=(40, 100, 180, 255), width=max(1, int(S * 0.004)))
+        d.ellipse([bx - br, by - br * 0.18, bx + br, by + br * 0.18], fill=(214, 140, 70, 255), outline=(245, 245, 240, 255),
+                  width=max(1, int(S * 0.004)))
+        for j in range(4):
+            ph = ((x.lt * 0.6 + j / 4 + k * 0.13) % 1.0)
+            sx_ = bx + math.sin(ph * 6 + j * 2 + k) * br * 0.35 + (j - 1.5) * br * 0.25
+            sy_ = by - br * 0.2 - ph * S * 0.16
+            gl = _gsp(br * (0.35 + ph * 0.5), (255, 255, 255))
+            _ac(im, _fade(gl, 0.75 * (1 - ph) * min(1.0, ph * 5)), int(sx_ - gl.width / 2), int(sy_ - gl.height / 2))
+    return _np(im)

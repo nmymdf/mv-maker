@@ -1,6 +1,6 @@
 """配樂產生器（v3.4）：程式即時合成背景音樂，沒有版權問題（自己產生的）。
 
-風格：輕快流行、感人鋼琴、電子卡點、電影史詩、復古 Lo-fi、溫馨木吉他、熱血搖滾、可愛童趣、東方古風。
+風格：輕快流行、感人鋼琴、電子卡點、電影史詩、復古 Lo-fi、溫馨木吉他、熱血搖滾、可愛童趣、東方古風…（v3.17 懷舊華爾茲是三拍子）。
 做法：和弦進行 + 鼓（大鼓/小鼓/鈸，全部用聲音合成）+ 貝斯 + 鋪底 + 旋律琶音；
 有前奏、主歌、副歌、尾奏，長度跟著影片。同一個種子每次產生的都一樣。
 """
@@ -30,6 +30,7 @@ STYLES = {
     "新春喜氣": (120, 2, ["I", "V", "vi", "IV"], "festive", "zheng", "古箏＋鑼鼓，過年、拜年、團圓、紅包"),
     "新年倒數": (128, 5, ["vi", "IV", "I", "V"], "countdown", "saw", "越來越快的鼓聲衝到副歌、大鈸爆開，跨年倒數、煙火、派對"),
     "浪漫情歌": (76, 3, ["I", "iii", "vi", "IV"], "ballad", "epiano", "電鋼琴慢情歌、彈指聲、溫柔貝斯，情人節、告白、紀念日"),
+    "懷舊華爾茲": (138, 7, ["I", "IV", "V", "I"], "waltz", "accordion", "手風琴三拍子圓舞曲（蹦－恰－恰），老照片、爺爺奶奶、懷舊老歌、跳舞"),
 }
 NAMES = list(STYLES)
 
@@ -121,6 +122,12 @@ def _note(freq, dur, timbre, rnd, vel=1.0):
         t = np.arange(n, dtype=np.float32) / SR
         x = (np.sin(2 * np.pi * freq * t) + 0.35 * np.sin(2 * np.pi * freq * 3.93 * t) * np.exp(-t * 18)) \
             * np.exp(-t * 5.5) * _env(n, 0.002, 0.03, 1.0, 0.04) * 0.9
+    elif timbre == "accordion":       # 手風琴（兩組簧片微微走音互相拍動、慢慢起音、風箱顫音）
+        t = np.arange(n, dtype=np.float32) / SR
+        trem = 1 + 0.12 * np.sin(2 * np.pi * 5.2 * t)
+        x = (_osc(freq, n, "square", rnd) * 0.5 + _osc(freq * 1.004, n, "saw", rnd) * 0.35
+             + _osc(freq * 2.002, n, "square", rnd) * 0.18)
+        x = _lp(x, 2200) * trem * _env(n, 0.03, 0.08, 0.85, 0.06) * 0.6
     elif timbre == "saw":
         x = _osc(freq, n, "saw", rnd) + _osc(freq * 1.005, n, "saw", rnd)
         x = _lp(x * 0.4, 3200) * _env(n, 0.005, 0.1, 0.7, 0.05)
@@ -211,7 +218,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
     rnd = random.Random(seed)
     rng = np.random.default_rng(seed)
     beat = 60.0 / bpm
-    bar = beat * 4
+    bpb = 3 if drums == "waltz" else 4      # 每小節幾拍（華爾茲三拍）
+    bar = beat * bpb
     n_bars = max(4, int(round(seconds / bar)))
     total = n_bars * bar + 2.0
     N = int(total * SR)
@@ -231,11 +239,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         notes = []
         for k_, pos in enumerate(rh):
             deg_ = max(0, min(9, deg_ + rnd.choice([-2, -1, -1, 1, 1, 2, 0])))
-            notes.append((pos, deg_))
+            if pos < bpb:
+                notes.append((pos, deg_))
         motifs.append(notes)
     lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano",
                    "dist": "saw", "bell": "bell", "zheng": "zheng",
-                   "marimba": "marimba"}.get(timbre, "pluck")
+                   "marimba": "marimba", "accordion": "accordion"}.get(timbre, "pluck")
     for b in range(n_bars):
         t0 = b * bar
         deg = prog[b % len(prog)]
@@ -256,6 +265,13 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         k = 0
         tt = 0.0
         pattern = [0, 1, 2, 1, 2, 1, 0, 2]
+        if drums == "waltz":                                  # 華爾茲：第 2、3 拍手風琴和弦「恰、恰」
+            for i_ in (1, 2):
+                if sec == "intro" and i_ == 2 and b == 0:
+                    continue
+                for m in ch:
+                    _add(M, _note(_hz(m + 12), beat * 0.55, timbre, rnd, 0.13 * energy), t0 + i_ * beat)
+            tt = bar
         while timbre == "dist" and tt < bar - 1e-6:          # 搖滾：八分音符悶音刷強力和弦
             if sec != "intro" or k % 4 == 0:
                 _add(M, _note(_hz(root + off), step * (0.55 if sec != "chorus" else 0.9), "dist", rnd,
@@ -288,6 +304,11 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 tb = np.arange(int(beat * 0.95 * SR), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(wm - 12) * tb) * np.exp(-tb * 4) * 0.5 * energy).astype(np.float32)
                 _add(L, bn, t0 + i_ * beat)
+        elif drums == "waltz":                                # 第 1 拍低音「蹦」（根音、五音輪流）
+            bm = root + off - 12 + (7 if b % 2 else 0)
+            tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
+            bn = (np.sin(2 * np.pi * _hz(bm) * tb) * np.exp(-tb * 3.5) * 0.5 * energy).astype(np.float32)
+            _add(L, bn, t0)
         elif sec != "intro" or drums in ("edm", "countdown"):
             for i_ in range(4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2):
                 bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2))
@@ -312,8 +333,16 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         # ---- 鼓
         if drums == "none" or (sec == "intro" and drums not in ("edm", "countdown")):
             continue
-        for i_ in range(4):
+        for i_ in range(bpb):
             bt = t0 + i_ * beat
+            if drums == "waltz":                                # 第 1 拍輕大鼓、2、3 拍刷子沙沙
+                if i_ == 0:
+                    _add(L, _kick(0.22, 0.45 * energy), bt)
+                else:
+                    _add(L, _hat(rng, 0.07) * 0.35, bt)
+                    if sec == "chorus" and i_ == 2:
+                        _add(L, _snare(rng, 0.12, soft=True) * 0.22, bt)
+                continue
             if drums == "countdown":
                 if sec == "intro":                              # 前奏：只有心跳般的大鼓（每 2 拍）
                     if i_ % 2 == 0:

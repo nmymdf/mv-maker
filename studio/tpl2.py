@@ -1041,6 +1041,19 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 1.0, "鞭炮"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "叮"))
+        elif sc == "登山攻頂":                           # 開場「鳥叫」、每一站走路「腳步聲」、到站「啵」、山頂「歡樂號角」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            tin_ = max(0.3, min(1.4, seg_ * 0.35))
+            ev.append((c.start + 0.05, "鳥叫"))
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "腳步聲"))
+                ev.append((c.start + seg_ * k + tin_, "啵" if k < n_ - 1 else "歡樂號角"))
+        elif sc == "夜市":                               # 每一張鐵捲門拉起來「鐵捲門」、招牌亮「叮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.0, "鐵捲門"))
+                ev.append((c.start + c.dur / n_ * k + 0.6, "叮"))
         elif sc == "頒獎台":                             # 每一名上台「啵」、冠軍「掌聲」
             m_ = max(1, len(getattr(c, "scene_media", None) or [1]))
             g_ = max(1, min(2, (m_ + 2) // 3))

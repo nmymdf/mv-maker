@@ -963,6 +963,31 @@ def _哨聲():
     return _stereo(_norm(x.astype(np.float32), 0.5))
 
 
+@_s("生活")
+def _鐵捲門():
+    """鐵捲門拉起來：一片片鐵片「喀啦喀啦」快速撞擊（越拉越快），最後「匡」一聲停住。"""
+    d = 1.0
+    n = int(SR * d)
+    t = _t(d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(31)
+    pos, gap = 0.0, 0.055
+    while pos < 0.72:
+        i = int(pos * SR)
+        m = min(n - i, int(0.04 * SR))
+        hit = _bp_fast(_noise(0.04, int(pos * 1000) + 3)[:m], 900, 5200) * _exp_decay(m, 0.008)
+        x[i:i + m] += hit * (0.6 + 0.4 * rng.random())
+        pos += gap
+        gap = max(0.022, gap * 0.93)
+    i = int(0.74 * SR)
+    m = n - i
+    tt = t[:m]
+    clang = (np.sin(2 * np.pi * 420 * tt) + 0.6 * np.sin(2 * np.pi * 1130 * tt) + 0.3 * np.sin(2 * np.pi * 2380 * tt)) * _exp_decay(m, 0.08)
+    x[i:] += clang * 0.7 + _noise(d, 8)[:m] * _exp_decay(m, 0.01) * 0.6
+    x *= _env(n, 0.002, 0.15)
+    return np.stack([_norm(x, 0.7), _norm(np.roll(x, 160), 0.7)], axis=1)
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir
