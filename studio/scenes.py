@@ -9143,3 +9143,553 @@ def _night_market(x: Ctx):
             gl = _gsp(br * (0.35 + ph * 0.5), (255, 255, 255))
             _ac(im, _fade(gl, 0.75 * (1 - ph) * min(1.0, ph * 5)), int(sx_ - gl.width / 2), int(sy_ - gl.height / 2))
     return _np(im)
+
+
+# ================================================================ v3.17 暗房沖洗
+SCENES.update({
+    "暗房沖洗": (4, "暗房裡的回憶|慢慢顯影|最珍貴的瞬間|{year} 我們的照片",
+             "攝影暗房：紅色安全燈下，相紙泡在顯影盤裡，水波一圈圈、照片慢慢浮現；開燈「喀」一聲照片拿起來變彩色、白邊下寫一句話，"
+             "再夾到上面的晾片繩（老照片、回憶、攝影；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _dark_geo(W, H):
+    """(盤左, 盤上, 盤右, 盤下, 晾片繩 y)。"""
+    if W >= H:
+        return W * 0.27, H * 0.43, W * 0.73, H * 0.93, H * 0.13
+    return W * 0.08, H * 0.52, W * 0.92, H * 0.86, H * 0.12
+
+
+@lru_cache(maxsize=4)
+def _dark_room(W, H):
+    """暗房（一般顏色畫，之後整張再染紅）：深色牆、層架瓶罐剪影、工作檯、顯影盤（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    tx0, ty0, tx1, ty1, ly = _dark_geo(W, H)
+    im = Image.fromarray(_night_bg(W, H, (58, 54, 52), (30, 28, 28))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 工作檯
+    top_y = ty0 - S * 0.06
+    d.rectangle([0, top_y, W, H], fill=(46, 42, 40, 255))
+    d.rectangle([0, top_y, W, top_y + S * 0.012], fill=(84, 78, 72, 255))
+    # 層架＋瓶罐（橫式兩邊、直式下面兩邊小一點）
+    rnd = random.Random(W * 3 + H)
+    shelves = [(W * 0.03, W * 0.21, H * 0.36), (W * 0.79, W * 0.97, H * 0.36)] if W >= H else \
+        [(W * 0.04, W * 0.44, H * 0.355), (W * 0.56, W * 0.96, H * 0.355)]
+    for sx0, sx1, sy in shelves:
+        d.rectangle([sx0, sy, sx1, sy + S * 0.012], fill=(90, 80, 70, 255))
+        xx = sx0 + S * 0.01
+        while xx < sx1 - S * 0.04:
+            bw = S * (0.03 + rnd.random() * 0.03)
+            bh = S * (0.06 + rnd.random() * 0.07)
+            col = rnd.choice([(70, 60, 50), (40, 60, 70), (90, 80, 60), (60, 50, 60)])
+            d.rounded_rectangle([xx, sy - bh, xx + bw, sy], radius=bw * 0.2, fill=col + (255,))
+            d.rectangle([xx + bw * 0.3, sy - bh - S * 0.015, xx + bw * 0.7, sy - bh + 1], fill=(30, 30, 30, 255))
+            d.rectangle([xx + bw * 0.12, sy - bh * 0.65, xx + bw * 0.88, sy - bh * 0.35], fill=(200, 196, 184, 255))
+            xx += bw + S * 0.012
+    # 顯影盤（外框、內緣、藥水）
+    r = S * 0.025
+    d.rounded_rectangle([tx0, ty0, tx1, ty1], radius=r, fill=(214, 214, 210, 255))
+    m = S * 0.018
+    d.rounded_rectangle([tx0 + m, ty0 + m, tx1 - m, ty1 - m], radius=r * 0.6, fill=(150, 150, 146, 255))
+    d.rounded_rectangle([tx0 + m * 1.6, ty0 + m * 1.6, tx1 - m * 1.6, ty1 - m * 1.6], radius=r * 0.5, fill=(92, 88, 80, 255))
+    # 夾子（不鏽鋼夾）放在盤子旁邊
+    cx_ = tx1 + S * 0.05 if W >= H else tx1 - S * 0.12
+    cy_ = ty1 - S * 0.02 if W >= H else ty1 + S * 0.06
+    d.line([(cx_, cy_), (cx_ + S * 0.09, cy_ - S * 0.16)], fill=(190, 190, 196, 255), width=max(2, int(S * 0.01)))
+    d.line([(cx_ + S * 0.02, cy_), (cx_ + S * 0.1, cy_ - S * 0.15)], fill=(160, 160, 166, 255), width=max(2, int(S * 0.01)))
+    # 晾片繩
+    d.line([(0, ly), (W, ly + S * 0.01)], fill=(150, 140, 120, 255), width=max(2, int(S * 0.005)))
+    return im
+
+
+def _darkroom_slot(W, H, k, n):
+    """第 k 張晾在繩子上的位置與大小 (中心 x, 夾子 y, 寬)。"""
+    tx0, ty0, tx1, ty1, ly = _dark_geo(W, H)
+    S = min(W, H)
+    n = max(1, n)
+    span = W * (0.84 if W >= H else 0.9)
+    w = min(span / n * 0.78, S * (0.2 if W >= H else 0.26))
+    cx = W / 2 + (k - (n - 1) / 2) * span / n
+    return cx, ly + S * 0.005 + (cx / W) * S * 0.01, w
+
+
+def _safelight(arr, red):
+    """暗房紅燈：整張變成紅色單色（red 0~1，0 = 白燈）。"""
+    if red <= 0.001:
+        return arr
+    f = arr.astype(np.float32)
+    g = f[:, :, 0] * 0.3 + f[:, :, 1] * 0.59 + f[:, :, 2] * 0.11
+    tint = np.stack([g * 0.9 + 12, g * 0.2, g * 0.15], 2)
+    out = f * (1 - red) + tint * red
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+@_sc("暗房沖洗")
+def _darkroom(x: Ctx):
+    """紅燈下相紙在顯影盤裡慢慢浮現 → 開燈照片拿起來變彩色、寫字 → 夾到晾片繩上。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["暗房沖洗"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    last = i == n - 1
+    tx0, ty0, tx1, ty1, ly = _dark_geo(W, H)
+    im = _dark_room(W, H).copy()
+    # 晾好的照片（前面幾張，夾子夾著輕晃）
+    for k in range(i):
+        cx, py, w = _darkroom_slot(W, H, k, n)
+        card = _card_img(x.img(k, int(w), int(w * 0.95)), max(2, int(w * 0.05)), int(w * 0.2))
+        ang = math.sin(x.lt * 1.4 + k * 1.7) * 2.0
+        a = math.radians(ang)
+        _drop(im, card, cx + math.sin(a) * card.height / 2, py + math.cos(a) * card.height / 2, ang, 0.4)
+        d = _dr(im)
+        pw_, phh = S * 0.016, S * 0.05
+        d.rounded_rectangle([cx - pw_ / 2, py - phh * 0.4, cx + pw_ / 2, py + phh * 0.6], radius=pw_ * 0.3,
+                            fill=(196, 150, 96, 255))
+    # 時間點
+    t_on, t_big, t_off = 0.58, 0.70, 0.86
+    if last:
+        t_off = 2.0
+    # 盤裡的相紙（顯影）
+    m = S * 0.018 * 1.6
+    pad = S * 0.05
+    px0, py0, px1, py1 = tx0 + m + pad, ty0 + m + pad, tx1 - m - pad, ty1 - m - pad
+    pw, ph = int(px1 - px0), int(py1 - py0)
+    pic = x.img(i, pw, ph)
+    if q < t_on:
+        dev = _e((q - 0.04) / 0.46)
+        g = pic.astype(np.float32) * dev + 248 * (1 - dev)
+        paper = Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)).convert("RGBA")
+        bw = max(2, int(S * 0.012))
+        card = Image.new("RGBA", (pw + bw * 2, ph + bw * 2), (248, 248, 246, 255))
+        card.paste(paper, (bw, bw))
+        wob = math.sin(x.lt * 1.8) * 0.6
+        _drop(im, card, (px0 + px1) / 2, (py0 + py1) / 2, wob, 0.0)
+        # 藥水一層（盤裡半透明暗色＋水波一圈圈）
+        lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        ld.rounded_rectangle([tx0 + m, ty0 + m, tx1 - m, ty1 - m], radius=S * 0.015, fill=(60, 50, 30, 46))
+        ccx, ccy = (tx0 + tx1) / 2 + (tx1 - tx0) * 0.18, (ty0 + ty1) / 2 - (ty1 - ty0) * 0.1
+        for j in range(4):
+            ph_ = (x.lt * 0.55 + j / 4) % 1.0
+            rr = S * 0.02 + ph_ * S * 0.32
+            al = int(90 * (1 - ph_))
+            ld.ellipse([ccx - rr, ccy - rr * 0.55, ccx + rr, ccy + rr * 0.55], outline=(255, 255, 255, al),
+                       width=max(1, int(S * 0.004)))
+        lay = lay.crop((int(tx0 + m), int(ty0 + m), int(tx1 - m), int(ty1 - m)))
+        im.alpha_composite(lay, (int(tx0 + m), int(ty0 + m)))
+    # 開燈的程度（紅 → 白）
+    if q < t_on:
+        red = 1.0
+    elif q < t_on + 0.04:
+        red = 1 - _e((q - t_on) / 0.04)
+    elif q < t_off:
+        red = 0.0
+    else:
+        red = _e((q - t_off) / 0.06)
+    # 照片拿起來（從盤子飛到中間變大，最後夾到繩子上）
+    if q >= t_on:
+        bw_ = H * 0.5 if land else W * 0.78
+        bx, by = W / 2, (H * 0.6 if land else H * 0.59)
+        if q < t_big:
+            p = _out((q - t_on) / (t_big - t_on))
+            sx, sy, sw = (px0 + px1) / 2, (py0 + py1) / 2, (px1 - px0)
+            cx, cy, cw = sx + (bx - sx) * p, sy + (by - sy) * p, sw + (bw_ - sw) * p
+            ang = -6 * p
+        elif q < t_off:
+            p = 1.0
+            cx, cy, cw, ang = bx, by, bw_, -6 + 2 * math.sin(x.lt * 1.2)
+        else:
+            p = _e((q - t_off) / (1 - t_off))
+            sx, sy, sw = _darkroom_slot(W, H, i, n)
+            sy = sy + sw * 0.6
+            cx, cy, cw = bx + (sx - bx) * p, by + (sy - by) * p, bw_ + (sw - bw_) * p
+            ang = -6 * (1 - p)
+        cw = max(8, cw)
+        ih = int(cw * 0.95)
+        z = 1.0 + 0.03 * max(0.0, (q - t_big))
+        img = x.img(i, int(cw * z), int(ih * z))
+        oy, ox = (img.shape[0] - ih) // 2, (img.shape[1] - int(cw)) // 2
+        img = np.ascontiguousarray(img[oy:oy + ih, ox:ox + int(cw)])
+        border = max(3, int(cw * 0.04))
+        card = _card_img(img, border, int(cw * 0.2), (250, 248, 242))
+        line = ps[i % len(ps)]
+        ta = min(1.0, max(0.0, (q - t_big) / 0.05)) if q >= t_big else 0.0
+        if ta > 0 and cw > S * 0.15:
+            fs = min(_fit(line, _k(line, "hand"), cw * 0.86, cw * 0.13), int(S * 0.08))
+            _text(card, (card.width / 2, border + ih + cw * 0.1), line, fs, (60, 50, 44), _k(line, "hand"),
+                  shadow=False, alpha=int(255 * ta))
+        _drop(im, card, cx, cy, ang, 0.5)
+    out = _safelight(_np(im), red)
+    # 安全燈（上面角落的紅燈罩與光暈）＋開燈一下白閃
+    im2 = Image.fromarray(out).convert("RGBA")
+    lx, lyy = (W * 0.86, H * 0.05) if land else (W * 0.82, H * 0.045)
+    g = _gsp(S * 0.22, (255, 60, 40))
+    _ac(im2, _fade(g, 0.5 * red + 0.08), int(lx - g.width / 2), int(lyy + S * 0.03 - g.height / 2))
+    d = _dr(im2)
+    d.rectangle([lx - S * 0.05, lyy - S * 0.015, lx + S * 0.05, lyy + S * 0.03], fill=(40, 36, 36, 255))
+    d.rectangle([lx - S * 0.04, lyy + S * 0.03, lx + S * 0.04, lyy + S * 0.05],
+                fill=(int(120 + 120 * red), int(30 + 20 * red), 30, 255))
+    flash = 0.0
+    if t_on <= q < t_on + 0.05:
+        flash = 0.35 * (1 - (q - t_on) / 0.05)
+    arr = _np(im2)
+    return _flash(arr, flash) if flash > 0 else arr
+
+
+# ================================================================ v3.17 雨天窗邊
+SCENES.update({
+    "雨天窗邊": (4, "下雨的日子|也想念你|雨停了就出發|{year} 雨天日記",
+             "下雨天的窗邊：玻璃起霧、雨滴一顆顆滑下來，手指擦出一塊乾淨的地方看到窗外的照片，"
+             "下面在霧上一字一字寫出一句話，窗台上熱可可冒煙、窗簾兩邊（下雨、想念、居家、慢活；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _win_geo(W, H):
+    """窗戶玻璃範圍 (左, 上, 右, 下)。"""
+    if W >= H:
+        return int(W * 0.21), int(H * 0.08), int(W * 0.79), int(H * 0.78)
+    return int(W * 0.1), int(H * 0.1), int(W * 0.9), int(H * 0.74)
+
+
+@lru_cache(maxsize=4)
+def _rain_room(W, H):
+    """室內：暖色牆、窗框、窗台、窗簾、熱可可杯（RGBA，玻璃那塊挖空，快取）。"""
+    S = min(W, H)
+    gx0, gy0, gx1, gy1 = _win_geo(W, H)
+    im = Image.fromarray(_night_bg(W, H, (96, 76, 62), (52, 40, 34))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    fw = S * 0.035
+    # 窗框
+    d.rectangle([gx0 - fw, gy0 - fw, gx1 + fw, gy1 + fw], fill=(236, 230, 220, 255))
+    d.rectangle([gx0 - fw * 0.35, gy0 - fw * 0.35, gx1 + fw * 0.35, gy1 + fw * 0.35], fill=(200, 192, 180, 255))
+    # 窗台
+    sy = gy1 + fw
+    d.rectangle([gx0 - fw * 2.2, sy, gx1 + fw * 2.2, sy + S * 0.035], fill=(222, 214, 202, 255))
+    d.rectangle([gx0 - fw * 2.2, sy + S * 0.035, gx1 + fw * 2.2, sy + S * 0.045], fill=(150, 136, 120, 255))
+    # 窗簾（兩邊，亞麻色，柔和皺褶）
+    cw = int((gx0 - fw) * 0.92 if W >= H else W * 0.11)
+    top, bot = int(max(0, gy0 - fw * 2.5)), int(sy + S * 0.12 if W >= H else H * 0.9)
+    if W < H:                                             # 直式：下面木地板
+        d.rectangle([0, H * 0.9, W, H], fill=(92, 62, 40, 255))
+        for k in range(6):
+            d.line([(0, H * 0.9 + k * H * 0.018), (W, H * 0.9 + k * H * 0.018)], fill=(74, 50, 32, 255), width=1)
+    if cw > 4:
+        xs = np.arange(cw, dtype=np.float32)
+        v = 0.78 + 0.16 * np.sin(xs / max(1.0, cw / 3.6) * 2 * np.pi) + 0.06 * np.sin(xs / max(1.0, cw / 9.0) * 2 * np.pi + 1)
+        col = np.array([226, 210, 188], np.float32)
+        band = (v[:, None] * col[None, :]).clip(0, 255).astype(np.uint8)
+        blk = np.repeat(band[None, :, :], bot - top, 0)
+        a_ = np.array(im)
+        for x0 in (0, W - cw):
+            sub = blk if x0 == 0 else blk[:, ::-1]
+            a_[top:bot, x0:x0 + cw, :3] = sub
+            a_[top:bot, x0:x0 + cw, 3] = 255
+        im = Image.fromarray(a_, "RGBA")
+        d = ImageDraw.Draw(im, "RGBA")
+        for x0 in (0, W - cw):
+            by = top + (bot - top) * 0.62
+            d.rounded_rectangle([x0 + cw * 0.04, by, x0 + cw * 0.96, by + S * 0.022], radius=S * 0.011, fill=(190, 150, 96, 255))
+        d.rectangle([0, top - S * 0.016, W, top + S * 0.004], fill=(110, 84, 60, 255))
+    # 玻璃挖空（杯子、盆栽畫在挖空之後，才不會被挖掉）
+    a_ = np.array(im)
+    a_[gy0:gy1, gx0:gx1, 3] = 0
+    im = Image.fromarray(a_, "RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 窗台上的杯子＋小盆栽
+    mx = gx1 - (gx1 - gx0) * 0.18
+    mr = S * 0.05
+    d.rounded_rectangle([mx - mr, sy - mr * 1.7, mx + mr, sy + 1], radius=mr * 0.25, fill=(240, 236, 228, 255))
+    d.ellipse([mx - mr, sy - mr * 1.85, mx + mr, sy - mr * 1.55], fill=(110, 70, 46, 255), outline=(240, 236, 228, 255),
+              width=max(1, int(S * 0.004)))
+    d.arc([mx + mr * 0.6, sy - mr * 1.35, mx + mr * 1.5, sy - mr * 0.45], -90, 90, fill=(240, 236, 228, 255),
+          width=max(2, int(S * 0.008)))
+    d.ellipse([mx - mr * 0.35, sy - mr * 1.15, mx + mr * 0.35, sy - mr * 0.55], fill=(214, 90, 90, 255))   # 杯上小愛心
+    px = gx0 + (gx1 - gx0) * 0.16
+    pr = S * 0.04
+    d.polygon([(px - pr, sy - pr * 1.3), (px + pr, sy - pr * 1.3), (px + pr * 0.75, sy), (px - pr * 0.75, sy)],
+              fill=(196, 110, 70, 255))
+    for k in range(5):
+        a = math.radians(-150 + k * 30)
+        d.ellipse([px + math.cos(a) * pr * 1.1 - pr * 0.45, sy - pr * 1.3 + math.sin(a) * pr * 1.3 - pr * 0.3,
+                   px + math.cos(a) * pr * 1.1 + pr * 0.45, sy - pr * 1.3 + math.sin(a) * pr * 1.3 + pr * 0.3],
+                  fill=(70, 140, 80, 255))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _rain_drops(W, H, seed):
+    """玻璃上的雨滴（RGBA 小圖、位置、速度）。"""
+    rnd = random.Random(seed)
+    gx0, gy0, gx1, gy1 = _win_geo(W, H)
+    S = min(W, H)
+    out = []
+    for k in range(int(26 + (gx1 - gx0) * (gy1 - gy0) / (S * S) * 60)):
+        r = S * (0.006 + rnd.random() ** 2 * 0.016)
+        sp = 0.0 if rnd.random() < 0.55 else 0.05 + rnd.random() * 0.16
+        out.append((rnd.random(), rnd.random(), r, sp, rnd.random()))
+    return out
+
+
+def _drop_sprite(r):
+    r = max(2, int(r))
+    s = Image.new("RGBA", (r * 2 + 2, int(r * 2.4) + 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(s)
+    d.ellipse([1, int(r * 0.4), r * 2, int(r * 2.4)], fill=(30, 40, 50, 70), outline=(20, 26, 34, 120))
+    d.ellipse([int(r * 0.6), int(r * 0.9), int(r * 1.1), int(r * 1.4)], fill=(255, 255, 255, 200))
+    d.ellipse([int(r * 0.3), int(r * 1.2), int(r * 1.7), int(r * 2.3)], outline=(255, 255, 255, 60))
+    return s
+
+
+_DROP_SPR: dict = {}
+
+
+@_sc("雨天窗邊")
+def _rain_window(x: Ctx):
+    """起霧的玻璃、雨滴滑下、擦出一塊看到窗外照片、霧上寫字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["雨天窗邊"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    gx0, gy0, gx1, gy1 = _win_geo(W, H)
+    gw, gh = gx1 - gx0, gy1 - gy0
+    z = 1.0 + 0.05 * q
+    big = x.img(i, int(gw * z), int(gh * z))
+    oy, ox = (big.shape[0] - gh) // 2, (big.shape[1] - gw) // 2
+    sharp = np.ascontiguousarray(big[oy:oy + gh, ox:ox + gw]).astype(np.float32)
+    sharp = sharp * np.array([0.9, 0.96, 1.06], np.float32)           # 雨天偏冷
+    # 窗外雨絲
+    rl = Image.new("L", (gw, gh), 0)
+    rd = ImageDraw.Draw(rl)
+    rnd = random.Random(x.seed + 7)
+    for k in range(int(gw * gh / (S * S) * 160) + 30):
+        rx = rnd.random() * (gw + gh * 0.2)
+        ry = ((rnd.random() + x.lt * (1.1 + rnd.random() * 0.6)) % 1.2 - 0.1) * gh
+        ln = S * (0.03 + rnd.random() * 0.05)
+        rd.line([(rx, ry), (rx - ln * 0.18, ry + ln)], fill=90 + int(rnd.random() * 80), width=1)
+    ra = np.asarray(rl, np.float32)[:, :, None] / 255.0
+    sharp = sharp * (1 - ra * 0.6) + 235 * ra * 0.6
+    # 霧玻璃 = 模糊＋變白
+    small = _acc.resize(np.clip(sharp, 0, 255).astype(np.uint8), (max(2, gw // 8), max(2, gh // 8)), interpolation=cv2.INTER_AREA)
+    small = _acc.GaussianBlur(small, (0, 0), 2.2)
+    fog = _acc.resize(small, (gw, gh), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    fog = fog * 0.55 + np.array([200, 206, 212], np.float32) * 0.45
+    # 擦乾淨的那一塊（橢圓，慢慢擦大；最後又起霧）
+    mask = Image.new("L", (gw, gh), 0)
+    md = ImageDraw.Draw(mask)
+    wipe = _out((q - 0.06) / 0.3)
+    refog = _e((q - 0.86) / 0.14) if i < n - 1 else 0.0
+    cx, cy = gw / 2, gh * 0.37
+    if wipe > 0:
+        rx, ry = gw * 0.42 * wipe, gh * 0.3 * wipe
+        # 手指擦的痕跡：好幾個圓沿著來回的路徑（只在上面，下面留霧寫字）
+        steps = max(1, int(24 * wipe))
+        for k in range(steps):
+            u = k / 24
+            px_ = cx + math.sin(u * math.pi * 5) * rx * 0.7
+            py_ = cy - ry * 0.6 + u * ry * 1.2
+            rr = ry * 0.5
+            md.ellipse([px_ - rr, py_ - rr * 0.8, px_ + rr, py_ + rr * 0.8], fill=255)
+        md.ellipse([cx - rx * 0.8, cy - ry * 0.8, cx + rx * 0.8, cy + ry * 0.8], fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(max(2, S * 0.012)))
+    # 霧上寫字（字的筆畫也是擦乾淨的）
+    line = ps[i % len(ps)]
+    t_w = (q - 0.34) / 0.36
+    tmask = None
+    if t_w > 0:
+        nch = len(line)
+        shown = line[:max(0, min(nch, int(math.ceil(t_w * nch))))]
+        if shown:
+            fs = min(_fit(line, _k(line, "hand"), gw * 0.62, gh * 0.15), int(S * 0.1))
+            f = _font(_k(line, "hand"), fs)
+            tl = Image.new("L", (gw, gh), 0)
+            # 用完整一句定位置（字一個一個出現時不會跑）
+            l_, t_, r_, b_ = ImageDraw.Draw(tl).textbbox((gw / 2, gh * 0.84), line, font=f, anchor="mm")
+            ImageDraw.Draw(tl).text((l_, gh * 0.84), shown, font=f, fill=255, anchor="lm",
+                                    stroke_width=max(1, int(fs * 0.05)), stroke_fill=255)
+            tmask = np.asarray(tl.filter(ImageFilter.GaussianBlur(max(1, fs * 0.03))), np.float32)[:, :, None] / 255.0
+    ma = np.asarray(mask, np.float32)[:, :, None] / 255.0 * (1 - refog)
+    glass = fog * (1 - ma) + sharp * ma
+    if tmask is not None:
+        tm = tmask * (1 - refog)
+        glass = glass * (1 - tm) + sharp * 0.55 * tm           # 手指寫過的地方：透明、看出去比較暗
+    im = _rain_room(W, H).copy()
+    base = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    base.paste(Image.fromarray(np.clip(glass, 0, 255).astype(np.uint8)).convert("RGBA"), (gx0, gy0))
+    # 玻璃上的雨滴（有的停著、有的滑下來）
+    gl = Image.new("RGBA", (gw, gh), (0, 0, 0, 0))
+    for (fx, fy, r, sp, ph) in _rain_drops(W, H, x.seed):
+        yy = ((fy + x.lt * sp) % 1.05) * gh
+        xx = fx * gw
+        key = int(r)
+        spr = _DROP_SPR.get(key)
+        if spr is None:
+            spr = _DROP_SPR[key] = _drop_sprite(r)
+        if sp > 0:
+            ImageDraw.Draw(gl).line([(xx + r, yy - S * 0.08 * min(1.0, sp * 8)), (xx + r, yy + r)],
+                                    fill=(255, 255, 255, 40), width=max(1, int(r * 0.5)))
+        _ac(gl, spr, int(xx), int(yy))
+    base.alpha_composite(gl, (gx0, gy0))
+    base.alpha_composite(im)
+    # 熱可可的熱氣
+    sy = gy1 + S * 0.035
+    mx = gx1 - gw * 0.18
+    mr = S * 0.05
+    for j in range(4):
+        ph_ = (x.lt * 0.5 + j / 4) % 1.0
+        sx_ = mx + math.sin(ph_ * 7 + j * 2) * mr * 0.35
+        sy_ = sy - mr * 1.9 - ph_ * S * 0.14
+        g = _gsp(mr * (0.3 + ph_ * 0.5), (255, 255, 255))
+        _ac(base, _fade(g, 0.55 * (1 - ph_) * min(1.0, ph_ * 5)), int(sx_ - g.width / 2), int(sy_ - g.height / 2))
+    return _np(base)
+
+
+# ================================================================ v3.17 摩天輪
+SCENES.update({
+    "摩天輪": (4, "一起坐摩天輪|轉到最高點|看見整座城市|{year} 最美的夜晚",
+            "黃昏轉夜晚的遊樂園：大摩天輪慢慢轉、輪框燈泡一閃一閃，每個車廂窗戶裡一張照片；"
+            "輪到的車廂發光，照片從車廂飛出來變大放在旁邊、下面寫一句話（約會、遊樂園、全家出遊；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _wheel_geo(W, H):
+    """(輪心 x, 輪心 y, 半徑, 大照片中心 x, 大照片中心 y, 大照片寬, 大照片高, 字 y)。"""
+    if W >= H:
+        R = H * 0.32
+        return W * 0.27, H * 0.45, R, W * 0.71, H * 0.43, W * 0.34, H * 0.5, H * 0.83
+    R = W * 0.32
+    return W * 0.5, H * 0.66, R, W * 0.5, H * 0.235, W * 0.8, H * 0.26, H * 0.42
+
+
+@lru_cache(maxsize=4)
+def _wheel_bg(W, H):
+    """黃昏天空（上紫下橘）、星星、城市剪影、摩天輪支架（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    cx, cy, R, *_ = _wheel_geo(W, H)
+    im = Image.fromarray(_night_bg(W, H, (34, 26, 78), (236, 128, 96))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 5 + H)
+    for _ in range(int(W * H / 9000) + 20):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.45
+        r = S * 0.002 * (0.5 + rnd.random())
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 255, int(60 + 140 * (1 - sy / (H * 0.45)))))
+    # 城市剪影
+    base = H * 0.9
+    x = 0.0
+    while x < W:
+        bw = S * (0.05 + rnd.random() * 0.07)
+        bh = S * (0.06 + rnd.random() * 0.14)
+        d.rectangle([x, base - bh, x + bw, H], fill=(46, 30, 62, 255))
+        for wy in np.arange(base - bh + S * 0.015, base - S * 0.01, S * 0.024):
+            for wx in np.arange(x + bw * 0.15, x + bw * 0.85, S * 0.02):
+                if rnd.random() < 0.22:
+                    d.rectangle([wx, wy, wx + S * 0.008, wy + S * 0.01], fill=(255, 214, 140, int(90 + rnd.random() * 120)))
+        x += bw + S * 0.004
+    d.rectangle([0, base, W, H], fill=(30, 20, 40, 255))
+    # 支架（A 字形）
+    lw = max(3, int(S * 0.014))
+    for sg in (-1, 1):
+        d.line([(cx, cy), (cx + sg * R * 0.62, base + S * 0.01)], fill=(230, 230, 240, 255), width=lw)
+        d.line([(cx, cy), (cx + sg * R * 0.42, base + S * 0.01)], fill=(200, 200, 214, 255), width=max(2, lw // 2))
+    d.rectangle([cx - R * 0.75, base - S * 0.004, cx + R * 0.75, base + S * 0.02], fill=(90, 70, 110, 255))
+    return im
+
+
+_WHEEL_N = 8
+
+
+@_sc("摩天輪")
+def _ferris(x: Ctx):
+    """摩天輪轉、燈泡閃，輪到的車廂發光、照片飛出來放大＋寫字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["摩天輪"][1], 1)
+    n = max(1, min(_WHEEL_N, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    cx, cy, R, bx, by, bw, bh, ty = _wheel_geo(W, H)
+    im = _wheel_bg(W, H).copy()
+    d = _dr(im)
+    rot = x.lt * 0.16                                     # 慢慢轉（弧度 / 秒）
+    lw = max(2, int(S * 0.008))
+    # 輪框、輻條
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(240, 240, 250, 255), width=lw)
+    d.ellipse([cx - R * 0.93, cy - R * 0.93, cx + R * 0.93, cy + R * 0.93], outline=(210, 210, 226, 255), width=max(1, lw // 2))
+    for k in range(_WHEEL_N * 2):
+        a = rot + k * math.pi / _WHEEL_N
+        d.line([(cx, cy), (cx + math.cos(a) * R, cy + math.sin(a) * R)], fill=(220, 220, 236, 255), width=max(1, lw // 2))
+    d.ellipse([cx - S * 0.03, cy - S * 0.03, cx + S * 0.03, cy + S * 0.03], fill=(250, 220, 120, 255))
+    # 燈泡（輪框上一圈，輪流亮）
+    nb = 32
+    cols = [(255, 120, 160), (255, 220, 110), (120, 220, 255)]
+    for k in range(nb):
+        a = rot + k * 2 * math.pi / nb
+        lx, ly = cx + math.cos(a) * R, cy + math.sin(a) * R
+        on = (k + int(x.lt * 3)) % 3
+        col = cols[on]
+        g = _gsp(S * 0.022, col)
+        _ac(im, g, int(lx - g.width / 2), int(ly - g.height / 2))
+    d = _dr(im)
+    # 車廂（照片在圓窗裡；吊在輪框上，永遠朝下）
+    cr = R * 0.2
+    act = i % _WHEEL_N
+    pop = None
+    for k in range(_WHEEL_N):
+        a = rot + k * 2 * math.pi / _WHEEL_N
+        hx, hy = cx + math.cos(a) * R, cy + math.sin(a) * R
+        sway = math.sin(x.lt * 1.5 + k) * cr * 0.06
+        ccx, ccy = hx + sway, hy + cr * 1.15
+        col = [(236, 72, 98), (255, 180, 50), (70, 170, 240), (120, 200, 110)][k % 4]
+        if k == act:
+            g = _gsp(cr * 2.6, (255, 240, 170))
+            _ac(im, _fade(g, 0.55 + 0.25 * math.sin(x.lt * 6)), int(ccx - g.width / 2), int(ccy - g.height / 2))
+            d = _dr(im)
+        d.line([(hx, hy), (ccx, ccy - cr * 0.95)], fill=(230, 230, 240, 255), width=max(1, lw // 2))
+        d.rounded_rectangle([ccx - cr, ccy - cr * 0.95, ccx + cr, ccy + cr * 0.95], radius=cr * 0.45, fill=col + (255,),
+                            outline=(255, 255, 255, 255), width=max(1, lw // 2))
+        wr = int(cr * 0.72)
+        if wr > 3:
+            pic = _circle_img(x.img(k % len(x.media), wr * 2, wr * 2))
+            _ac(im, pic, int(ccx - wr), int(ccy - wr))
+            d = _dr(im)
+            d.ellipse([ccx - wr, ccy - wr, ccx + wr, ccy + wr], outline=(255, 255, 255, 255), width=max(1, lw // 2))
+        if k == act:
+            pop = (ccx, ccy, wr * 2)
+    # 輪到的照片：從車廂飛出來變大
+    t_in = min(0.7, seg * 0.25)
+    p = _out(lt / t_in) if t_in > 0 else 1.0
+    if i < n - 1 and seg - lt < 0.3:
+        p_out = _e((0.3 - (seg - lt)) / 0.3)
+    else:
+        p_out = 0.0
+    sx, sy, sw = pop if pop else (cx, cy, S * 0.1)
+    w_ = sw + (bw - sw) * p
+    h_ = sw + (bh - sw) * p
+    pcx, pcy = sx + (bx - sx) * p, sy + (by - sy) * p
+    a_ = 1 - p_out
+    if a_ > 0.02 and w_ > 4 and h_ > 4:
+        z = 1.0 + 0.04 * q
+        big = x.img(i, int(w_ * z), int(h_ * z))
+        oy, ox = (big.shape[0] - int(h_)) // 2, (big.shape[1] - int(w_)) // 2
+        big = np.ascontiguousarray(big[oy:oy + int(h_), ox:ox + int(w_)])
+        bd = max(3, int(S * 0.012))
+        card = Image.new("RGBA", (big.shape[1] + bd * 2, big.shape[0] + bd * 2), (0, 0, 0, 0))
+        ImageDraw.Draw(card).rounded_rectangle([0, 0, card.width - 1, card.height - 1], radius=bd * 3, fill=(255, 255, 255, 255))
+        card.alpha_composite(_round_img(big, bd * 2), (bd, bd))
+        if a_ < 1:
+            card = _fade(card, a_)
+        _drop(im, card, pcx, pcy, 0.0, 0.45 * a_)
+    # 字
+    line = ps[i % len(ps)]
+    ta = max(0.0, min(1.0, (lt - t_in * 0.8) / 0.4)) * (1 - p_out)
+    if ta > 0:
+        fs = min(_fit(line, _k(line), bw * 1.05, S * 0.08), int(S * 0.08))
+        _text(im, (bx, ty), line, fs, (255, 246, 220), _k(line), stroke=max(1, int(fs * 0.06)),
+              stroke_fill=(120, 50, 80), alpha=int(255 * ta))
+    return _np(im)

@@ -1718,5 +1718,28 @@ def _夜市燈泡串(ctx):
     ctx.glow(10, 1.6)
 
 
+
+@_reg("粒子", "#DDEEFF")
+def _玻璃雨滴(ctx):
+    """隔著窗戶看：玻璃上大大小小的雨滴，有的停著、有的拖著水痕滑下來（下雨天、想念、文青）。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    r = ctx.rng(5)
+    n = int(70 * (W * H) / (1280 * 720)) + 30
+    xs, ys, rs, mv = r.random(n), r.random(n), r.random(n), r.random(n)
+    sp = 0.04 + r.random(n) * 0.12
+    for k in range(n):
+        R = (5 + rs[k] ** 2 * 16) * s
+        y = ys[k] * H
+        if mv[k] > 0.6:                                     # 會滑的：拖一條水痕
+            y = ((ys[k] + ctx.t * sp[k]) % 1.1 - 0.05) * H
+            ctx.line((xs[k] * W, y - 70 * s * (0.5 + rs[k])), (xs[k] * W, y), (235, 245, 255), 60, max(1, R * 0.45))
+        x = xs[k] * W
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, (190, 205, 220), -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, 70, -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, (60, 70, 84), max(1, int(R * 0.18)), cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (int(R), int(R * 1.15)), 0, 0, 360, 120, max(1, int(R * 0.18)), cv2.LINE_AA)
+        ctx.circle(x - R * 0.35, y - R * 0.4, max(1, R * 0.28), (255, 255, 255), 230)
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]

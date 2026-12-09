@@ -1049,6 +1049,20 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "腳步聲"))
                 ev.append((c.start + seg_ * k + tin_, "啵" if k < n_ - 1 else "歡樂號角"))
+        elif sc == "摩天輪":                             # 每輪到一個車廂「魔法閃亮」
+            n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "魔法閃亮"))
+        elif sc == "暗房沖洗":                           # 開場「相機快門」、每張開燈「點擊」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "相機快門"))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * (k + 0.58), "點擊"))
+        elif sc == "雨天窗邊":                           # 開場「雨聲」、隔一張再接一次
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "雨聲"))
+            for k in range(1, n_, 2):
+                ev.append((c.start + c.dur / n_ * k + 0.1, "雨聲"))
         elif sc == "夜市":                               # 每一張鐵捲門拉起來「鐵捲門」、招牌亮「叮」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):

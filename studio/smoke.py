@@ -2481,6 +2481,104 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v3172")
 
+    def s_v3173():
+        """v3.17（續 2）：暗房沖洗、雨天窗邊場景＋範本音效配樂、Ctrl+Alt+H 打亂順序。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("暗房沖洗", "雨天窗邊", "摩天輪"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.9, 1.2, 1.5, 1.9, 3.1, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 6:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            from . import elements as _el8
+            for (W_, H_) in ((320, 180), (180, 320)):
+                o_ = _el8.render("玻璃雨滴", 2.3, 6, W_, H_)
+                if o_.shape != (H_, W_, 4) or o_[..., 3].max() < 200:
+                    bad.append(f"element 玻璃雨滴 {W_}x{H_}")
+            # 暗房：顯影時整張偏紅、開燈後不偏紅
+            o_ = _scn._FX["暗房沖洗"](_scn.Ctx(phs_ * 2, 320, 180, 8 / max(1, min(6, len(phs_ * 2))) * 0.3, 8, 0.5, "", 3)).astype(float)
+            if not (o_[..., 0].mean() > o_[..., 1].mean() * 2.0):
+                bad.append("darkroom not red")
+            nd_ = max(1, min(6, len(phs_ * 2)))
+            o_ = _scn._FX["暗房沖洗"](_scn.Ctx(phs_ * 2, 320, 180, 8 / nd_ * 0.78, 8, 0.5, "", 3)).astype(float)
+            if o_[..., 0].mean() > o_[..., 1].mean() * 1.6:
+                bad.append("darkroom lights-on still red")
+            for n_, sfx_, sty_ in (("暗房顯影", "音效：點擊", "復古 Lo-fi"), ("雨天窗邊", "音效：雨聲", "感人鋼琴"),
+                                   ("摩天輪約會", "音效：魔法閃亮", "浪漫情歌")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                if _style_for(t_) != sty_:
+                    bad.append(f"style_for {n_} {_style_for(t_)}")
+                if "雨天" not in _hot.need_hint(n_) and n_ == "雨天窗邊":
+                    bad.append("need_hint rain")
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 2.5)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 6:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
+            # Ctrl+Alt+H：打亂順序（一定和原本不同、空白轉場留原位、一次復原、夾著沒選的不做）
+            saved_ = w.p
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            cl_ = [Clip("photo", tid_, k * 2.5, 1 + k * 0.25, phs_[0]) for k in range(4)]
+            cl_[1].trans, cl_[1].trans_dur = "淡入淡出", 0.5
+            pp_.clips += cl_
+            w.p = pp_
+            from .model import History as _Hi
+            hist_ = w.hist
+            w.hist = _Hi()
+            try:
+                ids0_ = [c_.id for c_ in sorted(cl_, key=lambda c_: c_.start)]
+                w.sel = [c_.id for c_ in cl_]
+                n0_ = len(w.hist.undo_stack)
+                w.shuffle_order()
+                now_ = sorted(cl_, key=lambda c_: c_.start)
+                if [c_.id for c_ in now_] == ids0_ or len(w.hist.undo_stack) != n0_ + 1:
+                    bad.append("shuffle_order same / undo")
+                if abs(now_[0].start) > 1e-6 or now_[1].trans != "淡入淡出":
+                    bad.append(f"shuffle_order layout {now_[0].start} {now_[1].trans}")
+                for a_, b_ in zip(now_, now_[1:]):
+                    gap_ = b_.start - a_.end
+                    if gap_ < -1e-6:
+                        bad.append("shuffle_order overlap")
+                if abs(sum(b_.start - a_.end for a_, b_ in zip(now_, now_[1:])) - 3.75) > 1e-3:
+                    bad.append("shuffle_order gaps changed")
+                st_ = [c_.start for c_ in cl_]
+                w.sel = [now_[0].id, now_[2].id]
+                w.shuffle_order()
+                if [c_.start for c_ in cl_] != st_:
+                    bad.append("shuffle_order non-contiguous should refuse")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v3173 bad={bad}")
+        if bad:
+            report.append("FAIL v3173")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -2495,7 +2593,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

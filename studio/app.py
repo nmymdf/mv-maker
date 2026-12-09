@@ -743,6 +743,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+Down", lambda: self.dur_step(-1))
         sc("Ctrl+Alt+L", self.dur_match)                     # 選取的片段都跟第一個點的一樣長
         sc("Ctrl+Alt+R", self.reverse_order)                 # 選取的連續片段順序倒過來
+        sc("Ctrl+Alt+H", self.shuffle_order)                 # 選取的連續片段打亂順序
         sc("Ctrl+Shift+Right", lambda: self.select_side(True))
         sc("Ctrl+Shift+Left", lambda: self.select_side(False))
         sc("Alt+C", self.focus_crop)

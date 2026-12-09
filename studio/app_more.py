@@ -79,12 +79,14 @@ def _style_for(t: dict) -> str:
         return "溫馨木吉他"
     if any(k in desc for k in ("露營", "營火", "入厝", "新居")):
         return "溫馨木吉他"
-    if any(k in desc for k in ("情人節", "告白", "紀念日", "戀愛", "婚禮", "喜帖", "金婚")):
+    if any(k in desc for k in ("情人節", "告白", "紀念日", "戀愛", "婚禮", "喜帖", "金婚", "摩天輪")):
         return "浪漫情歌"
     if any(k in desc for k in ("運動會", "衝線", "終點")):
         return "熱血搖滾"
     if any(k in desc for k in ("登山", "健行", "爬山", "夜市", "小吃")):
         return "輕快流行"
+    if any(k in desc for k in ("暗房", "下雨", "雨天")):
+        return "復古 Lo-fi" if "暗房" in desc else "感人鋼琴"
     if any(k in desc for k in ("默片", "老歌", "華爾茲", "舞會", "懷舊金曲")):
         return "懷舊華爾茲"
     if any(k in desc for k in ("生日", "畢業")):
