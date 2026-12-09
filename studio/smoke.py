@@ -2138,7 +2138,7 @@ def run_smoke(app, w):
                     bad.append(f"card 教師節快樂 {W_}x{H_}")
             from . import sfx as _sx
             x_ = _sx.SFX["粉筆寫字"][1]()
-            if list(_sx.SFX)[-1] != "粉筆寫字" or not np.isfinite(x_).all() or float(np.abs(x_).max()) < 0.1:
+            if list(_sx.SFX).index("粉筆寫字") != 76 or not np.isfinite(x_).all() or float(np.abs(x_).max()) < 0.1:
                 bad.append("sfx 粉筆寫字")
             import datetime as _dt
             from . import autodirector as _ad
@@ -2277,14 +2277,19 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for n_ in ("露營營火", "沙灘寫字", "櫻花樹下", "雪花水晶球"):
+            for n_ in ("露營營火", "沙灘寫字", "櫻花樹下", "雪花水晶球", "終點衝線", "頒獎台", "新居入厝"):
                 for (W_, H_) in ((320, 180), (180, 320)):
                     for lt_ in (0.1, 0.8, 1.4, 2.6, 5.5, 7.9):
                         o_ = _scn._FX[n_](_scn.Ctx(phs_, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 8:
                             bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            from . import sfx as _sx7
+            if list(_sx7.SFX)[77:79] != ["起跑槍", "哨聲"]:
+                bad.append("sfx order 起跑槍 哨聲")
             for n_, sfx_, st_ in (("露營夜話", "音效：營火劈啪", "溫馨木吉他"), ("沙灘寫字", "音效：海浪", "夏日海灘"),
-                                  ("櫻花季", "音效：鳥叫", None), ("冬日水晶球", "音效：雪橇鈴鐺", "聖誕鈴聲")):
+                                  ("櫻花季", "音效：鳥叫", None), ("冬日水晶球", "音效：雪橇鈴鐺", "聖誕鈴聲"),
+                                  ("運動會衝線", "音效：起跑槍", "熱血搖滾"), ("頒獎典禮", "音效：掌聲", None),
+                                  ("喬遷新居", "音效：門鈴", "溫馨木吉他")):
                 t_ = _hot.HOT.get(n_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append("hot " + n_)
@@ -2336,6 +2341,19 @@ def run_smoke(app, w):
                     w.dur_step(1)
                 if v_.dur > 5.0 + 1e-6:
                     bad.append(f"dur_step video over src {v_.dur}")
+                # Ctrl+Alt+L：都跟第一個點的一樣長（後面跟著移、影片不超過原始長度）
+                b_.dur, b_.start, v_.start, v_.dur, a_.dur = 3, 3.5, 6.5, 2, 3.5
+                w.sel = [b_.id, a_.id, v_.id]
+                n1_ = len(w.hist.undo_stack)
+                w.dur_match()
+                if abs(a_.dur - 3.0) > 1e-6 or abs(b_.start - 3.0) > 1e-6 or abs(v_.start - 6.0) > 1e-6 \
+                        or abs(v_.dur - 3.0) > 1e-6 or len(w.hist.undo_stack) != n1_ + 1:
+                    bad.append(f"dur_match {a_.dur} {b_.start} {v_.start} {v_.dur}")
+                b_.dur = 9
+                w.sel = [b_.id, v_.id]
+                w.dur_match()
+                if v_.dur > 5.0 + 1e-6:
+                    bad.append(f"dur_match video over src {v_.dur}")
             finally:
                 w.hist = hist_
                 w.p = saved_

@@ -316,36 +316,65 @@ class EditActions:
         ids = {c.id for c in cs}
         changed = 0
         for c in sorted(cs, key=lambda c: -c.start):
-            old_end, old_dur = c.end, c.dur
-            nd = max(0.2, round(c.dur + 0.5 * d, 3))
-            if c.src_len > 0 and c.kind in ("video", "audio") and c.dur > 0:
-                rate = c.src_span() / c.dur
-                avail = (c.src_len - c.src_in) if not c.reverse else c.src_len
-                if rate > 0:
-                    nd = min(nd, max(old_dur, round(avail / rate, 3)) if d > 0 else nd)
-            delta = round(nd - old_dur, 3)
-            if abs(delta) < 1e-6:
-                continue
-            c.dur = nd
-            changed += 1
-            # 分離出去的聲音（同時開始、一樣長）一起改
-            for x in self.p.clips:
-                if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
-                        and abs(x.dur - old_dur) < 1e-3 and x.id not in ids:
-                    x.dur = nd
-            moved = set()
-            for x in self.p.clips:
-                if x.track == c.track and x.id != c.id and x.start >= old_end - 1e-6:
-                    x.start = round(max(0.0, x.start + delta), 3)
-                    moved.add(x.id)
-            for x in self.p.clips:
-                if x.linked and x.linked in moved and x.track != c.track:
-                    x.start = round(max(0.0, x.start + delta), 3)
+            if self._set_dur_ripple(c, c.dur + 0.5 * d, ids):
+                changed += 1
         self.after_edit()
         if changed:
             self.say(f"片段長度 {cs[0].dur:.1f} 秒（後面的片段跟著移）")
         else:
             self.say("已經是最長 / 最短了", "warn")
+
+    def _set_dur_ripple(self, c, nd, ids):
+        """把片段 c 改成 nd 秒，同一軌後面的片段（和它們分離的聲音）跟著移。影片聲音不超過原始檔。回傳有沒有改。"""
+        old_end, old_dur = c.end, c.dur
+        nd = max(0.2, round(nd, 3))
+        if c.src_len > 0 and c.kind in ("video", "audio") and c.dur > 0 and nd > old_dur:
+            rate = c.src_span() / c.dur
+            avail = (c.src_len - c.src_in) if not c.reverse else c.src_len
+            if rate > 0:
+                nd = min(nd, max(old_dur, round(avail / rate, 3)))
+        delta = round(nd - old_dur, 3)
+        if abs(delta) < 1e-6:
+            return False
+        c.dur = nd
+        # 分離出去的聲音（同時開始、一樣長）一起改
+        for x in self.p.clips:
+            if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
+                    and abs(x.dur - old_dur) < 1e-3 and x.id not in ids:
+                x.dur = nd
+        moved = set()
+        for x in self.p.clips:
+            if x.track == c.track and x.id != c.id and x.start >= old_end - 1e-6:
+                x.start = round(max(0.0, x.start + delta), 3)
+                moved.add(x.id)
+        for x in self.p.clips:
+            if x.linked and x.linked in moved and x.track != c.track:
+                x.start = round(max(0.0, x.start + delta), 3)
+        return True
+
+    def dur_match(self):
+        """Ctrl+Alt+L：選取的片段長度都改成跟「第一個點的」一樣（排照片投影片一樣長；後面的片段跟著移）。"""
+        cs = [c for c in self.selected_clips() if not (self.p.track(c.track) and self.p.track(c.track).locked)]
+        if len(cs) < 2:
+            self.say("先選兩個以上的片段（Ctrl+點選），第一個點的長度會套到其他片段", "warn")
+            return
+        first = next((c for c in cs if c.id == (self.sel[0] if self.sel else None)), cs[0])
+        self.checkpoint()
+        ids = {c.id for c in cs}
+        n = 0
+        short = 0
+        for c in sorted(cs, key=lambda c: -c.start):
+            if c is first:
+                continue
+            if self._set_dur_ripple(c, first.dur, ids):
+                n += 1
+            if abs(c.dur - first.dur) > 1e-3:
+                short += 1
+        self.after_edit()
+        msg = f"{n} 個片段改成 {first.dur:.1f} 秒（後面的片段跟著移）"
+        if short:
+            msg += f"；{short} 個影片／聲音原始檔不夠長，改到最長"
+        self.say(msg, "warn" if short else "")
 
     def audio_fade_toggle(self):
         """Ctrl+Alt+F：選取片段的聲音淡入淡出 1 秒（片段短就用三分之一長度）；再按一次拿掉。"""

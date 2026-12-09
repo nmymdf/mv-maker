@@ -8092,3 +8092,630 @@ def _snow_globe(x: Ctx):
         rr = S * (0.002 + rnd.random() * 0.004)
         d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(255, 255, 255, 170))
     return _np(im)
+
+
+# ================================================================ v3.17 終點衝線
+SCENES.update({
+    "終點衝線": (5, "衝過終點！|第一名|全力以赴|勇往直前|{year} 運動會",
+             "運動會跑道正面：照片像選手從遠方衝過來、越跑越快（速度線、背號），撞斷終點彩帶、彩紙噴出、計時板停在成績，"
+             "觀眾席閃光燈（運動會、比賽、畢業、加油；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _trk(W, H):
+    """跑道的幾何：地平線、消失點、終點線位置、跑道半寬（隨 y 變）。"""
+    land = W >= H
+    yh = H * (0.36 if land else 0.3)
+    yf = H * (0.84 if land else 0.8)
+    TW = W * (0.62 if land else 0.95)                    # 畫面最下面的跑道半寬
+
+    def hw(y):
+        return TW * max(0.0, (y - yh) / (H - yh))
+
+    return yh, yf, hw
+
+
+@lru_cache(maxsize=4)
+def _stadium_bg(W, H):
+    """運動場（正面看跑道）：看台人群、廣告牆、草地、紅跑道 8 道、終點格子線（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yh, yf, hw = _trk(W, H)
+    cx = W / 2
+    im = Image.fromarray(_night_bg(W, H, (18, 26, 52), (44, 54, 84)).astype(np.uint8)).convert("RGBA")
+    # 看台人群：一排排彩色小點（模糊）
+    crowd = Image.new("RGBA", (W, int(yh)), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(crowd)
+    rnd = random.Random(W * 7 + H)
+    cols = [(230, 80, 70), (250, 200, 70), (90, 160, 240), (240, 240, 240), (120, 200, 120), (250, 140, 60), (200, 110, 220)]
+    rows = 9
+    for r in range(rows):
+        y = yh * (0.3 + 0.62 * r / rows)
+        rr = S * (0.006 + 0.006 * r / rows)
+        x = -rr
+        while x < W + rr:
+            c = cols[rnd.randrange(len(cols))]
+            k = 0.55 + 0.3 * r / rows
+            cd.ellipse([x - rr, y - rr * 1.2, x + rr, y + rr * 1.2], fill=tuple(int(v * k) for v in c) + (255,))
+            x += rr * (2.2 + rnd.random() * 0.8)
+    crowd = crowd.filter(ImageFilter.GaussianBlur(max(1, S * 0.002)))
+    im.alpha_composite(crowd)
+    d = ImageDraw.Draw(im, "RGBA")
+    # 看台上方兩盞大燈
+    for lx in (W * 0.12, W * 0.88):
+        g = _gsp(S * 0.12, (255, 246, 220))
+        _ac(im, _fade(g, 0.8), int(lx - g.width / 2), int(-g.height * 0.35))
+    # 廣告牆
+    wy0, wy1 = yh - S * 0.05, yh
+    d.rectangle([0, wy0, W, wy1], fill=(24, 82, 170, 255))
+    d.line([(0, wy0), (W, wy0)], fill=(250, 220, 90, 255), width=max(1, int(S * 0.004)))
+    fs = int(S * 0.03)
+    lab = "   ".join(["FINISH ★ SPORTS DAY ★"] * max(4, int(W / (fs * 8))))
+    _text(im, (W / 2, (wy0 + wy1) / 2), lab, fs, (235, 240, 255), "title", shadow=False)
+    # 草地
+    d.rectangle([0, yh, W, H], fill=(58, 140, 70, 255))
+    gr = np.array(im).astype(np.float32)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+    dy = np.maximum(0.0, np.arange(H, dtype=np.float32)[:, None] - yh)
+    stripe = (np.sin(dy ** 0.7 * 0.9) > 0) * 8              # 草地割草紋（越近越寬）
+    m = (np.arange(H)[:, None] >= yh)
+    gr[:, :, 1] += (stripe * m).astype(np.float32)
+    gr[:, :, :3] *= (0.85 + 0.15 * yy)[:, :, None]
+    im = Image.fromarray(np.clip(gr, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 紅跑道（梯形）、白邊
+    pts = [(cx - hw(yh + 1), yh + 1), (cx + hw(yh + 1), yh + 1), (cx + hw(H), H), (cx - hw(H), H)]
+    d.polygon(pts, fill=(184, 72, 54, 255))
+    # 遠的地方暗一點
+    tr = np.array(im).astype(np.float32)
+    k = np.clip((np.arange(H, dtype=np.float32) - yh) / (H - yh), 0, 1)[:, None]
+    red = (np.abs(tr[:, :, 0] - 184) < 2) & (np.abs(tr[:, :, 1] - 72) < 2)
+    shade = (0.72 + 0.28 * k)
+    for c in range(3):
+        tr[:, :, c] = np.where(red, tr[:, :, c] * shade, tr[:, :, c])
+    rng = np.random.default_rng(5)
+    grain = rng.normal(0, 6, (H, W)).astype(np.float32)
+    for c in range(3):
+        tr[:, :, c] = np.where(red, tr[:, :, c] + grain, tr[:, :, c])
+    im = Image.fromarray(np.clip(tr, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    lw_ = max(1, int(S * 0.004))
+    for kk in range(9):
+        u = kk / 8 - 0.5
+        d.line([(cx + u * 2 * hw(yh + 1), yh + 1), (cx + u * 2 * hw(H), H)], fill=(245, 245, 245, 230), width=lw_)
+    # 終點格子線
+    bh = (H - yh) * 0.05
+    for r in range(2):
+        y0 = yf + r * bh / 2
+        y1 = y0 + bh / 2
+        N = 24
+        for j in range(N):
+            if (j + r) % 2:
+                continue
+            u0, u1 = j / N - 0.5, (j + 1) / N - 0.5
+            d.polygon([(cx + u0 * 2 * hw(y0), y0), (cx + u1 * 2 * hw(y0), y0), (cx + u1 * 2 * hw(y1), y1), (cx + u0 * 2 * hw(y1), y1)],
+                      fill=(250, 250, 250, 255))
+        for j in range(N):
+            if not (j + r) % 2:
+                continue
+            u0, u1 = j / N - 0.5, (j + 1) / N - 0.5
+            d.polygon([(cx + u0 * 2 * hw(y0), y0), (cx + u1 * 2 * hw(y0), y0), (cx + u1 * 2 * hw(y1), y1), (cx + u0 * 2 * hw(y1), y1)],
+                      fill=(30, 30, 30, 255))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _bib_card(w, h, num):
+    """白邊照片卡的背號（紅條、大號碼）RGBA。"""
+    q = 2
+    bw, bh = int(w * q), int(h * q)
+    im = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, bw - 1, bh - 1], radius=bh * 0.1, fill=(252, 252, 248, 255), outline=(200, 200, 200, 255), width=max(1, bh // 40))
+    d.rectangle([bh * 0.06, bh * 0.08, bw - bh * 0.06, bh * 0.26], fill=(220, 40, 40, 255))
+    for px in (bh * 0.14, bw - bh * 0.14):
+        d.ellipse([px - bh * 0.035, bh * 0.36 - bh * 0.035, px + bh * 0.035, bh * 0.36 + bh * 0.035], fill=(160, 160, 160, 255))
+    f = _font("latin", int(bh * 0.6))
+    d.text((bw / 2, bh * 0.66), str(num), font=f, fill=(25, 25, 30, 255), anchor="mm")
+    return im.resize((max(2, int(w)), max(2, int(h))), Image.LANCZOS)
+
+
+def _tape(d, x0, y0, x1, y1, th, t, col=(230, 30, 40)):
+    """一段飄動的彩帶（從 (x0,y0) 到 (x1,y1)，中間微微下垂、波動）。"""
+    n = 18
+    top, bot = [], []
+    L = math.hypot(x1 - x0, y1 - y0) or 1
+    nx, ny = -(y1 - y0) / L, (x1 - x0) / L
+    for k in range(n + 1):
+        u = k / n
+        sag = math.sin(u * math.pi) * L * 0.02 + math.sin(u * 7 + t * 9) * th * 0.5 * u
+        px, py = x0 + (x1 - x0) * u + nx * sag, y0 + (y1 - y0) * u + ny * sag
+        top.append((px - nx * th / 2, py - ny * th / 2))
+        bot.append((px + nx * th / 2, py + ny * th / 2))
+    d.polygon(top + bot[::-1], fill=col + (255,))
+    d.line(top, fill=(255, 120, 120, 255), width=max(1, int(th * 0.2)))
+
+
+@_sc("終點衝線")
+def _finish_line(x: Ctx):
+    """照片像選手從遠方衝過來（越跑越快、速度線、背號），撞斷終點彩帶、彩紙噴出、計時板停住、字跳出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    yh, yf, hw = _trk(W, H)
+    cx = W / 2
+    ps = _parts(x.text, SCENES["終點衝線"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    T = max(0.5, min(1.5, seg * 0.38))                  # 跑到終點的時間
+    p = min(1.0, lt / T)
+    hit = lt >= T
+    im = _stadium_bg(W, H).copy()
+    d = _dr(im)
+    # 觀眾席閃光燈
+    rnd = random.Random(x.seed + i * 31 + int(x.lt * 8))
+    for k in range(5):
+        if rnd.random() < 0.5:
+            g = _gsp(S * (0.012 + rnd.random() * 0.012), (255, 255, 255))
+            _ac(im, g, int(rnd.random() * W), int(yh * (0.3 + rnd.random() * 0.55)))
+    # 速度線（從消失點往外）
+    if not hit:
+        rr = random.Random(x.seed + 7)
+        for k in range(26):
+            a0 = math.radians(10 + rr.random() * 160)       # 只往下（看台上不畫）
+            sp = (rr.random() + lt * (1.2 + p * 2.5)) % 1.0
+            r0 = S * (0.1 + sp * 0.9)
+            r1 = r0 + S * (0.05 + 0.18 * p)
+            al = int(150 * p * (1 - sp * 0.6))
+            d.line([(cx + math.cos(a0) * r0, yh + math.sin(a0) * r0 * 0.7), (cx + math.cos(a0) * r1, yh + math.sin(a0) * r1 * 0.7)],
+                   fill=(255, 255, 255, al), width=max(1, int(S * 0.003)))
+    # 照片卡（越來越近：大小 = 1/(距離)）
+    if land:
+        cw, ch = int(W * 0.34), int(H * 0.5)
+    else:
+        cw, ch = int(W * 0.74), int(H * 0.44)
+    cy_f = H * (0.55 if land else 0.56)
+    sc = 1.0 / (1 + 9 * (1 - p))
+    out = max(0.0, (lt - (seg - 0.32)) / 0.32) if i < n - 1 else 0.0   # 最後衝出畫面（換下一位）
+    if hit:
+        bt = lt - T
+        sc = 1 + 0.06 * math.sin(bt * 14) * math.exp(-bt * 5) + 0.035 * min(1.0, bt / max(0.1, seg - T))
+    sc *= 1 + _e(out) * 0.6
+    ccy = yh + (cy_f - yh) * ((1.0 / (1 + 9 * (1 - p)) - 0.1) / 0.9) + _e(out) * H * 0.9   # 衝出畫面下方
+    b = max(2, int(S * 0.016))
+    pic = x.img(i, cw - b * 2, ch - b * 2)
+    card = _card_img(pic, b)
+    bw_ = int(cw * 0.3)
+    bib = _bib_card(bw_, int(bw_ * 0.62), i + 1)
+    card.alpha_composite(bib.rotate(-6, expand=True, resample=Image.BILINEAR), (int(cw - bw_ * 1.12), int(ch - bw_ * 0.78)))
+    w2, h2 = max(4, int(cw * sc)), max(4, int(ch * sc))
+    cimg = card.resize((w2, h2), Image.BILINEAR)
+    ang = 0.0 if hit else round(math.sin(lt * 16) * 4 * p, 0)
+    # 地上的影子
+    sh = _gsp(max(4, w2 * 0.45), (0, 0, 0))
+    sh = sh.resize((sh.width, max(2, sh.height // 4)))
+    _ac(im, _fade(sh, 0.45), int(cx - sh.width / 2), int(ccy + h2 * 0.5 - sh.height / 2))
+    _drop(im, cimg, cx, ccy, ang, shadow=0.45)
+    d = _dr(im)
+    # 終點柱子＋彩帶
+    ty = yf - (H - yh) * 0.16
+    px0, px1 = cx - hw(yf) * 1.03, cx + hw(yf) * 1.03
+    pw = max(3, int(S * 0.012))
+    for px in (px0, px1):
+        d.rectangle([px - pw, ty - S * 0.04, px + pw, yf], fill=(240, 240, 240, 255))
+        d.rectangle([px - pw, ty - S * 0.04, px + pw, ty - S * 0.02], fill=(220, 40, 40, 255))
+    th = max(3, S * 0.016)
+    if not hit:
+        _tape(d, px0, ty, px1, ty, th, x.lt)
+    else:
+        bt = lt - T
+        L = (px1 - px0) / 2
+        fall = min(1.0, bt / 0.7)
+        for sgn, ox in ((1, px0), (-1, px1)):
+            a = math.radians(70 * _out(fall) + math.sin(bt * 10) * 10 * (1 - fall))
+            ex = ox + sgn * math.cos(a) * L * 0.95
+            ey = ty + math.sin(a) * L * 0.95
+            _tape(d, ox, ty, ex, ey, th, x.lt + sgn)
+        if bt < 1.6:
+            _confetti(d, W, H, bt, x.seed + i, cx - W * 0.25, yf, a=max(0.0, 1 - bt / 1.6))
+            _confetti(d, W, H, bt, x.seed + i + 50, cx + W * 0.25, yf, a=max(0.0, 1 - bt / 1.6))
+        if bt < 0.12:                                   # 撞線閃一下
+            fl = Image.new("RGBA", (W, H), (255, 255, 255, int(150 * (1 - bt / 0.12))))
+            im.alpha_composite(fl)
+    # 計時板（上方）
+    bw2, bh2 = (W * 0.4, H * 0.22) if land else (W * 0.84, H * 0.15)
+    bx, by = cx - bw2 / 2, S * 0.03
+    d = _dr(im)
+    d.rounded_rectangle([bx, by, bx + bw2, by + bh2], radius=bh2 * 0.12, fill=(16, 18, 24, 235),
+                        outline=(250, 200, 60, 255), width=max(2, int(S * 0.005)))
+    tsec = 9.2 + (i * 0.37) % 1.5 + 2.4 * p
+    tstr = f"00:{tsec:05.2f}"
+    tcol = (255, 170, 40) if not hit else (255, 220, 60)
+    blink = hit and int((lt - T) * 6) % 2 == 0 and lt - T < 0.9
+    if not blink:
+        fs = min(_fit(tstr, "latin", bw2 * 0.6, bh2 * 0.38), int(S * 0.08))
+        _text(im, (cx, by + bh2 * 0.3), tstr, fs, tcol, "latin", shadow=False)
+    line = ps[i % len(ps)]
+    if hit:
+        a = _back(min(1.0, (lt - T) / 0.4))
+        fs = min(_fit(line, _k(line), bw2 * 0.86, bh2 * 0.34), int(S * 0.075))
+        _text(im, (cx, by + bh2 * 0.72), line, max(6, int(fs * (0.6 + 0.4 * a))), (255, 255, 255), _k(line),
+              stroke=max(1, fs // 14), stroke_fill=(180, 30, 30), alpha=int(255 * min(1.0, (lt - T) / 0.2)))
+    else:
+        fs = min(_fit("GO!", "latin", bw2 * 0.3, bh2 * 0.3), int(S * 0.06))
+        _text(im, (cx, by + bh2 * 0.72), f"LANE {i + 1}", fs, (140, 200, 255), "latin", shadow=False)
+    return _np(im)
+
+
+# ================================================================ v3.17 頒獎台
+SCENES.update({
+    "頒獎台": (3, "冠軍就是你|最佳表現獎|全家都是第一名|{year} 年度最佳",
+            "聚光燈下的頒獎台：第三名、第二名、第一名照片依序彈上台（銅、銀、金框），冠軍戴上金牌、光芒轉動、彩紙落下（三張一組；字：一組一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _award_bg(W, H):
+    """頒獎舞台：深紫藍漸層、背板星光、三道聚光燈、地板反光、頒獎台（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    im = Image.fromarray(_night_bg(W, H, (20, 16, 48), (52, 30, 70)).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W + H * 11)
+    for k in range(30):
+        g = _gsp(S * (0.004 + rnd.random() * 0.01), (255, 236, 200))
+        _ac(im, _fade(g, 0.4 + rnd.random() * 0.5), int(rnd.random() * W), int(rnd.random() * H * 0.55))
+    fy = H * (0.84 if land else 0.78)
+    fl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(fl).rectangle([0, fy, W, H], fill=(30, 22, 44, 255))
+    im.alpha_composite(fl)
+    # 聚光燈（光錐）
+    cone = Image.new("L", (W, H), 0)
+    cd = ImageDraw.Draw(cone)
+    geo = _podium_geo(W, H)
+    for (bx, top, bw_) in geo:
+        cd.polygon([(bx - S * 0.04, 0), (bx + S * 0.04, 0), (bx + bw_ * 0.75, fy + S * 0.02), (bx - bw_ * 0.75, fy + S * 0.02)], fill=46)
+        cd.ellipse([bx - bw_ * 0.8, fy - S * 0.01, bx + bw_ * 0.8, fy + S * 0.05], fill=70)
+    cone = cone.filter(ImageFilter.GaussianBlur(S * 0.02))
+    lay = Image.new("RGBA", (W, H), (255, 244, 210, 0))
+    lay.putalpha(cone)
+    im.alpha_composite(lay)
+    # 頒獎台三塊
+    d = ImageDraw.Draw(im)
+    cols = {0: (236, 236, 244), 1: (220, 222, 232), 2: (210, 212, 224)}
+    for k, (bx, top, bw_) in enumerate(geo):
+        c = cols[k]
+        d.rectangle([bx - bw_ / 2, top, bx + bw_ / 2, fy + S * 0.01], fill=c + (255,))
+        d.rectangle([bx - bw_ / 2, top, bx + bw_ / 2, top + S * 0.018], fill=(40, 90, 190, 255))
+        d.line([(bx + bw_ / 2 - 1, top), (bx + bw_ / 2 - 1, fy)], fill=(170, 172, 186, 255), width=max(1, int(S * 0.004)))
+        num = str([1, 2, 3][k])
+        fs = int(min(bw_ * 0.5, (fy - top) * 0.6))
+        _text(im, (bx, (top + fy) / 2 + S * 0.01), num, fs, (40, 90, 190), "latin", shadow=False)
+    # 地板倒影
+    hh = int(min(H - fy, fy) )
+    if hh > 4:
+        ref = im.crop((0, int(fy - hh), W, int(fy))).transpose(Image.FLIP_TOP_BOTTOM)
+        g = np.linspace(0.28, 0, hh, dtype=np.float32)[:, None] * np.ones((1, W), np.float32)
+        ref.putalpha(Image.fromarray((g * 255).astype(np.uint8)))
+        im.alpha_composite(ref, (0, int(fy)))
+    return im
+
+
+def _podium_geo(W, H):
+    """回傳 [(中心 x, 台面 y, 寬)]：順序 第一名、第二名、第三名。"""
+    S = min(W, H)
+    land = W >= H
+    fy = H * (0.84 if land else 0.78)
+    bw_ = W * (0.24 if land else 0.32)
+    cx = W / 2
+    hs = (S * 0.2, S * 0.13, S * 0.08) if land else (S * 0.42, S * 0.3, S * 0.2)
+    return [(cx, fy - hs[0], bw_), (cx - bw_, fy - hs[1], bw_), (cx + bw_, fy - hs[2], bw_)]
+
+
+@_sc("頒獎台")
+def _award(x: Ctx):
+    """第三名、第二名、第一名照片依序彈上頒獎台，冠軍掛金牌、光芒、彩紙；上方紅緞帶寫字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["頒獎台"][1], 1)
+    m = max(1, len(x.media))
+    groups = max(1, min(2, (m + 2) // 3))
+    gi, q = _seg(x, groups)
+    seg = x.dur / groups
+    lt = q * seg
+    im = _award_bg(W, H).copy()
+    geo = _podium_geo(W, H)
+    st = min(0.55, seg * 0.14)                          # 每一名上台間隔
+    order = [2, 1, 0]                                   # 第三名先上
+    frames = [(232, 190, 70), (205, 208, 220), (196, 128, 70)]
+    t1 = st * 2 + 0.35                                  # 冠軍落定時間
+    # 冠軍光芒（在照片後面）
+    if lt > t1:
+        bx, top, bw_ = geo[0]
+        R = S * 0.5
+        a = min(1.0, (lt - t1) / 0.5)
+        ray = Image.new("RGBA", (int(R * 2), int(R * 2)), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(ray)
+        for k in range(16):
+            an = math.radians(k * 22.5 + (lt - t1) * 25)
+            rd.polygon([(R, R), (R + math.cos(an - 0.07) * R, R + math.sin(an - 0.07) * R),
+                        (R + math.cos(an + 0.07) * R, R + math.sin(an + 0.07) * R)], fill=(255, 220, 120, int(70 * a)))
+        ray = ray.filter(ImageFilter.GaussianBlur(S * 0.006))
+        ch0 = bw_ * 0.9 * (1.0 if land else 1.25)
+        _ac(im, ray, int(bx - R), int(top - ch0 * 0.5 - R))
+    for j, k in enumerate(order):
+        tk = lt - j * st
+        if tk <= 0:
+            continue
+        bx, top, bw_ = geo[k]
+        cw = int(bw_ * (0.9 if k == 0 else 0.8))
+        ch_ = int(cw * (1.0 if land else 1.25))
+        b = max(2, int(S * 0.012))
+        pic = x.img(gi * 3 + k, cw - b * 2, ch_ - b * 2)
+        card = _card_img(pic, b, color=frames[k])
+        p = min(1.0, tk / 0.35)
+        yy = top - ch_ / 2 - S * 0.01 - (1 - _out(p)) * H * 0.6
+        if p >= 1:
+            yy += -abs(math.sin((tk - 0.35) * 10)) * S * 0.03 * math.exp(-(tk - 0.35) * 6)
+        ang = (k - 0.5) * 3 if k else 0
+        _drop(im, card, bx, yy, ang, shadow=0.5)
+        # 名次牌
+        tag = ["1st", "2nd", "3rd"][k]
+        fs = int(S * (0.04 if k == 0 else 0.032))
+        _text(im, (bx, yy + ch_ / 2 - fs * 0.2), tag, fs, frames[k], "latin", stroke=max(1, fs // 10), stroke_fill=(40, 30, 20),
+              alpha=int(255 * p))
+        # 冠軍金牌
+        if k == 0 and lt > t1:
+            md = min(1.0, (lt - t1) / 0.4)
+            mx, my = bx + cw * 0.3, yy + ch_ * 0.12 - (1 - _out(md)) * S * 0.2
+            r = S * 0.05
+            d = _dr(im)
+            d.polygon([(mx - r * 0.5, my - r * 2.2), (mx - r * 0.1, my - r * 2.2), (mx + r * 0.25, my - r * 0.8), (mx - r * 0.15, my - r * 0.8)],
+                      fill=(210, 40, 40, int(255 * md)))
+            d.polygon([(mx + r * 0.5, my - r * 2.2), (mx + r * 0.1, my - r * 2.2), (mx - r * 0.25, my - r * 0.8), (mx + r * 0.15, my - r * 0.8)],
+                      fill=(40, 80, 200, int(255 * md)))
+            d.ellipse([mx - r, my - r, mx + r, my + r], fill=(236, 186, 60, int(255 * md)), outline=(255, 232, 150, int(255 * md)),
+                      width=max(1, int(r * 0.12)))
+            _text(im, (mx, my), "1", int(r * 1.1), (150, 96, 20), "latin", shadow=False, alpha=int(255 * md))
+            sh = (lt * 0.8) % 1.4
+            if sh < 1:
+                g = _gsp(r * 0.5, (255, 255, 255))
+                _ac(im, _fade(g, 0.9 * (1 - abs(sh - 0.5) * 2)), int(mx - r + sh * r * 2 - g.width / 2), int(my - r * 0.4 - g.height / 2))
+    if lt > t1:
+        bt = lt - t1
+        d = _dr(im)
+        fy_ = H * (0.84 if land else 0.78)
+        if bt < 1.8:
+            for sx_ in (0.12, 0.88):
+                _confetti(d, W, H, bt, x.seed + gi * 9 + int(sx_ * 10), W * sx_, fy_, a=max(0.0, 1 - bt / 1.8), n=34)
+    # 上方紅緞帶標題
+    line = ps[gi % len(ps)]
+    a = min(1.0, max(0.0, (lt - 0.1) / 0.4))
+    rw, rh = (W * 0.56, H * 0.13) if land else (W * 0.74, H * 0.075)
+    rx, ry = W / 2, S * 0.1 if land else H * 0.11
+    d = _dr(im)
+    sc_ = 0.6 + 0.4 * _back(a)
+    hw_, hh_ = rw / 2 * sc_, rh / 2 * sc_
+    tail = rh * 0.6
+    al = int(255 * a)
+    for sgn in (-1, 1):
+        ex = rx + sgn * hw_
+        d.polygon([(ex - sgn * tail * 0.3, ry - hh_ * 0.7 + rh * 0.18), (ex + sgn * tail, ry - hh_ * 0.7 + rh * 0.18),
+                   (ex + sgn * tail * 0.6, ry + rh * 0.18), (ex + sgn * tail, ry + hh_ * 0.7 + rh * 0.18),
+                   (ex - sgn * tail * 0.3, ry + hh_ * 0.7 + rh * 0.18)], fill=(150, 20, 30, al))
+    d.rectangle([rx - hw_, ry - hh_, rx + hw_, ry + hh_], fill=(205, 34, 44, al))
+    d.line([(rx - hw_, ry - hh_ * 0.78), (rx + hw_, ry - hh_ * 0.78)], fill=(250, 210, 100, al), width=max(1, int(S * 0.003)))
+    d.line([(rx - hw_, ry + hh_ * 0.78), (rx + hw_, ry + hh_ * 0.78)], fill=(250, 210, 100, al), width=max(1, int(S * 0.003)))
+    fs = min(_fit(line, _k(line), hw_ * 1.7, hh_ * 1.2), int(S * 0.08))
+    _text(im, (rx, ry), line, fs, (255, 236, 170), _k(line), alpha=al)
+    return _np(im)
+
+
+# ================================================================ v3.17 新居入厝
+SCENES.update({
+    "新居入厝": (4, "喬遷之喜|歡迎來我家|新家新開始|{year} 入厝",
+             "白天的新房子：木門兩扇往裡打開、暖光照出來、門裡是照片（換張時光閃一下），門上木匾金字、兩邊紅對聯「入厝大吉」「闔家平安」、"
+             "紅燈籠輕晃、彩紙飄（搬家、入厝、新家；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+def _house_geo(W, H):
+    """門的位置大小：(門左, 門上, 門寬, 門高, 地面 y)。"""
+    land = W >= H
+    dw = W * (0.3 if land else 0.6)
+    dh = H * (0.58 if land else 0.42)
+    gy = H * (0.9 if land else 0.82)
+    return W / 2 - dw / 2, gy - dh, dw, dh, gy
+
+
+@lru_cache(maxsize=4)
+def _house_bg(W, H):
+    """藍天白雲、屋頂、米白牆、窗戶、台階、盆栽、對聯（門的地方留空，不透明 RGBA，快取）。"""
+    S = min(W, H)
+    land = W >= H
+    dx, dy, dw, dh, gy = _house_geo(W, H)
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([110, 170, 230], np.float32) * (1 - y) + np.array([210, 232, 250], np.float32) * y
+    im = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 3 + H)
+    for k in range(4):                                   # 白雲
+        cx_, cy_ = rnd.random() * W, H * (0.06 + rnd.random() * 0.14)
+        r = S * (0.04 + rnd.random() * 0.03)
+        for j in range(5):
+            d.ellipse([cx_ + (j - 2) * r * 0.8 - r, cy_ - r * (0.6 + 0.4 * (j % 2)), cx_ + (j - 2) * r * 0.8 + r, cy_ + r * 0.5],
+                      fill=(255, 255, 255, 230))
+    # 房子牆
+    hw_ = dw * (2.6 if land else 1.45)
+    top = dy - dh * (0.32 if land else 0.3)
+    wx0, wx1 = W / 2 - hw_ / 2, W / 2 + hw_ / 2
+    d.rectangle([wx0, top, wx1, gy], fill=(246, 236, 214, 255))
+    for k in range(int((gy - top) / (S * 0.03)) + 1):     # 牆面淡淡的橫紋
+        yy = top + k * S * 0.03
+        d.line([(wx0, yy), (wx1, yy)], fill=(232, 220, 196, 255), width=1)
+    # 屋頂
+    rh = S * (0.2 if land else 0.16)
+    d.polygon([(wx0 - S * 0.04, top + 2), (W / 2, top - rh), (wx1 + S * 0.04, top + 2)], fill=(170, 64, 48, 255))
+    for k in range(1, 6):
+        f = k / 6
+        d.line([(wx0 - S * 0.04 + (W / 2 - wx0 + S * 0.04) * f, top + 2 - rh * f), (wx1 + S * 0.04 - (wx1 + S * 0.04 - W / 2) * f, top + 2 - rh * f)],
+               fill=(140, 48, 36, 255), width=max(1, int(S * 0.004)))
+    d.rectangle([wx0 - S * 0.04, top, wx1 + S * 0.04, top + S * 0.018], fill=(120, 40, 30, 255))
+    # 窗戶（橫式兩邊各一個）
+    if land:
+        for sx in (-1, 1):
+            wx = W / 2 + sx * (dw / 2 + (hw_ / 2 - dw / 2) / 2)
+            ww, wh = dw * 0.5, dh * 0.42
+            wy = dy + dh * 0.12
+            d.rectangle([wx - ww / 2 - S * 0.01, wy - S * 0.01, wx + ww / 2 + S * 0.01, wy + wh + S * 0.01], fill=(255, 255, 255, 255))
+            d.rectangle([wx - ww / 2, wy, wx + ww / 2, wy + wh], fill=(150, 196, 230, 255))
+            d.line([(wx, wy), (wx, wy + wh)], fill=(255, 255, 255, 255), width=max(2, int(S * 0.008)))
+            d.line([(wx - ww / 2, wy + wh / 2), (wx + ww / 2, wy + wh / 2)], fill=(255, 255, 255, 255), width=max(2, int(S * 0.008)))
+            d.polygon([(wx - ww / 2, wy + wh * 0.1), (wx - ww * 0.1, wy), (wx - ww * 0.0, wy), (wx - ww / 2, wy + wh * 0.3)], fill=(255, 255, 255, 90))
+            d.rectangle([wx - ww / 2 - S * 0.02, wy + wh + S * 0.01, wx + ww / 2 + S * 0.02, wy + wh + S * 0.03], fill=(150, 110, 70, 255))
+            for j in range(5):                           # 窗台花
+                fx_ = wx - ww / 2 + ww * (j + 0.5) / 5
+                d.ellipse([fx_ - S * 0.014, wy + wh - S * 0.004, fx_ + S * 0.014, wy + wh + S * 0.022],
+                          fill=[(240, 90, 110), (255, 200, 70), (250, 140, 170)][j % 3] + (255,))
+    # 地面、台階
+    d.rectangle([0, gy, W, H], fill=(120, 170, 90, 255))
+    d.rectangle([wx0 - S * 0.04, gy - S * 0.004, wx1 + S * 0.04, gy + S * 0.02], fill=(190, 186, 178, 255))
+    d.rectangle([dx - S * 0.05, gy, dx + dw + S * 0.05, gy + S * 0.035], fill=(206, 200, 190, 255))
+    d.rectangle([dx - S * 0.08, gy + S * 0.035, dx + dw + S * 0.08, gy + S * 0.07], fill=(186, 180, 170, 255))
+    # 門框
+    fr = S * 0.022
+    d.rectangle([dx - fr, dy - fr, dx + dw + fr, gy], fill=(110, 70, 40, 255))
+    d.rectangle([dx, dy, dx + dw, gy], fill=(40, 26, 18, 255))
+    # 對聯
+    cw, chh = S * 0.075, dh * 0.82
+    for sx, txt in ((-1, "入厝大吉"), (1, "闔家平安")):
+        cx_ = W / 2 + sx * (dw / 2 + fr + cw * 0.75)
+        d.rectangle([cx_ - cw / 2, dy, cx_ + cw / 2, dy + chh], fill=(200, 30, 36, 255))
+        fs = int(min(cw * 0.72, chh / 4 * 0.86))
+        for j, ch in enumerate(txt):
+            _text(im, (cx_, dy + chh * (j + 0.5) / 4), ch, fs, (250, 214, 110), "title", shadow=False)
+    # 盆栽
+    for sx in (-1, 1):
+        px = W / 2 + sx * (dw / 2 + fr + cw * 1.9 + S * 0.03)
+        if not land:
+            px = W / 2 + sx * (dw / 2 + S * 0.09)
+        pw = S * 0.06
+        d.polygon([(px - pw / 2, gy - pw * 0.8), (px + pw / 2, gy - pw * 0.8), (px + pw * 0.38, gy), (px - pw * 0.38, gy)], fill=(180, 96, 60, 255))
+        for j in range(7):
+            a = math.radians(-90 + (j - 3) * 26)
+            d.ellipse([px + math.cos(a) * pw * 0.7 - pw * 0.28, gy - pw * 0.8 + math.sin(a) * pw * 0.9 - pw * 0.28,
+                       px + math.cos(a) * pw * 0.7 + pw * 0.28, gy - pw * 0.8 + math.sin(a) * pw * 0.9 + pw * 0.28], fill=(60, 140, 70, 255))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _door_leaf(w, h, sgn):
+    """一扇木門（RGBA）：直木紋、兩塊凹板、金色門把（sgn=-1 左扇、1 右扇）。"""
+    w, h = max(4, int(w)), max(4, int(h))
+    im = Image.new("RGBA", (w, h), (150, 92, 52, 255))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(w * 7 + sgn)
+    for k in range(int(w / 3)):
+        x = rnd.random() * w
+        d.line([(x, 0), (x + rnd.random() * 4 - 2, h)], fill=(132, 80, 44, 255), width=1)
+    m = w * 0.16
+    for (y0, y1) in ((h * 0.07, h * 0.45), (h * 0.53, h * 0.93)):
+        d.rectangle([m, y0, w - m, y1], outline=(112, 66, 34, 255), width=max(2, int(w * 0.035)))
+        d.rectangle([m + w * 0.05, y0 + w * 0.05, w - m - w * 0.05, y1 - w * 0.05], outline=(176, 116, 70, 255), width=max(1, int(w * 0.015)))
+    kx = w * (0.86 if sgn < 0 else 0.14)
+    d.ellipse([kx - w * 0.05, h * 0.5 - w * 0.05, kx + w * 0.05, h * 0.5 + w * 0.05], fill=(236, 190, 80, 255), outline=(170, 120, 40, 255))
+    d.line([(0 if sgn > 0 else w - 1, 0), (0 if sgn > 0 else w - 1, h)], fill=(90, 54, 28, 255), width=max(1, int(w * 0.03)))
+    return im
+
+
+@_sc("新居入厝")
+def _new_home(x: Ctx):
+    """木門往裡打開、暖光照出來、門裡是照片；木匾金字（一張一句）、紅燈籠輕晃、彩紙飄。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["新居入厝"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    dx, dy, dw, dh, gy = _house_geo(W, H)
+    im = _house_bg(W, H).copy()
+    # 門裡的照片（微微推近）
+    z = 1.0 + 0.05 * q
+    pw_, ph_ = int(dw), int(gy - dy)
+    big = x.img(i, int(pw_ * z), int(ph_ * z))
+    oy, ox = (big.shape[0] - ph_) // 2, (big.shape[1] - pw_) // 2
+    pic = big[oy:oy + ph_, ox:ox + pw_]
+    if i > 0 and lt < 0.4:
+        pb = x.img(i - 1, int(pw_ * 1.05), int(ph_ * 1.05))
+        o2y, o2x = (pb.shape[0] - ph_) // 2, (pb.shape[1] - pw_) // 2
+        a = _e(lt / 0.4)
+        pic = (pic.astype(np.float32) * a + pb[o2y:o2y + ph_, o2x:o2x + pw_].astype(np.float32) * (1 - a)).astype(np.uint8)
+    im.alpha_composite(Image.fromarray(np.ascontiguousarray(pic)).convert("RGBA"), (int(dx), int(dy)))
+    # 門：第一張時從關著慢慢打開（往裡開＝門板變窄、變暗）
+    op = _e(min(1.0, x.lt / 1.1)) if x.lt < 1.1 else 1.0
+    hw_ = dw / 2
+    for sgn in (-1, 1):
+        lw = max(2, int(hw_ * (1 - op * 0.82)))
+        leaf = _door_leaf(hw_, gy - dy, sgn).resize((lw, int(gy - dy)), Image.BILINEAR)
+        if op > 0:
+            dk = Image.new("RGBA", leaf.size, (0, 0, 0, int(110 * op)))
+            leaf = Image.alpha_composite(leaf, dk)
+        lx = int(dx) if sgn < 0 else int(dx + dw - lw)
+        im.alpha_composite(leaf, (lx, int(dy)))
+    # 暖光從門裡照出來（地上）
+    if op > 0.2:
+        g = Image.new("L", (W, H), 0)
+        gd = ImageDraw.Draw(g)
+        a = int(90 * min(1.0, (op - 0.2) / 0.6))
+        ly_ = min(H, gy + S * 0.16)
+        gd.polygon([(dx, gy), (dx + dw, gy), (dx + dw + dw * 0.35, ly_), (dx - dw * 0.35, ly_)], fill=a)
+        g = g.filter(ImageFilter.GaussianBlur(S * 0.02))
+        lay = Image.new("RGBA", (W, H), (255, 214, 140, 0))
+        lay.putalpha(g)
+        im.alpha_composite(lay)
+    if i > 0 and lt < 0.35:                              # 換張閃一下暖光
+        fl = Image.new("RGBA", (int(dw), int(gy - dy)), (255, 236, 190, int(170 * (1 - lt / 0.35))))
+        im.alpha_composite(fl, (int(dx), int(dy)))
+    # 木匾
+    line = ps[i % len(ps)]
+    bw_, bh_ = dw * (1.25 if W >= H else 1.0), S * 0.1
+    bx, by = W / 2, dy - S * 0.022 - bh_ * 0.62
+    d = _dr(im)
+    d.rounded_rectangle([bx - bw_ / 2, by - bh_ / 2, bx + bw_ / 2, by + bh_ / 2], radius=bh_ * 0.15, fill=(96, 50, 26, 255),
+                        outline=(220, 170, 70, 255), width=max(2, int(S * 0.006)))
+    ta = min(1.0, max(0.0, (lt - 0.15) / 0.35)) if (i > 0 or x.lt > 0.6) else 0.0
+    fs = min(_fit(line, _k(line), bw_ * 0.86, bh_ * 0.62), int(S * 0.07))
+    _text(im, (bx, by), line, fs, (252, 212, 110), _k(line), shadow=False, alpha=int(255 * ta))
+    # 紅燈籠（門兩邊上方，輕晃）
+    for sgn in (-1, 1):
+        lx = W / 2 + sgn * (bw_ / 2 + S * 0.06)
+        ly0 = by - bh_ * 0.4
+        sw = math.sin(x.lt * 2.2 + sgn) * 0.12
+        L = S * 0.06
+        cx_, cy_ = lx + math.sin(sw) * L, ly0 + math.cos(sw) * L
+        d = _dr(im)
+        d.line([(lx, ly0), (cx_, cy_)], fill=(60, 40, 30, 255), width=max(1, int(S * 0.003)))
+        r = S * 0.045
+        g = _gsp(r * 1.6, (255, 120, 80))
+        _ac(im, _fade(g, 0.5), int(cx_ - g.width / 2), int(cy_ + r - g.height / 2))
+        d = _dr(im)
+        d.ellipse([cx_ - r, cy_, cx_ + r, cy_ + r * 1.7], fill=(214, 36, 40, 255))
+        for k in (-0.5, 0, 0.5):
+            d.arc([cx_ - r * abs(k) * 1.6 - 1, cy_, cx_ + r * abs(k) * 1.6 + 1, cy_ + r * 1.7], 270, 90 if k >= 0 else 270,
+                  fill=(160, 20, 24, 255), width=1)
+        d.rectangle([cx_ - r * 0.45, cy_ - r * 0.1, cx_ + r * 0.45, cy_ + r * 0.12], fill=(230, 180, 70, 255))
+        d.rectangle([cx_ - r * 0.45, cy_ + r * 1.6, cx_ + r * 0.45, cy_ + r * 1.8], fill=(230, 180, 70, 255))
+        d.line([(cx_, cy_ + r * 1.8), (cx_, cy_ + r * 2.4)], fill=(230, 180, 70, 255), width=max(1, int(S * 0.006)))
+        _text(im, (cx_, cy_ + r * 0.85), "福", int(r * 0.95), (250, 214, 110), "title", shadow=False)
+    # 開門那一刻彩紙
+    if 0.9 < x.lt < 3.0:
+        d = _dr(im)
+        t_ = x.lt - 0.9
+        _confetti(d, W, H, t_, x.seed + 3, W / 2 - dw * 0.6, gy, a=max(0.0, 1 - t_ / 2.1), n=26)
+        _confetti(d, W, H, t_, x.seed + 4, W / 2 + dw * 0.6, gy, a=max(0.0, 1 - t_ / 2.1), n=26)
+    return _np(im)

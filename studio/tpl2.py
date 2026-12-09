@@ -1027,6 +1027,29 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.1, "雪橇鈴鐺"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "鈴聲"))
+        elif sc == "終點衝線":                           # 開場「起跑槍」、每位撞線「掌聲」、最後一位「哨聲」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            T_ = max(0.5, min(1.5, seg_ * 0.38))
+            ev.append((c.start + 0.02, "起跑槍"))
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + T_, "掌聲"))
+            ev.append((c.start + seg_ * (n_ - 1) + T_ + 0.6, "哨聲"))
+        elif sc == "新居入厝":                           # 開場「門鈴」、開門「鞭炮」、每換一張「叮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "門鈴"))
+            ev.append((c.start + 1.0, "鞭炮"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k + 0.05, "叮"))
+        elif sc == "頒獎台":                             # 每一名上台「啵」、冠軍「掌聲」
+            m_ = max(1, len(getattr(c, "scene_media", None) or [1]))
+            g_ = max(1, min(2, (m_ + 2) // 3))
+            seg_ = c.dur / g_
+            st_ = min(0.55, seg_ * 0.14)
+            for k in range(g_):
+                b_ = c.start + seg_ * k
+                ev.append((b_ + 0.3, "啵"))
+                ev.append((b_ + st_ * 2 + 0.35, "掌聲"))
         elif sc == "夾娃娃機":                           # 爪子抓到「八位元跳」、掉進出口「咕咚」、打開「成功」
             n_ = max(1, min(5, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

@@ -741,6 +741,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+F", self.audio_fade_toggle)             # 聲音淡入淡出 1 秒（再按拿掉）
         sc("Ctrl+Shift+Up", lambda: self.dur_step(1))        # 選取片段長 / 短 0.5 秒，後面跟著移
         sc("Ctrl+Shift+Down", lambda: self.dur_step(-1))
+        sc("Ctrl+Alt+L", self.dur_match)                     # 選取的片段都跟第一個點的一樣長
         sc("Ctrl+Shift+Right", lambda: self.select_side(True))
         sc("Ctrl+Shift+Left", lambda: self.select_side(False))
         sc("Alt+C", self.focus_crop)

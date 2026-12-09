@@ -930,6 +930,39 @@ def _粉筆寫字():
     return _stereo(_norm(x, 0.45))
 
 
+@_s("生活")
+def _起跑槍():
+    """運動會起跑槍：很短的爆裂聲＋低頻一拳＋操場回音。"""
+    d = 1.4
+    n = int(SR * d)
+    t = _t(d)
+    x = _noise(d, 77) * _exp_decay(n, 0.012)
+    x += np.sin(2 * np.pi * 90 * t) * _exp_decay(n, 0.04) * 1.2
+    x = 0.6 * x + 0.4 * _lp_fast(x, 3000)
+    out = x.copy()
+    for k, (dl, g) in enumerate(((0.11, 0.35), (0.23, 0.22), (0.41, 0.13), (0.62, 0.07))):
+        i = int(dl * SR)
+        out[i:] += _lp_fast(x[:n - i], 1800 - k * 300) * g
+    out *= _env(n, 0.001, 0.3)
+    return np.stack([_norm(out, 0.8), _norm(np.roll(out, 220), 0.8)], axis=1)
+
+
+@_s("生活")
+def _哨聲():
+    """裁判哨子：約 2.9kHz 的尖音，裡面的小球讓聲音快速顫動（嗶——嗶）。"""
+    d = 0.9
+    t = _t(d)
+    trill = 1 + 0.035 * np.sin(2 * np.pi * 34 * t)
+    ph = 2 * np.pi * np.cumsum(2900 * trill) / SR
+    x = np.sin(ph) + 0.25 * np.sin(2 * ph) + 0.08 * _noise(d, 5)
+    am = 0.75 + 0.25 * np.sin(2 * np.pi * 34 * t)
+    env = np.ones_like(t)
+    env[t < 0.25] = 1
+    env[(t >= 0.25) & (t < 0.33)] = 0.15                      # 嗶、嗶——
+    x = x * am * env * _env(len(t), 0.01, 0.08)
+    return _stereo(_norm(x.astype(np.float32), 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir
