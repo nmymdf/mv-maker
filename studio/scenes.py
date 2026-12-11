@@ -12856,3 +12856,565 @@ def _elevator(x: Ctx):
         _text(pl, (tw / 2, th / 2), line, fs, fill=(250, 232, 180), kind=k_, shadow=False)
         _drop(im, _fade(pl, app) if app < 1 else pl, tx, ty + (1 - app) * S * 0.04, 0.0, shadow=0.35)
     return _np(im)
+
+
+# ================================================================ v3.22 扭蛋機、球場大螢幕、風箏
+SCENES.update({
+    "扭蛋機": (4, "今天的驚喜|轉到你了|超級大獎|{year} 好運連連",
+            "可愛的扭蛋機，轉一下把手「喀啦喀啦」，扭蛋滾出來、打開，照片從蛋裡跳出來變成大卡片，下面一句話"
+            "（孩子、朋友、驚喜、抽獎；字：一張一句）"),
+    "球場大螢幕": (4, "今日最佳球迷|全場為你歡呼|我們是冠軍|{year} 精彩時刻",
+              "晚上的球場，觀眾席揮著手機燈，大螢幕 LIVE 播你的照片（LED 點點），下面跑馬燈一句話、燈光跟著節拍閃"
+              "（運動、比賽、演唱會、朋友；字：一張一句）"),
+    "風箏": (4, "飛得好高|一起去郊遊|風好舒服|{year} 春天",
+           "藍天白雲綠草地，風箏的面就是照片，長長的彩帶尾巴隨風擺；換張舊風箏飛遠、新風箏升上來"
+           "（孩子、郊遊、春天、家人；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 扭蛋機
+def _gacha_geo(W, H):
+    S = min(W, H)
+    if W >= H:
+        R = H * 0.2
+        g = dict(land=True, R=R, cx=W * 0.25, dcy=H * 0.3, bot=H * 0.95,
+                 card=(W * 0.66, H * 0.47, W * 0.46, H * 0.8))
+    else:
+        R = W * 0.2
+        g = dict(land=False, R=R, cx=W * 0.5, dcy=H * 0.16, bot=H * 0.43,
+                 card=(W * 0.5, H * 0.71, W * 0.84, H * 0.48))
+    g["btop"] = g["dcy"] + R * 0.82
+    bh = g["bot"] - g["btop"]
+    g["knob"] = (g["cx"], g["btop"] + bh * 0.32)
+    g["chute"] = (g["cx"], g["btop"] + bh * 0.72)
+    g["S"] = S
+    return g
+
+
+@lru_cache(maxsize=4)
+def _gacha_bg(W, H):
+    """粉黃漸層＋圓點背景（不透明 RGBA，快取）。"""
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top = np.array((255, 214, 226), np.float32)
+    bot = np.array((255, 238, 196), np.float32)
+    img = np.broadcast_to(top * (1 - yy) + bot * yy, (H, W, 3)).copy()
+    im = Image.fromarray(img.astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    S = min(W, H)
+    sp = max(12, int(S * 0.09))
+    r = S * 0.012
+    for j, y in enumerate(range(0, H + sp, sp)):
+        for x in range(0 if j % 2 else sp // 2, W + sp, sp):
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 255))
+    return im
+
+
+_CAPS = [(240, 90, 110), (80, 170, 240), (250, 200, 60), (120, 210, 130), (190, 120, 230), (255, 150, 80)]
+
+
+@lru_cache(maxsize=4)
+def _gacha_machine(W, H):
+    """扭蛋機本體（RGBA，整張畫面大小）：玻璃球（裡面一堆扭蛋）、紅色機身、出口。不含把手。"""
+    g = _gacha_geo(W, H)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    R, cx, dcy = g["R"], g["cx"], g["dcy"]
+    # 機身
+    bw = R * 1.15
+    d.rounded_rectangle([cx - bw, g["btop"] - R * 0.08, cx + bw, g["bot"]], radius=R * 0.18, fill=(214, 48, 62, 255))
+    d.rounded_rectangle([cx - bw + R * 0.06, g["btop"], cx + bw - R * 0.06, g["bot"] - R * 0.06], radius=R * 0.14,
+                        fill=(236, 66, 80, 255))
+    # 標籤
+    lw = bw * 0.9
+    ly = g["btop"] + (g["bot"] - g["btop"]) * 0.06
+    d.rounded_rectangle([cx - lw / 2, ly, cx + lw / 2, ly + R * 0.2], radius=R * 0.08, fill=(255, 246, 220, 255))
+    _text(im, (cx, ly + R * 0.1), "GACHA ♥ 扭蛋", int(R * 0.13), fill=(214, 48, 62), kind="round", shadow=False)
+    # 出口
+    chx, chy = g["chute"]
+    d.rounded_rectangle([chx - R * 0.42, chy - R * 0.2, chx + R * 0.42, chy + R * 0.22], radius=R * 0.12,
+                        fill=(110, 20, 30, 255))
+    d.rounded_rectangle([chx - R * 0.36, chy - R * 0.1, chx + R * 0.36, chy + R * 0.16], radius=R * 0.1,
+                        fill=(40, 8, 14, 255))
+    # 投幣口
+    d.rounded_rectangle([cx + bw * 0.55, g["knob"][1] - R * 0.16, cx + bw * 0.65, g["knob"][1] + R * 0.16],
+                        radius=R * 0.03, fill=(150, 150, 160, 255))
+    # 底座
+    d.rounded_rectangle([cx - bw * 1.05, g["bot"] - R * 0.08, cx + bw * 1.05, g["bot"] + R * 0.08], radius=R * 0.06,
+                        fill=(150, 30, 42, 255))
+    # 玻璃球＋扭蛋
+    s = int(R * 2) + 2
+    dome = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    dd = ImageDraw.Draw(dome)
+    dd.ellipse([0, 0, s - 1, s - 1], fill=(220, 240, 255, 110))
+    rnd = random.Random(7)
+    cr = R * 0.2
+    pos = []
+    for k in range(400):
+        px, py = rnd.uniform(cr, s - cr), rnd.uniform(s * 0.32, s - cr)
+        if math.hypot(px - s / 2, py - s / 2) > R - cr * 1.05:
+            continue
+        if any(math.hypot(px - a, py - b) < cr * 1.7 for a, b in pos):
+            continue
+        pos.append((px, py))
+    pos.sort(key=lambda p: p[1])
+    for k, (px, py) in enumerate(pos):
+        col = _CAPS[k % len(_CAPS)]
+        dd.pieslice([px - cr, py - cr, px + cr, py + cr], 180, 360, fill=col + (255,))
+        dd.pieslice([px - cr, py - cr, px + cr, py + cr], 0, 180, fill=(250, 250, 252, 255))
+        dd.line([(px - cr, py), (px + cr, py)], fill=(170, 170, 180, 255), width=max(1, int(cr * 0.08)))
+        dd.ellipse([px - cr * 0.55, py - cr * 0.7, px - cr * 0.2, py - cr * 0.35], fill=(255, 255, 255, 170))
+    m = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, s - 1, s - 1], fill=255)
+    a = np.minimum(np.asarray(dome.split()[3]), np.asarray(m))
+    dome.putalpha(Image.fromarray(a))
+    gl = ImageDraw.Draw(dome)
+    gl.ellipse([s * 0.04, s * 0.04, s * 0.96, s * 0.96], outline=(255, 255, 255, 200), width=max(2, int(R * 0.03)))
+    gl.arc([s * 0.14, s * 0.12, s * 0.6, s * 0.58], 190, 260, fill=(255, 255, 255, 220), width=max(2, int(R * 0.07)))
+    im.alpha_composite(dome, (int(cx - s / 2), int(dcy - s / 2)))
+    # 蓋子
+    d = ImageDraw.Draw(im)
+    d.ellipse([cx - R * 0.22, dcy - R * 1.08, cx + R * 0.22, dcy - R * 0.9], fill=(214, 48, 62, 255))
+    return im
+
+
+def _capsule(r, col, open_k=0.0):
+    """一顆扭蛋（RGBA），open_k 0~1：上半顆往上掀開。回傳圖（大小 4r×4r，中心是蛋的中心）。"""
+    s = int(r * 4)
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = s / 2
+    d.pieslice([c - r, c - r, c + r, c + r], 0, 180, fill=(250, 250, 252, 255), outline=(180, 180, 190, 255))
+    top = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    ImageDraw.Draw(top).pieslice([c - r, c - r, c + r, c + r], 180, 360, fill=col + (255,))
+    ImageDraw.Draw(top).ellipse([c - r * 0.55, c - r * 0.75, c - r * 0.15, c - r * 0.4], fill=(255, 255, 255, 150))
+    if open_k > 0:
+        top = top.rotate(open_k * 50, center=(c + r, c), resample=Image.BILINEAR)
+        t2 = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        t2.paste(top, (0, -int(open_k * r * 0.5)))
+        top = t2
+    im.alpha_composite(top)
+    return im
+
+
+@lru_cache(maxsize=12)
+def _gacha_card(cw, ch, line):
+    """白色圓角卡片，上面留照片，下面一句話（RGBA）；回傳 (卡, 照片框)。"""
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=min(cw, ch) * 0.06, fill=(255, 255, 255, 255))
+    pad = int(min(cw, ch) * 0.05)
+    th = int(ch * 0.17)
+    box = (pad, pad, cw - pad * 2, ch - pad * 2 - th)
+    k_ = _k(line, "round")
+    fs = min(_fit(line, k_, cw * 0.84, th * 0.62), int(th * 0.62))
+    _text(im, (cw / 2, ch - pad - th / 2), line, fs, fill=(214, 48, 62), kind=k_, shadow=False)
+    return im, box
+
+
+@_sc("扭蛋機")
+def _gacha(x: Ctx):
+    """扭蛋機：轉把手 → 扭蛋滾出來彈一下 → 打開 → 照片卡跳出來變大；換張舊卡飛走。"""
+    W, H = x.W, x.H
+    g = _gacha_geo(W, H)
+    S, R = g["S"], g["R"]
+    ps = _parts(x.text, SCENES["扭蛋機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    t1 = min(0.7, seg * 0.17)
+    t2 = t1 + min(0.5, seg * 0.12)
+    t3 = t2 + min(0.3, seg * 0.08)
+    t4 = t3 + min(0.6, seg * 0.15)
+    im = _gacha_bg(W, H).copy()
+    ccx, ccy, cw, ch = g["card"]
+    cw, ch = int(cw), int(ch)
+    # 舊卡片飛走
+    if i > 0 and lt < t2:
+        line0 = ps[(i - 1) % len(ps)]
+        card0, (bx, by, bw, bh) = _gacha_card(cw, ch, line0)
+        card0 = card0.copy()
+        card0.paste(Image.fromarray(x.img(i - 1, bw, bh)), (bx, by))
+        k = _e(lt / t2)
+        _drop(im, _fade(card0, 1 - k), ccx + k * S * 0.6, ccy - k * S * 0.5, -3 + k * 25, shadow=0.35)
+    # 機器（玻璃球轉把手時抖一下）
+    mach = _gacha_machine(W, H)
+    shake = int(math.sin(lt * 40) * S * 0.004) if lt < t1 else 0
+    _ac(im, mach, shake, 0)
+    # 把手（白色圓盤＋握把，轉一圈）
+    d = _dr(im)
+    kx, ky = g["knob"]
+    kr = R * 0.34
+    d.ellipse([kx - kr, ky - kr, kx + kr, ky + kr], fill=(250, 250, 252, 255), outline=(170, 170, 180, 255), width=max(1, int(R * 0.02)))
+    ang = math.radians(-90 + 360 * _e(lt / t1) if lt < t1 else -90)
+    hx, hy = math.cos(ang), math.sin(ang)
+    px_, py_ = -hy, hx
+    wd = kr * 0.22
+    pts = [(kx + hx * kr * 0.85 + px_ * wd, ky + hy * kr * 0.85 + py_ * wd), (kx - hx * kr * 0.85 + px_ * wd, ky - hy * kr * 0.85 + py_ * wd),
+           (kx - hx * kr * 0.85 - px_ * wd, ky - hy * kr * 0.85 - py_ * wd), (kx + hx * kr * 0.85 - px_ * wd, ky + hy * kr * 0.85 - py_ * wd)]
+    d.polygon(pts, fill=(214, 214, 222, 255), outline=(150, 150, 160, 255))
+    d.ellipse([kx - kr * 0.2, ky - kr * 0.2, kx + kr * 0.2, ky + kr * 0.2], fill=(236, 66, 80, 255))
+    # 扭蛋：從出口滾出來、彈一下、打開
+    chx, chy = g["chute"]
+    cr = R * 0.38
+    col = _CAPS[(i * 2 + x.seed) % len(_CAPS)]
+    if g["land"]:
+        gx, gy = chx + R * 1.75, g["bot"] - cr
+    else:
+        gx, gy = chx + R * 1.75, g["bot"] - cr
+    if t1 <= lt < t4:
+        if lt < t2:
+            k = (lt - t1) / (t2 - t1)
+            ex = chx + (gx - chx) * _out(k)
+            ey = chy + (gy - chy) * k - math.sin(k * math.pi) * R * 0.4 * (1 - k * 0.5) + abs(math.sin(k * math.pi * 2)) * 0
+            ok = 0.0
+            rot = k * 360
+        else:
+            ex, ey, rot = gx, gy, 0
+            ok = _out((lt - t2) / (t3 - t2)) if lt < t3 else 1.0
+        cap = _capsule(cr, col, ok)
+        if rot:
+            cap = cap.rotate(-rot, resample=Image.BILINEAR)
+        _ac(im, cap, int(ex - cap.width / 2), int(ey - cap.height / 2))
+    # 照片卡從蛋裡跳出來
+    if lt >= t3:
+        line = ps[i % len(ps)]
+        card, (bx, by, bw, bh) = _gacha_card(cw, ch, line)
+        card = card.copy()
+        card.paste(Image.fromarray(x.img(i, bw, bh)), (bx, by))
+        k = (lt - t3) / max(0.05, t4 - t3)
+        if k < 1:
+            sc_ = 0.08 + 0.92 * _back(k, 1.4)
+            cx_ = gx + (ccx - gx) * _out(k)
+            cy_ = gy + (ccy - gy) * _out(k)
+            wk, hk = max(4, int(cw * sc_)), max(4, int(ch * sc_))
+            c2 = card.resize((wk, hk), Image.BILINEAR)
+            _drop(im, c2, cx_, cy_, -3 * min(1, k), shadow=0.35)
+        else:
+            bob = math.sin((lt - t4) * 2.2) * S * 0.006
+            _drop(im, card, ccx, ccy + bob, -3, shadow=0.35)
+            # 小星星閃一下
+            if lt - t4 < 0.6:
+                d = _dr(im)
+                a_ = 1 - (lt - t4) / 0.6
+                for kk in range(6):
+                    an = kk * math.pi / 3 + 0.3
+                    rr = max(cw, ch) * (0.55 + 0.15 * (1 - a_))
+                    sx, sy = ccx + math.cos(an) * rr * 0.9, ccy + math.sin(an) * rr * 0.6
+                    ss = S * 0.02 * a_
+                    d.polygon([(sx, sy - ss * 2), (sx + ss * 0.5, sy), (sx, sy + ss * 2), (sx - ss * 0.5, sy)],
+                              fill=(255, 210, 60, int(255 * a_)))
+                    d.polygon([(sx - ss * 2, sy), (sx, sy - ss * 0.5), (sx + ss * 2, sy), (sx, sy + ss * 0.5)],
+                              fill=(255, 210, 60, int(255 * a_)))
+    return _np(im)
+
+
+# -------- 球場大螢幕
+def _jumbo_geo(W, H):
+    if W >= H:
+        sw = int(W * 0.5)
+        sh = int(sw * 9 / 16)
+        return dict(land=True, sw=sw, sh=sh, x0=int(W / 2 - sw / 2), y0=int(H * 0.07), tk=int(H * 0.075))
+    sw = int(W * 0.9)
+    sh = int(sw * 1.0)
+    return dict(land=False, sw=sw, sh=sh, x0=int(W / 2 - sw / 2), y0=int(H * 0.15), tk=int(H * 0.055))
+
+
+@lru_cache(maxsize=4)
+def _jumbo_bg(W, H):
+    """夜晚球場：深藍天空、四角大燈、大螢幕外框與支架（不透明 RGBA，快取）。觀眾另外畫（會動）。"""
+    g = _jumbo_geo(W, H)
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    top = np.array((8, 12, 34), np.float32)
+    bot = np.array((30, 44, 90), np.float32)
+    k = (yy / H)[..., None]
+    img = top * (1 - k) + bot * k
+    for lx in (W * 0.06, W * 0.94):                        # 燈塔光暈
+        ly = H * 0.08
+        dd = np.sqrt((xx - lx) ** 2 + (yy - ly) ** 2) / S
+        img += (np.exp(-dd * 6) * 160)[..., None] * np.array((1.0, 0.98, 0.9), np.float32)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    for lx in (W * 0.06, W * 0.94):
+        bw_, bh_ = S * 0.12, S * 0.07
+        d.rectangle([lx - bw_ / 2, H * 0.08 - bh_ / 2, lx + bw_ / 2, H * 0.08 + bh_ / 2], fill=(60, 64, 80, 255))
+        for r_ in range(2):
+            for c_ in range(4):
+                cx_ = lx - bw_ / 2 + bw_ * (c_ + 0.5) / 4
+                cy_ = H * 0.08 - bh_ / 2 + bh_ * (r_ + 0.5) / 2
+                rr = bh_ * 0.18
+                d.ellipse([cx_ - rr, cy_ - rr, cx_ + rr, cy_ + rr], fill=(255, 252, 230, 255))
+    x0, y0, sw, sh = g["x0"], g["y0"], g["sw"], g["sh"]
+    t = max(4, int(S * 0.02))
+    tk = g["tk"]
+    # 支架
+    for px in (x0 + sw * 0.2, x0 + sw * 0.8):
+        d.rectangle([px - t * 0.6, y0 + sh, px + t * 0.6, H], fill=(36, 40, 54, 255))
+    d.rectangle([x0 - t, y0 - t, x0 + sw + t, y0 + sh + tk + t * 2], fill=(26, 28, 36, 255))
+    d.rectangle([x0 - t * 0.4, y0 - t * 0.4, x0 + sw + t * 0.4, y0 + sh + tk + t * 1.4], fill=(52, 56, 70, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _led_mask(w, h, p):
+    yy, xx = np.mgrid[0:h, 0:w]
+    m = np.where(((xx % p) < p - 1) & ((yy % p) < p - 1), 1.0, 0.72).astype(np.float32)
+    return m[..., None]
+
+
+@lru_cache(maxsize=4)
+def _crowd(W, H, n_rows=3):
+    """觀眾剪影一排一排（RGBA）＋每個人頭的位置（給手機燈）。"""
+    S = min(W, H)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(12)
+    heads = []
+    for r in range(n_rows):
+        base = H * (0.8 + r * 0.075)
+        hr = S * (0.035 + r * 0.008)
+        col = (14 + r * 6, 16 + r * 6, 28 + r * 8, 255)
+        x = -hr + rnd.uniform(0, hr)
+        while x < W + hr:
+            hy = base - hr * rnd.uniform(0.6, 1.1)
+            d.ellipse([x - hr, hy - hr, x + hr, hy + hr], fill=col)
+            d.rounded_rectangle([x - hr * 1.5, hy + hr * 0.6, x + hr * 1.5, H], radius=hr, fill=col)
+            heads.append((x, hy, hr, r))
+            x += hr * rnd.uniform(2.3, 3.0)
+    return im, tuple(heads)
+
+
+@lru_cache(maxsize=12)
+def _ticker_img(line, h):
+    f = _font(_k(line, "title"), int(h * 0.7))
+    txt = f"★ {line} ★   "
+    l, t, r, b = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), txt, font=f)
+    im = Image.new("RGBA", (int(r - l) + 4, h), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((2 - l, h / 2), txt, font=f, fill=(255, 170, 40, 255), anchor="lm")
+    return im
+
+
+@_sc("球場大螢幕")
+def _jumbotron(x: Ctx):
+    """球場大螢幕：LED 點點播照片、LIVE 紅點、跑馬燈一句話；觀眾手機燈、跟著拍子揮手跳。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    g = _jumbo_geo(W, H)
+    ps = _parts(x.text, SCENES["球場大螢幕"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _jumbo_bg(W, H).copy()
+    x0, y0, sw, sh, tk = g["x0"], g["y0"], g["sw"], g["sh"], g["tk"]
+    # 螢幕：照片慢慢推近＋LED 點點
+    z = 1 + 0.06 * q
+    pw_, ph_ = int(sw * z), int(sh * z)
+    pic = x.img(i, pw_, ph_)
+    ox, oy = (pw_ - sw) // 2, (ph_ - sh) // 2
+    scr = pic[oy:oy + sh, ox:ox + sw].astype(np.float32) * 1.08 + 8
+    p = max(3, S // 170)
+    scr *= _led_mask(sw, sh, p)
+    t_sw = min(0.35, seg * 0.1)
+    if i > 0 and lt < t_sw:                                # 換張：白色掃過去
+        k = lt / t_sw
+        cut = int(sw * k)
+        old = x.img(i - 1, sw, sh).astype(np.float32) * _led_mask(sw, sh, p)
+        scr[:, cut:] = old[:, cut:]
+        b0, b1 = max(0, cut - max(4, sw // 30)), min(sw, cut + max(4, sw // 30))
+        scr[:, b0:b1] = 245
+    arr = np.asarray(im).copy()
+    arr[y0:y0 + sh, x0:x0 + sw, :3] = np.clip(scr, 0, 255).astype(np.uint8)
+    # 跑馬燈底
+    ty0 = y0 + sh + max(2, S // 200)
+    arr[ty0:ty0 + tk, x0:x0 + sw, :3] = (12, 10, 8)
+    im = Image.fromarray(arr, "RGBA")
+    tick = _ticker_img(ps[i % len(ps)], tk)
+    off = int((x.lt * S * 0.18) % tick.width)
+    strip = Image.new("RGBA", (sw, tk), (0, 0, 0, 0))
+    xx_ = -off
+    while xx_ < sw:
+        strip.alpha_composite(tick, (max(0, xx_), 0), (max(0, -xx_), 0)) if xx_ < 0 else strip.alpha_composite(tick, (xx_, 0))
+        xx_ += tick.width
+    im.alpha_composite(strip, (x0, ty0))
+    # LIVE 紅點
+    d = _dr(im)
+    lr = S * 0.012
+    lx, ly = x0 + S * 0.03, y0 + S * 0.035
+    d.rounded_rectangle([lx - lr * 1.4, ly - lr * 1.6, lx + lr * 7.5, ly + lr * 1.6], radius=lr, fill=(0, 0, 0, 150))
+    if int(x.lt * 2) % 2 == 0:
+        d.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=(240, 40, 40, 255))
+    _text(im, (lx + lr * 1.8, ly), "LIVE", int(lr * 2.4), fill=(255, 255, 255), kind="latin", anchor="lm", shadow=False)
+    # 拍子閃光（四角燈光閃一下）
+    bp = x.bp()
+    fl = max(0.0, 1 - bp / 0.35) * (0.5 if x.nb % 2 else 0.9)
+    if fl > 0.02:
+        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        for cx_ in (W * 0.06, W * 0.94):
+            gd.polygon([(cx_, H * 0.08), (W * 0.5 + (cx_ - W / 2) * 0.1, H), (W * 0.5 + (cx_ - W / 2) * 0.7, H)],
+                       fill=(255, 246, 200, int(40 * fl)))
+        im.alpha_composite(glow)
+    # 觀眾（跟著拍子跳）＋手機燈
+    crowd, heads = _crowd(W, H)
+    jump = int(abs(math.sin(x.bp() * math.pi)) * S * 0.008)
+    _ac(im, crowd, 0, -jump)
+    d = _dr(im)
+    for k, (hx, hy, hr, r) in enumerate(heads):
+        if (k * 7 + r) % 3:
+            continue
+        sway = math.sin(x.lt * 3 + k) * hr * 0.9
+        px, py = hx + sway, hy - hr * 2.2 - jump
+        tw = hr * 0.5
+        d.ellipse([px - tw * 1.3, py - tw * 1.5, px + tw * 1.3, py + tw * 1.5], fill=(255, 250, 200, 70))
+        d.rounded_rectangle([px - tw / 2, py - tw * 0.9, px + tw / 2, py + tw * 0.9], radius=tw * 0.2, fill=(255, 255, 250, 255))
+    return _np(im)
+
+
+# -------- 風箏
+@lru_cache(maxsize=4)
+def _kite_sky(W, H):
+    """藍天、太陽、白雲、綠色山坡（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    k = (yy / H)[..., None]
+    img = np.array((70, 150, 235), np.float32) * (1 - k) + np.array((185, 225, 250), np.float32) * k
+    sx, sy = W * 0.86, H * 0.12
+    dd = np.sqrt((xx - sx) ** 2 + (yy - sy) ** 2) / S
+    img += (np.exp(-dd * 5) * 120)[..., None] * np.array((1, 0.95, 0.75), np.float32)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    r = S * 0.06
+    d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 248, 210, 255))
+    cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(cl)
+    rnd = random.Random(4)
+    for _ in range(6):
+        cx, cy = rnd.uniform(0, W), rnd.uniform(H * 0.08, H * 0.5)
+        cw = S * rnd.uniform(0.18, 0.3)
+        for kk in range(5):
+            ex = cx + (kk - 2) * cw * 0.22
+            er = cw * (0.22 if kk in (0, 4) else 0.32)
+            cd.ellipse([ex - er, cy - er * 0.8, ex + er, cy + er * 0.5], fill=(255, 255, 255, 220))
+    im.alpha_composite(cl.filter(ImageFilter.GaussianBlur(max(1, S * 0.006))))
+    hill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hill)
+    for k_, (col, base, amp) in enumerate((((120, 196, 110), 0.84, 0.05), ((86, 168, 84), 0.9, 0.04))):
+        pts = [(0, H)]
+        for xi in range(0, W + 20, 20):
+            pts.append((xi, H * base - math.sin(xi / W * math.pi * (1.3 + k_) + k_) * H * amp))
+        pts.append((W, H))
+        hd.polygon(pts, fill=col + (255,))
+    im.alpha_composite(hill)
+    return im
+
+
+_KITE_COLS = [(236, 70, 90), (250, 170, 40), (60, 150, 240), (150, 90, 220), (40, 180, 140), (250, 110, 170)]
+
+
+def _kite_img(pic, kw, kh, col):
+    """菱形風箏（RGBA）：照片放在菱形裡、彩色邊、十字骨架。"""
+    im = Image.new("RGBA", (kw, kh), (0, 0, 0, 0))
+    top_y = kh * 0.34                                       # 橫骨的位置（上短下長）
+    poly = [(kw / 2, 0), (kw, top_y), (kw / 2, kh), (0, top_y)]
+    m = Image.new("L", (kw, kh), 0)
+    ImageDraw.Draw(m).polygon(poly, fill=255)
+    im.paste(Image.fromarray(pic), (0, 0), m)
+    d = ImageDraw.Draw(im)
+    bw = max(2, int(kw * 0.035))
+    d.line(poly + [poly[0]], fill=col + (255,), width=bw, joint="curve")
+    d.line([(kw / 2, 0), (kw / 2, kh)], fill=(250, 240, 220, 200), width=max(1, bw // 2))
+    d.line([(0, top_y), (kw, top_y)], fill=(250, 240, 220, 200), width=max(1, bw // 2))
+    return im
+
+
+@_sc("風箏")
+def _kite(x: Ctx):
+    """藍天草地，風箏面是照片、彩帶尾巴擺動、線拉到畫面下面；換張舊風箏飛遠、新的升上來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["風箏"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _kite_sky(W, H).copy()
+    if land:
+        kw, kh = int(H * 0.5), int(H * 0.66)
+        home = (W * 0.34, H * 0.42)
+        anchor = (W * 0.5, H * 1.05)
+    else:
+        kw, kh = int(W * 0.66), int(W * 0.88)
+        home = (W * 0.5, H * 0.36)
+        anchor = (W * 0.62, H * 1.03)
+    t_in = min(1.1, seg * 0.3)
+
+    def draw_kite(k, cx, cy, alpha, scale):
+        col = _KITE_COLS[(k + x.seed) % len(_KITE_COLS)]
+        w_, h_ = max(8, int(kw * scale)), max(8, int(kh * scale))
+        kite = _kite_img(x.img(k, w_, h_), w_, h_, col)
+        ang = math.sin(x.lt * 1.7 + k) * 7
+        # 尾巴：從下尖端往下垂、隨風擺
+        d = _dr(im)
+        ta = math.radians(ang)
+        bx = cx - math.sin(ta) * h_ * 0.5
+        by = cy + math.cos(ta) * h_ * 0.5
+        pts = []
+        L = h_ * 1.1
+        for j in range(24):
+            t = j / 23
+            pts.append((bx + math.sin(x.lt * 4 - t * 6 + k) * S * 0.035 * t - t * S * 0.06, by + t * L))
+        d.line(pts, fill=col + (int(255 * alpha),), width=max(2, int(S * 0.009)))
+        for j in range(3, 24, 5):
+            px, py = pts[j]
+            bs = S * 0.032 * scale
+            c2 = _KITE_COLS[(k + j) % len(_KITE_COLS)]
+            d.polygon([(px, py), (px - bs, py - bs * 0.6), (px - bs, py + bs * 0.6)], fill=c2 + (int(255 * alpha),))
+            d.polygon([(px, py), (px + bs, py - bs * 0.6), (px + bs, py + bs * 0.6)], fill=c2 + (int(255 * alpha),))
+        # 線
+        tx, ty = cx, cy + h_ * 0.1
+        seg_pts = []
+        for j in range(20):
+            t = j / 19
+            sx = tx + (anchor[0] - tx) * t
+            sy = ty + (anchor[1] - ty) * t + math.sin(t * math.pi) * S * 0.05
+            seg_pts.append((sx, sy))
+        d.line(seg_pts, fill=(255, 255, 255, int(200 * alpha)), width=max(1, int(S * 0.003)))
+        kr = kite.rotate(ang, expand=True, resample=Image.BILINEAR)
+        if alpha < 1:
+            kr = _fade(kr, alpha)
+        sh = Image.new("RGBA", kr.size, (0, 0, 0, 0))
+        sh.putalpha(kr.split()[3].point(lambda v: v * 50 // 255))
+        _ac(im, sh, int(cx - kr.width / 2 + S * 0.02), int(cy - kr.height / 2 + S * 0.03))
+        _ac(im, kr, int(cx - kr.width / 2), int(cy - kr.height / 2))
+
+    bob = (math.sin(x.lt * 1.3) * S * 0.02, math.cos(x.lt * 1.1) * S * 0.015)
+    if i > 0 and lt < t_in:
+        k = _e(lt / t_in)
+        draw_kite(i - 1, home[0] - k * W * 0.35 + bob[0], home[1] - k * H * 0.45 + bob[1], 1 - k, 1 - 0.5 * k)
+    if i > 0 and lt < t_in:
+        k = _out(lt / t_in)
+        cx, cy = home[0] + (1 - k) * W * 0.3, home[1] + (1 - k) * H * 0.6
+    elif i == 0 and lt < t_in:
+        k = _out(lt / t_in)
+        cx, cy = home[0] + (1 - k) * W * 0.2, home[1] + (1 - k) * H * 0.5
+    else:
+        cx, cy = home
+    draw_kite(i, cx + bob[0], cy + bob[1], 1.0, 1.0)
+    # 字
+    line = ps[i % len(ps)]
+    app = _out((lt - t_in * 0.7) / 0.5) if lt > t_in * 0.7 else 0.0
+    if app > 0:
+        k_ = _k(line, "hand")
+        if land:
+            fs = min(_fit(line, k_, W * 0.34, H * 0.16), int(S * 0.13))
+            _text(im, (W * 0.76, H * 0.5 + (1 - app) * S * 0.04), line, fs, fill=(255, 255, 255), kind=k_,
+                  stroke=max(2, fs // 14), stroke_fill=(40, 110, 190), alpha=int(255 * app))
+        else:
+            fs = min(_fit(line, k_, W * 0.86, H * 0.08), int(S * 0.14))
+            _text(im, (W * 0.5, H * 0.86 + (1 - app) * S * 0.04), line, fs, fill=(255, 255, 255), kind=k_,
+                  stroke=max(2, fs // 14), stroke_fill=(40, 120, 60), alpha=int(255 * app))
+    return _np(im)

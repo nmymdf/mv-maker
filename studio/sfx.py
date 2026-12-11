@@ -1193,6 +1193,52 @@ def _鋼琴滑音():
     return _stereo(_norm(x, 0.55))
 
 
+@_s("生活")
+def _扭蛋轉動():
+    """扭蛋機：把手「喀啦喀啦」轉一圈，扭蛋「咚隆」掉下來，最後「啵」打開。"""
+    d = 1.9
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k in range(8):                                       # 棘輪喀啦聲
+        i = int((0.05 + k * 0.075) * SR)
+        m = int(0.03 * SR)
+        x[i:i + m] += _bp_fast(_noise(0.03, 100 + k)[:m], 1800, 6000) * _exp_decay(m, 0.006) * 0.8
+    for k, (st, a) in enumerate(((0.75, 1.0), (0.98, 0.5), (1.1, 0.25))):   # 掉下來彈兩下
+        i = int(st * SR)
+        m = int(0.12 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        x[i:i + m] += (np.sin(2 * np.pi * 220 * tt) * 0.6 + _bp_fast(_noise(0.12, 120 + k)[:m], 300, 2500) * 0.5) \
+            * np.exp(-tt / 0.03) * a
+    i = int(1.45 * SR)
+    m = int(0.1 * SR)
+    tt = np.arange(m, dtype=np.float32) / SR
+    x[i:i + m] += np.sin(2 * np.pi * (500 + 900 * tt / 0.1) * tt) * np.exp(-tt / 0.03) * 0.8
+    return _stereo(_norm(x, 0.55))
+
+
+@_s("生活")
+def _球場歡呼():
+    """球場觀眾歡呼：人聲雜訊一下子湧上來、「喔——」的低沉合聲，再慢慢退。"""
+    d = 3.2
+    n = int(SR * d)
+    t = _t(d)
+    crowd = _bp_fast(_noise(d, 131), 250, 3500)
+    vow = sum(np.sin(2 * np.pi * f * t + ph) for f, ph in ((190, 0.0), (240, 1.0), (300, 2.0), (370, 0.5)))
+    vow *= (1 + 0.3 * np.sin(2 * np.pi * 5.5 * t))
+    env = np.minimum(1, t / 0.35) * np.exp(-np.maximum(0, t - 1.2) / 0.9)
+    clap = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(132)
+    for st in rnd.uniform(0.2, 2.6, 60):
+        i = int(st * SR)
+        m = int(0.02 * SR)
+        if i + m < n:
+            clap[i:i + m] += _bp_fast(_noise(0.02, int(st * 1000))[:m], 800, 5000) * _exp_decay(m, 0.004) * rnd.uniform(0.2, 0.6)
+    mono = (crowd * 0.8 + vow * 0.08) * env + clap * env
+    l = mono + np.roll(crowd, 977) * env * 0.3
+    r = mono + np.roll(crowd, 2311) * env * 0.3
+    return np.stack([_norm(l, 0.55), _norm(r, 0.55)], axis=1).astype(np.float32)
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

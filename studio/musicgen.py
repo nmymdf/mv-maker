@@ -33,6 +33,8 @@ STYLES = {
     "懷舊華爾茲": (138, 7, ["I", "IV", "V", "I"], "waltz", "accordion", "手風琴三拍子圓舞曲（蹦－恰－恰），老照片、爺爺奶奶、懷舊老歌、跳舞"),
     "古典弦樂": (80, 2, ["I", "V", "vi", "iii", "IV", "I", "IV", "V"], "none", "strings",
              "弦樂四重奏：撥弦分解和弦、小提琴拉主旋律（揉弦）、大提琴長音，畫展、藝術、優雅的回憶"),
+    "嘻哈節奏": (90, 9, ["vi", "IV", "vi", "V"], "boombap", "epiano",
+             "Boom-bap 嘻哈鼓（重大鼓、乾脆小鼓、搖擺的 hi-hat）＋電鋼琴，街舞、滑板、球場、朋友、潮流"),
 }
 NAMES = list(STYLES)
 
@@ -451,6 +453,20 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     if sec == "chorus":
                         _add(L, _snare(rng, 0.2, soft=True) * 0.3, bt)
                 _add(L, _hat(rng, 0.04) * 0.25, bt + beat / 2)
+            elif drums == "boombap":                            # 嘻哈：大鼓 1、2 拍後半、3 拍後四分之一；小鼓 2、4 拍；搖擺 hi-hat
+                sw = beat * 0.58
+                if i_ == 0:
+                    _add(L, _kick(0.38, 1.15 * energy), bt)
+                if i_ == 1:
+                    _add(L, _kick(0.3, 0.8 * energy), bt + beat / 2)
+                if i_ == 2:
+                    _add(L, _kick(0.3, 0.9 * energy), bt + beat * 0.75 if sec == "chorus" else bt)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.2) * 0.8 * energy, bt)
+                _add(L, _hat(rng, 0.04) * 0.55, bt)
+                _add(L, _hat(rng, 0.03) * 0.35, bt + sw)
+                if i_ == 3 and b % 2 == 1:
+                    _add(L, _hat(rng, open_=True) * 0.5, bt + sw)
             elif drums == "soft":
                 if i_ == 0:
                     _add(L, _kick(0.25, 0.55), bt)

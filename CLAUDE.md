@@ -218,3 +218,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   默片字卡(_intertitle 黑底雙框字卡/_film_grain/_vignette,16 格閃爍刮痕灰塵、光圈 iris 打開)、電梯開門(_lift_geo/_lift_bg 門挖空/_steel_door 髮絲紋,樓層燈 nF)共 122;
   hot 我的美術館(照片牆)/老派默片(復古介面)/步步高升(寶貝成長)(164 款);sfx 電梯到達/鋼琴滑音(91);
   app_edit.select_duplicates(Ctrl+Alt+W,dhash+8×8 顏色都接近才算重複,保留第一次出現的,_dup_hash 快取);smoke s_v321。
+- v3.22.0(12/12 第 2 版):scenes 扭蛋機(_gacha_geo/_gacha_bg/_gacha_machine 快取/_capsule 掀蓋/_gacha_card)、球場大螢幕(_jumbo_geo/_jumbo_bg/_led_mask/_crowd/_ticker_img 跑馬燈,拍子閃燈、觀眾跳)、
+  風箏(_kite_sky/_kite_img 菱形照片,尾巴蝴蝶結、線)共 125;hot 扭蛋驚喜/球場大螢幕/風箏飛揚(167 款);sfx 扭蛋轉動/球場歡呼(93);
+  musicgen 嘻哈節奏(drums="boombap",共 18);_style_for 嘻哈/球場→嘻哈節奏、美術館→古典弦樂、老電影→懷舊華爾茲;smoke s_v322。

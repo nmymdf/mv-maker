@@ -1151,6 +1151,20 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.02, "收據列印"))
+        elif sc == "扭蛋機":                             # 每張「扭蛋轉動」（喀啦＋咚隆＋啵）
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.02, "扭蛋轉動"))
+        elif sc == "球場大螢幕":                         # 開場、中間「球場歡呼」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "球場歡呼"))
+            if n_ >= 3:
+                ev.append((c.start + c.dur / n_ * (n_ // 2), "球場歡呼"))
+        elif sc == "風箏":                               # 開場「風聲」、每張換風箏「咻」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.02, "風聲"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k, "上升嗖"))
         elif sc == "美術館展覽":                         # 開場「腳步聲」、每走到下一幅「腳步聲」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
