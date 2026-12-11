@@ -1134,6 +1134,23 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.05, "音樂盒"))
             for k in range(1, n_):
                 ev.append((c.start + c.dur / n_ * k - 0.3, "翻頁"))
+        elif sc == "公路看板":                           # 開場「風聲」、每塊看板開過去「汽車駛過」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "風聲"))
+            for k in range(n_ - 1):
+                ev.append((c.start + seg_ * (k + 1) - min(0.55, seg_ * 0.18) - 0.9, "汽車駛過"))
+        elif sc == "老爺鐘":                             # 開場「時鐘滴答」、每次指針快轉「倒帶」＋「叮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.05, "時鐘滴答"))
+            for k in range(1, n_):
+                ev.append((c.start + seg_ * k, "倒帶"))
+                ev.append((c.start + seg_ * k + min(1.1, seg_ * 0.35) * 0.9, "叮"))
+        elif sc == "回憶收據":                           # 每張印出來「收據列印」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.02, "收據列印"))
         elif sc == "暗房沖洗":                           # 開場「相機快門」、每張開燈「點擊」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.05, "相機快門"))

@@ -212,3 +212,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 萬花筒/馬賽克翻牌/海底泡泡(155 款);sfx 咕嚕氣泡/方塊翻牌(85);elements 小魚游過(130);app_edit.sort_by_time(Ctrl+Alt+O,tpl2._shot_time);smoke s_v318。
 - v3.19.0(12/11 第 2 版):scenes 熱氣球(_balloon_sky/_balloon_img 快取/_burner_flame)、捷運站牌(_MRT_COLS/_MRT_EN,站名自動縮放、牌寬依字長)、寶寶誕生卡(_baby_bg/_baby_card)共 116;
   hot 熱氣球之旅/捷運一日遊/寶寶誕生卡(158 款);sfx 熱氣球噴火/捷運到站(87);app_edit.loudness_match(Ctrl+Alt+U,audio.loudness_db 有快取);smoke s_v319。
+- v3.20.0(dev,12/11 已發 2 版,下一輪發布):scenes 公路看板(_road_geo/_road_bg/_proj 透視投影/_bill_chrome)、老爺鐘(_clock_wall/_clock_ring/_hand)、回憶收據(_receipt_img/_counter_bg)共 119;
+  hot 公路旅行/時光老爺鐘/回憶收據(161 款);sfx 收據列印/汽車駛過(89);app_edit.fit_to_music(Ctrl+Alt+E,_sel_run+_set_dur_ripple);smoke s_v320。

@@ -1120,6 +1120,43 @@ def _捷運到站():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("介面")
+def _收據列印():
+    """感熱收據機印出來：「嘰嘰嘰——」一串快速的小馬達步進聲，最後「喀」撕紙。"""
+    d = 1.5
+    n = int(SR * d)
+    t = _t(d)
+    x = np.zeros(n, np.float32)
+    run = int(1.15 * SR)
+    # 步進馬達：每秒 90 下的小脈衝＋中高頻嗡
+    step = (np.sin(2 * np.pi * 90 * t[:run]) > 0.6).astype(np.float32)
+    buzz = _bp_fast(_noise(1.15, 81)[:run], 1500, 4200) * step * 0.6 + np.sin(2 * np.pi * 540 * t[:run]) * 0.12
+    x[:run] = buzz * _env(run, 0.03, 0.08)
+    # 撕紙「喀」
+    i = int(1.25 * SR)
+    m = int(0.09 * SR)
+    x[i:i + m] += _bp_fast(_noise(0.09, 82)[:m], 900, 6000) * _exp_decay(m, 0.03) * 0.9
+    return _stereo(_norm(x, 0.45))
+
+
+@_s("生活")
+def _汽車駛過():
+    """車子從左邊開過去右邊：引擎低鳴＋輪胎沙沙，音高由高變低（都卜勒），聲音左右移動。"""
+    d = 2.4
+    n = int(SR * d)
+    t = _t(d)
+    p = np.clip(t / d, 0, 1)
+    f = 110 * (1.18 - 0.36 / (1 + np.exp(-(p - 0.5) * 12)))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    eng = np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph)
+    tire = _bp_fast(_noise(d, 83), 250, 2500)
+    near = np.exp(-((p - 0.5) / 0.2) ** 2)
+    mono = (eng * 0.35 + tire * 0.9) * (0.15 + 0.85 * near) * _env(n, 0.2, 0.4)
+    mono = _norm(mono.astype(np.float32), 0.6)
+    pan = np.clip(p * 1.4 - 0.2, 0, 1)
+    return np.stack([mono * np.sqrt(1 - pan), mono * np.sqrt(pan)], axis=1).astype(np.float32)
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

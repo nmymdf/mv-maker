@@ -669,6 +669,50 @@ class EditActions:
         self._reorder(seq, order)
         self.say(f"{len(seq)} 個片段依拍攝時間排好了（Ctrl+Z 復原）", "ok")
 
+    def fit_to_music(self):
+        """Ctrl+Alt+E：同一軌選取的連續片段（只選一個 = 同一軌全部）裡的照片／字卡等平均拉長或縮短，
+        讓最後一段剛好在音樂結束時結束（影片長度不動；每張最短 0.5 秒）。中間空白不動，分離的聲音跟著；一次復原。"""
+        c = self.primary_clip()
+        if c is not None and len([x for x in self.selected_clips() if x.track == c.track]) == 1:
+            cs = self.p.track_clips(c.track)
+            if len(cs) >= 2:
+                self.sel = [x.id for x in cs]
+        seq = self._sel_run()
+        if not seq:
+            return
+        ids = {x.id for x in seq}
+        mus = [x for x in self.p.clips if x.kind == "audio" and x.id not in ids and x.dur >= 8.0
+               and not (x.linked and x.linked in ids)]
+        if not mus:
+            self.say("時間軸上沒有音樂（8 秒以上的聲音片段），先把歌放到音樂軌", "warn")
+            return
+        target = max(x.end for x in mus)
+        flex = [x for x in seq if x.kind not in ("video", "audio")]
+        if not flex:
+            self.say("選取的都是影片，影片長度不能改（先選照片或字卡）", "warn")
+            return
+        cur = seq[-1].end
+        need = target - cur
+        if abs(need) < 0.05:
+            self.say("已經剛好在音樂結束時結束", "ok")
+            return
+        tot = sum(x.dur for x in flex)
+        new_tot = tot + need
+        if new_tot < 0.5 * len(flex):
+            self.say(f"音樂太短：{len(flex)} 張照片每張最短 0.5 秒也超過，請少選幾張", "warn")
+            return
+        k = new_tot / tot
+        self.checkpoint()
+        for x in sorted(flex, key=lambda x: -x.start):
+            self._set_dur_ripple(x, max(0.5, x.dur * k), ids)
+        # 四捨五入的誤差補在最後一張可以改的
+        rest = round(target - seq[-1].end, 3)
+        if abs(rest) > 1e-3:
+            last = max(flex, key=lambda x: x.start)
+            self._set_dur_ripple(last, max(0.5, last.dur + rest), ids)
+        self.after_edit()
+        self.say(f"{len(flex)} 張照片每張約 {flex[0].dur:.1f} 秒，剛好在音樂結束 {target:.1f} 秒時結束（Ctrl+Z 復原）", "ok")
+
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
         已經有轉場的不動；連按一次就好，一次復原。"""
