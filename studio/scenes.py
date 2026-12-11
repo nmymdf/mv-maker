@@ -11191,3 +11191,323 @@ def _message_bottle(x: Ctx):
             py_ -= (1 - a_) * S * 0.1
         _drop(im, card, px_, py_, -2.0 + 4.0 * (1 - uo), 0.45)
     return _np(im)
+
+
+# ================================================================ v3.18 萬花筒、馬賽克翻牌、海底泡泡
+SCENES.update({
+    "萬花筒": (4, "繽紛的每一天|轉出好心情|美好正在發生|{year} 精彩回憶",
+            "整個畫面變成會轉的萬花筒（用照片自己的顏色鏡射出花樣），轉著轉著從中間一圈打開變回清楚的照片，"
+            "下面浮出一句話；換張時再轉回萬花筒（派對、旅行、花、色彩繽紛；字：一張一句）"),
+    "馬賽克翻牌": (4, "一片一片拼出回憶|每一塊都是你|拼成最美的畫面|{year} 我們的故事",
+              "整個畫面切成很多小方塊，像翻牌一樣一塊一塊翻過來（從一個角落掃過去），翻完方塊的縫合起來變成完整的照片，"
+              "下面一條字幕；換張時縫再打開翻下一張（家人、活動、旅行；字：一張一句）"),
+    "海底泡泡": (4, "一起去海底探險|咕嚕咕嚕 好開心|和小魚一起游泳|{year} 海洋日記",
+             "藍色海底：陽光從水面照下來、海草搖、小魚游過，照片包在大泡泡裡從下面浮上來、輕輕晃，"
+             "下面泡泡字；換張時泡泡「啵」一聲破掉變小泡泡（孩子、水族館、海邊、游泳；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _polar_grid(W, H):
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx, dy = xx - W / 2.0, yy - H / 2.0
+    return np.sqrt(dx * dx + dy * dy), np.arctan2(dy, dx)
+
+
+@_sc("萬花筒")
+def _kaleido_scene(x: Ctx):
+    """照片鏡射成 8 瓣萬花筒旋轉 → 中間一圈打開變回照片 → 字；換張前轉回萬花筒。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["萬花筒"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    pic = x.img(i, W, H)
+    r, th = _polar_grid(W, H)
+    nf = 8
+    wedge = math.pi / nf * 2
+    rot = x.lt * 0.7
+    a = (th + rot) % wedge
+    a = np.where(a > wedge / 2, wedge - a, a) + i * 0.7          # 鏡射到一瓣裡（每張取不同角度的花樣）
+    z = 0.62 + 0.12 * math.sin(x.lt * 0.9)
+    sx = (W / 2 + r * z * np.cos(a)).astype(np.float32)
+    sy = (H / 2 + r * z * np.sin(a) * 0.9).astype(np.float32)
+    kal = cv2.remap(pic, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+    # 時間軸：0~40% 萬花筒、40~65% 從中間一圈打開、之後是照片；最後 15% 再收回萬花筒（最後一張不收）
+    t_open0, t_open1 = seg * 0.38, seg * 0.62
+    k_open = _e((lt - t_open0) / max(0.05, t_open1 - t_open0))
+    if i < n - 1:
+        k_open *= 1 - _e((lt - seg * 0.86) / max(0.05, seg * 0.14))
+    R = math.hypot(W, H) / 2
+    edge = S * 0.08
+    m = np.clip((k_open * (R + edge) - r) / edge, 0, 1)[:, :, None]
+    out = kal.astype(np.float32) * (1 - m) + pic.astype(np.float32) * m
+    # 萬花筒時邊緣加一圈暗角（像從鏡筒裡看）
+    vig = np.clip(r / (R * 0.98), 0, 1) ** 2.4
+    out *= (1 - vig * 0.55 * (1 - m[:, :, 0]))[:, :, None]
+    # 剛開始：從上一張的照片淡到新的萬花筒
+    if i > 0 and lt < 0.3:
+        prev = x.img(i - 1, W, H).astype(np.float32)
+        u = _e(lt / 0.3)
+        out = prev * (1 - u) + out * u
+    im = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 萬花筒中間的閃光（剛要打開時最亮）
+    gk = max(0.0, 1 - abs(lt - t_open0) / 0.4)
+    if gk > 0:
+        g = _gsp(S * 0.22, (255, 250, 230))
+        _ac(im, _fade(g, gk * 0.9), int(W / 2 - g.width / 2), int(H / 2 - g.height / 2))
+    # 字：照片打開後出現
+    line = ps[i % len(ps)]
+    ta = _e((lt - t_open1 + 0.1) / 0.45) * (1 - (_e((lt - seg * 0.86) / 0.2) if i < n - 1 else 0.0))
+    if ta > 0.02 and line:
+        fs = min(_fit(line, _k(line), W * 0.86, H * 0.11), int(S * 0.11))
+        ty = H * (0.86 if W >= H else 0.78)
+        _text(im, (W / 2, ty + (1 - ta) * S * 0.03), line, fs, kind=_k(line), stroke=max(2, fs // 12),
+              stroke_fill=(60, 20, 90), alpha=int(255 * ta))
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _mosaic_grid(W, H):
+    """方塊格子：短邊約 7 格（正方形），回傳 (cols, rows, 格寬, 格高)。"""
+    S = min(W, H)
+    cell = S / 7.0
+    cols, rows = max(2, int(round(W / cell))), max(2, int(round(H / cell)))
+    return cols, rows, W / cols, H / rows
+
+
+@_sc("馬賽克翻牌")
+def _mosaic_flip(x: Ctx):
+    """畫面切成方塊，一塊一塊翻牌換照片（斜斜掃過去），翻完縫合起來；換張時縫打開。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["馬賽克翻牌"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    cols, rows, cw, ch = _mosaic_grid(W, H)
+    new = x.img(i, W, H)
+    if i > 0:
+        old = x.img(i - 1, W, H)
+    else:                                                   # 第一張：從暗暗的模糊版翻成清楚的
+        old = (cv2.blur(new, (max(3, S // 30),) * 2).astype(np.float32) * 0.35).astype(np.uint8)
+    t_flip = min(seg * 0.55, 2.2)
+    each = min(0.45, t_flip * 0.4)
+    # 縫：翻牌時打開，翻完收起來
+    gap_k = 1.0 - _e((lt - t_flip) / 0.4)
+    if i == 0 and lt < 0.25:
+        gap_k = 1.0
+    gap = S * 0.012 * gap_k
+    out = np.full((H, W, 3), (24, 22, 30), np.uint8) if gap_k > 0.01 else new.copy()
+    if gap_k > 0.01:
+        rnd = random.Random(zlib.crc32(f"{x.seed}|{i}".encode()))
+        corner = rnd.randrange(4)
+        for gy in range(rows):
+            for gx in range(cols):
+                fx_ = gx / max(1, cols - 1)
+                fy_ = gy / max(1, rows - 1)
+                if corner & 1:
+                    fx_ = 1 - fx_
+                if corner & 2:
+                    fy_ = 1 - fy_
+                d = (fx_ + fy_) / 2 * 0.85 + rnd.random() * 0.15
+                p = (lt - d * (t_flip - each)) / each
+                p = max(0.0, min(1.0, p))
+                x0, y0 = int(round(gx * cw)), int(round(gy * ch))
+                x1, y1 = int(round((gx + 1) * cw)), int(round((gy + 1) * ch))
+                g2 = int(round(gap / 2))
+                bx0, by0, bx1, by1 = x0 + g2, y0 + g2, x1 - g2, y1 - g2
+                if bx1 - bx0 < 2 or by1 - by0 < 2:
+                    continue
+                src = new if p >= 0.5 else old
+                wk = abs(math.cos(p * math.pi))
+                tw = max(1, int((bx1 - bx0) * wk))
+                if src is None or tw < 2:
+                    continue
+                tile = src[by0:by1, bx0:bx1]
+                if tw != tile.shape[1]:
+                    tile = cv2.resize(tile, (tw, tile.shape[0]), interpolation=cv2.INTER_AREA)
+                    shade = 0.55 + 0.45 * wk
+                    tile = (tile.astype(np.float32) * shade).astype(np.uint8)
+                ox = bx0 + ((bx1 - bx0) - tw) // 2
+                out[by0:by1, ox:ox + tw] = tile
+    im = Image.fromarray(out).convert("RGBA")
+    # 翻完一閃
+    fk = max(0.0, 1 - abs(lt - t_flip - 0.2) / 0.25)
+    if fk > 0:
+        fl = Image.new("RGBA", (W, H), (255, 255, 255, int(70 * fk)))
+        im.alpha_composite(fl)
+    line = ps[i % len(ps)]
+    ta = _e((lt - t_flip - 0.25) / 0.4)
+    if i < n - 1:
+        ta *= 1 - _e((lt - seg + 0.3) / 0.25)
+    if ta > 0.02 and line:
+        fs = min(_fit(line, _k(line), W * 0.8, H * 0.09), int(S * 0.09))
+        bh = fs * 1.7
+        by = H * (0.84 if W >= H else 0.8)
+        bw = min(W * 0.92, ImageDraw.Draw(im).textlength(line, font=_font(_k(line), fs)) + fs * 1.6) * (0.4 + 0.6 * ta)
+        _dr(im).rounded_rectangle([W / 2 - bw / 2, by - bh / 2, W / 2 + bw / 2, by + bh / 2], radius=bh * 0.2,
+                                  fill=(20, 20, 30, int(170 * ta)))
+        _dr(im).rectangle([W / 2 - bw / 2, by + bh / 2 - max(2, S * 0.006), W / 2 + bw / 2, by + bh / 2],
+                          fill=(255, 196, 60, int(255 * ta)))
+        _text(im, (W / 2, by), line, fs, kind=_k(line), alpha=int(255 * ta))
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _sea_bg(W, H):
+    """海底背景：上亮下深的藍、光柱、沙地、遠處岩石（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top, bot = np.array((70, 190, 230), np.float32), np.array((8, 50, 110), np.float32)
+    img = np.broadcast_to(top * (1 - y) + bot * y, (H, W, 3)).copy()
+    im = Image.fromarray(img.astype(np.uint8)).convert("RGBA")
+    rays = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(rays)
+    rnd = random.Random(11)
+    for k in range(7):
+        cx = W * (0.05 + 0.9 * rnd.random())
+        wd = S * (0.04 + 0.06 * rnd.random())
+        d.polygon([(cx - wd, 0), (cx + wd, 0), (cx + wd * 3 + H * 0.25, H), (cx + wd + H * 0.25, H)], fill=int(40 + 40 * rnd.random()))
+    rays = rays.filter(ImageFilter.GaussianBlur(S * 0.03))
+    rl = Image.new("RGBA", (W, H), (220, 250, 255, 0))
+    rl.putalpha(rays)
+    im.alpha_composite(rl)
+    d = _dr(im)
+    # 遠處岩石
+    for k in range(5):
+        cx = W * (k / 4.0) + rnd.uniform(-S * 0.1, S * 0.1)
+        rr = S * rnd.uniform(0.12, 0.22)
+        d.ellipse([cx - rr * 1.4, H * 0.86 - rr * 0.7, cx + rr * 1.4, H * 0.86 + rr * 0.7], fill=(20, 70, 110, 255))
+    # 沙地
+    sand = H * 0.88
+    d.rectangle([0, sand, W, H], fill=(214, 190, 140, 255))
+    pts = [(0, sand)] + [(W * k / 12, sand - math.sin(k * 1.3) * S * 0.012) for k in range(13)] + [(W, sand + S * 0.02), (0, sand + S * 0.02)]
+    d.polygon(pts, fill=(214, 190, 140, 255))
+    for k in range(int(W * 0.15)):
+        px, py = rnd.random() * W, sand + rnd.random() * (H - sand)
+        d.point((px, py), fill=(180, 150, 100, 255))
+    # 小貝殼、海星
+    for k in range(3):
+        cx, cy = W * rnd.uniform(0.1, 0.9), sand + (H - sand) * rnd.uniform(0.35, 0.75)
+        rr = S * 0.018
+        star = [(cx + math.cos(a_ * math.pi / 5 - math.pi / 2) * rr * (1 if a_ % 2 == 0 else 0.45),
+                 cy + math.sin(a_ * math.pi / 5 - math.pi / 2) * rr * (1 if a_ % 2 == 0 else 0.45)) for a_ in range(10)]
+        d.polygon(star, fill=(255, 130, 90, 255))
+    return im
+
+
+def _fish(d, cx, cy, L, col, face, phase):
+    """一條小魚（橢圓身體＋擺動的尾巴＋眼睛）。face=1 往右、-1 往左。"""
+    h = L * 0.5
+    d.ellipse([cx - L / 2, cy - h / 2, cx + L / 2, cy + h / 2], fill=col)
+    sw = math.sin(phase) * h * 0.25
+    tx = cx - face * L * 0.45
+    d.polygon([(tx, cy), (tx - face * L * 0.38, cy - h * 0.5 + sw), (tx - face * L * 0.38, cy + h * 0.5 + sw)], fill=col)
+    lc = tuple(min(255, int(v * 1.25 + 30)) for v in col[:3]) + (col[3],)
+    d.ellipse([cx - L * 0.15, cy - h * 0.38, cx + L * 0.15, cy + h * 0.38], fill=lc)
+    ex = cx + face * L * 0.28
+    er = max(1.0, L * 0.06)
+    d.ellipse([ex - er, cy - h * 0.12 - er, ex + er, cy - h * 0.12 + er], fill=(20, 20, 30, col[3]))
+
+
+@_sc("海底泡泡")
+def _sea_bubble(x: Ctx):
+    """海底：照片包在大泡泡裡浮上來、輕輕晃；換張時泡泡破掉變小泡泡。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["海底泡泡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _sea_bg(W, H).copy()
+    d = _dr(im)
+    # 海草（左右兩叢，搖擺）
+    sand = H * 0.88
+    for base_x, cnt, col in ((W * 0.06, 4, (40, 150, 90, 255)), (W * 0.93, 4, (60, 170, 80, 255)), (W * 0.5, 2, (30, 130, 100, 255))):
+        for k in range(cnt):
+            bx = base_x + (k - cnt / 2) * S * 0.03
+            hgt = S * (0.28 + 0.08 * ((k * 7) % 3))
+            pts = []
+            for j in range(9):
+                v = j / 8
+                pts.append((bx + math.sin(x.lt * 1.4 + k + v * 2.5) * S * 0.035 * v, sand - hgt * v))
+            for j in range(len(pts) - 1):
+                d.line([pts[j], pts[j + 1]], fill=col, width=max(2, int(S * 0.016 * (1 - j / 10))))
+    # 後面的小魚（一群往左、一條往右）
+    rnd = random.Random(5)
+    fish_cols = [(255, 160, 40), (255, 220, 60), (240, 90, 120), (90, 200, 255), (255, 255, 255)]
+    for k in range(6):
+        face = 1 if k % 3 == 0 else -1
+        sp = S * (0.06 + 0.05 * rnd.random())
+        span = W + S * 0.4
+        px = (rnd.random() * span + face * x.lt * sp) % span - S * 0.2
+        py = H * (0.15 + 0.6 * rnd.random()) + math.sin(x.lt * 1.2 + k) * S * 0.015
+        L = S * (0.08 + 0.05 * rnd.random())
+        _fish(d, px, py, L, fish_cols[k % len(fish_cols)] + (230,), face, x.lt * 9 + k)
+    # 小氣泡往上冒
+    for k in range(26):
+        rr = S * (0.004 + 0.01 * rnd.random())
+        sp = S * (0.08 + 0.1 * rnd.random())
+        bx_ = W * rnd.random() + math.sin(x.lt * 2 + k) * S * 0.01
+        by_ = sand - ((x.lt * sp + rnd.random() * H) % (H * 1.05))
+        d.ellipse([bx_ - rr, by_ - rr, bx_ + rr, by_ + rr], outline=(230, 250, 255, 200), width=max(1, int(rr * 0.3)))
+    # 大泡泡（照片）
+    R = S * (0.34 if land else 0.4)
+    cx0 = W * 0.5
+    cy_end = H * (0.43 if land else 0.42)
+    rise = min(1.0, seg * 0.3)
+    u = _out(lt / rise)
+    cy = (H + R) * (1 - u) + cy_end * u + math.sin(x.lt * 1.6) * S * 0.012
+    cx = cx0 + math.sin(x.lt * 1.1 + i) * S * 0.015
+    pop0 = seg - 0.3
+    popping = i < n - 1 and lt >= pop0
+    if not popping:
+        dia = int(R * 2)
+        pic = x.img(i, dia, dia)
+        bub = Image.fromarray(pic).convert("RGBA")
+        mask = Image.new("L", (dia, dia), 0)
+        ImageDraw.Draw(mask).ellipse([0, 0, dia - 1, dia - 1], fill=255)
+        bub.putalpha(mask)
+        # 泡泡邊緣彩虹光、反光
+        rim = Image.new("RGBA", (dia, dia), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(rim)
+        wd = max(2, int(R * 0.06))
+        for k_, c_ in enumerate(((180, 230, 255), (230, 200, 255), (200, 255, 230))):
+            rd.arc([k_ * wd / 2, k_ * wd / 2, dia - 1 - k_ * wd / 2, dia - 1 - k_ * wd / 2], 200 + k_ * 40, 200 + k_ * 40 + 220,
+                   fill=c_ + (170,), width=wd)
+        rd.ellipse([0, 0, dia - 1, dia - 1], outline=(240, 255, 255, 230), width=max(2, int(R * 0.025)))
+        rd.arc([dia * 0.1, dia * 0.1, dia * 0.9, dia * 0.9], 200, 245, fill=(255, 255, 255, 170), width=max(2, int(R * 0.05)))
+        rd.ellipse([dia * 0.17, dia * 0.33, dia * 0.21, dia * 0.37], fill=(255, 255, 255, 140))
+        bub.alpha_composite(rim)
+        sq = 1 + math.sin(x.lt * 3.2) * 0.02
+        if abs(sq - 1) > 0.002:
+            bub = bub.resize((int(dia * sq), int(dia / sq)), Image.BILINEAR)
+        _ac(im, bub, int(cx - bub.width / 2), int(cy - bub.height / 2))
+    else:
+        v = (lt - pop0) / 0.3
+        d = _dr(im)
+        rr2 = R * (1 + 0.25 * v)
+        d.ellipse([cx - rr2, cy - rr2, cx + rr2, cy + rr2], outline=(240, 255, 255, int(220 * (1 - v))), width=max(2, int(R * 0.03)))
+        rp = random.Random(i)
+        for k in range(18):
+            ang = rp.random() * math.tau
+            dist = R * (0.5 + 0.9 * v) * (0.6 + 0.4 * rp.random())
+            br = S * (0.01 + 0.02 * rp.random()) * (1 - v * 0.5)
+            px, py = cx + math.cos(ang) * dist, cy + math.sin(ang) * dist
+            d.ellipse([px - br, py - br, px + br, py + br], outline=(240, 255, 255, int(230 * (1 - v))), width=max(1, int(br * 0.3)))
+    # 字（泡泡下面，圓體白字藍邊）
+    line = ps[i % len(ps)]
+    ta = _e((lt - rise * 0.8) / 0.4) * (0.0 if popping else 1.0)
+    if ta > 0.02 and line:
+        fs = min(_fit(line, _k(line, "round"), W * 0.84, H * 0.09), int(S * 0.095))
+        ty = min(cy_end + R + fs * 0.95, H * 0.93)
+        _text(im, (W / 2, ty), line, fs, kind=_k(line, "round"), stroke=max(2, fs // 9), stroke_fill=(20, 90, 170),
+              alpha=int(255 * ta))
+    return _np(im)

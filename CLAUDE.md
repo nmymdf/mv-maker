@@ -208,3 +208,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   再加(12/9 晚):scenes 書法卷軸(_ink_geo/_ink_bg/_ink_paper/_ink_field 墨暈遮罩/_brush_char/_brush_put 由上往下出現+墨暈/_seal_img/_brush_layout 橫式直排右到左)、
   咖啡拉花(_cafe_geo/_cafe_bg/_foam/_heart_mask/_latte 拿鐵色/_swirl 攪拌 remap)、畫布油畫(_easel_geo/_studio_bg/_stroke_field 筆觸順序依面積排名/_canvas_tex/_oil)、鋼琴琴譜(_piano_geo/_piano_bg/_note_sprite)、露天電影院(_drivein_geo/_drivein_bg/_beam/_leader)、手機鎖定畫面(_notif_card/_lock_icon)、飛機窗景(_plane_geo/_cabin 窗挖空/_cloud_layer)、瓶中信(_dusk_sea/_bottle_img/_parchment)共 110;
   hot 墨香書法/咖啡時光/我的畫展/鋼琴演奏會/露天電影院/家人訊息/靠窗的位子/瓶中信(152 款);sfx 毛筆書寫/倒咖啡/放映機(83);musicgen 古典弦樂(timbre strings/pizz,共 17);hot._TAG_WORDS temple/dessert;app_edit.auto_motion_toggle(Ctrl+Alt+M,_AUTO_MOVES)、transition_to_all(Ctrl+Alt+T);花字 +4(TEXT_STYLES 51);fx4 墨水暈開/漩渦攪拌(轉場 92);elements 梅花飄落/音符飄浮(129);smoke s_v3174。
+- v3.18.0(12/11 發布):scenes 萬花筒(_polar_grid 快取,remap 鏡射 8 瓣)、馬賽克翻牌(_mosaic_grid,每塊 cos 翻牌,縫 gap_k)、海底泡泡(_sea_bg/_fish)共 113;
+  hot 萬花筒/馬賽克翻牌/海底泡泡(155 款);sfx 咕嚕氣泡/方塊翻牌(85);elements 小魚游過(130);app_edit.sort_by_time(Ctrl+Alt+O,tpl2._shot_time);smoke s_v318。

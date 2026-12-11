@@ -1795,5 +1795,36 @@ def _音符飄浮(ctx):
     ctx.glow(6, 1.4)
 
 
+# ---------------------------------------------------------------- v3.18
+@_reg("裝飾", "#FFA726")
+def _小魚游過(ctx):
+    """幾條彩色小魚在畫面下方和兩邊慢慢游過、尾巴擺動，偶爾吐一顆小泡泡（海邊、水族館、孩子）。"""
+    W, H, s = ctx.W, ctx.H, ctx.s
+    r = ctx.rng(4)
+    cols = [ctx.col, (255, 213, 79), (79, 195, 247), (240, 98, 146), (255, 255, 255)]
+    n = 6
+    ys, ph, sz, sp = r.random(n), r.random(n), r.random(n), 0.04 + r.random(n) * 0.04
+    for k in range(n):
+        face = 1 if k % 2 == 0 else -1
+        L = (38 + sz[k] * 26) * s
+        u = (ph[k] + ctx.t * sp[k]) % 1.0
+        x = -L * 2 + u * (W + L * 4)
+        if face < 0:
+            x = W - x
+        band = (0.72 + 0.22 * ys[k]) if k % 3 else (0.08 + 0.14 * ys[k])
+        y = H * band + math.sin(ctx.t * 1.6 + k) * 8 * s
+        col = cols[k % len(cols)]
+        h = L * 0.5
+        cv2.ellipse(ctx.rgb, (int(x), int(y)), (int(L / 2), int(h / 2)), 0, 0, 360, tuple(int(v) for v in col), -1, cv2.LINE_AA)
+        cv2.ellipse(ctx.a, (int(x), int(y)), (int(L / 2), int(h / 2)), 0, 0, 360, 240, -1, cv2.LINE_AA)
+        sw = math.sin(ctx.t * 9 + k) * h * 0.25
+        tx = x - face * L * 0.45
+        ctx.poly([(tx, y), (tx - face * L * 0.38, y - h * 0.5 + sw), (tx - face * L * 0.38, y + h * 0.5 + sw)], col, 240)
+        ctx.circle(x + face * L * 0.28, y - h * 0.12, max(1.5, L * 0.06), (20, 20, 30), 250)
+        bu = (ctx.t * 0.7 + k * 0.37) % 1.0
+        if bu < 0.6:
+            ctx.circle(x + face * L * 0.55, y - h * 0.4 - bu * 60 * s, max(2, 4 * s), (230, 250, 255), int(200 * (1 - bu / 0.6)), max(1, int(1.5 * s)))
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]

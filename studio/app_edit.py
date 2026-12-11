@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import time
 
 from PySide6.QtWidgets import QMenu
@@ -603,6 +604,31 @@ class EditActions:
                 break
         self._reorder(seq, order)
         self.say(f"{len(seq)} 個片段打亂順序了（不喜歡再按一次 Ctrl+Alt+H，或 Ctrl+Z 復原）", "ok")
+
+    def sort_by_time(self):
+        """Ctrl+Alt+O：同一軌選取的連續片段依拍攝時間排（照片讀 EXIF，沒有就用檔案時間；早的在前）。
+        只選一個 → 同一軌全部連續片段。空白、轉場留在原位，分離的聲音跟著；一次復原。"""
+        from .tpl2 import _shot_time
+        c = self.primary_clip()
+        if c is not None and len([x for x in self.selected_clips() if x.track == c.track]) == 1:
+            cs = self.p.track_clips(c.track)
+            if len(cs) >= 2:
+                self.sel = [x.id for x in cs]
+        seq = self._sel_run()
+        if not seq:
+            return
+        keys = {}
+        for x in seq:
+            try:
+                keys[x.id] = _shot_time(x.path) if x.path and os.path.exists(x.path) else float("inf")
+            except Exception:
+                keys[x.id] = float("inf")
+        order = sorted(seq, key=lambda x: (keys[x.id], seq.index(x)))
+        if [x.id for x in order] == [x.id for x in seq]:
+            self.say("已經是照拍攝時間排好的順序", "ok")
+            return
+        self._reorder(seq, order)
+        self.say(f"{len(seq)} 個片段依拍攝時間排好了（Ctrl+Z 復原）", "ok")
 
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。

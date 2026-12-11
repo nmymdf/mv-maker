@@ -1105,6 +1105,21 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.05, "魔法閃亮"))
+        elif sc == "萬花筒":                             # 每張從萬花筒打開成照片「魔法閃亮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * (k + 0.36), "魔法閃亮"))
+        elif sc == "馬賽克翻牌":                         # 每張開始翻牌「方塊翻牌」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.03, "方塊翻牌"))
+        elif sc == "海底泡泡":                           # 每個泡泡浮上來「咕嚕氣泡」、破掉「泡泡破」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.03, "咕嚕氣泡"))
+                if k < n_ - 1:
+                    ev.append((c.start + seg_ * (k + 1) - 0.28, "泡泡破"))
         elif sc == "暗房沖洗":                           # 開場「相機快門」、每張開燈「點擊」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.05, "相機快門"))

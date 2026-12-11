@@ -1052,6 +1052,44 @@ def _放映機():
     return _stereo(_norm(x.astype(np.float32), 0.45))
 
 
+@_s("可愛")
+def _咕嚕氣泡():
+    """水裡冒泡泡「咕嚕咕嚕」：一串往上滑的小水泡聲（音調越來越高），有遠有近。"""
+    d = 1.4
+    n = int(SR * d)
+    t = _t(d)
+    rng = np.random.default_rng(57)
+    x = _bp_fast(_noise(d, 58), 150, 700) * 0.06
+    k = 0.02
+    while k < d - 0.1:
+        i = int(k * SR)
+        m = min(n - i, int(0.07 * SR))
+        f = 300 + rng.random() * 500 + 400 * k / d
+        tt = t[:m]
+        x[i:i + m] += np.sin(2 * np.pi * (f * tt + 2600 * tt * tt)) * _exp_decay(m, 0.02) * (0.2 + rng.random() * 0.45)
+        k += 0.04 + rng.random() * 0.09
+    x *= _env(n, 0.03, 0.3)
+    return _stereo(_norm(x.astype(np.float32), 0.5))
+
+
+@_s("轉場")
+def _方塊翻牌():
+    """很多小方塊一塊一塊翻過去：「喀喀喀喀」一串木牌輕響由慢變快再停。"""
+    d = 1.5
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(61)
+    k, gap = 0.0, 0.07
+    while k < d - 0.05:
+        i = int(k * SR)
+        m = min(n - i, int(0.02 * SR))
+        f = 1800 + rng.random() * 1400
+        x[i:i + m] += _bp_fast(_noise(0.02, int(k * 1000) + 9)[:m], f * 0.6, f * 1.6) * _exp_decay(m, 0.004) * (0.5 + rng.random() * 0.5)
+        k += gap * (0.7 + rng.random() * 0.6)
+        gap = max(0.022, gap * 0.9)
+    return _stereo(_norm(x, 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir
