@@ -12978,7 +12978,7 @@ def _gacha_machine(W, H):
     return im
 
 
-def _capsule(r, col, open_k=0.0):
+def _gacha_capsule(r, col, open_k=0.0):
     """一顆扭蛋（RGBA），open_k 0~1：上半顆往上掀開。回傳圖（大小 4r×4r，中心是蛋的中心）。"""
     s = int(r * 4)
     im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -13073,7 +13073,7 @@ def _gacha(x: Ctx):
         else:
             ex, ey, rot = gx, gy, 0
             ok = _out((lt - t2) / (t3 - t2)) if lt < t3 else 1.0
-        cap = _capsule(cr, col, ok)
+        cap = _gacha_capsule(cr, col, ok)
         if rot:
             cap = cap.rotate(-rot, resample=Image.BILINEAR)
         _ac(im, cap, int(ex - cap.width / 2), int(ey - cap.height / 2))
