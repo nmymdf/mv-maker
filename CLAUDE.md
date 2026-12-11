@@ -210,3 +210,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 墨香書法/咖啡時光/我的畫展/鋼琴演奏會/露天電影院/家人訊息/靠窗的位子/瓶中信(152 款);sfx 毛筆書寫/倒咖啡/放映機(83);musicgen 古典弦樂(timbre strings/pizz,共 17);hot._TAG_WORDS temple/dessert;app_edit.auto_motion_toggle(Ctrl+Alt+M,_AUTO_MOVES)、transition_to_all(Ctrl+Alt+T);花字 +4(TEXT_STYLES 51);fx4 墨水暈開/漩渦攪拌(轉場 92);elements 梅花飄落/音符飄浮(129);smoke s_v3174。
 - v3.18.0(12/11 發布):scenes 萬花筒(_polar_grid 快取,remap 鏡射 8 瓣)、馬賽克翻牌(_mosaic_grid,每塊 cos 翻牌,縫 gap_k)、海底泡泡(_sea_bg/_fish)共 113;
   hot 萬花筒/馬賽克翻牌/海底泡泡(155 款);sfx 咕嚕氣泡/方塊翻牌(85);elements 小魚游過(130);app_edit.sort_by_time(Ctrl+Alt+O,tpl2._shot_time);smoke s_v318。
+- v3.19.0(12/11 第 2 版):scenes 熱氣球(_balloon_sky/_balloon_img 快取/_burner_flame)、捷運站牌(_MRT_COLS/_MRT_EN,站名自動縮放、牌寬依字長)、寶寶誕生卡(_baby_bg/_baby_card)共 116;
+  hot 熱氣球之旅/捷運一日遊/寶寶誕生卡(158 款);sfx 熱氣球噴火/捷運到站(87);app_edit.loudness_match(Ctrl+Alt+U,audio.loudness_db 有快取);smoke s_v319。

@@ -1090,6 +1090,36 @@ def _方塊翻牌():
     return _stereo(_norm(x, 0.45))
 
 
+@_s("自然")
+def _熱氣球噴火():
+    """熱氣球的燃燒器「呼——」：低沉的火焰噴氣聲（低頻雜訊＋一點嘶嘶），一下大起來再慢慢收。"""
+    d = 1.6
+    n = int(SR * d)
+    t = _t(d)
+    roar = _bp_fast(_noise(d, 71), 60, 420) * 0.9 + _bp_fast(_noise(d, 72), 1800, 5200) * 0.18
+    flick = 1 + 0.25 * np.sin(2 * np.pi * 13 * t) * np.sin(2 * np.pi * 2.1 * t)
+    x = roar * flick * _env(n, 0.08, 0.7)
+    return _stereo(_norm(x.astype(np.float32), 0.55))
+
+
+@_s("介面")
+def _捷運到站():
+    """捷運到站提示音：三個音「叮—咚—噹」往下走（像車站廣播前的鐘聲），柔和有回音。"""
+    d = 2.2
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k, f in enumerate((1046.5, 880.0, 698.5)):
+        i = int(k * 0.36 * SR)
+        m = n - i
+        tt = _t(m / SR)[:m]
+        tone = np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * f * 2 * tt) + 0.12 * np.sin(2 * np.pi * f * 3.01 * tt)
+        x[i:] += (tone * _exp_decay(m, 0.45) * 0.5).astype(np.float32)
+    # 簡單回音
+    dl = int(0.11 * SR)
+    x[dl:] += x[:-dl] * 0.25
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

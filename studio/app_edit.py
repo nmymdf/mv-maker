@@ -302,6 +302,45 @@ class EditActions:
         self.after_edit()
         self.say(f"音量 {int(round(cs[0].volume * 100))}%")
 
+    def loudness_match(self):
+        """Ctrl+Alt+U：選取片段的音量統一（量每段聽起來多大聲，調到一樣大聲；只選一個 = 同一軌全部）。
+        以大家的中間值為準，音量 10%~300%；靜音或沒聲音的片段不動；一次復原。"""
+        from .audio import loudness_db
+        cs = [c for c in self.selected_clips() if c.has_audio() and not c.mute and c.path]
+        if len(cs) == 1:
+            cs = [c for c in self.p.clips if c.track == cs[0].track and c.has_audio() and not c.mute and c.path]
+        if len(cs) < 2:
+            self.say("先選兩個以上有聲音的片段（Ctrl+點選），或只選一個 = 同一軌全部", "warn")
+            return
+        self.say(f"正在量 {len(cs)} 段的音量…")
+        try:
+            from PySide6.QtWidgets import QApplication
+            QApplication.processEvents()
+        except Exception:
+            pass
+        raw = {}
+        for c in cs:
+            db = loudness_db(c.path, c.src_in, max(0.4, c.src_span()))
+            if db is not None:
+                raw[c.id] = db
+        if len(raw) < 2:
+            self.say("量不到聲音（片段太短或沒有聲音）", "warn")
+            return
+        import math as _m
+        eff = sorted(raw[c.id] + 20 * _m.log10(max(0.01, c.volume)) for c in cs if c.id in raw)
+        target = eff[len(eff) // 2] if len(eff) % 2 else (eff[len(eff) // 2 - 1] + eff[len(eff) // 2]) / 2
+        self.checkpoint()
+        changed = 0
+        for c in cs:
+            if c.id not in raw:
+                continue
+            nv = round(max(0.1, min(3.0, 10 ** ((target - raw[c.id]) / 20))), 2)
+            if abs(nv - c.volume) >= 0.01:
+                c.volume = nv
+                changed += 1
+        self.after_edit()
+        self.say(f"音量統一好了：{changed} 段有調整（以中間值為準，Ctrl+Z 復原）" if changed else "這些片段本來就差不多大聲")
+
     def dur_step(self, d):
         """Ctrl+Shift+↑ / ↓：選取片段長 / 短 0.5 秒，同一軌後面的片段跟著往後推 / 往前接（排照片很快）。
         影片、聲音不能超過原始檔長度；最短 0.2 秒。連按只算一次復原。"""

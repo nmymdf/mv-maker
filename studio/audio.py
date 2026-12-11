@@ -290,3 +290,34 @@ def load_pcm(path: str, sr: int = 22050, mono: bool = True, start=0.0, dur=None)
     r = run(args, capture_output=True)
     a = np.frombuffer(r.stdout, np.float32)
     return a if mono else a.reshape(-1, 2)
+
+
+_LOUD_CACHE: dict = {}
+
+
+def loudness_db(path: str, start: float = 0.0, dur: float | None = None) -> float | None:
+    """一段聲音「聽起來多大聲」（dB）：每 0.4 秒算一次 RMS，去掉安靜的部分，取比較大聲那 60% 的平均能量。
+    沒聲音（或讀不到）回傳 None。最多讀 60 秒（取中間）。"""
+    if dur is not None and dur > 60:
+        start, dur = start + (dur - 60) / 2, 60.0
+    key = (path, round(start, 2), round(dur or -1, 2))
+    if key in _LOUD_CACHE:
+        return _LOUD_CACHE[key]
+    try:
+        a = load_pcm(path, 16000, True, start, dur if dur else 60)
+    except Exception:
+        a = np.zeros(0, np.float32)
+    out = None
+    w = 6400
+    if a.size >= w:
+        k = a.size // w
+        rms = np.sqrt(np.mean(a[:k * w].reshape(k, w).astype(np.float64) ** 2, axis=1) + 1e-12)
+        db = 20 * np.log10(rms)
+        db = db[db > -50]
+        if db.size:
+            db = np.sort(db)[int(db.size * 0.4):]
+            out = float(10 * np.log10(np.mean(10 ** (db / 10))))
+    if len(_LOUD_CACHE) > 200:
+        _LOUD_CACHE.clear()
+    _LOUD_CACHE[key] = out
+    return out

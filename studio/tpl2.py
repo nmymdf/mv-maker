@@ -1120,6 +1120,20 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + seg_ * k + 0.03, "咕嚕氣泡"))
                 if k < n_ - 1:
                     ev.append((c.start + seg_ * (k + 1) - 0.28, "泡泡破"))
+        elif sc == "熱氣球":                             # 開場「風聲」、每顆升上來時燃燒器「熱氣球噴火」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.02, "風聲"))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.2, "熱氣球噴火"))
+        elif sc == "捷運站牌":                           # 每站「捷運到站」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.15, "捷運到站"))
+        elif sc == "寶寶誕生卡":                         # 開場「音樂盒」、每次翻卡「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            ev.append((c.start + 0.05, "音樂盒"))
+            for k in range(1, n_):
+                ev.append((c.start + c.dur / n_ * k - 0.3, "翻頁"))
         elif sc == "暗房沖洗":                           # 開場「相機快門」、每張開燈「點擊」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.05, "相機快門"))

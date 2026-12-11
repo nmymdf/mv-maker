@@ -11511,3 +11511,432 @@ def _sea_bubble(x: Ctx):
         _text(im, (W / 2, ty), line, fs, kind=_k(line, "round"), stroke=max(2, fs // 9), stroke_fill=(20, 90, 170),
               alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.19 熱氣球、捷運站牌、寶寶誕生卡
+SCENES.update({
+    "熱氣球": (4, "乘著風去旅行|飛得更高 看得更遠|天空是我們的|{year} 旅行回憶",
+            "清晨的天空、遠山和慢慢飄的雲，彩色熱氣球從下面升上來，籃子下面掛著照片輕輕晃，燃燒器偶爾噴火；"
+            "換張時熱氣球往上飛走、下一顆升上來，旁邊大字（旅行、出遊、風景；字：一張一句）"),
+    "捷運站牌": (4, "台北車站|淡水|動物園|{year} 下一站 幸福",
+             "照片滿版慢慢推近，上面一條捷運路線圖（亮點走到這一站），下面滑出站名牌（站名大字、英文小字、路線色條）；"
+             "換張時像列車進站往左滑（城市、旅行、一日遊；字：一張一個站名）"),
+    "寶寶誕生卡": (4, "歡迎來到這個世界|第一次笑|第一次站起來|{year} 平安長大",
+              "粉嫩的出生卡：上面草寫 Welcome Baby、圓角照片框、星星月亮雲朵小腳印裝飾，下面一句話和今天日期；"
+              "換張時卡片翻一下（新生兒、滿月、週歲；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+@lru_cache(maxsize=4)
+def _balloon_sky(W, H):
+    """清晨天空（上藍下粉橘）、太陽光暈、遠山兩層（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top, mid, bot = (np.array(c, np.float32) for c in ((96, 156, 222), (186, 196, 226), (252, 206, 170)))
+    img = np.where(y < 0.55, top + (mid - top) * (y / 0.55), mid + (bot - mid) * ((y - 0.55) / 0.45))
+    img = np.broadcast_to(img, (H, W, 3)).copy()
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    sx, sy = W * 0.78, H * 0.74
+    g = np.exp(-((xx - sx) ** 2 + (yy - sy) ** 2) / (2 * (S * 0.22) ** 2))[..., None]
+    img = img * (1 - g * 0.5) + np.array((255, 236, 200), np.float32) * g * 0.5
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(19)
+    for layer, (col, base, amp) in enumerate((((150, 150, 190, 255), 0.8, 0.09), ((104, 112, 158, 255), 0.88, 0.07))):
+        pts = [(0, H)]
+        k, xk = 0, 0.0
+        ph = rnd.random() * 6
+        while xk <= W + 10:
+            yk = H * base - S * amp * (0.6 + 0.4 * math.sin(xk / S * 3.1 + ph) * math.sin(xk / S * 1.3 + ph * 2))
+            pts.append((xk, yk))
+            xk += max(4, W / 60)
+        pts.append((W, H))
+        d.polygon(pts, fill=col)
+    return im
+
+
+@lru_cache(maxsize=12)
+def _balloon_img(R, pal):
+    """熱氣球氣囊＋籃子（RGBA）。R = 氣囊半徑；pal = 配色編號。回傳 (圖, 籃子底部中心 y)。"""
+    pals = [((235, 70, 70), (255, 205, 70)), ((70, 140, 235), (255, 255, 255)), ((250, 140, 40), (120, 70, 190)),
+            ((60, 180, 130), (255, 230, 90)), ((240, 110, 170), (255, 245, 245))]
+    c1, c2 = pals[pal % len(pals)]
+    w, h = int(R * 2.1), int(R * 3.1)
+    cx = w / 2
+    # 氣囊形狀（上半圓＋往下收到開口）
+    shape = Image.new("L", (w, h), 0)
+    sd = ImageDraw.Draw(shape)
+    top = R * 0.05
+    sd.ellipse([cx - R, top, cx + R, top + R * 2], fill=255)
+    mouth_y, mw = top + R * 2.3, R * 0.28
+    pts = []
+    for k in range(21):
+        a = math.pi * k / 20
+        pts.append((cx - math.cos(a) * R, top + R + math.sin(a) * R * 0.15))
+    poly = [(cx - R, top + R), (cx - R * 0.78, top + R * 1.62), (cx - mw, mouth_y), (cx + mw, mouth_y),
+            (cx + R * 0.78, top + R * 1.62), (cx + R, top + R)]
+    sd.polygon(poly, fill=255)
+    # 直條紋（依 x 角度分色），加左右暗、右上亮
+    xs = (np.arange(w, dtype=np.float32) - cx) / R
+    ang = np.arcsin(np.clip(xs, -0.999, 0.999))
+    stripe = (np.floor((ang / math.pi + 0.5) * 8) % 2)[None, :, None]
+    col = np.where(stripe > 0, np.array(c1, np.float32), np.array(c2, np.float32))
+    shade = (0.62 + 0.38 * np.cos(ang * 0.95))[None, :, None]
+    yv = (np.arange(h, dtype=np.float32)[:, None, None] - top) / (R * 2.3)
+    shade = shade * (1.06 - 0.22 * np.clip(yv, 0, 1))
+    body = np.clip(np.broadcast_to(col, (h, w, 3)) * shade, 0, 255).astype(np.uint8)
+    im = Image.fromarray(body).convert("RGBA")
+    im.putalpha(shape)
+    d = ImageDraw.Draw(im)
+    # 亮光
+    hl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(hl).ellipse([cx - R * 0.55, top + R * 0.25, cx - R * 0.15, top + R * 0.95], fill=(255, 255, 255, 70))
+    hl = hl.filter(ImageFilter.GaussianBlur(R * 0.12))
+    im.alpha_composite(hl)
+    im.putalpha(Image.fromarray(np.minimum(np.asarray(im.getchannel("A")), np.asarray(shape))))
+    d = ImageDraw.Draw(im)
+    # 開口環、繩子、籃子
+    d.ellipse([cx - mw, mouth_y - R * 0.04, cx + mw, mouth_y + R * 0.04], fill=(90, 60, 40, 255))
+    bt, bw, bh = mouth_y + R * 0.38, R * 0.34, R * 0.26
+    lw = max(1, int(R * 0.018))
+    for sx in (-1, -0.35, 0.35, 1):
+        d.line([(cx + sx * mw, mouth_y), (cx + sx * bw * 0.85, bt)], fill=(80, 60, 45, 255), width=lw)
+    d.rounded_rectangle([cx - bw, bt, cx + bw, bt + bh], radius=R * 0.04, fill=(150, 100, 55, 255))
+    for k in range(1, 4):
+        yk = bt + bh * k / 4
+        d.line([(cx - bw, yk), (cx + bw, yk)], fill=(115, 75, 40, 255), width=lw)
+    for k in range(1, 6):
+        xk = cx - bw + bw * 2 * k / 6
+        d.line([(xk, bt), (xk, bt + bh)], fill=(125, 82, 45, 255), width=lw)
+    d.rectangle([cx - bw * 1.05, bt - R * 0.03, cx + bw * 1.05, bt + R * 0.02], fill=(110, 70, 35, 255))
+    return im, bt + bh, mouth_y
+
+
+def _burner_flame(R, k):
+    """燃燒器火焰（RGBA，小）。k = 0~1 大小。"""
+    w, h = max(4, int(R * 0.3)), max(6, int(R * 0.55))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    fh = h * (0.4 + 0.6 * k)
+    d.ellipse([w * 0.1, h - fh, w * 0.9, h], fill=(255, 150, 40, 220))
+    d.ellipse([w * 0.3, h - fh * 0.7, w * 0.7, h], fill=(255, 240, 150, 240))
+    return im.filter(ImageFilter.GaussianBlur(max(1, R * 0.02)))
+
+
+@_sc("熱氣球")
+def _hot_air_balloon(x: Ctx):
+    """照片掛在熱氣球籃子下面升上來、輕輕晃；換張時往上飛走、下一顆升上來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["熱氣球"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _balloon_sky(W, H).copy()
+    # 雲慢慢飄
+    for k in range(4):
+        cw = int(S * (0.32 + 0.1 * (k % 2)))
+        span = W + cw
+        cxk = (k * span / 4 + x.lt * S * (0.02 + 0.01 * k)) % span - cw
+        _ac(im, _cloud_img(cw, 40 + k), int(cxk), int(H * (0.08 + 0.13 * k) - cw * 0.25))
+    # 遠處小熱氣球
+    for k in range(3):
+        rr = max(4, int(S * (0.025 + 0.01 * k)))
+        bimg, _, _ = _balloon_img(rr, k + 2)
+        bx = W * (0.1 + 0.32 * k) + math.sin(x.lt * 0.3 + k) * S * 0.03
+        by = H * (0.55 - 0.15 * k) - (x.lt * S * 0.01) % (H * 0.1)
+        _ac(im, _fade(bimg, 0.75), int(bx - bimg.width / 2), int(by))
+    # 主角：氣球＋照片
+    R = int(S * (0.11 if land else 0.15))
+    bimg, b_bot, mouth = _balloon_img(R, i)
+    pw = int(S * (0.62 if land else 0.8))
+    ph = int(pw * 0.75)
+    cx = W * (0.36 if land else 0.5)
+    rig_h = b_bot + S * 0.05 + ph + S * 0.02
+    rest = (H - rig_h) / 2 if land else max(H * 0.04, (H * 0.82 - rig_h) / 2)
+    rise_in = min(1.2, seg * 0.35)
+    u_in = _out(lt / rise_in)
+    y_top = rest + (H + S * 0.1 - rest) * (1 - u_in)
+    leave = i < n - 1 and lt > seg - 0.55
+    if leave:
+        v = (lt - (seg - 0.55)) / 0.55
+        y_top -= (rest + rig_h + S * 0.1) * v * v
+    y_top += math.sin(x.lt * 1.3) * S * 0.01
+    sway = math.sin(x.lt * 1.1 + i) * S * 0.012
+    bx0 = int(cx + sway - bimg.width / 2)
+    _ac(im, bimg, bx0, int(y_top))
+    fl = (x.lt * 0.7 + i * 0.3) % 2.0
+    if fl < 0.45:
+        f = _burner_flame(R, math.sin(fl / 0.45 * math.pi))
+        _ac(im, f, int(cx + sway - f.width / 2), int(y_top + mouth - f.height * 0.2))
+    # 照片卡（兩條繩子掛在籃子下）
+    card_y = y_top + b_bot + S * 0.05
+    pcx = cx + sway * 1.6
+    d = _dr(im)
+    lw = max(1, int(S * 0.004))
+    for sx in (-0.18, 0.18):
+        d.line([(cx + sway + sx * R, y_top + b_bot), (pcx + sx * pw * 1.7, card_y + 2)], fill=(90, 70, 55, 255), width=lw)
+    bd = max(3, int(S * 0.012))
+    card = _card_img(x.img(i, pw, ph), bd, color=(255, 252, 245))
+    ang = math.sin(x.lt * 1.1 + i) * 2.0
+    _drop(im, card, pcx, card_y + card.height / 2, ang, shadow=0.35)
+    # 字
+    line = ps[i % len(ps)]
+    ta = _e((lt - rise_in * 0.7) / 0.4) * (1 - _e((lt - (seg - 0.5)) / 0.3) if i < n - 1 else 1)
+    if ta > 0.02 and line:
+        kd = _k(line, "title")
+        if land:
+            fs = min(_fit(line, kd, W * 0.34, H * 0.12), int(S * 0.1))
+            _text(im, (W * 0.78, H * 0.45), line, fs, kind=kd, stroke=max(2, fs // 12), stroke_fill=(70, 80, 140), alpha=int(255 * ta))
+        else:
+            fs = min(_fit(line, kd, W * 0.86, H * 0.07), int(S * 0.1))
+            _text(im, (W / 2, H * 0.86), line, fs, kind=kd, stroke=max(2, fs // 12), stroke_fill=(70, 80, 140), alpha=int(255 * ta))
+    return _np(im)
+
+
+_MRT_COLS = [(0, 140, 210), (226, 52, 60), (0, 158, 96), (247, 180, 0), (140, 90, 170), (200, 120, 60)]
+_MRT_EN = {"台北車站": "Taipei Main Station", "淡水": "Tamsui", "動物園": "Taipei Zoo", "西門": "Ximen",
+           "台北101": "Taipei 101", "北投": "Beitou", "中正紀念堂": "Chiang Kai-Shek Memorial Hall", "板橋": "Banqiao",
+           "高雄": "Kaohsiung", "台中": "Taichung", "美麗島": "Formosa Boulevard", "士林": "Shilin", "大安": "Daan"}
+
+
+@_sc("捷運站牌")
+def _mrt_sign(x: Ctx):
+    """照片滿版推近、上面捷運路線圖亮點走到這一站、下面站名牌滑出來；換張時像列車進站往左滑。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    n = max(1, min(6, len(x.media)))
+    ps = _parts(x.text, SCENES["捷運站牌"][1], n)
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    col = _MRT_COLS[x.seed % len(_MRT_COLS)]
+    # 照片：慢慢推近；換張時往左滑（新的從右邊進來）
+    z = 1.04 + 0.06 * q
+    pic = x.img(i, int(W * z), int(H * z))
+    ox, oy = int((pic.shape[1] - W) / 2), int((pic.shape[0] - H) / 2)
+    frame = pic[oy:oy + H, ox:ox + W].copy()
+    sl = min(0.45, seg * 0.2)
+    if i > 0 and lt < sl:
+        v = _e(lt / sl)
+        prev = x.img(i - 1, W, H)
+        dx = int(W * v)
+        out_ = np.empty_like(frame)
+        out_[:, :W - dx] = prev[:, dx:]
+        out_[:, W - dx:] = frame[:, :dx]
+        frame = out_
+    im = Image.fromarray(frame).convert("RGBA")
+    # 上面：路線圖條
+    bh = int(S * 0.13)
+    bar = Image.new("RGBA", (W, bh), (20, 24, 32, 200))
+    im.alpha_composite(bar, (0, 0))
+    d = _dr(im)
+    x0, x1 = W * 0.08, W * 0.92
+    ly = bh * 0.42
+    lw = max(3, int(S * 0.012))
+    d.line([(x0, ly), (x1, ly)], fill=col + (255,), width=lw)
+    sx = [x0 + (x1 - x0) * k / max(1, n - 1) for k in range(n)] if n > 1 else [W / 2]
+    r0 = S * 0.016
+    fs_s = max(8, int(S * (0.03 if land else 0.028)))
+    for k, xk in enumerate(sx):
+        done = k <= i
+        fill = (255, 255, 255, 255) if done else (110, 115, 125, 255)
+        d.ellipse([xk - r0, ly - r0, xk + r0, ly + r0], fill=fill, outline=col + (255,), width=max(2, int(r0 * 0.4)))
+        if land or n <= 4 or k == i:
+            nm = ps[k % len(ps)]
+            kd = _k(nm)
+            lim = min((x1 - x0) / max(1, n - 1) * 0.9, W * 0.3) if n > 1 else W * 0.8
+            fsk = min(fs_s, _fit(nm, kd, lim, fs_s * 1.3))
+            tw = _font(kd, fsk).getlength(nm)
+            tx = min(max(xk, tw / 2 + W * 0.02), W - tw / 2 - W * 0.02)
+            _text(im, (tx, ly + r0 + fs_s * 0.9), nm, fsk, fill=(255, 255, 255) if k == i else (180, 185, 195),
+                  kind=kd, shadow=False)
+    # 目前站的亮點（呼吸）
+    pulse = 0.5 + 0.5 * math.sin(x.lt * 5)
+    rr = r0 * (1.6 + 0.6 * pulse)
+    glow = Image.new("RGBA", (int(rr * 4), int(rr * 4)), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([rr, rr, rr * 3, rr * 3], fill=col + (int(120 + 100 * pulse),))
+    glow = glow.filter(ImageFilter.GaussianBlur(max(1, rr * 0.4)))
+    _ac(im, glow, int(sx[i] - rr * 2), int(ly - rr * 2))
+    d = _dr(im)
+    d.ellipse([sx[i] - r0, ly - r0, sx[i] + r0, ly + r0], fill=(255, 255, 255, 255), outline=col + (255,), width=max(2, int(r0 * 0.5)))
+    # 下面：站名牌滑出來
+    name = ps[i % len(ps)]
+    en = _MRT_EN.get(name.replace(" ", ""), "")
+    if not en and _latin(name):
+        en, name = name, name
+    sw = int(W * (0.62 if land else 0.88))
+    sh = int(S * (0.2 if land else 0.24))
+    a_in = _out((lt - sl * 0.6) / 0.45)
+    a_out = 1 - _e((lt - (seg - 0.3)) / 0.3) if i < n - 1 else 1.0
+    a = a_in * a_out
+    if a > 0.02:
+        k_n0 = _k(name, "title")
+        need = sh * 0.22 + sh * 0.2 * 3.3 + max(_font(k_n0, int(sh * 0.36)).getlength(name),
+                                                 _font("latin", int(sh * 0.15)).getlength(en) if en else 0) + sh * 0.35
+        sw = int(min(sw, max(need, W * 0.36 if land else W * 0.6)))
+        sign = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sign)
+        rad = int(sh * 0.12)
+        sd.rounded_rectangle([0, 0, sw - 1, sh - 1], radius=rad, fill=(250, 250, 248, 245))
+        sd.rounded_rectangle([0, 0, int(sh * 0.22), sh - 1], radius=rad, fill=col + (255,))
+        sd.rectangle([int(sh * 0.12), 0, int(sh * 0.22), sh - 1], fill=col + (255,))
+        # 站號圓圈
+        cr = sh * 0.2
+        ccx, ccy = sh * 0.22 + cr * 1.6, sh / 2
+        sd.ellipse([ccx - cr, ccy - cr, ccx + cr, ccy + cr], fill=(255, 255, 255, 255), outline=col + (255,), width=max(2, int(cr * 0.22)))
+        num = f"{(x.seed % 5) + 1:d}{i + 1:02d}"
+        tx0 = ccx + cr * 1.7
+        fs_n = int(sh * 0.36)
+        k_n = _k(name, "title")
+        fs_n = min(fs_n, _fit(name, k_n, sw - tx0 - sh * 0.2, sh * 0.38))
+        _text(sign, (tx0, sh * (0.4 if en else 0.5)), name, fs_n, fill=(25, 28, 35), kind=k_n, anchor="lm", shadow=False)
+        _text(sign, (ccx, ccy), num, int(cr * 0.75), fill=col, kind="latin", shadow=False)
+        if en:
+            fs_e = min(int(sh * 0.15), _fit(en, "latin", sw - tx0 - sh * 0.2, sh * 0.16))
+            _text(sign, (tx0, sh * 0.74), en, fs_e, fill=(110, 115, 125), kind="latin", anchor="lm", shadow=False)
+        sign = _fade(sign, a) if a < 0.99 else sign
+        sx0 = int((W - sw) / 2 - W * 0.15 * (1 - a_in))
+        sy0 = int(H - sh - S * (0.07 if land else 0.12))
+        sh_l = Image.new("RGBA", (sw + 40, sh + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(sh_l).rounded_rectangle([20, 26, sw + 20, sh + 26], radius=rad, fill=(0, 0, 0, int(90 * a)))
+        sh_l = sh_l.filter(ImageFilter.GaussianBlur(8))
+        _ac(im, sh_l, sx0 - 20, sy0 - 20)
+        _ac(im, sign, sx0, sy0)
+    return _np(im)
+
+
+@lru_cache(maxsize=4)
+def _baby_bg(W, H):
+    """寶寶卡片背景：粉藍粉紅漸層、小星星、雲朵（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    t = (xx / W * 0.6 + yy / H * 0.4)[..., None]
+    a, b = np.array((206, 228, 250), np.float32), np.array((252, 214, 228), np.float32)
+    img = a * (1 - t) + b * t
+    im = Image.fromarray(img.astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(23)
+    for k in range(int(30 * W * H / (S * S) / 1.6)):
+        cx, cy = rnd.random() * W, rnd.random() * H
+        r = S * (0.006 + 0.012 * rnd.random())
+        pts = [(cx + math.cos(a_ * math.pi / 5 - math.pi / 2) * r * (1 if a_ % 2 == 0 else 0.45),
+                cy + math.sin(a_ * math.pi / 5 - math.pi / 2) * r * (1 if a_ % 2 == 0 else 0.45)) for a_ in range(10)]
+        d.polygon(pts, fill=(255, 255, 255, int(150 + 90 * rnd.random())))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _baby_card(cw, ch):
+    """白色出生卡（圓角、虛線縫邊、月亮、腳印）RGBA。"""
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = int(min(cw, ch) * 0.06)
+    d.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=r, fill=(255, 253, 250, 255))
+    m = min(cw, ch) * 0.035
+    # 虛線縫邊
+    dash = max(3, int(min(cw, ch) * 0.02))
+    col = (240, 170, 190, 255)
+    lw = max(1, int(min(cw, ch) * 0.006))
+    for (xa, ya, xb, yb) in ((m, m, cw - m, m), (m, ch - m, cw - m, ch - m), (m, m, m, ch - m), (cw - m, m, cw - m, ch - m)):
+        L = math.hypot(xb - xa, yb - ya)
+        k = 0.0
+        while k < L:
+            e = min(L, k + dash)
+            d.line([(xa + (xb - xa) * k / L, ya + (yb - ya) * k / L), (xa + (xb - xa) * e / L, ya + (yb - ya) * e / L)], fill=col, width=lw)
+            k += dash * 2
+    # 小腳印（右下）
+    S = min(cw, ch)
+    for j, (fx, fy, ang) in enumerate(((0.86, 0.9, -15), (0.93, 0.83, 15))):
+        px, py = cw * fx, ch * fy
+        fw = S * 0.028
+        d.ellipse([px - fw * 0.6, py - fw, px + fw * 0.6, py + fw], fill=(250, 190, 205, 255))
+        for t in range(5):
+            tx = px - fw * 0.55 + fw * 0.28 * t
+            ty = py - fw * 1.25 - (abs(t - 1.5)) * fw * -0.08
+            tr = fw * (0.2 - 0.02 * t)
+            d.ellipse([tx - tr, ty - tr, tx + tr, ty + tr], fill=(250, 190, 205, 255))
+    # 月亮（左上）
+    mx, my, mr = cw * 0.1, ch * 0.1, S * 0.04
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 214, 110, 255))
+    d.ellipse([mx - mr * 0.45, my - mr * 1.1, mx + mr * 1.45, my + mr * 0.8], fill=(255, 253, 250, 255))
+    return im
+
+
+@_sc("寶寶誕生卡")
+def _baby_card_scene(x: Ctx):
+    """粉嫩出生卡：Welcome Baby、圓角照片、一句話、日期；換張時卡片翻一下。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["寶寶誕生卡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _baby_bg(W, H).copy()
+    # 飄的小雲
+    for k in range(3):
+        cw = int(S * 0.26)
+        span = W + cw
+        cxk = (k * span / 3 + x.lt * S * 0.025) % span - cw
+        _ac(im, _cloud_img(cw, 60 + k), int(cxk), int(H * (0.06 + 0.3 * k)))
+    if land:
+        ch = int(H * 0.88)
+        cw = int(min(W * 0.62, ch * 1.25))
+    else:
+        cw = int(W * 0.88)
+        ch = int(min(H * 0.8, cw * 1.45))
+    card = _baby_card(cw, ch).copy()
+    # 標題
+    tt = "Welcome Baby"
+    fs_t = min(_fit(tt, "script", cw * 0.6, ch * 0.09), int(S * 0.11))
+    _text(card, (cw / 2, ch * 0.105), tt, fs_t, fill=(236, 120, 150), kind="script", shadow=False)
+    # 照片（圓角）
+    if land:
+        ph_h = int(ch * 0.52)
+        ph_w = int(min(cw * 0.8, ph_h * 1.45))
+    else:
+        ph_w = int(cw * 0.8)
+        ph_h = int(min(ch * 0.55, ph_w * 1.1))
+    py0 = int(ch * 0.19)
+    fr = max(3, int(S * 0.012))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle([(cw - ph_w) / 2 - fr, py0 - fr, (cw + ph_w) / 2 + fr, py0 + ph_h + fr], radius=int(ph_w * 0.08) + fr,
+                        fill=(250, 200, 215, 255))
+    zoom = 1.0 + 0.05 * q
+    pic = x.img(i, int(ph_w * zoom), int(ph_h * zoom))
+    oy, ox = (pic.shape[0] - ph_h) // 2, (pic.shape[1] - ph_w) // 2
+    rp = _round_img(np.ascontiguousarray(pic[oy:oy + ph_h, ox:ox + ph_w]), ph_w * 0.08)
+    card.alpha_composite(rp, ((cw - ph_w) // 2, py0))
+    # 一句話＋日期
+    line = ps[i % len(ps)]
+    k_l = _k(line, "round")
+    rem = ch * 0.94 - (py0 + ph_h + fr)
+    fs_l = min(_fit(line, k_l, cw * 0.82, min(ch * 0.09, rem * 0.42)), int(S * 0.085))
+    ly = py0 + ph_h + fr + rem * 0.36
+    _text(card, (cw / 2, ly), line, fs_l, fill=(90, 120, 170), kind=k_l, shadow=False)
+    import datetime
+    dt = datetime.date.today()
+    ds = f"{dt.year} . {dt.month:02d} . {dt.day:02d}"
+    _text(card, (cw / 2, py0 + ph_h + fr + rem * 0.78), ds, int(min(fs_l * 0.55, rem * 0.2)), fill=(200, 150, 170), kind="latin", shadow=False)
+    # 翻牌（換張時橫向壓扁再打開）＋進場彈一下
+    fl = 0.32
+    sxk = 1.0
+    if i > 0 and lt < fl:
+        sxk = abs(math.cos(math.pi * (0.5 + 0.5 * lt / fl)))
+    if i < n - 1 and lt > seg - fl:
+        sxk = abs(math.cos(math.pi * 0.5 * (lt - (seg - fl)) / fl))
+    sc = 1.0
+    if i == 0:
+        sc = 0.6 + 0.4 * _back(lt / 0.6)
+    cxp, cyp = W / 2, H / 2 + math.sin(x.lt * 1.5) * S * 0.006
+    wk, hk = max(2, int(cw * sxk * sc)), max(2, int(ch * sc))
+    if (wk, hk) != (cw, ch):
+        card = card.resize((wk, hk), Image.BILINEAR)
+    _drop(im, card, cxp, cyp, 0.0, shadow=0.3)
+    return _np(im)

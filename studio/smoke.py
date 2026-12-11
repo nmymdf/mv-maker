@@ -2823,6 +2823,86 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v318")
 
+    def s_v319():
+        """v3.19：熱氣球、捷運站牌、寶寶誕生卡場景＋範本音效、熱氣球噴火／捷運到站、Ctrl+Alt+U 音量統一。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sfx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("熱氣球", "捷運站牌", "寶寶誕生卡"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 6:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_ in ("熱氣球噴火", "捷運到站"):
+                a_ = _sfx.SFX[n_][1]()
+                if a_.ndim != 2 or a_.shape[0] < 20000 or abs(a_).max() < 0.1:
+                    bad.append("sfx " + n_)
+            if list(_sfx.SFX).index("方塊翻牌") != 84 or list(_sfx.SFX).index("捷運到站") != 86:
+                bad.append("sfx order changed")
+            for n_, sc_n, sfx_ in (("熱氣球之旅", "熱氣球", "音效：熱氣球噴火"), ("捷運一日遊", "捷運站牌", "音效：捷運到站"),
+                                   ("寶寶誕生卡", "寶寶誕生卡", "音效：音樂盒")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                if sc_n not in [getattr(c_, "scene", "") for c_ in pz_.clips]:
+                    bad.append("scene missing " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                e_ = _Eg(p_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(sc_[0].start + 2.5)
+                    if fr_.shape != (180, 320, 3) or fr_.std() < 6:
+                        bad.append("hotmy frame " + n_)
+                finally:
+                    e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+U：同一段聲音、音量 100% 和 25% → 統一後兩段一樣（中間值 50%），一次復原
+        try:
+            from .model import History as _Hi
+            aud_ = [m for m in w.p.media if m.lower().endswith((".mp3", ".wav", ".m4a"))]
+            if aud_:
+                saved_, hist_ = w.p, w.hist
+                pp_ = Project()
+                tk_ = [t_ for t_ in pp_.tracks if t_.kind == "audio"]
+                tid_ = tk_[0].id if tk_ else pp_.main_track().id
+                a1_ = Clip("audio", tid_, 0.0, 6.0, aud_[0])
+                a2_ = Clip("audio", tid_, 6.0, 6.0, aud_[0])
+                a1_.src_in = a2_.src_in = 2.0
+                a2_.volume = 0.25
+                pp_.clips += [a1_, a2_]
+                w.p, w.hist = pp_, _Hi()
+                try:
+                    w.sel = [a1_.id, a2_.id]
+                    n0_ = len(w.hist.undo_stack)
+                    w.loudness_match()
+                    if abs(a1_.volume - a2_.volume) > 0.03 or not (0.4 <= a1_.volume <= 0.6):
+                        bad.append(f"loudness_match {a1_.volume} {a2_.volume}")
+                    if len(w.hist.undo_stack) != n0_ + 1:
+                        bad.append("loudness_match undo")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                    w.refresh_all()
+        except Exception:
+            bad.append("loudness exception " + traceback.format_exc()[-400:])
+        report.append(f"v319 bad={bad}")
+        if bad:
+            report.append("FAIL v319")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -2837,7 +2917,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
