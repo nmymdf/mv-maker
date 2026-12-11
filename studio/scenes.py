@@ -12626,7 +12626,7 @@ def _film_grain(W, H, k):
 
 
 @lru_cache(maxsize=2)
-def _vignette(W, H, k=1.0):
+def _sf_vignette(W, H, k=1.0):
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     d = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2)
     return np.clip(1.15 - d * d * 0.55 * k, 0.25, 1.0).astype(np.float32)
@@ -12704,7 +12704,7 @@ def _silent_film(x: Ctx):
             g = g * m
     # 閃爍、顆粒、暗角、刮痕
     flick = 0.9 + 0.12 * rnd.random()
-    g = g * flick * _vignette(W, H) + _film_grain(W, H, fno % 3)
+    g = g * flick * _sf_vignette(W, H) + _film_grain(W, H, fno % 3)
     for _ in range(rnd.randint(0, 2)):                     # 刮痕：細的亮/暗直線
         sx = rnd.randint(0, W - 1)
         sw = max(1, S // 400)
