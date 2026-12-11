@@ -555,6 +555,10 @@ def render(eng, c, lt):
         return out
     import zlib
     seed = zlib.crc32((c.id or "x").encode()) & 0xFFFF
+    if 0 < min(W, H) < 72:
+        # 很小的畫面（縮圖）：放大畫再縮小，有些場景的線條、間距太小會算不出來
+        k = 72.0 / min(W, H)
+        W, H = int(round(W * k)), int(round(H * k))
     ctx = Ctx(media, W, H, lt, c.dur, getattr(c, "scene_beat", 0.5), getattr(c, "scene_text", "")
               or SCENES[name][1], seed, _faces(media, getattr(c, "scene_faces", None)))
     ctx.eng, ctx.clip = eng, c
@@ -575,6 +579,7 @@ def render(eng, c, lt):
         import traceback
         traceback.print_exc()
         out = np.zeros((H, W, 3), np.uint8)
+    W, H = eng.W, eng.H
     if out.shape[:2] != (H, W):
         out = _acc.resize(out, (W, H))
     return np.ascontiguousarray(out[:, :, :3])
@@ -13417,4 +13422,558 @@ def _kite(x: Ctx):
             fs = min(_fit(line, k_, W * 0.86, H * 0.08), int(S * 0.14))
             _text(im, (W * 0.5, H * 0.86 + (1 - app) * S * 0.04), line, fs, fill=(255, 255, 255), kind=k_,
                   stroke=max(2, fs // 14), stroke_fill=(40, 120, 60), alpha=int(255 * app))
+    return _np(im)
+
+
+# ================================================================ v3.23 冰箱門、剪紙窗花、書架翻書
+SCENES.update({
+    "冰箱門": (4, "今天也很棒|全家的寶貝|記得吃飯喔|{year} 我們的冰箱",
+            "家裡的冰箱門，照片一張張用彩色磁鐵貼上去、舊的貼到旁邊，黃色便利貼手寫一句話，上面字母磁鐵 HOME"
+            "（家人、孩子、日常；字：一張一句）"),
+    "剪紙窗花": (4, "花開富貴|吉祥如意|闔家團圓|{year} 新春大吉",
+             "木頭窗格上貼著紅色剪紙窗花，窗花轉開、中間圓圈是照片，旁邊紅布條金色直排字"
+             "（過年、家人、傳統；字：一張一句）"),
+    "書架翻書": (4, "從前從前|我們一起長大|最美的一頁|{year} 未完待續",
+             "溫暖的木頭書架，一本書飛出來打開，右頁是照片、左頁手寫一句話；看完闔上換下一本"
+             "（回憶、成長、故事、畢業；字：一頁一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 冰箱門
+@lru_cache(maxsize=4)
+def _fridge_bg(W, H):
+    """粉綠冰箱門：上面冷凍庫接縫、左邊鍍鉻把手、一條反光（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    base = np.array((182, 226, 212), np.float32) * (1 - yy * 0.12) + np.array((12, 8, 4), np.float32) * yy
+    shine = np.exp(-((xx - 0.72) / 0.09) ** 2) * 26 + np.exp(-((xx - 0.8) / 0.02) ** 2) * 14
+    img = base + shine
+    rnd = np.random.default_rng(23)
+    img += rnd.normal(0, 1.6, (H, W, 1)).astype(np.float32)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    sy = H * 0.1
+    d.rectangle([0, sy - S * 0.004, W, sy + S * 0.004], fill=(120, 160, 150, 255))
+    d.rectangle([0, sy + S * 0.004, W, sy + S * 0.007], fill=(220, 245, 236, 255))
+    hx, hw = W * 0.045, S * 0.032
+    for (y0, y1) in ((H * 0.02, sy - S * 0.02), (sy + S * 0.04, H * 0.62)):
+        if y1 - y0 < hw * 2 or hw < 3:
+            continue
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([hx - hw / 2 + S * 0.01, y0 + S * 0.012, hx + hw / 2 + S * 0.01, y1 + S * 0.012],
+                                              radius=hw / 2, fill=(0, 0, 0, 70))
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(max(1, S * 0.008))))
+        bar = np.zeros((int(y1 - y0), int(hw), 4), np.uint8)
+        gx = np.linspace(-1, 1, int(hw), dtype=np.float32)
+        v = 150 + 95 * np.exp(-((gx + 0.3) / 0.35) ** 2) - 40 * np.abs(gx) ** 3
+        bar[..., :3] = np.clip(v, 0, 255)[None, :, None].astype(np.uint8)
+        bar[..., 3] = 255
+        bi = Image.fromarray(bar, "RGBA")
+        m = Image.new("L", bi.size, 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, bi.width - 1, bi.height - 1], radius=bi.width // 2, fill=255)
+        bi.putalpha(m)
+        im.alpha_composite(bi, (int(hx - hw / 2), int(y0)))
+    return im
+
+
+_MAG_COLS = [(230, 60, 70), (250, 190, 40), (60, 140, 230), (70, 185, 110), (240, 110, 170), (150, 100, 220)]
+
+
+def _magnet(im, cx, cy, r, col, a=1.0):
+    """圓形磁鐵（有陰影和亮點）。"""
+    if r < 2 or a <= 0:
+        return
+    sz = int(r * 3)
+    lay = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    c = sz / 2
+    d.ellipse([c - r + r * 0.15, c - r + r * 0.3, c + r + r * 0.15, c + r + r * 0.3], fill=(0, 0, 0, 90))
+    lay = lay.filter(ImageFilter.GaussianBlur(max(1, r * 0.15)))
+    d = ImageDraw.Draw(lay)
+    dark = tuple(int(v * 0.72) for v in col)
+    d.ellipse([c - r, c - r, c + r, c + r], fill=dark + (255,))
+    d.ellipse([c - r * 0.9, c - r * 0.95, c + r * 0.9, c + r * 0.8], fill=col + (255,))
+    d.ellipse([c - r * 0.55, c - r * 0.7, c - r * 0.05, c - r * 0.3], fill=(255, 255, 255, 150))
+    if a < 1:
+        lay = _fade(lay, a)
+    _ac(im, lay, int(cx - c), int(cy - c))
+
+
+def _fridge_card(pic, border):
+    h, w = pic.shape[:2]
+    card = Image.new("RGBA", (w + border * 2, h + border * 2), (252, 250, 244, 255))
+    card.paste(Image.fromarray(pic), (border, border))
+    return card
+
+
+@_sc("冰箱門")
+def _fridge(x: Ctx):
+    """冰箱門：照片用磁鐵一張張貼上，前一張縮小貼到旁邊，便利貼寫一句話，上面字母磁鐵。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["冰箱門"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _fridge_bg(W, H).copy()
+    # 字母磁鐵 HOME
+    word = "HOME"
+    if land:
+        lcx, ly, ls = W * 0.84, H * 0.22, H * 0.13
+    else:
+        lcx, ly, ls = W * 0.5, H * 0.165, W * 0.13
+    lx0 = lcx - (len(word) - 1) / 2 * ls * 0.72
+    for k, ch in enumerate(word):
+        col = _MAG_COLS[k % len(_MAG_COLS)]
+        _text(im, (lx0 + k * ls * 0.72, ly + math.sin(k * 2.1) * ls * 0.08), ch, int(ls),
+              fill=col, kind="latin", stroke=max(1, int(ls * 0.05)), stroke_fill=tuple(int(v * 0.65) for v in col))
+    if land:
+        ph = int(H * 0.6)
+        pw = int(ph * 4 / 3)
+        main = (W * 0.45, H * 0.54)
+        olds = [(W * 0.145, H * 0.3, -7.0), (W * 0.155, H * 0.76, 6.0)]
+        osc = 0.4
+        memo = (W * 0.84, H * 0.6, H * 0.38)
+    else:
+        pw = int(W * 0.74)
+        ph = int(pw * 3 / 4)
+        main = (W * 0.5, H * 0.415)
+        olds = [(W * 0.19, H * 0.64, -8.0), (W * 0.81, H * 0.645, 7.0)]
+        osc = 0.36
+        memo = (W * 0.5, H * 0.81, W * 0.5)
+    bd = max(3, int(S * 0.018))
+    mr = S * 0.03
+    t_in = min(0.9, seg * 0.25)
+
+    def card_at(k, cx, cy, sc, ang, a=1.0, mag=1.0):
+        w_, h_ = max(8, int(pw * sc)), max(8, int(ph * sc))
+        cd = _fridge_card(x.img(k, w_, h_), max(2, int(bd * sc)))
+        if a < 1:
+            cd = _fade(cd, a)
+        _drop(im, cd, cx, cy, ang, shadow=0.45)
+        if mag > 0:
+            rr = math.radians(ang)
+            top = cy - (h_ / 2 + bd * sc) * 0.86
+            mx = cx + math.sin(rr) * (cy - top) * -1
+            my = cy - math.cos(rr) * (cy - top)
+            _magnet(im, mx, my, mr * max(0.6, sc) * mag, _MAG_COLS[(k + x.seed) % len(_MAG_COLS)], a)
+
+    # 舊照片：第 i-2、i-3 張貼在旁邊
+    for back in (3, 2):
+        k = i - back
+        if k >= 0:
+            ox, oy, oa = olds[k % 2]
+            card_at(k, ox, oy, osc, oa)
+    # 前一張：從中間縮小貼到旁邊
+    if i > 0:
+        k = i - 1
+        ox, oy, oa = olds[k % 2]
+        p = _e(lt / t_in) if lt < t_in else 1.0
+        card_at(k, main[0] + (ox - main[0]) * p, main[1] + (oy - main[1]) * p, 1 + (osc - 1) * p, -2 + (oa + 2) * p)
+    # 這一張：從下面滑上來、磁鐵「啪」貼上
+    p = _out(lt / (t_in * 0.75)) if lt < t_in * 0.75 else 1.0
+    ang = -2.0 + (1 - p) * 8
+    cy = main[1] + (1 - p) * H * 0.55
+    sc = 1.0 + (1 - p) * 0.12
+    mp = (lt - t_in * 0.7) / 0.25
+    mag = 0.0 if mp <= 0 else (1.35 - 0.35 * _out(min(1.0, mp)) if mp < 1 else 1.0)
+    card_at(i, main[0], cy, sc, ang, 1.0, mag)
+    # 便利貼
+    line = ps[i % len(ps)]
+    mx, my, msz = memo
+    app = _out((lt - t_in * 0.8) / 0.45) if lt > t_in * 0.8 else 0.0
+    if app > 0:
+        sz = int(msz)
+        note = Image.new("RGBA", (sz, int(sz * (0.82 if land else 0.56))), (255, 236, 120, 255))
+        nd = ImageDraw.Draw(note)
+        nd.rectangle([0, 0, note.width, int(note.height * 0.14)], fill=(250, 222, 90, 255))
+        for yl in range(int(note.height * 0.32), note.height, max(6, int(note.height * 0.17))):
+            nd.line([(sz * 0.08, yl), (sz * 0.92, yl)], fill=(235, 205, 95, 255), width=max(1, sz // 200))
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, sz * 0.84, note.height * 0.4), int(S * 0.1))
+        _text(note, (sz / 2, note.height * 0.58), line, fs, fill=(60, 50, 40), kind=k_, shadow=False)
+        _drop(im, _fade(note, app) if app < 1 else note, mx, my + (1 - app) * S * 0.05, 3.0, shadow=0.35)
+        _magnet(im, mx, my - note.height * 0.42 + (1 - app) * S * 0.05, mr * 0.85, _MAG_COLS[(i + 3) % len(_MAG_COLS)], app)
+    return _np(im)
+
+
+# -------- 剪紙窗花
+@lru_cache(maxsize=4)
+def _lattice_bg(W, H):
+    """木頭窗格＋窗外暖光（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    k = (yy / H)[..., None]
+    img = np.array((255, 214, 150), np.float32) * (1 - k) + np.array((236, 160, 110), np.float32) * k
+    dd = np.sqrt((xx - W * 0.5) ** 2 + (yy - H * 0.42) ** 2) / S
+    img += (np.exp(-dd * 2.2) * 40)[..., None]
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 窗外模糊光點
+    bk = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bk)
+    rnd = random.Random(11)
+    for _ in range(22):
+        cx, cy, r = rnd.uniform(0, W), rnd.uniform(0, H), S * rnd.uniform(0.02, 0.06)
+        bd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 245, 210, rnd.randint(40, 90)))
+    im.alpha_composite(bk.filter(ImageFilter.GaussianBlur(max(1, S * 0.01))))
+    d = ImageDraw.Draw(im)
+    wood, dark = (122, 62, 34, 255), (80, 38, 20, 255)
+    cell = S * 0.2
+    lw = max(2, int(S * 0.012))
+    nx = max(2, int(round(W / cell)))
+    ny = max(2, int(round(H / cell)))
+    for a in range(1, nx):
+        xv = W * a / nx
+        d.rectangle([xv - lw / 2, 0, xv + lw / 2, H], fill=wood)
+    for b in range(1, ny):
+        yv = H * b / ny
+        d.rectangle([0, yv - lw / 2, W, yv + lw / 2], fill=wood)
+    # 交叉點小方塊（窗櫺花樣）
+    for a in range(1, nx):
+        for b in range(1, ny):
+            xv, yv = W * a / nx, H * b / ny
+            r = lw * 1.6
+            d.rectangle([xv - r, yv - r, xv + r, yv + r], fill=dark)
+            d.rectangle([xv - r * 0.5, yv - r * 0.5, xv + r * 0.5, yv + r * 0.5], fill=wood)
+    fw = max(4, int(S * 0.035))
+    d.rectangle([0, 0, W, fw], fill=dark)
+    d.rectangle([0, H - fw, W, H], fill=dark)
+    d.rectangle([0, 0, fw, H], fill=dark)
+    d.rectangle([W - fw, 0, W, H], fill=dark)
+    d.rectangle([fw, fw, W - fw, fw + lw], fill=wood)
+    d.rectangle([fw, H - fw - lw, W - fw, H - fw], fill=wood)
+    return im
+
+
+@lru_cache(maxsize=6)
+def _papercut(D, var):
+    """紅色剪紙窗花（RGBA，D×D）：花瓣、圓點、虛線圈、波浪外緣；中間圓圈挖空（放照片）。var 0/1 兩種花樣。"""
+    s = 2
+    N = D * s
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    c = N / 2
+    dx, dy = xx - c, yy - c
+    r = np.sqrt(dx * dx + dy * dy) / c
+    th = np.arctan2(dy, dx)
+    npet = 12 if var == 0 else 8
+    outer = 0.95 + 0.04 * np.cos(th * npet * 2)
+    inner = 0.6 * (1 + 0.025 * np.cos(th * npet * 2 + math.pi))
+    paper = (r <= outer) & (r >= inner)
+    # 花瓣
+    step = 2 * math.pi / npet
+    d = (th + math.pi + step / 2) % step - step / 2
+    pr = 0.785
+    pet = ((r - pr) / 0.105) ** 2 + (d * r / (0.05 if var == 0 else 0.07)) ** 2 < 1
+    paper &= ~pet
+    # 花瓣中間的紅線（葉脈）
+    vein = (np.abs(d * r) < 0.006) & (np.abs(r - pr) < 0.085)
+    paper |= vein & (r >= inner)
+    # 外圈圓點
+    d2 = (th + math.pi) % step - step / 2
+    dot = ((r - 0.9) / 0.022) ** 2 + (d2 * r / 0.022) ** 2 < 1
+    paper &= ~dot
+    # 內圈虛線
+    ring = (np.abs(r - 0.655) < 0.009) & (np.cos(th * npet * 4) > -0.2)
+    paper &= ~ring
+    # 花瓣之間的小菱形
+    dia = (np.abs(r - 0.7) / 0.03 + np.abs(d2 * r) / 0.02) < 1
+    paper &= ~dia
+    a = paper.astype(np.uint8) * 255
+    shade = np.clip(1.0 - (r - 0.6) * 0.35, 0.8, 1.0)
+    rnd = np.random.default_rng(31 + var)
+    tex = rnd.normal(0, 6, (N, N)).astype(np.float32)
+    rgb = np.stack([(212 + tex) * shade, (30 + tex * 0.4) * shade, (38 + tex * 0.4) * shade], -1)
+    arr = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), a])
+    return Image.fromarray(arr, "RGBA").resize((D, D), Image.LANCZOS)
+
+
+def _vert_text(im, cx, cy, text, box_h, box_w, fill, alpha=255):
+    """直排字（一個字一格，由上往下），置中在 (cx, cy)。"""
+    chars = [ch for ch in text if ch.strip()]
+    if not chars:
+        return
+    fs = int(min(box_w * 0.82, box_h / max(1, len(chars)) * 0.86))
+    tot = fs * 1.12 * len(chars)
+    y0 = cy - tot / 2 + fs * 0.56
+    for k, ch in enumerate(chars):
+        _text(im, (cx, y0 + k * fs * 1.12), ch, fs, fill=fill, kind="serif" if not _latin(ch) else "latin",
+              stroke=max(1, fs // 24), stroke_fill=(150, 90, 20), alpha=alpha)
+
+
+@_sc("剪紙窗花")
+def _papercut_window(x: Ctx):
+    """木窗格上的紅色剪紙窗花，中間圓圈是照片；換張時窗花轉一下、照片換；旁邊紅布條金色直排字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["剪紙窗花"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _lattice_bg(W, H).copy()
+    if land:
+        cx, cy, R = W * 0.4, H * 0.5, H * 0.44
+    else:
+        cx, cy, R = W * 0.5, H * 0.4, W * 0.46
+    D = int(R * 2) // 2 * 2
+    # 進場：第一張展開（從小轉大）；換張：窗花轉 1/12 圈、照片交叉淡入
+    t_in = min(1.0, seg * 0.28)
+    if i == 0 and lt < t_in:
+        p = _back(lt / t_in, 1.2)
+        scale = max(0.02, p)
+        spin = (1 - _out(lt / t_in)) * -120
+    else:
+        scale = 1.0
+        spin = 0.0
+    var = i % 2
+    turn = 0.0
+    if i > 0 and lt < t_in:
+        k = lt / t_in
+        turn = (1 - _e(k)) * 45
+        scale = 1 - 0.12 * math.sin(math.pi * k)
+        if k < 0.5:
+            var = 1 - var                                   # 前半還是上一種花樣，縮到最小時換
+    ang = spin + turn + math.sin(x.lt * 0.8) * 2.5
+    Dd = max(8, int(D * scale) // 2 * 2)
+    # 照片圓
+    pr = int(Dd * 0.6 / 2 * 1.04)
+    if pr > 4:
+        disc = Image.new("RGBA", (pr * 2, pr * 2), (0, 0, 0, 0))
+        m = Image.new("L", (pr * 2, pr * 2), 0)
+        ImageDraw.Draw(m).ellipse([0, 0, pr * 2 - 1, pr * 2 - 1], fill=255)
+        cur = Image.fromarray(x.img(i, pr * 2, pr * 2)).convert("RGBA")
+        if i > 0 and lt < t_in:
+            prev = Image.fromarray(x.img(i - 1, pr * 2, pr * 2)).convert("RGBA")
+            cur = Image.blend(prev, cur, _e(lt / t_in))
+        disc.paste(cur, (0, 0), m)
+        _ac(im, disc, int(cx - pr), int(cy - pr))
+    # 窗花（陰影＋本體）
+    pc = _papercut(D, var)
+    if Dd != D:
+        pc = pc.resize((Dd, Dd), Image.BILINEAR)
+    rot = pc.rotate(ang, resample=Image.BILINEAR)
+    sh = Image.new("RGBA", rot.size, (0, 0, 0, 0))
+    sh.putalpha(rot.split()[3].point(lambda v: v * 70 // 255).filter(ImageFilter.GaussianBlur(max(1, S * 0.006))))
+    _ac(im, sh, int(cx - Dd / 2 + S * 0.008), int(cy - Dd / 2 + S * 0.012))
+    _ac(im, rot, int(cx - Dd / 2), int(cy - Dd / 2))
+    # 紅布條＋金字
+    line = ps[i % len(ps)]
+    app = _out((lt - t_in * 0.6) / 0.5) if lt > t_in * 0.6 else 0.0
+    gold = (255, 214, 110)
+    if land:
+        bw, bh = H * 0.2, H * 0.8
+        bx, by = W * 0.8, H * 0.5
+    else:
+        bw, bh = W * 0.84, H * 0.12
+        bx, by = W * 0.5, H * 0.83
+    ban = Image.new("RGBA", (max(12, int(bw)), max(12, int(bh))), (196, 28, 36, 255))
+    bdd = ImageDraw.Draw(ban)
+    e = max(1, int(S * 0.008))
+    bdd.rectangle([e, e, ban.width - e - 1, ban.height - e - 1], outline=gold + (255,), width=max(1, e // 2))
+    if min(ban.size) > e * 6:
+        bdd.rectangle([e * 2.4, e * 2.4, ban.width - e * 2.4 - 1, ban.height - e * 2.4 - 1], outline=gold + (160,), width=1)
+    if app > 0:
+        if land:
+            _vert_text(ban, ban.width / 2, ban.height / 2, line, ban.height * 0.86, ban.width * 0.8, gold, int(255 * app))
+        else:
+            k_ = _k(line, "serif")
+            fs = min(_fit(line, k_, ban.width * 0.84, ban.height * 0.6), int(S * 0.12))
+            _text(ban, (ban.width / 2, ban.height / 2), line, fs, fill=gold, kind=k_, stroke=max(1, fs // 24),
+                  stroke_fill=(150, 90, 20), alpha=int(255 * app))
+    sway = math.sin(x.lt * 1.1) * (1.2 if land else 0.6)
+    _drop(im, ban, bx, by, sway, shadow=0.4)
+    return _np(im)
+
+
+# -------- 書架翻書
+@lru_cache(maxsize=4)
+def _shelf_bg(W, H):
+    """木頭書架：背板、層板、一排排彩色書背（不透明 RGBA，快取）。回傳 (圖, 書的位置清單)。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    grain = np.sin(xx / max(1, S * 0.006) + np.sin(yy / max(1, S * 0.05)) * 2.5) * 6
+    img = np.array((88, 52, 30), np.float32) + grain[..., None] * np.array((1, 0.7, 0.4), np.float32)
+    dd = np.sqrt((xx - W * 0.5) ** 2 + (yy - H * 0.45) ** 2) / max(W, H)
+    img *= (1.1 - dd * 0.7)[..., None]
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    rows = 3 if W >= H else 5
+    gap = H / rows
+    th = max(4, int(S * 0.028))
+    rnd = random.Random(7)
+    cols = [(150, 40, 40), (40, 70, 120), (50, 100, 70), (190, 150, 70), (110, 60, 110), (200, 110, 60),
+            (60, 60, 70), (160, 130, 100), (30, 110, 120), (180, 70, 90)]
+    books = []
+    for rr in range(rows):
+        base = gap * (rr + 1) - th
+        xv = S * 0.03
+        while xv < W - S * 0.04:
+            bw = S * rnd.uniform(0.028, 0.055)
+            bh = (gap - th) * rnd.uniform(0.68, 0.9)
+            if rnd.random() < 0.08:
+                xv += S * rnd.uniform(0.03, 0.08)
+                continue
+            col = rnd.choice(cols)
+            x0, y0, x1, y1 = xv, base - bh, min(W - S * 0.03, xv + bw), base
+            if x1 - x0 < max(3, bw * 0.5):
+                break
+            bw = x1 - x0
+            d.rectangle([x0, y0, x1, y1], fill=col + (255,))
+            d.rectangle([x0, y0, x0 + max(1, bw * 0.12), y1], fill=tuple(min(255, v + 30) for v in col) + (255,))
+            d.rectangle([x1 - max(1, bw * 0.1), y0, x1, y1], fill=tuple(int(v * 0.7) for v in col) + (255,))
+            gc = (225, 190, 110, 255)
+            for fy in (0.1, 0.86):
+                d.rectangle([x0 + bw * 0.15, y0 + bh * fy, x1 - bw * 0.15, y0 + bh * fy + max(1, S * 0.004)], fill=gc)
+            books.append((x0, y0, x1, y1, col))
+            xv = x1 + max(1, S * 0.002)
+        d.rectangle([0, base, W, base + th], fill=(140, 90, 50, 255))
+        d.rectangle([0, base + th * 0.75, W, base + th], fill=(90, 55, 30, 255))
+    return im, tuple(books)
+
+
+_BOOK_COLS = [(120, 30, 40), (30, 60, 110), (40, 90, 60), (110, 70, 30), (80, 40, 100), (30, 90, 100)]
+
+
+def _book_page(w, h, left):
+    """書頁（RGBA）：米白、靠書背那邊有陰影。"""
+    xx = np.linspace(0, 1, w, dtype=np.float32)
+    if left:
+        xx = xx[::-1]
+    v = 1.0 - np.exp(-xx / 0.08) * 0.28 - (1 - xx) * 0.04
+    rgb = np.array((250, 244, 228), np.float32)[None, None, :] * v[None, :, None]
+    rgb = np.repeat(rgb, h, 0)
+    a = np.full((h, w, 1), 255, np.float32)
+    return Image.fromarray(np.dstack([rgb, a]).clip(0, 255).astype(np.uint8), "RGBA")
+
+
+@_sc("書架翻書")
+def _bookshelf(x: Ctx):
+    """書架上一本書飛出來、打開：右頁照片、左頁手寫一句話；看完往下收、下一本飛出來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["書架翻書"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    bg, books = _shelf_bg(W, H)
+    im = bg.copy()
+    if land:
+        Wp = int(W * 0.36)
+        BH = int(min(H * 0.8, Wp * 1.25))
+        Cx, Cy = W * 0.5, H * 0.5
+    else:
+        Wp = int(W * 0.46)
+        BH = int(min(H * 0.62, Wp * 1.5))
+        Cx, Cy = W * 0.5, H * 0.48
+    t_fly = min(0.8, seg * 0.2)
+    t_open = min(0.9, seg * 0.22)
+    t_out = min(0.55, seg * 0.14) if i < n - 1 else 0.0
+    b = books[(i * 7 + x.seed * 3) % len(books)] if books else (Cx, Cy, Cx + 10, Cy + 10, (120, 30, 40))
+    sx, sy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+    d = _dr(im)
+    d.rectangle([b[0], b[1], b[2], b[3]], fill=(30, 16, 8, 255))           # 抽出來的空位
+    dim = min(1.0, lt / max(0.05, t_fly)) * 0.6
+    if t_out and lt > seg - t_out:
+        dim *= 1 - _e((lt - (seg - t_out)) / t_out) * 0.6
+    if dim > 0:
+        ov = Image.new("RGBA", (W, H), (10, 5, 0, int(255 * dim)))
+        im.alpha_composite(ov)
+    col = _BOOK_COLS[(i + x.seed) % len(_BOOK_COLS)]
+    # 飛出來
+    pf = _out(lt / t_fly) if lt < t_fly else 1.0
+    # 打開角度 0~180
+    po = _e((lt - t_fly) / t_open) if lt > t_fly else 0.0
+    th = po * math.pi
+    of = po
+    sc = 0.12 + 0.88 * pf
+    hinge = Cx - Wp / 2 * (1 - of)
+    cxb = (hinge + Wp / 2) * pf + sx * (1 - pf) if of == 0 else hinge + Wp / 2
+    cyb = Cy * pf + sy * (1 - pf)
+    dy_out = 0.0
+    fade = 1.0
+    if t_out and lt > seg - t_out:
+        k = _e((lt - (seg - t_out)) / t_out)
+        dy_out = k * H * 0.75
+    if pf < 1:
+        # 還在飛：只畫闔上的書（封面），從書架位置變大
+        w_, h_ = max(4, int(Wp * sc)), max(4, int(BH * sc))
+        cov = Image.new("RGBA", (w_, h_), col + (255,))
+        cd = ImageDraw.Draw(cov)
+        e = max(1, int(w_ * 0.05))
+        cd.rectangle([e, e, w_ - e - 1, h_ - e - 1], outline=(225, 190, 110, 255), width=max(1, e // 3))
+        _drop(im, cov, cxb, cyb, (1 - pf) * -25, shadow=0.5)
+        return _np(im)
+    hg = hinge
+    top = Cy - BH / 2 + dy_out
+    pad = max(2, int(S * 0.012))
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lay)
+    # 封底（右邊）一直在
+    ld.rounded_rectangle([hg - pad * 0.5, top - pad, hg + Wp + pad, top + BH + pad], radius=pad, fill=col + (255,))
+    # 右頁：照片
+    rp = _book_page(Wp, BH, False)
+    pw_ = int(Wp * 0.78)
+    ph_ = int(min(BH * 0.62, pw_ * 1.0))
+    pic = Image.fromarray(x.img(i, pw_, ph_)).convert("RGBA")
+    rpd = ImageDraw.Draw(rp)
+    px0, py0 = int((Wp - pw_) / 2 + Wp * 0.02), int(BH * 0.16)
+    rpd.rectangle([px0 - 3, py0 - 3, px0 + pw_ + 2, py0 + ph_ + 2], fill=(220, 210, 190, 255))
+    rp.alpha_composite(pic, (px0, py0))
+    num = f"— {i * 2 + 2} —"
+    _text(rp, (Wp / 2, BH * 0.92), num, max(8, int(BH * 0.035)), fill=(150, 130, 110), kind="serif", shadow=False)
+    lay.alpha_composite(rp, (int(hg), int(top)))
+    # 左頁：手寫一句話
+    line = ps[i % len(ps)]
+    if th > math.pi / 2:
+        wl = max(2, int(Wp * -math.cos(th)))
+        ld.rounded_rectangle([hg - wl - pad, top - pad, hg + pad * 0.5, top + BH + pad], radius=pad, fill=col + (255,))
+        lp = _book_page(Wp, BH, True)
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, Wp * 0.8, BH * 0.14), int(S * 0.09))
+        _text(lp, (Wp / 2, BH * 0.46), line, fs, fill=(70, 50, 40), kind=k_, shadow=False)
+        lpd = ImageDraw.Draw(lp)
+        lpd.line([(Wp * 0.3, BH * 0.46 + fs * 0.9), (Wp * 0.7, BH * 0.46 + fs * 0.9)], fill=(190, 160, 120, 255),
+                 width=max(1, int(S * 0.003)))
+        _text(lp, (Wp / 2, BH * 0.92), f"— {i * 2 + 1} —", max(8, int(BH * 0.035)), fill=(150, 130, 110), kind="serif",
+              shadow=False)
+        if wl != Wp:
+            lp = lp.resize((wl, BH), Image.BILINEAR)
+        lay.alpha_composite(lp, (int(hg - wl), int(top)))
+    else:
+        # 封面還蓋在右頁上（往左翻、變窄）
+        wc = max(2, int(Wp * math.cos(th)))
+        cov = Image.new("RGBA", (Wp + pad, BH + pad * 2), col + (255,))
+        cd = ImageDraw.Draw(cov)
+        e = max(2, int(Wp * 0.05))
+        cd.rectangle([e, e, cov.width - e - 1, cov.height - e - 1], outline=(225, 190, 110, 255), width=max(1, e // 3))
+        t_ = f"第 {i + 1} 章"
+        fs = min(_fit(t_, "serif", Wp * 0.6, BH * 0.12), int(S * 0.08))
+        _text(cov, (cov.width / 2, cov.height * 0.42), t_, fs, fill=(235, 200, 120), kind="serif", shadow=False)
+        sh = 1 - 0.35 * (th / (math.pi / 2))
+        cov = cov.resize((wc, cov.height), Image.BILINEAR)
+        if sh < 1:
+            cov.alpha_composite(Image.new("RGBA", cov.size, (0, 0, 0, int(255 * (1 - sh)))))
+        lay.alpha_composite(cov, (int(hg), int(top - pad)))
+    # 書背陰影
+    gw = max(2, int(S * 0.02))
+    g = np.zeros((BH, gw * 2, 4), np.uint8)
+    g[..., 3] = (np.exp(-np.abs(np.linspace(-1, 1, gw * 2)) * 4) * 90).astype(np.uint8)[None, :]
+    lay.alpha_composite(Image.fromarray(g, "RGBA"), (int(hg - gw), int(top)))
+    if fade < 1:
+        lay = _fade(lay, fade)
+    # 整本書的陰影
+    shd = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    l0 = hg - (Wp if th > math.pi / 2 else 0) - pad
+    ImageDraw.Draw(shd).rectangle([l0 + S * 0.015, top + S * 0.02, hg + Wp + pad + S * 0.015, top + BH + pad + S * 0.02],
+                                   fill=(0, 0, 0, int(110 * fade)))
+    shd = shd.resize((max(1, W // 4), max(1, H // 4)), Image.BILINEAR).filter(ImageFilter.GaussianBlur(max(1, S * 0.006)))
+    im.alpha_composite(shd.resize((W, H), Image.BILINEAR))
+    im.alpha_composite(lay)
     return _np(im)

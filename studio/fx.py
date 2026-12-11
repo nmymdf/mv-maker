@@ -204,6 +204,17 @@ def _special(img, sp, a):
 def apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarray:
     if not name or name == "無":
         return img
+    if min(img.shape[:2]) < 16:
+        # 很小的畫面（縮圖、縮到很小的子母畫面）：有些特效會算不出來，出錯就照原樣
+        try:
+            out = _apply_effect(img, name, lt, dur)
+            return out if out.shape == img.shape else img
+        except Exception:
+            return img
+    return _apply_effect(img, name, lt, dur)
+
+
+def _apply_effect(img: np.ndarray, name: str, lt: float, dur: float) -> np.ndarray:
     r2 = apply_effect2(img, name, lt, dur)
     if r2 is not None:
         return r2
@@ -434,6 +445,16 @@ def ease(p: float) -> float:
 
 def transition(name: str, A, B, p: float, W: int, H: int):
     """A = 前一段（rgb, alpha）或 None；B = 這一段。回傳合成後的 (rgb, alpha)。"""
+    if min(W, H) < 16:
+        # 很小的畫面：有些轉場算不出來，出錯就改成淡入淡出
+        try:
+            return _transition(name, A, B, p, W, H)
+        except Exception:
+            return _transition("淡入淡出", A, B, p, W, H)
+    return _transition(name, A, B, p, W, H)
+
+
+def _transition(name: str, A, B, p: float, W: int, H: int):
     rgbB, aB = B
     aB = aB if aB is not None else np.full((H, W), 255, np.uint8)
     if A is None:

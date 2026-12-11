@@ -798,6 +798,32 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"轉場「{src.trans}」套到 {len(targets)} 個片段（Ctrl+Z 復原）", "ok")
 
+    _MIX_TRANS = ["淡入淡出", "亮度溶解", "光暈過渡", "模糊過渡", "疊影溶解", "左滑入", "放大進入", "漏光過渡",
+                  "圓形展開", "右擦除", "模糊推移", "推擠縮放"]
+
+    def transition_mix(self):
+        """Ctrl+Alt+Y：選取的片段（只選一個 = 同一軌全部）每個接點換不同的柔和轉場（輪流、不重複相鄰）；
+        每按一次換一組。第一個在 0 秒的片段不加。一次復原。"""
+        sel = sorted([c for c in self.selected_clips() if c.is_visual()], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.is_visual()]
+        sel = [c for c in sel if not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        targets = [c for c in sel if c.start > 0.01]
+        if not targets:
+            self.say("先選要加轉場的片段（只選一個 = 同一軌全部；第一個 0 秒的片段不用轉場）", "warn")
+            return
+        self._mix_k = (getattr(self, "_mix_k", -1) + 1) % len(self._MIX_TRANS)
+        self.checkpoint()
+        names = []
+        for j, c in enumerate(targets):
+            name = self._MIX_TRANS[(self._mix_k + j * 5) % len(self._MIX_TRANS)]
+            c.trans = name
+            c.trans_dur = round(max(0.1, min(0.6, c.dur * 0.4)), 2)
+            names.append(name)
+        self.after_edit(audio=False)
+        kinds = len(set(names))
+        self.say(f"{len(targets)} 個片段加了 {kinds} 種不同的轉場（再按 Ctrl+Alt+Y 換一組，Ctrl+Z 復原）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

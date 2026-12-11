@@ -744,6 +744,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+W", self.select_duplicates)             # 找出重複（幾乎一樣）的照片並選起來
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）
+        sc("Ctrl+Alt+Y", self.transition_mix)                # 每個接點換不同的柔和轉場（再按換一組）
         sc("Ctrl+Alt+M", self.auto_motion_toggle)            # 選取的照片加不同的慢慢運鏡（再按確認後拿掉）
         sc("Ctrl+Shift+Up", lambda: self.dur_step(1))        # 選取片段長 / 短 0.5 秒，後面跟著移
         sc("Ctrl+Shift+Down", lambda: self.dur_step(-1))

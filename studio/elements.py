@@ -32,6 +32,12 @@ def render(name: str, t: float, dur: float, W: int, H: int, accent: str = "") ->
     fn = _FN.get(name)
     if fn is None:
         return np.zeros((H, W, 4), np.uint8)
+    if min(W, H) < 48 and W > 0 and H > 0:
+        # 很小的縮圖：放大畫再縮小（有些元素的間距會變 0 算不出來）
+        k = 48.0 / min(W, H)
+        big = render(name, t, dur, max(48, int(round(W * k))), max(48, int(round(H * k))), accent)
+        import cv2
+        return cv2.resize(big, (W, H), interpolation=cv2.INTER_AREA)
     col = hex_rgb(accent or ELEMENTS[name][1])
     if getattr(fn, "static", False):
         return _static(name, W, H, col)

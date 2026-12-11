@@ -221,3 +221,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.22.0(12/12 第 2 版):scenes 扭蛋機(_gacha_geo/_gacha_bg/_gacha_machine 快取/_capsule 掀蓋/_gacha_card)、球場大螢幕(_jumbo_geo/_jumbo_bg/_led_mask/_crowd/_ticker_img 跑馬燈,拍子閃燈、觀眾跳)、
   風箏(_kite_sky/_kite_img 菱形照片,尾巴蝴蝶結、線)共 125;hot 扭蛋驚喜/球場大螢幕/風箏飛揚(167 款);sfx 扭蛋轉動/球場歡呼(93);
   musicgen 嘻哈節奏(drums="boombap",共 18);_style_for 嘻哈/球場→嘻哈節奏、美術館→古典弦樂、老電影→懷舊華爾茲;smoke s_v322。
+- v3.23.0(dev,12/12 已發 2 版,下次發布):scenes 冰箱門(_fridge_bg/_magnet/_MAG_COLS/_fridge_card)、剪紙窗花(_lattice_bg/_papercut(D,var) numpy 極座標剪紙 2 倍超取樣/_vert_text 直排)、
+  書架翻書(_shelf_bg 回傳 (圖, 書位置)/_book_page/封面 cos 壓扁往左翻)共 128;hot 冰箱上的回憶/新春窗花/書架上的故事(170 款),HOLIDAY_TPL 新春加新春窗花;
+  sfx 磁鐵吸附/剪刀剪紙(95);app_edit.transition_mix(Ctrl+Alt+Y,_MIX_TRANS 12 種輪流、每按換一組);修正 sfx 電梯到達 NaN(sfx._REV 修正過的音效快取檔名加 _rN);很小的畫面:fx.apply_effect/transition 16px 以下出錯就退回、elements.render 48px 以下放大畫、scenes.render 72px 以下放大畫;smoke s_v323(含全部音效沒有 NaN、17×9 特效轉場元素)。

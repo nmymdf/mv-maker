@@ -1171,7 +1171,7 @@ def _電梯到達():
         x[i:] += b * np.exp(-tt / 0.55) * np.minimum(1, tt / 0.004) * 0.7
     i = int(1.0 * SR)
     m = int(0.9 * SR)
-    sl = _bp_fast(_noise(0.9, 91), 300, 3000)[:m] * np.sin(np.pi * np.linspace(0, 1, m, dtype=np.float32)) ** 1.5
+    sl = _bp_fast(_noise(0.9, 91), 300, 3000)[:m] * np.clip(np.sin(np.pi * np.linspace(0, 1, m, dtype=np.float32)), 0, 1) ** 1.5
     x[i:i + m] += sl * 0.25
     return _stereo(_norm(x, 0.6))
 
@@ -1239,12 +1239,54 @@ def _球場歡呼():
     return np.stack([_norm(l, 0.55), _norm(r, 0.55)], axis=1).astype(np.float32)
 
 
+@_s("生活")
+def _磁鐵吸附():
+    """磁鐵貼到冰箱上：短促「喀」一聲（金屬碰撞）＋一點點回彈。"""
+    d = 0.5
+    n = int(SR * d)
+    t = _t(d)
+    x = np.zeros(n, np.float32)
+    for k, (st, a) in enumerate(((0.02, 1.0), (0.085, 0.35))):
+        i = int(st * SR)
+        m = int(0.08 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        tone = sum(np.sin(2 * np.pi * f * tt) * w for f, w in ((1850, 0.5), (3100, 0.3), (5200, 0.2)))
+        x[i:i + m] += (tone * 0.5 + _bp_fast(_noise(0.08, 140 + k)[:m], 1500, 8000) * 0.9) * np.exp(-tt / 0.012) * a
+    x += _bp_fast(_noise(d, 142), 80, 400) * np.exp(-t / 0.03) * 0.3
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("生活")
+def _剪刀剪紙():
+    """剪刀剪紙：三下「喀嚓」（刀片摩擦沙沙＋合起來的喀）。"""
+    d = 1.1
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k, st in enumerate((0.03, 0.36, 0.69)):
+        i = int(st * SR)
+        m = int(0.22 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        swish = _bp_fast(_noise(0.22, 150 + k)[:m], 2500, 9000) * np.sin(np.pi * np.minimum(1, tt / 0.18)) ** 2 * 0.5
+        j = int(0.17 * SR)
+        mm = m - j
+        tk = np.arange(mm, dtype=np.float32) / SR
+        click = np.zeros(m, np.float32)
+        click[j:] = (np.sin(2 * np.pi * 2600 * tk) * 0.6 + _bp_fast(_noise(0.22, 160 + k)[:mm], 2000, 7000)) * np.exp(-tk / 0.008)
+        x[i:i + m] += swish + click
+    return _stereo(_norm(x, 0.55))
+
+
 # ---------------------------------------------------------------- 存檔
+# 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
+_REV = {"電梯到達": 2}
+
+
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir
     d = os.path.join(cache_dir(), "sfx_v1")
     os.makedirs(d, exist_ok=True)
-    p = os.path.join(d, f"{list(SFX).index(name):02d}_{name}.wav")
+    rev = _REV.get(name)
+    p = os.path.join(d, f"{list(SFX).index(name):02d}_{name}" + (f"_r{rev}" if rev else "") + ".wav")
     if not os.path.exists(p):
         x = SFX[name][1]()
         if x.ndim == 1:

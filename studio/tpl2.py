@@ -1175,6 +1175,22 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.02, "放映機"))
             for k in range(n_):
                 ev.append((c.start + seg_ * k + min(1.6, seg_ * 0.32) - 0.2, "鋼琴滑音"))
+        elif sc == "冰箱門":                             # 每張磁鐵貼上「磁鐵吸附」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + min(0.9, seg_ * 0.25) * 0.7, "磁鐵吸附"))
+        elif sc == "剪紙窗花":                           # 開場「剪刀剪紙」、每次換花樣「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "剪刀剪紙"))
+            for k in range(1, n_):
+                ev.append((c.start + seg_ * k, "翻頁"))
+        elif sc == "書架翻書":                           # 每本書打開「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + min(0.8, seg_ * 0.2), "翻頁"))
         elif sc == "電梯開門":                           # 每層「電梯到達」（叮咚＋開門）
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
