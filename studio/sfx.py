@@ -1157,6 +1157,42 @@ def _汽車駛過():
     return np.stack([mono * np.sqrt(1 - pan), mono * np.sqrt(pan)], axis=1).astype(np.float32)
 
 
+@_s("生活")
+def _電梯到達():
+    """電梯到了：「叮—咚」兩個柔和的鐘聲，接著門「唰」一聲滑開。"""
+    d = 2.2
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for st, f in ((0.0, 1046.5), (0.38, 784.0)):
+        i = int(st * SR)
+        m = n - i
+        tt = np.arange(m, dtype=np.float32) / SR
+        b = (np.sin(2 * np.pi * f * tt) + 0.3 * np.sin(2 * np.pi * f * 2.01 * tt) + 0.12 * np.sin(2 * np.pi * f * 3.0 * tt))
+        x[i:] += b * np.exp(-tt / 0.55) * np.minimum(1, tt / 0.004) * 0.7
+    i = int(1.0 * SR)
+    m = int(0.9 * SR)
+    sl = _bp_fast(_noise(0.9, 91), 300, 3000)[:m] * np.sin(np.pi * np.linspace(0, 1, m, dtype=np.float32)) ** 1.5
+    x[i:i + m] += sl * 0.25
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("轉場")
+def _鋼琴滑音():
+    """鋼琴從低到高「嚕——」一串滑音（默片、揭曉、搞笑登場）。"""
+    notes = [262 * 2 ** (k / 12) for k in (0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24, 26, 28, 29, 31)]
+    step = 0.045
+    d = step * len(notes) + 1.0
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k, f in enumerate(notes):
+        i = int(k * step * SR)
+        m = n - i
+        tt = np.arange(m, dtype=np.float32) / SR
+        tone = np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * 2 * tt) + 0.15 * np.sin(2 * np.pi * f * 3 * tt)
+        x[i:] += tone * np.exp(-tt / (0.35 if k < len(notes) - 1 else 0.8)) * np.minimum(1, tt / 0.003) * (0.5 + 0.5 * k / len(notes))
+    return _stereo(_norm(x, 0.55))
+
+
 # ---------------------------------------------------------------- 存檔
 def sfx_path(name: str) -> str:
     from .proxy import cache_dir

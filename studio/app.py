@@ -741,6 +741,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+F", self.audio_fade_toggle)             # 聲音淡入淡出 1 秒（再按拿掉）
         sc("Ctrl+Alt+U", self.loudness_match)                # 選取片段音量統一（量大聲小聲調成一樣）
         sc("Ctrl+Alt+O", self.sort_by_time)                   # 選取的連續片段依拍攝時間排（只選一個 = 同一軌全部）
+        sc("Ctrl+Alt+W", self.select_duplicates)             # 找出重複（幾乎一樣）的照片並選起來
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）
         sc("Ctrl+Alt+M", self.auto_motion_toggle)            # 選取的照片加不同的慢慢運鏡（再按確認後拿掉）

@@ -713,6 +713,47 @@ class EditActions:
         self.after_edit()
         self.say(f"{len(flex)} 張照片每張約 {flex[0].dur:.1f} 秒，剛好在音樂結束 {target:.1f} 秒時結束（Ctrl+Z 復原）", "ok")
 
+    def select_duplicates(self):
+        """Ctrl+Alt+W：找時間軸上重複或幾乎一樣的照片／影片畫面（連拍、同一張放兩次），
+        選起來（保留第一次出現的），可以直接按 Delete 刪掉。只看沒鎖住的軌道。"""
+        from mvmaker.autopick import _dhash
+        from .engine import load_picture, frozen_frame
+        locked = {tr.id for tr in self.p.tracks if getattr(tr, "locked", False)}
+        cs = sorted([c for c in self.p.clips if c.kind in ("photo", "video") and c.path and c.track not in locked
+                     and os.path.exists(c.path)], key=lambda c: (c.start, c.track))
+        if len(cs) < 2:
+            self.say("時間軸上的照片／影片少於兩個，沒有重複可找", "warn")
+            return
+        cache = getattr(self, "_dup_hash", None)
+        if cache is None:
+            cache = self._dup_hash = {}
+        seen, dup = [], []
+        for c in cs:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            h = cache.get(key)
+            if h is None:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.3), 2), 160) if c.kind == "video" \
+                        else load_picture(c.path, 160)
+                    import cv2
+                    import numpy as np
+                    h = (_dhash(img[:, :, :3]), cv2.resize(img[:, :, :3], (8, 8), interpolation=cv2.INTER_AREA).astype(np.int16))
+                except Exception:
+                    h = None
+                cache[key] = h
+            if h is None:
+                continue
+            # 明暗結構（dhash）一樣，顏色也要接近才算重複（只看結構的話，同構圖不同顏色會被當成一樣）
+            if any(bin(h[0] ^ o[0]).count("1") <= 5 and float(abs(h[1] - o[1]).mean()) < 14 for o in seen):
+                dup.append(c.id)
+            else:
+                seen.append(h)
+        if not dup:
+            self.say(f"檢查了 {len(cs)} 個片段，沒有重複的照片", "ok")
+            return
+        self.select(dup)
+        self.say(f"找到 {len(dup)} 個重複（或幾乎一樣）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
+
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
         已經有轉場的不動；連按一次就好，一次復原。"""

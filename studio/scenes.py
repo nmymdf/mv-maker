@@ -12436,3 +12436,423 @@ def _memory_receipt(x: Ctx):
             d = ImageDraw.Draw(im)
             d.line([(W * 0.76 - W * 0.12 * app, yy_), (W * 0.76 + W * 0.12 * app, yy_)], fill=(200, 60, 70, int(255 * app)), width=max(2, int(S * 0.006)))
     return _np(im)
+
+
+# ================================================================ v3.21 美術館展覽、默片字卡、電梯開門
+SCENES.update({
+    "美術館展覽": (4, "第一號作品 笑容|午後的光|我們|{year} 珍藏",
+              "美術館白牆，照片裱在金色畫框裡、上面打著聚光燈，旁邊小卡寫作品名；換張像走到下一幅畫"
+              "（家人、旅行、作品集、回憶展；字：一張一句）"),
+    "默片字卡": (4, "很久很久以前|她笑了|那一天|{year} 劇終",
+             "老式默片：先出一張黑底白框的字卡，再用圓形光圈打開照片，泛黃黑白、閃爍、刮痕、顆粒"
+             "（懷舊、搞笑、爺爺奶奶、復古；字：一張一句）"),
+    "電梯開門": (4, "一樓 出發|二樓 長大一點|三樓 越來越好|{year} 頂樓 一起往上",
+             "大廳裡的不鏽鋼電梯，上面樓層燈一層一層往上跳、「叮」一聲門打開，裡面是照片，旁邊字牌一句話；"
+             "門關上再到下一層（成長、步步高升、年度回顧；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 美術館展覽
+def _gallery_geo(W, H):
+    land = W >= H
+    if land:
+        fh = int(H * 0.6)
+        fw = int(fh * 1.3)
+        return dict(land=True, fw=fw, fh=fh, cx=W * 0.42, cy=H * 0.42, sp=W * 0.95, floor=H * 0.8)
+    fw = int(W * 0.78)
+    fh = int(fw * 1.2)
+    return dict(land=False, fw=fw, fh=fh, cx=W * 0.5, cy=H * 0.4, sp=W * 1.1, floor=H * 0.82)
+
+
+@lru_cache(maxsize=4)
+def _gallery_wall(W, H):
+    """暖白牆（上暗下亮）＋踢腳板（不透明 RGB numpy，快取）；地板另外畫（會跟著走）。"""
+    g = _gallery_geo(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    wall = np.array((214, 208, 198), np.float32) * (0.7 + 0.24 * yy)
+    img = np.broadcast_to(wall, (H, W, 3)).copy()
+    fl = int(g["floor"])
+    S = min(W, H)
+    img[fl - int(S * 0.025):fl] = (236, 232, 224)
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=4)
+def _gallery_floor(W, H, ph):
+    """木地板一條（寬 W*2，可以水平捲動；ph = 地板高）。"""
+    rnd = np.random.default_rng(21)
+    w2 = W * 2
+    S = min(W, H)
+    pw = max(8, int(S * 0.16))
+    cols = np.zeros((w2, 3), np.float32)
+    for x0 in range(0, w2, pw):
+        cols[x0:x0 + pw] = np.array((150, 104, 66), np.float32) * (0.85 + 0.22 * rnd.random())
+        cols[x0:x0 + max(1, pw // 40)] *= 0.6
+    yy = np.linspace(0, 1, ph, dtype=np.float32)[:, None, None]
+    img = cols[None] * (0.7 + 0.45 * yy)
+    img += rnd.normal(0, 4, (ph, w2, 1)).astype(np.float32)
+    # 牆的倒影（上緣亮一點）
+    img[:max(1, ph // 6)] *= 1.12
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=6)
+def _gold_frame(fw, fh):
+    """金色畫框＋白卡紙（RGBA，中間挖空）；回傳 (圖, 照片框 (x, y, w, h))。"""
+    im = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    b = max(6, int(min(fw, fh) * 0.075))
+    steps = [(0.0, (120, 84, 30)), (0.12, (196, 150, 64)), (0.3, (238, 204, 120)), (0.48, (176, 130, 50)),
+             (0.62, (226, 188, 98)), (0.8, (150, 108, 40)), (0.92, (90, 62, 24))]
+    for k, (f, col) in enumerate(steps):
+        o = int(b * f)
+        d.rectangle([o, o, fw - 1 - o, fh - 1 - o], fill=col + (255,))
+    # 卡紙
+    mat = int(min(fw, fh) * 0.07)
+    d.rectangle([b, b, fw - 1 - b, fh - 1 - b], fill=(246, 243, 236, 255))
+    # 卡紙斜邊（內圈淡灰線）
+    px0, py0 = b + mat, b + mat
+    pw, ph = fw - 2 * (b + mat), fh - 2 * (b + mat)
+    d.rectangle([px0 - 3, py0 - 3, px0 + pw + 2, py0 + ph + 2], fill=(214, 208, 196, 255))
+    d.rectangle([px0, py0, px0 + pw - 1, py0 + ph - 1], fill=(0, 0, 0, 0))
+    # 四角小雕花（金色圓點）
+    r = b * 0.28
+    for (cx, cy) in ((b * 0.5, b * 0.5), (fw - b * 0.5, b * 0.5), (b * 0.5, fh - b * 0.5), (fw - b * 0.5, fh - b * 0.5)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(250, 222, 140, 255), outline=(120, 84, 30, 255))
+    return im, (px0, py0, pw, ph)
+
+
+@lru_cache(maxsize=4)
+def _spot_layer(W, H, fw, fh):
+    """一個畫框上的聚光燈光暈（RGBA 白光，寬 W、高 H，中心對齊畫框中心）。"""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx, cy = W / 2, H * 0.42
+    # 從上面往下打的錐形光：越下面越寬
+    spread = fw * 0.42 + (yy / H) * fw * 0.45
+    a = np.exp(-((xx - cx) / spread) ** 2 * 1.6) * np.clip(1.15 - np.abs(yy - cy) / (fh * 0.95), 0, 1)
+    al = np.clip(a * 120, 0, 255).astype(np.uint8)
+    lay = np.zeros((H, W, 4), np.uint8)
+    lay[..., :3] = (255, 244, 220)
+    lay[..., 3] = al
+    return Image.fromarray(lay, "RGBA")
+
+
+@lru_cache(maxsize=12)
+def _placard(pw, ph, no, line, year):
+    im = Image.new("RGBA", (pw, ph), (252, 251, 248, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, pw - 1, ph - 1], outline=(200, 196, 188, 255), width=max(1, ph // 60))
+    _text(im, (pw * 0.1, ph * 0.22), f"No.{no:02d}", int(ph * 0.17), fill=(150, 120, 60), kind="latin", anchor="lm", shadow=False)
+    k_ = _k(line, "title")
+    fs = min(_fit(line, k_, pw * 0.82, ph * 0.3), int(ph * 0.3))
+    _text(im, (pw * 0.1, ph * 0.52), line, fs, fill=(40, 38, 42), kind=k_, anchor="lm", shadow=False)
+    _text(im, (pw * 0.1, ph * 0.82), year, int(ph * 0.15), fill=(120, 118, 126), kind=_k(year, "serif"), anchor="lm", shadow=False)
+    return im
+
+
+@_sc("美術館展覽")
+def _gallery(x: Ctx):
+    """美術館：照片裱在金框、聚光燈，旁邊作品小卡；換張時整面牆往左走到下一幅。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    g = _gallery_geo(W, H)
+    ps = _parts(x.text, SCENES["美術館展覽"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    t_mv = min(1.0, seg * 0.28)
+    off = 0.0
+    if i > 0 and lt < t_mv:
+        off = (1 - _e(lt / t_mv)) * g["sp"]
+    # 慢慢往前走一點（推近感）：整體位移很小
+    drift = -q * S * 0.02
+    base = _gallery_wall(W, H).copy()
+    fl = int(g["floor"])
+    floor = _gallery_floor(W, H, H - fl)
+    scroll = int((i * g["sp"] - off - drift * 3) % W)
+    base[fl:] = floor[:, scroll:scroll + W]
+    im = Image.fromarray(base).convert("RGBA")
+    fw, fh = g["fw"], g["fh"]
+    frame, (bx, by, bw, bh) = _gold_frame(fw, fh)
+    spot = _spot_layer(min(W, int(fw * 2.2)), H, fw, fh)
+    import datetime
+    yr = str(datetime.date.today().year)
+    for k in (i - 1, i, i + 1):
+        if k < 0 or k >= n:
+            continue
+        cx = g["cx"] + (k - i) * g["sp"] + off + drift
+        if cx + fw < -W * 0.1 or cx - fw > W * 1.1:
+            continue
+        _ac(im, spot, int(cx - spot.width / 2), 0)
+        f = frame.copy()
+        f.paste(Image.fromarray(x.img(k, bw, bh)), (bx, by))
+        _drop(im, f, cx, g["cy"], 0.0, shadow=0.45)
+        line = ps[k % len(ps)].replace("{year}", yr)
+        if g["land"]:
+            pw_, ph_ = int(W * 0.2), int(H * 0.15)
+            px_, py_ = cx + fw / 2 + W * 0.04, g["cy"] + fh * 0.12
+        else:
+            pw_, ph_ = int(W * 0.56), int(H * 0.085)
+            px_, py_ = cx - pw_ / 2, g["cy"] + fh / 2 + H * 0.04
+        _drop(im, _placard(pw_, ph_, k + 1, line, yr), px_ + pw_ / 2, py_ + ph_ / 2, 0.0, shadow=0.25)
+    # 前面的紅絨繩欄杆（固定在畫面前方）
+    d = _dr(im)
+    ry = H * (0.86 if g["land"] else 0.9)
+    pr = S * 0.018
+    posts = (W * 0.08, W * 0.92) if g["land"] else (W * 0.1, W * 0.9)
+    for px in posts:
+        d.rectangle([px - pr * 0.45, ry, px + pr * 0.45, H], fill=(196, 160, 72, 255))
+        d.ellipse([px - pr, ry - pr, px + pr, ry + pr], fill=(230, 196, 100, 255), outline=(140, 104, 40, 255))
+    pts = []
+    for k in range(25):
+        t = k / 24
+        xx = posts[0] + (posts[1] - posts[0]) * t
+        yy = ry + math.sin(t * math.pi) * S * 0.06
+        pts.append((xx, yy))
+    d.line(pts, fill=(150, 26, 36, 255), width=max(3, int(S * 0.016)), joint="curve")
+    d.line([(px_, py_ + 1) for (px_, py_) in pts], fill=(196, 60, 70, 255), width=max(1, int(S * 0.005)))
+    return _np(im)
+
+
+# -------- 默片字卡
+@lru_cache(maxsize=3)
+def _film_grain(W, H, k):
+    rnd = np.random.default_rng(100 + k)
+    g = rnd.normal(0, 14, (H // 2 + 1, W // 2 + 1)).astype(np.float32)
+    g = cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR)
+    return g
+
+
+@lru_cache(maxsize=2)
+def _vignette(W, H, k=1.0):
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2)
+    return np.clip(1.15 - d * d * 0.55 * k, 0.25, 1.0).astype(np.float32)
+
+
+@lru_cache(maxsize=12)
+def _intertitle(W, H, line):
+    """默片字卡：黑底、白色雙線框、四角花飾、置中白字（RGB numpy）。"""
+    im = Image.new("RGBA", (W, H), (14, 13, 12, 255))
+    d = ImageDraw.Draw(im)
+    S = min(W, H)
+    m = S * 0.07
+    col = (226, 220, 204, 255)
+    d.rectangle([m, m, W - m, H - m], outline=col, width=max(2, int(S * 0.008)))
+    m2 = m + S * 0.022
+    d.rectangle([m2, m2, W - m2, H - m2], outline=col, width=max(1, int(S * 0.003)))
+    r = S * 0.035
+    for (cx, cy) in ((m2, m2), (W - m2, m2), (m2, H - m2), (W - m2, H - m2)):
+        d.ellipse([cx - r * 0.35, cy - r * 0.35, cx + r * 0.35, cy + r * 0.35], fill=col)
+        d.arc([cx - r, cy - r, cx + r, cy + r], 0, 360, fill=col, width=max(1, int(S * 0.003)))
+    # 上下小花飾線
+    for yy in (H * 0.3, H * 0.7):
+        d.line([(W * 0.38, yy), (W * 0.62, yy)], fill=col, width=max(1, int(S * 0.003)))
+        d.ellipse([W / 2 - S * 0.008, yy - S * 0.008, W / 2 + S * 0.008, yy + S * 0.008], fill=col)
+    k_ = _k(line, "serif")
+    fs = min(_fit(line, k_, W - 2 * m2 - S * 0.12, H * 0.26), int(S * 0.16))
+    _text(im, (W / 2, H / 2), line, fs, fill=col[:3], kind=k_, shadow=False)
+    return np.asarray(im.convert("RGB")).astype(np.float32).mean(axis=2)
+
+
+@_sc("默片字卡")
+def _silent_film(x: Ctx):
+    """老式默片：每張先出字卡，再光圈打開照片；泛黃黑白、閃爍、刮痕、顆粒、晃動。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["默片字卡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    fno = int(x.lt * 16)                                   # 16 格的老片感
+    rnd = random.Random(fno * 7919 + x.seed)
+    t_card = min(1.6, seg * 0.32)
+    t_iris = min(0.6, seg * 0.14)
+    line = ps[i % len(ps)]
+    jx, jy = rnd.randint(-1, 1) * max(1, S // 240), rnd.randint(-2, 2) * max(1, S // 240)
+    if lt < t_card:
+        g = _intertitle(W, H, line)
+        if lt < 0.18:                                      # 字卡淡入
+            g = g * (lt / 0.18)
+    else:
+        pic = x.img(i, W + S // 20, H + S // 20).astype(np.float32)
+        # 慢慢推近
+        z = 1 + 0.04 * min(1.0, (lt - t_card) / max(0.1, seg - t_card))
+        hh, ww = pic.shape[:2]
+        cw, ch = int(W / z), int(H / z)
+        x0 = (ww - cw) // 2 + jx
+        y0 = (hh - ch) // 2 + jy
+        x0 = max(0, min(ww - cw, x0))
+        y0 = max(0, min(hh - ch, y0))
+        crop = pic[y0:y0 + ch, x0:x0 + cw]
+        crop = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LINEAR)
+        g = crop[..., 0] * 0.3 + crop[..., 1] * 0.59 + crop[..., 2] * 0.11
+        g = (g - 128) * 1.18 + 128                          # 對比高一點
+        # 光圈（iris）打開；最後一張最後關上
+        r_full = math.hypot(W, H) / 2
+        ki = _out((lt - t_card) / t_iris) if lt - t_card < t_iris else 1.0
+        if i == n - 1 and x.dur - x.lt < t_iris:
+            ki = min(ki, _e((x.dur - x.lt) / t_iris))
+        if ki < 1:
+            yy, xx = np.ogrid[0:H, 0:W]
+            dist = np.sqrt((xx - W / 2) ** 2 + (yy - H / 2) ** 2).astype(np.float32)
+            rr = ki * r_full
+            m = np.clip((rr - dist) / max(2.0, S * 0.01), 0, 1)
+            g = g * m
+    # 閃爍、顆粒、暗角、刮痕
+    flick = 0.9 + 0.12 * rnd.random()
+    g = g * flick * _vignette(W, H) + _film_grain(W, H, fno % 3)
+    for _ in range(rnd.randint(0, 2)):                     # 刮痕：細的亮/暗直線
+        sx = rnd.randint(0, W - 1)
+        sw = max(1, S // 400)
+        g[:, sx:sx + sw] += rnd.choice((60, -50))
+    if rnd.random() < 0.3:                                 # 灰塵點
+        cx, cy, r = rnd.randint(0, W - 1), rnd.randint(0, H - 1), max(1, S // rnd.randint(150, 300))
+        cv2.circle(g, (cx, cy), r, 10.0 if rnd.random() < 0.5 else 240.0, -1)
+    g = np.clip(g, 0, 255)
+    sep = np.stack([g * 1.0 + 6, g * 0.9 + 4, g * 0.72], axis=2)
+    return np.clip(sep, 0, 255).astype(np.uint8)
+
+
+# -------- 電梯開門
+def _lift_geo(W, H):
+    land = W >= H
+    if land:
+        dh = int(H * 0.66)
+        dw = int(dh * 0.78)
+        return dict(land=True, dw=dw, dh=dh, x0=int(W * 0.36 - dw / 2), y0=int(H * 0.25))
+    dw = int(W * 0.7)
+    dh = int(min(H * 0.56, dw * 1.45))
+    return dict(land=False, dw=dw, dh=dh, x0=int(W / 2 - dw / 2), y0=int(H * 0.17))
+
+
+@lru_cache(maxsize=4)
+def _lift_bg(W, H):
+    """大廳：米色石材牆（淡紋路）、深色亮面地板、電梯門外框（RGBA，門的位置挖空）。"""
+    g = _lift_geo(W, H)
+    rnd = np.random.default_rng(31)
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    base = np.array((222, 212, 194), np.float32)
+    vein = np.sin(xx / S * 9 + np.sin(yy / S * 5) * 1.8) * 5 + rnd.normal(0, 2.5, (H, W)).astype(np.float32)
+    img = base + vein[..., None]
+    # 石材分塊線
+    bw_ = max(8, int(S * 0.34))
+    img[:, ::bw_] *= 0.9
+    fl = int(g["y0"] + g["dh"])
+    img[fl:] = np.array((70, 62, 58), np.float32) * (0.75 + 0.5 * ((yy[fl:] - fl) / max(1, H - fl)))[..., None]
+    lit = np.exp(-((xx - (g["x0"] + g["dw"] / 2)) / (W * 0.4)) ** 2) * 0.18
+    img *= (0.88 + lit)[..., None]
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    x0, y0, dw, dh = g["x0"], g["y0"], g["dw"], g["dh"]
+    t = max(4, int(S * 0.03))
+    d.rectangle([x0 - t, y0 - t, x0 + dw + t, y0 + dh], fill=(170, 172, 178, 255))
+    d.rectangle([x0 - t * 0.4, y0 - t * 0.4, x0 + dw + t * 0.4, y0 + dh], fill=(120, 122, 130, 255))
+    # 門的位置挖空
+    a = np.asarray(im).copy()
+    a[y0:y0 + dh, x0:x0 + dw, 3] = 0
+    return Image.fromarray(a, "RGBA")
+
+
+@lru_cache(maxsize=4)
+def _steel_door(w, h):
+    """一扇不鏽鋼門（直向髮絲紋＋中間一條亮光，RGB numpy）。"""
+    rnd = np.random.default_rng(41)
+    col = rnd.normal(0, 7, (1, w)).astype(np.float32)
+    col = cv2.GaussianBlur(col, (0, 0), 0.8)
+    streak = col + rnd.normal(0, 3, (h, w)).astype(np.float32)
+    xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    shine = np.exp(-((xx - 0.35) / 0.18) ** 2) * 30 + (1 - yy) * 12
+    g = 150 + streak + shine
+    rgb = np.stack([g * 0.98, g * 1.0, g * 1.04], axis=2)
+    rgb[:, :2] *= 0.7
+    rgb[:, -2:] *= 0.75
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+@_sc("電梯開門")
+def _elevator(x: Ctx):
+    """電梯：樓層燈往上跳、叮一聲門打開，裡面是照片；字牌一句話；門關上再到下一層。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    g = _lift_geo(W, H)
+    ps = _parts(x.text, SCENES["電梯開門"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    x0, y0, dw, dh = g["x0"], g["y0"], g["dw"], g["dh"]
+    t_wait = min(0.7, seg * 0.18)
+    t_open = min(0.7, seg * 0.16)
+    t_close = min(0.6, seg * 0.14)
+    op = _e((lt - t_wait) / t_open) if lt > t_wait else 0.0
+    if i < n - 1 and lt > seg - t_close:
+        op = min(op, 1 - _e((lt - (seg - t_close)) / t_close))
+    canvas = np.zeros((H, W, 3), np.uint8)
+    # 裡面的照片（門開時慢慢推近）
+    zk = 1 + 0.05 * q
+    pw_, ph_ = int(dw * zk), int(dh * zk)
+    pic = x.img(i, pw_, ph_)
+    ox, oy = (pw_ - dw) // 2, (ph_ - dh) // 2
+    inner = pic[oy:oy + dh, ox:ox + dw].astype(np.float32)
+    inner *= 0.55 + 0.45 * op                                # 門縫的光
+    canvas[y0:y0 + dh, x0:x0 + dw] = np.clip(inner, 0, 255).astype(np.uint8)
+    half = dw // 2
+    door = _steel_door(half, dh)
+    sh = int(op * half * 0.96)
+    lw = half - sh
+    if lw > 0:
+        canvas[y0:y0 + dh, x0:x0 + lw] = door[:, sh:]
+        canvas[y0:y0 + dh, x0 + dw - lw:x0 + dw] = door[:, :lw][:, ::-1]
+        if op < 0.02:                                        # 中間門縫
+            canvas[y0:y0 + dh, x0 + half - 1:x0 + half + 1] = (60, 60, 66)
+    im = Image.fromarray(canvas).convert("RGBA")
+    im.alpha_composite(_lift_bg(W, H))
+    d = _dr(im)
+    # 樓層顯示（門上方）：黑底、紅橘數字、往上的箭頭
+    floor_n = i + 1
+    if lt < t_wait and i > 0:
+        floor_n = i + (1 if int(lt / max(0.1, t_wait) * 3) >= 2 else 0)
+    iw, ih = dw * 0.44, S * 0.075
+    ix, iy = x0 + dw / 2 - iw / 2, y0 - S * 0.03 - ih - S * 0.02
+    d.rounded_rectangle([ix, iy, ix + iw, iy + ih], radius=ih * 0.2, fill=(24, 22, 24, 255), outline=(150, 150, 156, 255),
+                        width=max(1, int(S * 0.004)))
+    on = op < 0.98 or int(x.lt * 3) % 2 == 0
+    ac = (255, 140, 60) if on else (110, 60, 30)
+    ax, ay, ar = ix + iw * 0.25, iy + ih / 2, ih * 0.28
+    d.polygon([(ax, ay - ar), (ax - ar, ay + ar * 0.6), (ax + ar, ay + ar * 0.6)], fill=ac + (255,))
+    _text(im, (ix + iw * 0.64, iy + ih / 2), f"{floor_n}F", int(ih * 0.78), fill=(255, 140, 60), kind="latin", shadow=False)
+    # 叮：門剛要開時顯示的亮燈（按鈕旁）
+    d = _dr(im)
+    bx_ = x0 + dw + S * 0.06
+    if bx_ + S * 0.05 < W:
+        by_ = y0 + dh * 0.5
+        d.rounded_rectangle([bx_ - S * 0.025, by_ - S * 0.06, bx_ + S * 0.025, by_ + S * 0.06], radius=S * 0.01,
+                            fill=(176, 178, 184, 255))
+        lit = t_wait * 0.6 < lt < t_wait + t_open
+        for k, yy in enumerate((by_ - S * 0.03, by_ + S * 0.03)):
+            col = (255, 200, 90, 255) if (lit and k == 0) else (226, 228, 232, 255)
+            d.ellipse([bx_ - S * 0.014, yy - S * 0.014, bx_ + S * 0.014, yy + S * 0.014], fill=col, outline=(110, 112, 120, 255))
+    # 字牌
+    line = ps[i % len(ps)]
+    app = _out((op - 0.5) / 0.5) if op > 0.5 else 0.0
+    if app > 0:
+        if g["land"]:
+            tw, th = W * 0.34, H * 0.2
+            tx, ty = W * 0.79, H * 0.5
+        else:
+            tw, th = W * 0.86, H * 0.1
+            tx, ty = W * 0.5, H * 0.86
+        pl = Image.new("RGBA", (int(tw), int(th)), (0, 0, 0, 0))
+        ImageDraw.Draw(pl).rounded_rectangle([0, 0, pl.width - 1, pl.height - 1], radius=th * 0.16, fill=(36, 38, 46, 235),
+                                             outline=(206, 170, 90, 255), width=max(2, int(th * 0.04)))
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, tw * 0.84, th * 0.5), int(S * 0.1))
+        _text(pl, (tw / 2, th / 2), line, fs, fill=(250, 232, 180), kind=k_, shadow=False)
+        _drop(im, _fade(pl, app) if app < 1 else pl, tx, ty + (1 - app) * S * 0.04, 0.0, shadow=0.35)
+    return _np(im)

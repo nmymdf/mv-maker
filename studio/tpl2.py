@@ -1151,6 +1151,21 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             for k in range(n_):
                 ev.append((c.start + c.dur / n_ * k + 0.02, "收據列印"))
+        elif sc == "美術館展覽":                         # 開場「腳步聲」、每走到下一幅「腳步聲」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            for k in range(n_):
+                ev.append((c.start + c.dur / n_ * k + 0.02, "腳步聲"))
+        elif sc == "默片字卡":                           # 「放映機」一直轉、每張光圈打開「鋼琴滑音」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "放映機"))
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + min(1.6, seg_ * 0.32) - 0.2, "鋼琴滑音"))
+        elif sc == "電梯開門":                           # 每層「電梯到達」（叮咚＋開門）
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + min(0.7, seg_ * 0.18) * 0.4, "電梯到達"))
         elif sc == "暗房沖洗":                           # 開場「相機快門」、每張開燈「點擊」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             ev.append((c.start + 0.05, "相機快門"))
