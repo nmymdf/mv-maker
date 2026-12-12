@@ -16354,3 +16354,351 @@ def _desk_lamp(x: Ctx):
             lay.putalpha(Image.fromarray(a_))
         out.alpha_composite(lay)
     return _np(out)
+
+
+# ================================================================ v3.30 自動販賣機、老電視轉台
+SCENES.update({
+    "自動販賣機": (4, "今天想喝什麼|來一份快樂|開心加量不加價|{year} 限定口味",
+              "夜晚街角發光的自動販賣機：玻璃櫃裡排著一格格照片「商品」，選到的那格閃燈、掉下去，"
+              "照片卡從取物口彈出來變大到畫面中間，下面一句話（搞笑、生活、美食、朋友；字：一張一句）"),
+    "老電視轉台": (4, "現在收看的是|我們家的頻道|重播好時光|{year} 全家看電視",
+              "懷舊客廳裡的映像管電視：照片在螢幕上（掃描線、圓角、暗角），轉台時雪花雜訊＋滾動黑條，"
+              "右上角綠色頻道號碼，下面像老字幕一句話（懷舊、家人、回憶；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 自動販賣機
+def _vend_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        mh = H * 0.9
+        mw = mh * 0.62
+        mx = W * 0.3 - mw / 2
+    else:
+        mw = W * 0.78
+        mh = min(H * 0.8, mw * 1.62)
+        mx = W * 0.5 - mw / 2
+    my = H * 0.5 - mh / 2 + H * 0.02
+    gx0, gy0 = mx + mw * 0.08, my + mh * 0.13
+    gw, gh = mw * 0.84, mh * 0.56
+    slot = (mx + mw * 0.2, my + mh * 0.78, mx + mw * 0.8, my + mh * 0.88)
+    return dict(mx=mx, my=my, mw=mw, mh=mh, gx0=gx0, gy0=gy0, gw=gw, gh=gh, slot=slot, S=S)
+
+
+def _vend_cell(g, k):
+    """3×3 商品格第 k 格的方框（x0, y0, w, h）。"""
+    r, c = divmod(k % 9, 3)
+    cw, ch = g["gw"] / 3, g["gh"] / 3
+    return (g["gx0"] + c * cw + cw * 0.12, g["gy0"] + r * ch + ch * 0.08, cw * 0.76, ch * 0.62)
+
+
+@lru_cache(maxsize=4)
+def _vend_bg(W, H):
+    """夜晚街角＋販賣機外殼（RGBA 背景，玻璃櫃位置是暗的）。"""
+    g = _vend_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (16, 20, 44), (40, 34, 60))).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 地面＋牆
+    d.rectangle([0, H * 0.82, W, H], fill=(36, 34, 42, 255))
+    rnd = random.Random(W + H * 3)
+    for _ in range(14):
+        r = int(S * rnd.uniform(0.02, 0.05))
+        sp = _glow_sprite(r, rnd.choice(((255, 200, 120), (120, 170, 255), (255, 120, 160))))
+        sp.putalpha(sp.getchannel("A").point(lambda v: int(v * 0.5)))
+        _ac(im, sp, int(rnd.uniform(0, W) - r), int(rnd.uniform(0, H * 0.7) - r))
+    mx, my, mw, mh = g["mx"], g["my"], g["mw"], g["mh"]
+    # 機器發光的地面反光
+    glow = _glow_sprite(int(mw * 0.9), (170, 220, 255))
+    glow.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.45)))
+    _ac(im, glow, int(mx + mw / 2 - glow.width / 2), int(my + mh - glow.height / 2))
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    b = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    rad = mw * 0.05
+    b.rounded_rectangle(Q(mx, my, mx + mw, my + mh), radius=rad * q, fill=(225, 40, 50, 255))
+    b.rounded_rectangle(Q(mx + mw * 0.04, my + mh * 0.02, mx + mw * 0.96, my + mh * 0.1), radius=rad * 0.5 * q,
+                        fill=(255, 255, 255, 255))
+    b.rounded_rectangle(Q(g["gx0"] - mw * 0.02, g["gy0"] - mw * 0.02, g["gx0"] + g["gw"] + mw * 0.02, g["gy0"] + g["gh"] + mw * 0.02),
+                        radius=rad * 0.5 * q, fill=(200, 205, 215, 255))
+    b.rectangle(Q(g["gx0"], g["gy0"], g["gx0"] + g["gw"], g["gy0"] + g["gh"]), fill=(225, 238, 250, 255))
+    # 層板
+    for r in range(3):
+        y_ = g["gy0"] + g["gh"] * (r + 1) / 3 - g["gh"] * 0.06
+        b.rectangle(Q(g["gx0"], y_, g["gx0"] + g["gw"], y_ + g["gh"] * 0.025), fill=(160, 170, 185, 255))
+    # 按鈕列＋投幣口
+    by_ = g["gy0"] + g["gh"] + mh * 0.035
+    for k in range(6):
+        bx_ = mx + mw * (0.12 + k * 0.1)
+        b.rounded_rectangle(Q(bx_, by_, bx_ + mw * 0.07, by_ + mh * 0.03), radius=mh * 0.008 * q, fill=(250, 250, 250, 255))
+    b.rounded_rectangle(Q(mx + mw * 0.78, by_, mx + mw * 0.9, by_ + mh * 0.07), radius=mh * 0.01 * q, fill=(60, 60, 70, 255))
+    b.rectangle(Q(mx + mw * 0.835, by_ + mh * 0.012, mx + mw * 0.845, by_ + mh * 0.055), fill=(15, 15, 20, 255))
+    s0, s1, s2, s3 = g["slot"]
+    b.rounded_rectangle(Q(s0, s1, s2, s3), radius=(s3 - s1) * 0.25 * q, fill=(40, 40, 48, 255))
+    b.rounded_rectangle(Q(s0 + mw * 0.02, s1 + (s3 - s1) * 0.2, s2 - mw * 0.02, s3 - (s3 - s1) * 0.15),
+                        radius=(s3 - s1) * 0.15 * q, fill=(12, 12, 16, 255))
+    im.alpha_composite(big.resize((W, H), Image.LANCZOS))
+    _text(im, (mx + mw / 2, my + mh * 0.06), "DRINK ♥ MEMORY", max(8, int(mh * 0.045)), fill=(220, 40, 50),
+          kind="title", shadow=False)
+    return im
+
+
+@_sc("自動販賣機")
+def _vending(x: Ctx):
+    """販賣機：選到的商品格閃燈 → 掉下去 → 照片卡從取物口彈出變大到中間，一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["自動販賣機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _vend_geo(W, H)
+    im = _vend_bg(W, H).copy()
+    d = _dr(im)
+    order = [4, 0, 8, 2, 6, 1, 7, 3, 5]
+    cell_of = {k: order[k % 9] for k in range(n)}
+    t_sel = min(0.6, seg * 0.18)
+    t_fall = min(0.4, seg * 0.12)
+    t_pop = min(0.6, seg * 0.18)
+    tf0, tp0 = t_sel, t_sel + t_fall
+    # 商品：9 格（前面的素材依序放，選過的格子空了）
+    for k in range(9):
+        cx0, cy0, cw, ch = _vend_cell(g, k)
+        src = None
+        for j in range(n):
+            if cell_of[j] == k:
+                src = j
+        real = src is not None
+        if not real:
+            src = (k + 3) % max(1, len(x.media))
+            gone = False
+        else:
+            gone = src < i or (src == i and lt >= tf0)
+        if not gone:
+            th = x.img(src, max(2, int(cw)), max(2, int(ch)))
+            _ac(im, Image.fromarray(th).convert("RGBA"), int(cx0), int(cy0))
+        if real and src == i and lt < tf0 and int(lt * 10) % 2 == 0:
+            d.rectangle([cx0 - S * 0.006, cy0 - S * 0.006, cx0 + cw + S * 0.006, cy0 + ch + S * 0.006],
+                        outline=(255, 210, 60, 255), width=max(2, int(S * 0.006)))
+        # 價格小牌
+        py_ = cy0 + ch + (g["gh"] / 3) * 0.05
+        d.rounded_rectangle([cx0 + cw * 0.2, py_, cx0 + cw * 0.8, py_ + (g["gh"] / 3) * 0.12], radius=S * 0.004,
+                            fill=(40, 40, 50, 255))
+        _text(im, (cx0 + cw / 2, py_ + (g["gh"] / 3) * 0.06), "$" + str(10 + k * 5), max(6, int(g["gh"] * 0.03)),
+              fill=(120, 255, 140), kind="latin", shadow=False)
+    # 掉下去
+    if tf0 <= lt < tp0:
+        cx0, cy0, cw, ch = _vend_cell(g, cell_of[i])
+        u = (lt - tf0) / t_fall
+        yy_ = cy0 + (g["gy0"] + g["gh"] - ch - cy0) * u * u
+        th = x.img(i, max(2, int(cw)), max(2, int(ch)))
+        _ac(im, Image.fromarray(th).convert("RGBA"), int(cx0), int(yy_))
+    # 玻璃反光
+    gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    gx0, gy0, gw, gh = g["gx0"], g["gy0"], g["gw"], g["gh"]
+    gd.polygon([(gx0 + gw * 0.55, gy0), (gx0 + gw * 0.7, gy0), (gx0 + gw * 0.3, gy0 + gh), (gx0 + gw * 0.15, gy0 + gh)],
+               fill=(255, 255, 255, 40))
+    im.alpha_composite(gl)
+    # 照片卡從取物口彈出來變大
+    if lt >= tp0 or (i > 0 and lt < t_sel):
+        k_i = i if lt >= tp0 else i - 1
+        u = _back(min(1.0, (lt - tp0) / t_pop), 1.4) if lt >= tp0 else 1.0
+        out_a = 1.0
+        if lt < t_sel:                              # 上一張縮回去淡掉
+            out_a = 1 - lt / t_sel
+        s0, s1, s2, s3 = g["slot"]
+        cw_ = S * (0.62 if land else 0.66)
+        ch_ = cw_ * (0.78 if land else 1.0)
+        tx_, ty_ = (W * 0.68, H * 0.42) if land else (W / 2, H * 0.42)
+        cx_ = (s0 + s2) / 2 + (tx_ - (s0 + s2) / 2) * u
+        cy_ = (s1 + s3) / 2 + (ty_ - (s1 + s3) / 2) * u
+        sc_ = 0.15 + 0.85 * max(0.0, u)
+        if out_a > 0 and sc_ > 0.05:
+            # 背景變暗
+            if not land:
+                dim = Image.new("RGBA", (W, H), (0, 0, 0, int(120 * min(1.0, max(0.0, u)) * out_a)))
+                im.alpha_composite(dim)
+            pw, ph_ = max(4, int(cw_ * sc_)), max(4, int(ch_ * sc_))
+            card = _card_img(x.img(k_i, pw, ph_), max(2, int(S * 0.012 * sc_)), max(2, int(S * 0.012 * sc_)))
+            if out_a < 1:
+                card.putalpha(card.getchannel("A").point(lambda v: int(v * out_a)))
+            _drop(im, card, cx_, cy_, (1 - min(1.0, u)) * -8 + (2 if k_i % 2 else -2), shadow=0.5)
+            if lt >= tp0:
+                line = ps[i % len(ps)]
+                ta = _out((lt - tp0 - t_pop * 0.6) / 0.4) if lt > tp0 + t_pop * 0.6 else 0.0
+                if i < n - 1 and lt > seg - 0.25:
+                    ta *= max(0.0, (seg - lt) / 0.25)
+                if ta > 0:
+                    k_ = _k(line, "round")
+                    ty2 = ty_ + ch_ / 2 + S * 0.03 + (H - (ty_ + ch_ / 2)) * 0.32
+                    fs = min(_fit(line, k_, W * (0.5 if land else 0.84), (H - (ty_ + ch_ / 2)) * 0.5), int(S * 0.1))
+                    _text(im, (tx_, ty2 + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
+                          stroke=max(2, fs // 12), stroke_fill=(220, 40, 50), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 老電視轉台
+def _crt_geo(W, H):
+    land = W >= H
+    if land:
+        tw = H * 1.02
+        th = tw * 0.74
+        cx, cy = W * 0.5, H * 0.46
+    else:
+        tw = W * 0.9
+        th = tw * 0.82
+        cx, cy = W * 0.5, H * 0.5
+    sx0, sy0 = cx - tw * 0.43, cy - th * 0.4
+    sw, sh = tw * 0.66, th * 0.78
+    return dict(tw=tw, th=th, cx=cx, cy=cy, x0=cx - tw / 2, y0=cy - th / 2, sx0=sx0, sy0=sy0, sw=sw, sh=sh)
+
+
+@lru_cache(maxsize=4)
+def _crt_room(W, H):
+    """懷舊客廳：花紋壁紙、木頭電視櫃、映像管電視外殼（螢幕是透明洞），回傳 (背景, 外殼 RGBA)。"""
+    g = _crt_geo(W, H)
+    S = min(W, H)
+    wall = np.zeros((H, W, 3), np.float32) + np.array((196, 170, 128), np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    pat = (np.sin(xx / S * 60) * np.sin(yy / S * 60) > 0.6).astype(np.float32)
+    wall -= pat[..., None] * 14
+    stripe = ((xx / S * 9) % 1 < 0.08).astype(np.float32)
+    wall -= stripe[..., None] * 10
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 電視櫃
+    cab_y = g["y0"] + g["th"] + S * 0.01
+    wood = Image.fromarray(np.ascontiguousarray(_wood(W, H, 5)[int(cab_y):])).convert("RGBA")
+    im.alpha_composite(wood, (0, int(cab_y)))
+    # 小擺設：左邊花瓶，右邊時鐘
+    vx = g["x0"] - S * 0.1 if W >= H else W * 0.1
+    if vx > S * 0.04:
+        d.rounded_rectangle([vx - S * 0.035, cab_y - S * 0.12, vx + S * 0.035, cab_y], radius=S * 0.02, fill=(60, 110, 150, 255))
+        for k in range(3):
+            a = -0.5 + k * 0.5
+            fx_, fy_ = vx + math.sin(a) * S * 0.06, cab_y - S * 0.16 - math.cos(a) * S * 0.04
+            d.line([(vx, cab_y - S * 0.11), (fx_, fy_)], fill=(70, 120, 60, 255), width=max(1, int(S * 0.005)))
+            d.ellipse([fx_ - S * 0.022, fy_ - S * 0.022, fx_ + S * 0.022, fy_ + S * 0.022], fill=(230, 90, 90, 255))
+    # 電視外殼（2 倍超取樣）
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    b = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    x0, y0, tw, th = g["x0"], g["y0"], g["tw"], g["th"]
+    # 天線
+    ax, ay = g["cx"], y0
+    for a in (-0.6, 0.5):
+        b.line(Q(ax, ay, ax + math.sin(a) * th * 0.55, ay - math.cos(a) * th * 0.55), fill=(170, 170, 175, 255), width=max(2, int(S * 0.005 * q)))
+    b.ellipse(Q(ax - S * 0.04, ay - S * 0.03, ax + S * 0.04, ay + S * 0.01), fill=(50, 50, 55, 255))
+    # 腳
+    for fx_ in (x0 + tw * 0.12, x0 + tw * 0.85):
+        b.rectangle(Q(fx_, y0 + th - 1, fx_ + tw * 0.03, y0 + th + S * 0.012), fill=(40, 28, 20, 255))
+    b.rounded_rectangle(Q(x0, y0, x0 + tw, y0 + th), radius=tw * 0.05 * q, fill=(120, 78, 44, 255))
+    b.rounded_rectangle(Q(x0 + tw * 0.015, y0 + th * 0.02, x0 + tw * 0.985, y0 + th * 0.98), radius=tw * 0.045 * q,
+                        fill=(150, 100, 58, 255))
+    sx0, sy0, sw, sh = g["sx0"], g["sy0"], g["sw"], g["sh"]
+    e = S * 0.02
+    b.rounded_rectangle(Q(sx0 - e, sy0 - e, sx0 + sw + e, sy0 + sh + e), radius=sw * 0.1 * q, fill=(30, 30, 32, 255))
+    b.rounded_rectangle(Q(sx0, sy0, sx0 + sw, sy0 + sh), radius=sw * 0.09 * q, fill=(0, 0, 0, 0))
+    # 右邊控制面板
+    px0 = sx0 + sw + e * 2.2
+    px1 = x0 + tw * 0.96
+    b.rounded_rectangle(Q(px0, sy0 - e, px1, sy0 + sh + e), radius=S * 0.01 * q, fill=(205, 195, 175, 255))
+    for k in range(6):
+        yk = sy0 + sh * (0.55 + k * 0.075)
+        b.line(Q(px0 + (px1 - px0) * 0.15, yk, px1 - (px1 - px0) * 0.15, yk), fill=(120, 110, 100, 255), width=max(1, int(S * 0.004 * q)))
+    shell = big.resize((W, H), Image.LANCZOS)
+    # 螢幕洞（玻璃反光另外畫）
+    return im, shell, (px0, px1)
+
+
+@lru_cache(maxsize=4)
+def _crt_mask(W, H):
+    """螢幕：圓角遮罩、暗角、掃描線（float32）。"""
+    g = _crt_geo(W, H)
+    sw, sh = max(4, int(g["sw"])), max(4, int(g["sh"]))
+    m = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, sw - 1, sh - 1], radius=int(sw * 0.09), fill=255)
+    a = np.asarray(m, np.float32)[..., None] / 255
+    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    v = 1 - 0.55 * np.clip((((xx / sw - 0.5) * 2) ** 2 + ((yy / sh - 0.5) * 2) ** 2 - 0.35) / 1.65, 0, 1)
+    scan = 1 - 0.18 * ((yy.astype(np.int32) // max(1, sh // 160)) % 2)
+    return a, (v * scan)[..., None].astype(np.float32)
+
+
+@_sc("老電視轉台")
+def _old_tv(x: Ctx):
+    """映像管電視：照片在螢幕上，轉台雪花＋滾動黑條，旋鈕轉一格，綠色頻道號碼，老字幕一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["老電視轉台"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _crt_geo(W, H)
+    room, shell, (px0, px1) = _crt_room(W, H)
+    im = room.copy()
+    sw, sh = max(4, int(g["sw"])), max(4, int(g["sh"]))
+    sx0, sy0 = int(g["sx0"]), int(g["sy0"])
+    t_sw = min(0.45, seg * 0.14) if i > 0 else min(0.35, seg * 0.1)
+    rnd = np.random.default_rng(int(x.lt * 30) + x.seed)
+    pic = x.img(i, sw, sh).astype(np.float32)
+    if lt < t_sw:
+        u = lt / t_sw
+        snow = rnd.integers(0, 255, (sh // 2 + 1, sw // 2 + 1), dtype=np.uint8)
+        snow = cv2.resize(snow, (sw, sh), interpolation=cv2.INTER_NEAREST).astype(np.float32)[..., None]
+        mix = math.sin(u * math.pi) if i > 0 else 1 - u
+        scr = pic * (1 - mix) + snow * mix
+        # 滾動黑條
+        by = int((u * 1.6 % 1) * sh)
+        bh = max(2, int(sh * 0.12))
+        scr[max(0, by - bh):by] *= 0.35
+    else:
+        scr = pic
+        # 偶爾一條細亮線往下跑
+        ly = int((x.lt * 0.35 % 1) * sh)
+        scr[ly:ly + max(1, sh // 120)] *= 1.18
+    a, vig = _crt_mask(W, H)
+    scr = np.clip(scr * vig * 1.05 + 6, 0, 255)
+    scr_im = Image.fromarray(np.clip(scr, 0, 255).astype(np.uint8)).convert("RGBA")
+    scr_im.putalpha(Image.fromarray((a[..., 0] * 255).astype(np.uint8)))
+    # 頻道號碼＋老字幕（畫在螢幕上）
+    ch = f"CH {i + 3:02d}"
+    if lt < t_sw + 1.6:
+        _text(scr_im, (sw * 0.86, sh * 0.12), ch, max(8, int(sh * 0.09)), fill=(90, 255, 120), kind="latin",
+              stroke=max(1, int(sh * 0.006)), stroke_fill=(0, 60, 0), shadow=False)
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_sw) / 0.35) if lt > t_sw else 0.0
+    if i < n - 1 and lt > seg - 0.25:
+        ta *= max(0.0, (seg - lt) / 0.25)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, sw * 0.84, sh * 0.13), int(S * 0.08))
+        _text(scr_im, (sw / 2, sh * 0.86), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(0, 0, 0), shadow=False, alpha=int(255 * ta))
+    im.alpha_composite(scr_im, (sx0, sy0))
+    # 螢幕玻璃反光
+    gl = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    ImageDraw.Draw(gl).ellipse([-sw * 0.2, -sh * 0.5, sw * 0.7, sh * 0.35], fill=(255, 255, 255, 22))
+    gl.putalpha(Image.fromarray(np.minimum(np.asarray(gl.getchannel("A")), (a[..., 0] * 255).astype(np.uint8))))
+    im.alpha_composite(gl, (sx0, sy0))
+    im.alpha_composite(shell)
+    # 旋鈕：轉台時轉一格
+    d = ImageDraw.Draw(im, "RGBA")
+    kr = min((px1 - px0) * 0.33, g["sh"] * 0.12)
+    kx = (px0 + px1) / 2
+    for kk, ky in enumerate((g["sy0"] + g["sh"] * 0.14, g["sy0"] + g["sh"] * 0.38)):
+        d.ellipse([kx - kr, ky - kr, kx + kr, ky + kr], fill=(60, 50, 45, 255))
+        d.ellipse([kx - kr * 0.8, ky - kr * 0.8, kx + kr * 0.8, ky + kr * 0.8], fill=(95, 82, 72, 255))
+        base = i * 30 if kk == 0 else 40
+        ang = math.radians(base + (30 * _e(lt / t_sw) - 30 if (kk == 0 and lt < t_sw and i > 0) else 0) - 90)
+        d.line([(kx, ky), (kx + math.cos(ang) * kr * 0.75, ky + math.sin(ang) * kr * 0.75)], fill=(240, 235, 220, 255),
+               width=max(2, int(kr * 0.18)))
+    return _np(im)

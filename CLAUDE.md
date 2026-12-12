@@ -236,3 +236,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.29.0(dev,12/13 第 2 版或之後發布):scenes 拉霸機(_slot_geo/_slot_bulbs/_slot_casino_bg/_slot_body 機身挖空窗口、轉筒 _back 停下彈一下)、書桌檯燈(_desk_geo/_desk_top_bg 上視木桌+咖啡+鉛筆+便條紙+燈罩/_desk_warm 暖光倍率快取 cv2.multiply、便條紙字由左到右寫出)共 141;
   hot 拉霸機中大獎(生活 Vlog)/深夜書桌(年度回顧)(183 款);sfx 拉霸機/檯燈開關(105);_style_for 拉霸機→電子卡點、書桌檯燈→復古 Lo-fi;
   app_edit.bookend_fade(Ctrl+Alt+B:開頭 0 秒的照片影片 anim_in 淡入、最後結束的 anim_out 淡出+文字 text_out 淡出、音樂 fade_in 1/fade_out 2 秒,再按拿掉);smoke s_v329。
+- v3.30.0(dev):scenes 自動販賣機(_vend_geo/_vend_cell 3×3 商品格/_vend_bg 夜街+機身快取;選到的格子閃黃框→掉到取物口→照片卡 _back 彈出:橫式機器在左、卡片飛到右邊,直式卡片在中間+背景變暗)、
+  老電視轉台(_crt_geo/_crt_room 壁紙+木櫃+電視外殼快取/_crt_mask 圓角暗角掃描線;轉台雪花+滾動黑條、CH 號碼、旋鈕轉一格、螢幕內老字幕)共 143;
+  hot 販賣機開心(生活 Vlog)/老電視頻道(復古介面)(185 款);sfx 販賣機掉落/轉台雜訊(107);_style_for 販賣機→輕快流行、映像管/老電視→懷舊華爾茲;smoke s_v330。

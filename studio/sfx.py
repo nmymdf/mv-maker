@@ -1490,6 +1490,44 @@ def _檯燈開關():
     return _stereo(_norm(x, 0.45))
 
 
+@_s("生活")
+def _販賣機掉落():
+    """自動販賣機：按鈕「嗶」、馬達「嗡」、罐子「咚隆」掉到取物口。"""
+    d = 1.3
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    m = int(0.09 * SR)
+    tk = np.arange(m, dtype=np.float32) / SR
+    x[:m] += np.sin(2 * np.pi * 1900 * tk) * 0.35 * np.minimum(1, (0.09 - tk) / 0.01)
+    i0, i1 = int(0.12 * SR), int(0.55 * SR)
+    tk = np.arange(i1 - i0, dtype=np.float32) / SR
+    hum = np.sin(2 * np.pi * 110 * tk) * 0.25 + np.sin(2 * np.pi * 220 * tk) * 0.1
+    env = np.minimum(1, tk / 0.05) * np.minimum(1, (tk[-1] - tk) / 0.05 + 1e-3)
+    x[i0:i1] += hum * env
+    for k, (st, f, v) in enumerate(((0.6, 180, 0.9), (0.72, 260, 0.5), (0.8, 220, 0.3))):
+        i = int(st * SR)
+        mm = n - i
+        tt = np.arange(mm, dtype=np.float32) / SR
+        x[i:] += (np.sin(2 * np.pi * f * tt) * 0.6 + _bp_fast(_noise(1.0, 700 + k)[:mm], 300, 3000) * 0.5) * np.exp(-tt / 0.05) * v
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _轉台雜訊():
+    """老電視轉台：旋鈕「喀」＋一小段雪花沙沙聲。"""
+    d = 0.6
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    m = int(0.03 * SR)
+    tk = np.arange(m, dtype=np.float32) / SR
+    x[:m] += _bp_fast(_noise(0.031, 801)[:m], 1500, 6000) * np.exp(-tk / 0.004)
+    i = int(0.03 * SR)
+    tt = np.arange(n - i, dtype=np.float32) / SR
+    env = np.minimum(1, tt / 0.02) * np.clip((0.55 - tt) / 0.15, 0, 1)
+    x[i:] += _bp_fast(_noise(0.6, 802)[:n - i], 800, 9000) * env * 0.45
+    return _stereo(_norm(x, 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
