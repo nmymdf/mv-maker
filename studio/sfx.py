@@ -1447,6 +1447,49 @@ def _方向燈():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _拉霸機():
+    """拉霸機：拉桿「喀」、轉筒「噠噠噠」越來越慢、停下「叮叮叮」中獎鈴。"""
+    d = 2.2
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    m = int(0.05 * SR)
+    tk = np.arange(m, dtype=np.float32) / SR
+    x[:m] += _bp_fast(_noise(0.051, 501)[:m], 600, 3000) * np.exp(-tk / 0.012) * 0.9
+    t = 0.12
+    gap = 0.035
+    k = 0
+    while t < 1.35:
+        i = int(t * SR)
+        mm = min(n - i, int(0.02 * SR))
+        tt = np.arange(mm, dtype=np.float32) / SR
+        x[i:i + mm] += _bp_fast(_noise(0.021, 520 + k)[:mm], 1500, 6000) * np.exp(-tt / 0.004) * 0.55
+        t += gap
+        gap *= 1.07
+        k += 1
+    for j, f in enumerate((1568, 1976, 2349, 3136)):
+        i = int((1.4 + j * 0.11) * SR)
+        mm = n - i
+        tt = np.arange(mm, dtype=np.float32) / SR
+        x[i:] += (np.sin(2 * np.pi * f * tt) * 0.4 + np.sin(2 * np.pi * f * 2 * tt) * 0.12) * np.exp(-tt / 0.18)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _檯燈開關():
+    """檯燈開關：按鈕「喀、嗒」兩聲。"""
+    d = 0.35
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k, (st, f, v) in enumerate(((0.0, 2600, 0.9), (0.07, 1700, 0.6))):
+        i = int(st * SR)
+        m = min(n - i, int(0.04 * SR))
+        tk = np.arange(m, dtype=np.float32) / SR
+        x[i:i + m] += (_bp_fast(_noise(0.041, 610 + k)[:m], 1200, 7000) * 0.7
+                       + np.sin(2 * np.pi * f * tk) * 0.3) * np.exp(-tk / 0.005) * v
+    return _stereo(_norm(x, 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

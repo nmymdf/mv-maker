@@ -15929,3 +15929,428 @@ def _rear_mirror(x: Ctx):
         _text(im, (W / 2, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 252, 240), kind=k_,
               stroke=max(2, fs // 12), stroke_fill=(60, 70, 100), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.29 拉霸機、書桌檯燈
+SCENES.update({
+    "拉霸機": (4, "好運連連|中大獎了|今天手氣超好|{year} 頭獎就是你",
+            "幸運拉霸機：把手一拉，窗口裡的照片轉起來（上下動態模糊），慢慢停下、彈一下，燈泡全部閃、金光星星，"
+            "下面金牌寫一句話（搞笑、驚喜、生日、尾牙抽獎；字：一張一句）"),
+    "書桌檯燈": (4, "夜深了|翻到這張照片|想起那時候|{year} 晚安",
+             "從上面看夜晚的木頭書桌：檯燈「喀」一聲亮起，暖光照在照片上，照片一張張滑進來疊在桌上，"
+             "旁邊有咖啡、鉛筆、便條紙，便條紙上手寫一句話（回憶、深夜、想念、日記；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 拉霸機
+def _slot_geo(W, H):
+    """機身、窗口、金牌、把手的位置（float）。"""
+    land = W >= H
+    if land:
+        bh = H * 0.9
+        bw = bh * 0.74
+        cx = W * 0.5
+    else:
+        bw = W * 0.8
+        bh = min(H * 0.74, bw * 1.45)
+        cx = W * 0.46
+    cy = H * 0.5
+    bx0, by0 = cx - bw / 2, cy - bh / 2
+    ww = bw * 0.78
+    wh = bh * (0.44 if land else 0.46)
+    wx0, wy0 = cx - ww / 2, by0 + bh * 0.22
+    plate = (cx - bw * 0.4, wy0 + wh + bh * 0.05, cx + bw * 0.4, by0 + bh * 0.9)
+    return dict(bx0=bx0, by0=by0, bw=bw, bh=bh, cx=cx, wx0=wx0, wy0=wy0, ww=ww, wh=wh, plate=plate,
+                lx=bx0 + bw + min(W, H) * 0.035, ly=by0 + bh * 0.5, ll=bh * 0.26)
+
+
+def _slot_bulbs(g):
+    """燈泡位置：上面招牌一圈。"""
+    pts = []
+    x0, x1 = g["bx0"] + g["bw"] * 0.06, g["bx0"] + g["bw"] * 0.94
+    y0, y1 = g["by0"] + g["bh"] * 0.03, g["by0"] + g["bh"] * 0.17
+    nx = 9
+    for k in range(nx):
+        pts.append((x0 + (x1 - x0) * k / (nx - 1), y0))
+    for k in range(1, 3):
+        pts.append((x1, y0 + (y1 - y0) * k / 3))
+    for k in range(nx - 1, -1, -1):
+        pts.append((x0 + (x1 - x0) * k / (nx - 1), y1))
+    for k in range(2, 0, -1):
+        pts.append((x0, y0 + (y1 - y0) * k / 3))
+    return pts
+
+
+@lru_cache(maxsize=4)
+def _slot_casino_bg(W, H):
+    """紫紅色賭場背景＋散景光點。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    bg = np.array((70, 12, 60), np.float32) * (1 - yy) + np.array((20, 6, 34), np.float32) * yy
+    im = Image.fromarray(np.repeat(bg, W, 1).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 13 + H)
+    for _ in range(28):
+        r = int(S * rnd.uniform(0.02, 0.07))
+        col = rnd.choice(((255, 190, 60), (255, 80, 140), (120, 160, 255), (255, 230, 150)))
+        sp = _glow_sprite(r, col)
+        a = sp.getchannel("A").point(lambda v: int(v * 0.55))
+        sp.putalpha(a)
+        _ac(im, sp, int(rnd.uniform(0, W) - r), int(rnd.uniform(0, H) - r))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _slot_body(W, H):
+    """機身（RGBA，窗口是透明的洞），2 倍超取樣畫。"""
+    g = _slot_geo(W, H)
+    S = min(W, H)
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    rad = g["bw"] * 0.08
+    bx0, by0, bw, bh = g["bx0"], g["by0"], g["bw"], g["bh"]
+    # 機身：金邊＋紅色
+    d.rounded_rectangle(Q(bx0, by0, bx0 + bw, by0 + bh), radius=rad * q, fill=(205, 160, 60, 255))
+    e = S * 0.012
+    d.rounded_rectangle(Q(bx0 + e, by0 + e, bx0 + bw - e, by0 + bh - e), radius=(rad - e) * q, fill=(196, 28, 40, 255))
+    # 側面暗一點的立體感
+    d.rounded_rectangle(Q(bx0 + bw * 0.86, by0 + e, bx0 + bw - e, by0 + bh - e), radius=(rad - e) * q, fill=(160, 20, 32, 255))
+    d.rectangle(Q(bx0 + bw * 0.86, by0 + e, bx0 + bw * 0.9, by0 + bh - e), fill=(160, 20, 32, 255))
+    # 招牌
+    d.rounded_rectangle(Q(bx0 + bw * 0.04, by0 + bh * 0.015, bx0 + bw * 0.96, by0 + bh * 0.185), radius=rad * 0.6 * q,
+                        fill=(30, 10, 40, 255), outline=(240, 200, 90, 255), width=max(2, int(S * 0.006 * q)))
+    # 窗口外框
+    wx0, wy0, ww, wh = g["wx0"], g["wy0"], g["ww"], g["wh"]
+    f = S * 0.018
+    d.rounded_rectangle(Q(wx0 - f, wy0 - f, wx0 + ww + f, wy0 + wh + f), radius=f * 1.4 * q, fill=(240, 200, 90, 255))
+    d.rounded_rectangle(Q(wx0 - f * 0.45, wy0 - f * 0.45, wx0 + ww + f * 0.45, wy0 + wh + f * 0.45), radius=f * q,
+                        fill=(120, 80, 20, 255))
+    d.rectangle(Q(wx0, wy0, wx0 + ww, wy0 + wh), fill=(0, 0, 0, 0))
+    # 金牌（寫字）
+    p0, p1, p2, p3 = g["plate"]
+    d.rounded_rectangle(Q(p0, p1, p2, p3), radius=(p3 - p1) * 0.3 * q, fill=(250, 214, 100, 255),
+                        outline=(170, 110, 30, 255), width=max(2, int(S * 0.004 * q)))
+    # 底座
+    d.rounded_rectangle(Q(bx0 - bw * 0.03, by0 + bh * 0.93, bx0 + bw * 1.03, by0 + bh), radius=bh * 0.02 * q,
+                        fill=(120, 16, 26, 255))
+    # 把手的座
+    lx, ly = g["lx"], g["ly"]
+    d.rounded_rectangle(Q(bx0 + bw - e, ly - S * 0.035, lx + S * 0.012, ly + S * 0.035), radius=S * 0.01 * q,
+                        fill=(170, 170, 178, 255))
+    out = big.resize((W, H), Image.LANCZOS)
+    # 窗口玻璃反光（另外一層）
+    gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    gd.rectangle([wx0, wy0, wx0 + ww, wy0 + wh * 0.12], fill=(255, 255, 255, 34))
+    gd.polygon([(wx0 + ww * 0.08, wy0), (wx0 + ww * 0.18, wy0), (wx0 + ww * 0.06, wy0 + wh), (wx0 - ww * 0.04, wy0 + wh)],
+               fill=(255, 255, 255, 22))
+    # 窗口上下的陰影（像轉筒的弧度）
+    sh = np.zeros((H, W, 4), np.uint8)
+    y0i, y1i = int(wy0), int(wy0 + wh)
+    x0i, x1i = int(wx0), int(wx0 + ww)
+    if y1i > y0i and x1i > x0i:
+        v = np.linspace(-1, 1, y1i - y0i, dtype=np.float32)
+        a = (np.clip(np.abs(v) - 0.55, 0, 1) / 0.45) ** 1.5 * 170
+        sh[y0i:y1i, x0i:x1i, 3] = a[:, None].astype(np.uint8)
+    gl.alpha_composite(Image.fromarray(sh, "RGBA"))
+    return out, gl
+
+
+@_sc("拉霸機")
+def _slot_machine(x: Ctx):
+    """拉霸機：把手拉下 → 照片轉筒轉起來（上下模糊）→ 慢慢停、彈一下 → 燈全亮閃、星星，金牌一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["拉霸機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _slot_geo(W, H)
+    im = _slot_casino_bg(W, H).copy()
+    ww, wh = max(4, int(g["ww"])), max(4, int(g["wh"]))
+    wx0, wy0 = int(g["wx0"]), int(g["wy0"])
+    t_pull = min(0.35, seg * 0.1)
+    t_spin = min(1.5, seg * 0.42)
+    t_stop = t_pull + t_spin
+    # 轉筒：從上一張轉到這一張，中間經過其他素材
+    K = 5
+    if lt < t_pull:
+        pos = 0.0
+        vel = 0.0
+    elif lt < t_stop:
+        u = (lt - t_pull) / t_spin
+        pos = K * _back(u, 1.1)
+        vel = abs(K * (_back(min(1, u + 0.02), 1.1) - _back(u, 1.1)) / 0.02) / t_spin
+    else:
+        pos, vel = float(K), 0.0
+    rnd = random.Random(x.seed * 31 + i)
+    seq = [(i - 1) % len(x.media) if i > 0 else rnd.randrange(len(x.media))]
+    seq += [rnd.randrange(len(x.media)) for _ in range(K - 1)]
+    seq += [i, i]
+    k0 = int(math.floor(pos))
+    fr = pos - k0
+    a_img = x.img(seq[max(0, min(len(seq) - 1, k0))], ww, wh)
+    b_img = x.img(seq[max(0, min(len(seq) - 1, k0 + 1))], ww, wh)
+    off = int(fr * wh)
+    # 照片從上往下掉（下一張在上面）
+    strip = np.concatenate([b_img, a_img], 0)
+    win = strip[wh - off:wh - off + wh]
+    if win.shape[0] != wh:
+        win = a_img
+    blur = int(min(S * 0.06, vel * wh * 0.012))
+    if blur > 1:
+        win = cv2.blur(win, (1, blur * 2 + 1))
+    if i == 0 and lt < t_pull:
+        win = (win.astype(np.float32) * 0.35).astype(np.uint8)
+    pim = Image.fromarray(np.ascontiguousarray(win)).convert("RGBA")
+    im.alpha_composite(pim, (wx0, wy0)) if wx0 >= 0 and wy0 >= 0 else _ac(im, pim, wx0, wy0)
+    body, glass = _slot_body(W, H)
+    im.alpha_composite(glass)
+    im.alpha_composite(body)
+    d = _dr(im)
+    # 招牌字
+    _text(im, (g["cx"] - g["bw"] * 0.03, g["by0"] + g["bh"] * 0.1), "JACKPOT", max(8, int(g["bh"] * 0.075)),
+          fill=(255, 220, 90), kind="latin", stroke=max(1, int(S * 0.003)), stroke_fill=(140, 40, 20))
+    # 燈泡：平常輪流亮，停下來後全部一起閃
+    won = lt >= t_stop
+    br = max(2, S * 0.009)
+    for k, (bx, by) in enumerate(_slot_bulbs(g)):
+        if won:
+            on = int((lt - t_stop) * 8) % 2 == 0
+        else:
+            on = (k + int(x.lt * 10)) % 3 == 0
+        col = (255, 236, 140, 255) if on else (120, 90, 50, 255)
+        if on:
+            sp = _glow_sprite(br * 2.6, (255, 220, 120))
+            _ac(im, sp, int(bx - sp.width / 2), int(by - sp.height / 2))
+        d.ellipse([bx - br, by - br, bx + br, by + br], fill=col)
+    # 把手：拉下去再彈回來
+    if lt < t_pull:
+        ang = 70 * _e(lt / t_pull)
+    elif lt < t_pull + 0.35:
+        ang = 70 * (1 - _out((lt - t_pull) / 0.35))
+    else:
+        ang = 0.0
+    lx, ly, ll = g["lx"], g["ly"], g["ll"]
+    a_ = math.radians(-90 + ang * 1.6)
+    ex, ey = lx + math.cos(a_) * ll * 0.25, ly + math.sin(a_) * ll
+    lw = max(2, int(S * 0.014))
+    d.line([(lx, ly), (ex, ey)], fill=(200, 200, 210, 255), width=lw)
+    d.line([(lx - lw * 0.25, ly), (ex - lw * 0.25, ey)], fill=(245, 245, 250, 255), width=max(1, lw // 3))
+    rb = S * 0.035
+    d.ellipse([ex - rb, ey - rb, ex + rb, ey + rb], fill=(220, 30, 40, 255))
+    d.ellipse([ex - rb * 0.5, ey - rb * 0.65, ex - rb * 0.05, ey - rb * 0.2], fill=(255, 150, 150, 255))
+    # 停下來：窗口白光閃一下＋星星
+    if won and lt - t_stop < 0.9:
+        u = (lt - t_stop) / 0.9
+        fl = int(150 * max(0.0, 1 - u * 3))
+        if fl > 0:
+            ov = Image.new("RGBA", (ww, wh), (255, 250, 220, fl))
+            _ac(im, ov, wx0, wy0)
+        sr = random.Random(x.seed + i * 7)
+        for k in range(10):
+            ang2 = sr.uniform(0, 2 * math.pi)
+            dist = (0.15 + 0.85 * _out(u)) * g["ww"] * sr.uniform(0.5, 0.75)
+            sx = g["cx"] + math.cos(ang2) * dist
+            sy = g["wy0"] + g["wh"] / 2 + math.sin(ang2) * dist * 0.8
+            rr = S * sr.uniform(0.012, 0.024) * (1 - u * 0.6)
+            d.polygon(_star5(sx, sy, rr, rr * 0.45, -90 + u * 90), fill=(255, 224, 90, int(255 * (1 - u))))
+    # 金牌上的字
+    line = ps[i % len(ps)]
+    p0, p1, p2, p3 = g["plate"]
+    ta = _out((lt - t_stop + 0.1) / 0.4) if lt > t_stop - 0.1 else 0.0
+    if i < n - 1 and lt > seg - 0.25:
+        ta *= max(0.0, (seg - lt) / 0.25)
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = _fit(line, k_, (p2 - p0) * 0.86, (p3 - p1) * 0.62)
+        sc_ = 0.7 + 0.3 * _back(ta, 2.2)
+        _text(im, ((p0 + p2) / 2, (p1 + p3) / 2), line, max(8, int(fs * sc_)), fill=(150, 20, 30), kind=k_,
+              shadow=False, alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 書桌檯燈（從上面看）
+def _desk_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        pc = (W * 0.43, H * 0.5)
+        ph = H * 0.58
+        lamp = (W * 0.08, H * 0.14)
+        mug = (W * 0.86, H * 0.22)
+        note = (W * 0.86, H * 0.72)
+        nw, nh = W * 0.22, H * 0.3
+    else:
+        pc = (W * 0.5, H * 0.42)
+        ph = H * 0.4
+        lamp = (W * 0.16, H * 0.08)
+        mug = (W * 0.84, H * 0.1)
+        note = (W * 0.5, H * 0.8)
+        nw, nh = W * 0.78, H * 0.13
+    return dict(pc=pc, ph=ph, lamp=lamp, mug=mug, note=note, nw=nw, nh=nh, lr=S * 0.13)
+
+
+@lru_cache(maxsize=4)
+def _desk_top_bg(W, H):
+    """木頭桌面＋咖啡杯＋鉛筆＋檯燈燈罩（上視）。回傳 (桌面 RGBA, 燈罩 RGBA, 光照圖 HxW)。"""
+    g = _desk_geo(W, H)
+    S = min(W, H)
+    land = W >= H
+    wood = _wood(W, H, 7) if land else np.ascontiguousarray(np.rot90(_wood(H, W, 7)))
+    im = Image.fromarray(wood).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 咖啡杯（上面看：白杯、咖啡、把手）
+    mx, my = g["mug"]
+    r = S * 0.075
+    d.ellipse([mx - r * 1.05 + S * 0.01, my - r * 1.05 + S * 0.015, mx + r * 1.05 + S * 0.01, my + r * 1.05 + S * 0.015],
+              fill=(0, 0, 0, 70))
+    d.rounded_rectangle([mx + r * 0.8, my - r * 0.22, mx + r * 1.45, my + r * 0.22], radius=r * 0.2, fill=(240, 236, 228, 255))
+    d.ellipse([mx - r, my - r, mx + r, my + r], fill=(246, 243, 236, 255))
+    d.ellipse([mx - r * 0.8, my - r * 0.8, mx + r * 0.8, my + r * 0.8], fill=(92, 56, 32, 255))
+    d.ellipse([mx - r * 0.45, my - r * 0.5, mx + r * 0.2, my - r * 0.1], fill=(150, 104, 66, 120))
+    # 鉛筆
+    if land:
+        p0, p1 = (W * 0.78, H * 0.48), (W * 0.95, H * 0.42)
+    else:
+        p0, p1 = (W * 0.08, H * 0.66), (W * 0.36, H * 0.69)
+    ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+    nx_, ny_ = -math.sin(ang), math.cos(ang)
+    pw = S * 0.011
+    body = [(p0[0] + nx_ * pw, p0[1] + ny_ * pw), (p1[0] + nx_ * pw, p1[1] + ny_ * pw),
+            (p1[0] - nx_ * pw, p1[1] - ny_ * pw), (p0[0] - nx_ * pw, p0[1] - ny_ * pw)]
+    d.polygon([(a + S * 0.006, b + S * 0.01) for a, b in body], fill=(0, 0, 0, 60))
+    d.polygon(body, fill=(245, 190, 40, 255))
+    tip = (p0[0] - math.cos(ang) * S * 0.04, p0[1] - math.sin(ang) * S * 0.04)
+    d.polygon([body[0], tip, body[3]], fill=(232, 200, 150, 255))
+    d.polygon([((body[0][0] + tip[0] * 2) / 3, (body[0][1] + tip[1] * 2) / 3), tip,
+               ((body[3][0] + tip[0] * 2) / 3, (body[3][1] + tip[1] * 2) / 3)], fill=(50, 50, 55, 255))
+    er = [(p1[0] + nx_ * pw, p1[1] + ny_ * pw), (p1[0] + math.cos(ang) * S * 0.02 + nx_ * pw, p1[1] + math.sin(ang) * S * 0.02 + ny_ * pw),
+          (p1[0] + math.cos(ang) * S * 0.02 - nx_ * pw, p1[1] + math.sin(ang) * S * 0.02 - ny_ * pw), (p1[0] - nx_ * pw, p1[1] - ny_ * pw)]
+    d.polygon(er, fill=(235, 130, 140, 255))
+    # 便條紙
+    nx0, ny0 = g["note"][0] - g["nw"] / 2, g["note"][1] - g["nh"] / 2
+    card = Image.new("RGBA", (max(4, int(g["nw"])), max(4, int(g["nh"]))), (255, 236, 140, 255))
+    cd = ImageDraw.Draw(card)
+    for k in range(1, 4):
+        yk = card.height * (0.25 + k * 0.2)
+        cd.line([(card.width * 0.06, yk), (card.width * 0.94, yk)], fill=(220, 190, 90, 255), width=max(1, int(S * 0.002)))
+    _drop(im, card, g["note"][0], g["note"][1], -4 if land else 2, shadow=0.35)
+    # 檯燈燈罩（上面看：深綠圓罩＋金色頂）
+    lamp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(lamp, "RGBA")
+    lx, ly = g["lamp"]
+    lr = g["lr"]
+    ld.ellipse([lx - lr * 1.05 + S * 0.015, ly - lr * 1.05 + S * 0.02, lx + lr * 1.05 + S * 0.015, ly + lr * 1.05 + S * 0.02],
+               fill=(0, 0, 0, 90))
+    ld.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=(24, 80, 56, 255))
+    ld.ellipse([lx - lr * 0.86, ly - lr * 0.86, lx + lr * 0.86, ly + lr * 0.86], fill=(34, 104, 72, 255))
+    ld.ellipse([lx - lr * 0.6, ly - lr * 0.75, lx + lr * 0.1, ly - lr * 0.2], fill=(90, 160, 120, 90))
+    ld.ellipse([lx - lr * 0.22, ly - lr * 0.22, lx + lr * 0.22, ly + lr * 0.22], fill=(210, 170, 70, 255))
+    # 光照：從燈往照片的方向打亮
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx_, cy_ = g["pc"]
+    cx_ = cx_ * 0.8 + lx * 0.2
+    cy_ = cy_ * 0.8 + ly * 0.2
+    dd = np.sqrt(((xx - cx_) / W) ** 2 + ((yy - cy_) / H) ** 2) / 0.62
+    light = np.clip(1 - dd, 0, 1) ** 1.4
+    return im, lamp, light.astype(np.float32)
+
+
+@lru_cache(maxsize=6)
+def _desk_warm(W, H, on):
+    """暖色光照倍率（HxWx3 float32，快取；on = 檯燈亮度 0~1）。"""
+    light = _desk_top_bg(W, H)[2]
+    amb = 0.36
+    lit = amb + (1 - amb) * light * on
+    return np.ascontiguousarray(np.stack([lit * 1.06, lit * 0.98, lit * 0.82], -1).astype(np.float32))
+
+
+@_sc("書桌檯燈")
+def _desk_lamp(x: Ctx):
+    """深夜書桌：檯燈亮起、暖光，照片一張張滑進來疊上去，便條紙手寫一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["書桌檯燈"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _desk_geo(W, H)
+    desk, lamp, light = _desk_top_bg(W, H)
+    im = desk.copy()
+    rnd = random.Random(x.seed)
+    angs = [rnd.uniform(-7, 7) for _ in range(n)]
+    offs = [(rnd.uniform(-0.03, 0.03) * W, rnd.uniform(-0.03, 0.03) * H) for _ in range(n)]
+    ph = g["ph"]
+    t_in = min(0.9, seg * 0.28)
+
+    def card_of(k):
+        img = x.img(k, max(4, int(ph * (1.25 if land else 0.82))), max(4, int(ph)))
+        return _card_img(img, max(2, int(S * 0.014)), max(2, int(S * 0.05)))
+
+    pcx, pcy = g["pc"]
+    # 底下壓著的舊照片（最多兩張）
+    for k in range(max(0, i - 2), i):
+        ox, oy = offs[k]
+        _drop(im, card_of(k), pcx + ox, pcy + oy, angs[k], shadow=0.45)
+    ox, oy = offs[i]
+    if lt < t_in and i > 0:
+        u = _out(lt / t_in)
+        sx = pcx + ox + (1 - u) * W * 0.75
+        sy = pcy + oy + (1 - u) * H * 0.08
+        a = angs[i] + (1 - u) * 18
+    else:
+        sx, sy, a = pcx + ox, pcy + oy, angs[i]
+    if i == 0:
+        u0 = _out(lt / max(0.05, t_in))
+        sy = pcy + oy - (1 - u0) * H * 0.05
+    _drop(im, card_of(i), sx, sy, a, shadow=0.5)
+    im.alpha_composite(lamp)
+    # 光：第一張一開始燈是關的，「喀」一聲亮（閃一下）
+    t_on = min(0.5, x.dur * 0.08)
+    if x.lt < t_on * 0.6:
+        on = 0.0
+    elif x.lt < t_on:
+        on = 0.6 + 0.4 * (1 if int(x.lt * 30) % 2 else 0.3)
+    else:
+        on = 1.0
+    arr = np.asarray(im.convert("RGB"))
+    out = Image.fromarray(cv2.multiply(arr, _desk_warm(W, H, round(on, 2)), dtype=cv2.CV_8U)).convert("RGBA")
+    # 咖啡冒煙（很淡）
+    mx, my = g["mug"]
+    sd = _dr(out)
+    for k in range(3):
+        ph_ = (x.lt * 0.5 + k / 3) % 1
+        rr = S * (0.02 + 0.05 * ph_)
+        yy_ = my - S * 0.02 - ph_ * S * 0.12
+        xx_ = mx + math.sin(ph_ * 6 + k) * S * 0.02
+        sd.ellipse([xx_ - rr, yy_ - rr, xx_ + rr, yy_ + rr], fill=(255, 255, 255, int(40 * (1 - ph_) * on)))
+    # 便條紙上手寫一句話（一筆一筆寫出來：從左到右露出）
+    line = ps[i % len(ps)]
+    t_w0 = t_in * 0.8 if i > 0 else t_on
+    ta = max(0.0, min(1.0, (lt - t_w0) / 0.9))
+    if i < n - 1 and lt > seg - 0.25:
+        fade = max(0.0, (seg - lt) / 0.25)
+    else:
+        fade = 1.0
+    if ta > 0 and fade > 0:
+        k_ = "hand" if not _latin(line) else "script"
+        nw, nh = g["nw"], g["nh"]
+        fs = min(_fit(line, k_, nw * 0.88, nh * 0.46), int(S * 0.09))
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        _text(lay, (g["note"][0], g["note"][1] + nh * 0.04), line, fs, fill=(40, 50, 110), kind=k_, shadow=False,
+              alpha=int(235 * fade))
+        bb = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), line, font=_font(k_, fs))
+        tw = bb[2] - bb[0]
+        x_cut = int(g["note"][0] - tw / 2 - fs * 0.3 + (tw + fs * 0.6) * ta)
+        if x_cut < W:
+            a_ = np.asarray(lay.getchannel("A")).copy()
+            a_[:, max(0, x_cut):] = 0
+            lay.putalpha(Image.fromarray(a_))
+        out.alpha_composite(lay)
+    return _np(out)

@@ -1231,6 +1231,17 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.02, "汽車駛過"))
             for k in range(1, n_):
                 ev.append((c.start + seg_ * k - 0.3, "方向燈"))
+        elif sc == "拉霸機":                             # 每張「拉霸機」（拉桿、轉筒、中獎鈴）
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "拉霸機"))
+        elif sc == "書桌檯燈":                           # 開燈「檯燈開關」，每張滑進來「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "檯燈開關"))
+            for k in range(1, n_):
+                ev.append((c.start + seg_ * k + 0.05, "翻頁"))
         elif sc == "彩虹橋":                             # 每張滑上來「彩虹滑音」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

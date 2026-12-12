@@ -233,3 +233,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.23.0~v3.27.0(dev,12/12 已發 2 版,12/13 跟著發布):scenes 冰箱門/剪紙窗花/書架翻書/幸運轉盤/百葉窗/地球儀/氣球照片/時光膠囊/電腦桌面/檔案抽屜/旋轉木馬(_carou_bg/_carou_parts)/彩虹橋(_rainbow_bg/_RB7/_rb_star)共 137;
   hot 179 款(v3.27 童年旋轉木馬/彩虹滑梯);sfx 共 101(v3.27 旋轉木馬/彩虹滑音);快速鍵 Ctrl+Alt+Y(轉場輪流)、Ctrl+Alt+X(拿掉轉場)、Ctrl+Alt+N(app_edit.color_unify 色調統一,Clip._unify 記錄可拿掉);smoke s_v323~s_v327。
 - v3.23.0~v3.28.0(12/13 發布):scenes 共 139(…旋轉木馬/彩虹橋/望遠鏡(_bino_geo/_bino_mask 快取/_bino_reticle)/後照鏡(_car_bg/_mirror_geo));hot 181 款;sfx 103(望遠鏡對焦/方向燈);smoke s_v323~s_v328。
+- v3.29.0(dev,12/13 第 2 版或之後發布):scenes 拉霸機(_slot_geo/_slot_bulbs/_slot_casino_bg/_slot_body 機身挖空窗口、轉筒 _back 停下彈一下)、書桌檯燈(_desk_geo/_desk_top_bg 上視木桌+咖啡+鉛筆+便條紙+燈罩/_desk_warm 暖光倍率快取 cv2.multiply、便條紙字由左到右寫出)共 141;
+  hot 拉霸機中大獎(生活 Vlog)/深夜書桌(年度回顧)(183 款);sfx 拉霸機/檯燈開關(105);_style_for 拉霸機→電子卡點、書桌檯燈→復古 Lo-fi;
+  app_edit.bookend_fade(Ctrl+Alt+B:開頭 0 秒的照片影片 anim_in 淡入、最後結束的 anim_out 淡出+文字 text_out 淡出、音樂 fade_in 1/fade_out 2 秒,再按拿掉);smoke s_v329。

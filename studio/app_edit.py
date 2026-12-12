@@ -840,6 +840,46 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"拿掉 {len(targets)} 個轉場（Ctrl+Z 復原）", "ok")
 
+    def bookend_fade(self):
+        """Ctrl+Alt+B：整支影片開頭從黑畫面淡入、結尾淡出到黑畫面，音樂開頭淡入 1 秒、結尾淡出 2 秒；再按一次拿掉。
+        開頭 = 從 0 秒開始的照片／影片，結尾 = 在最後結束的照片／影片和文字（鎖住的軌道不動）。一次復原。"""
+        p = self.p
+        end = p.duration()
+        if end <= 0.1:
+            self.say("時間軸上還沒有東西", "warn")
+            return
+        ok = lambda c: not getattr(p.track(c.track), "locked", False) if p.track(c.track) else True
+        vis = [c for c in p.clips if c.kind in ("video", "photo") and ok(c)]
+        heads = [c for c in vis if c.start < 0.05]
+        tails = [c for c in vis if c.end > end - 0.05]
+        texts = [c for c in p.clips if c.kind == "text" and c.end > end - 0.05 and ok(c)]
+        auds = [c for c in p.clips if c.kind == "audio" and ok(c) and c.dur >= 3 and not (c.name or "").startswith("音效")]
+        a_head = [c for c in auds if c.start < 0.05]
+        a_tail = [c for c in auds if c.end > end - 0.05]
+        if not (heads or tails or a_head or a_tail):
+            self.say("找不到在開頭或結尾的照片、影片、音樂", "warn")
+            return
+        on = (all(c.anim_in == "淡入" for c in heads) and all(c.anim_out == "淡出" for c in tails)
+              and all(c.fade_in >= 0.9 for c in a_head) and all(c.fade_out >= 1.9 for c in a_tail))
+        self.checkpoint()
+        for c in heads:
+            c.anim_in = "無" if on else "淡入"
+        for c in tails:
+            c.anim_out = "無" if on else "淡出"
+        for c in texts:
+            if on and c.text_out == "淡出" and getattr(c, "_bookend", False):
+                c.text_out = "無"
+            elif not on and c.text_out in ("", "無"):
+                c.text_out = "淡出"
+                c._bookend = True
+        for c in a_head:
+            c.fade_in = 0.0 if on else round(min(1.0, c.dur / 3), 2)
+        for c in a_tail:
+            c.fade_out = 0.0 if on else round(min(2.0, c.dur / 3), 2)
+        self.after_edit()
+        self.say("已拿掉開頭結尾淡入淡出" if on else
+                 "開頭從黑畫面淡入、結尾淡出到黑畫面，音樂也淡入淡出（再按一次 Ctrl+Alt+B 拿掉）", "ok")
+
     def color_unify(self):
         """Ctrl+Alt+N：選取的照片／影片（只選一個 = 同一軌全部）亮度、冷暖往中間值靠（不同相機、不同時間拍的看起來一致）。
         再按一次 = 拿掉這次加的調整（記在片段上 _unify）。一次復原。"""
