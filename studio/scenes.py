@@ -6489,18 +6489,10 @@ def _medal_parts(R):
 
 
 @lru_cache(maxsize=4)
-def _gold_rays(W, H):
-    """深藍底＋金色放射光（RGBA，轉動用：比畫面大）。"""
-    D = int(math.hypot(W, H) * 2) + 4
-    im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    c = D / 2
-    for k in range(24):
-        a0 = k / 24 * 2 * math.pi
-        a1 = a0 + math.pi / 24
-        d.polygon([(c, c), (c + math.cos(a0) * D, c + math.sin(a0) * D), (c + math.cos(a1) * D, c + math.sin(a1) * D)],
-                  fill=(70, 120, 220, 70))
-    return im
+def _medal_theta(W, H, cx, cy):
+    """每個像素對 (cx, cy) 的角度（度，float32，快取）。"""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    return (np.degrees(np.arctan2(yy - cy, xx - cx)) % 360.0).astype(np.float32)
 
 
 @_sc("金牌老爸")
@@ -6517,11 +6509,14 @@ def _medal_dad(x: Ctx):
     # 背景：深藍漸層＋轉動光芒
     yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
     bg = (np.array([24, 44, 96], np.float32) * (1 - yy) + np.array([10, 20, 52], np.float32) * yy) * np.ones((1, W, 1), np.float32)
-    im = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
-    rays = _gold_rays(W, H).rotate(x.lt * 6, resample=Image.BILINEAR)
     R = int(S * (0.3 if land else 0.36))
     mcx, mcy = W / 2, H * (0.47 if land else 0.43)
-    _ac(im, rays, int(mcx - rays.width / 2), int(mcy - rays.height / 2))
+    # 放射光：直接用角度算（以前轉一張比畫面大很多的圖，很慢）
+    ph_ = (_medal_theta(W, H, round(mcx, 1), round(mcy, 1)) + x.lt * 6) % 15.0
+    a_ = np.clip((3.75 - np.abs(ph_ - 3.75)) / 0.35 + 0.5, 0, 1) * (70 / 255)
+    a_ = a_[..., None]
+    bg = bg * (1 - a_) + np.array((70, 120, 220), np.float32) * a_
+    im = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
     g = _glow_sprite(R * 1.6, (255, 220, 120))
     _ac(im, _fade(g, 0.55), int(mcx - g.width / 2), int(mcy - g.height / 2))
     # 掛帶（從上面兩條紅藍緞帶接到金牌）
@@ -10631,7 +10626,8 @@ def _drivein_bg(W, H):
     # 銀幕架（兩支柱子）＋銀幕外框
     pw_ = max(3, int(S * 0.014))
     for sx_ in (cx - sw * 0.42, cx + sw * 0.42):
-        d.rectangle([sx_ - pw_, cy + sh / 2, sx_ + pw_, gy + S * 0.02], fill=(30, 30, 40, 255))
+        if gy + S * 0.02 > cy + sh / 2:                 # 很寬的畫面（21:9）銀幕會比地面低，就不畫柱子
+            d.rectangle([sx_ - pw_, cy + sh / 2, sx_ + pw_, gy + S * 0.02], fill=(30, 30, 40, 255))
     d.rectangle([cx - sw / 2 - S * 0.012, cy - sh / 2 - S * 0.012, cx + sw / 2 + S * 0.012, cy + sh / 2 + S * 0.012],
                 fill=(36, 36, 46, 255))
     # 車子剪影（前景，一排）
@@ -12347,7 +12343,8 @@ def _receipt_img(rw, rh, line, total, shop, date_s):
     bh_ = min(rh * 0.06, rh - zz - y - rh * 0.02)
     while bx < rw * 0.82 and bh_ > 4:
         wd = rnd.choice((1, 1, 2, 3)) * max(1, rw // 260)
-        d.rectangle([bx, y, bx + wd - 1, y + bh_], fill=ink + (255,))
+        x0_ = int(round(bx))
+        d.rectangle([x0_, int(y), x0_ + max(0, wd - 1), int(y + bh_)], fill=ink + (255,))
         bx += wd + rnd.choice((1, 2, 2, 3)) * max(1, rw // 260)
     return im, box
 
