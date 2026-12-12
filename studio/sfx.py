@@ -1276,6 +1276,58 @@ def _剪刀剪紙():
     return _stereo(_norm(x, 0.55))
 
 
+@_s("生活")
+def _轉盤轉動():
+    """幸運轉盤：指針打在釘子上「喀喀喀」越來越慢，停下來「叮～」。"""
+    d = 3.0
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    # 轉盤角度 = 1-(1-p)^3（和畫面一樣），每過一格喀一下
+    T = 2.3
+    pts = []
+    total = 26
+    for k in range(1, total):
+        p = 1 - (1 - k / total) ** (1 / 3)
+        pts.append(p * T)
+    m = int(0.03 * SR)
+    tt = np.arange(m, dtype=np.float32) / SR
+    for k, st in enumerate(pts):
+        i = int(st * SR)
+        if i + m >= n:
+            break
+        click = (np.sin(2 * np.pi * 2300 * tt) * 0.5 + _bp_fast(_noise(0.03, 170 + k)[:m], 1800, 7000)) * np.exp(-tt / 0.006)
+        x[i:i + m] += click * (0.7 + 0.3 * (k % 2))
+    i = int((T + 0.08) * SR)
+    md = n - i
+    tk = np.arange(md, dtype=np.float32) / SR
+    bell = sum(np.sin(2 * np.pi * f * tk) * w for f, w in ((1320, 0.55), (1980, 0.25), (2640, 0.15)))
+    x[i:] += bell * np.exp(-tk / 0.35) * 0.8
+    return _stereo(_norm(x, 0.55))
+
+
+@_s("生活")
+def _拉百葉窗():
+    """拉百葉窗：葉片轉動「刷啦啦」一串細碎的塑膠碰撞＋拉繩。"""
+    d = 1.0
+    n = int(SR * d)
+    t = _t(d)
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(181)
+    m = int(0.025 * SR)
+    tt = np.arange(m, dtype=np.float32) / SR
+    for k in range(22):
+        st = 0.04 + k * 0.03 + rnd.uniform(-0.008, 0.008)
+        i = int(st * SR)
+        if i + m >= n:
+            break
+        f = rnd.uniform(2600, 4200)
+        tick = (np.sin(2 * np.pi * f * tt) * 0.4 + _bp_fast(_noise(0.025, 190 + k)[:m], 2500, 9000)) * np.exp(-tt / 0.005)
+        x[i:i + m] += tick * rnd.uniform(0.4, 0.9) * math.sin(math.pi * min(1.0, (k + 1) / 22))
+    env = np.sin(np.pi * np.clip(t / 0.75, 0, 1)) ** 2
+    x += _bp_fast(_noise(d, 199), 700, 3000) * env * 0.12
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

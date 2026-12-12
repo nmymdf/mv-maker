@@ -824,6 +824,22 @@ class EditActions:
         kinds = len(set(names))
         self.say(f"{len(targets)} 個片段加了 {kinds} 種不同的轉場（再按 Ctrl+Alt+Y 換一組，Ctrl+Z 復原）", "ok")
 
+    def transition_clear(self):
+        """Ctrl+Alt+X：拿掉選取片段的轉場（只選一個 = 同一軌全部；鎖住的軌道不動）。一次復原。"""
+        sel = sorted([c for c in self.selected_clips() if c.is_visual()], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.is_visual()]
+        sel = [c for c in sel if not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        targets = [c for c in sel if c.trans not in ("", "無")]
+        if not targets:
+            self.say("選取的片段沒有轉場（只選一個 = 看同一軌全部）", "warn")
+            return
+        self.checkpoint()
+        for c in targets:
+            c.trans = "無"
+        self.after_edit(audio=False)
+        self.say(f"拿掉 {len(targets)} 個轉場（Ctrl+Z 復原）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

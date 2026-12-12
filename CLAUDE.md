@@ -224,3 +224,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.23.0(dev,12/12 已發 2 版,下次發布):scenes 冰箱門(_fridge_bg/_magnet/_MAG_COLS/_fridge_card)、剪紙窗花(_lattice_bg/_papercut(D,var) numpy 極座標剪紙 2 倍超取樣/_vert_text 直排)、
   書架翻書(_shelf_bg 回傳 (圖, 書位置)/_book_page/封面 cos 壓扁往左翻)共 128;hot 冰箱上的回憶/新春窗花/書架上的故事(170 款),HOLIDAY_TPL 新春加新春窗花;
   sfx 磁鐵吸附/剪刀剪紙(95);app_edit.transition_mix(Ctrl+Alt+Y,_MIX_TRANS 12 種輪流、每按換一組);修正 sfx 電梯到達 NaN(sfx._REV 修正過的音效快取檔名加 _rN);很小的畫面:fx.apply_effect/transition 16px 以下出錯就退回、elements.render 48px 以下放大畫、scenes.render 72px 以下放大畫;smoke s_v323(含全部音效沒有 NaN、17×9 特效轉場元素)。
+- v3.23.0~v3.24.0(dev,12/12 已發 2 版,下次發布):scenes 冰箱門/剪紙窗花/書架翻書/幸運轉盤(_wheel_bg 從轉盤中心放射、_wheel_disk/_wheel_rim/_pointer_img 快取)/
+  百葉窗(_blinds_room 窗戶挖空、_pot_plant 盆栽畫在葉片前面)/地球儀(_globe_tex 週期函數大陸、_globe_maps 正射投影+傾斜+打光、_globe_img 用 cv2.remap BORDER_WRAP 轉)共 131;
+  hot 冰箱上的回憶/新春窗花/書架上的故事/幸運大轉盤/窗外的風景/環遊世界(173 款);sfx 磁鐵吸附/剪刀剪紙/轉盤轉動/拉百葉窗(97);
+  app_edit.transition_mix(Ctrl+Alt+Y)、transition_clear(Ctrl+Alt+X);sfx._REV 修過的音效換快取檔名;smoke s_v323/s_v324。

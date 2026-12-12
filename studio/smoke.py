@@ -3243,6 +3243,117 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v323")
 
+    def s_v324():
+        """v3.24：幸運轉盤、百葉窗、地球儀場景＋範本音效、轉盤轉動／拉百葉窗、Ctrl+Alt+X 拿掉轉場。"""
+        bad = []
+        try:
+            import numpy as np
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sfx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for as _sf
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("幸運轉盤", "百葉窗", "地球儀"):
+                for (W_, H_) in ((320, 180), (180, 320), (17, 9)):
+                    for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, "台北|東京|首爾", 3)) if W_ > 72 else None
+                        if o_ is not None and (o_.shape[:2] != (H_, W_) or o_.std() < 6):
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_ in ("轉盤轉動", "拉百葉窗"):
+                a_ = _sfx.SFX[n_][1]()
+                if a_.ndim != 2 or a_.shape[1] != 2 or a_.shape[0] < 10000 or abs(a_).max() < 0.1 or not np.isfinite(a_).all():
+                    bad.append("sfx " + n_)
+            if list(_sfx.SFX).index("剪刀剪紙") != 94 or list(_sfx.SFX).index("拉百葉窗") != 96:
+                bad.append("sfx order changed")
+            if _sf(_hot.HOT["環遊世界"]) != "輕快流行" or _sf(_hot.HOT["窗外的風景"]) != "溫馨木吉他":
+                bad.append("style_for v324")
+            for n_, sc_n, sfx_ in (("幸運大轉盤", "幸運轉盤", "音效：轉盤轉動"), ("窗外的風景", "百葉窗", "音效：拉百葉窗"),
+                                   ("環遊世界", "地球儀", "音效：啵")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                pz_ = Project.new("9:16")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                if sc_n not in [getattr(c_, "scene", "") for c_ in pz_.clips]:
+                    bad.append("scene missing " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                for (W_, H_) in ((320, 180), (18, 10)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {n_} {W_}")
+                    finally:
+                        e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+X：拿掉轉場
+        try:
+            from .model import History as _Hi
+            saved_ = w.p
+            hist_ = w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            phs_ = [m for m in saved_.media if m.lower().endswith(".jpg")] or [saved_.media[0]]
+            cl_ = [Clip("photo", tid_, k * 3.0, 3.0, phs_[0]) for k in range(5)]
+            pp_.clips += cl_
+            w.p = pp_
+            w.hist = _Hi()
+            try:
+                w.sel = [cl_[2].id]
+                w.transition_mix()
+                n0_ = len(w.hist.undo_stack)
+                w.sel = [cl_[1].id, cl_[2].id]
+                w.transition_clear()
+                if cl_[1].trans != "無" or cl_[2].trans != "無" or cl_[3].trans in ("", "無") or len(w.hist.undo_stack) != n0_ + 1:
+                    bad.append(f"transition_clear sel {[c_.trans for c_ in cl_]}")
+                w.sel = [cl_[0].id]
+                w.transition_clear()
+                if any(c_.trans not in ("", "無") for c_ in cl_):
+                    bad.append(f"transition_clear track {[c_.trans for c_ in cl_]}")
+                n1_ = len(w.hist.undo_stack)
+                w.transition_clear()                      # 沒有轉場：不加復原
+                if len(w.hist.undo_stack) != n1_:
+                    bad.append("transition_clear empty undo")
+            finally:
+                w.hist = hist_
+                w.p = saved_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("transition_clear exception " + traceback.format_exc()[-400:])
+        # 小工具函式不能撞名（v3.21 _vignette、v3.22 _capsule、v3.24 _wheel_bg/_globe_bg 都蓋掉過舊的，舊場景就壞了）
+        try:
+            import ast as _ast
+            for mod_ in ("scenes", "elements", "fx", "fx2", "fx3", "fx4", "cards", "stickers", "sfx", "musicgen", "tpl2"):
+                fp_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), mod_ + ".py")
+                if not os.path.exists(fp_):
+                    continue
+                tree_ = _ast.parse(open(fp_, encoding="utf-8").read())
+                seen_ = {}
+                for nd_ in tree_.body:
+                    if isinstance(nd_, (_ast.FunctionDef, _ast.ClassDef)):
+                        deco_ = bool(nd_.decorator_list) and all(
+                            isinstance(d_, _ast.Call) and getattr(d_.func, "id", "") in ("_sc", "_s", "_reg", "_el", "_card", "_st")
+                            for d_ in nd_.decorator_list)
+                        seen_.setdefault(nd_.name, []).append(deco_)
+                for nm_, ds_ in seen_.items():
+                    if len(ds_) > 1 and not all(ds_):
+                        bad.append(f"duplicate def {mod_}.{nm_}")
+        except Exception:
+            bad.append("dup check exception " + traceback.format_exc()[-300:])
+        report.append(f"v324 bad={bad}")
+        if bad:
+            report.append("FAIL v324")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -3257,7 +3368,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

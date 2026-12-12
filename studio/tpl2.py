@@ -1186,6 +1186,22 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.02, "剪刀剪紙"))
             for k in range(1, n_):
                 ev.append((c.start + seg_ * k, "翻頁"))
+        elif sc == "幸運轉盤":                           # 每張「轉盤轉動」（喀喀喀越來越慢＋叮）
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "轉盤轉動"))
+        elif sc == "百葉窗":                             # 每張葉片轉開「拉百葉窗」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "拉百葉窗"))
+        elif sc == "地球儀":                             # 每張轉動「掃過」、圖釘插下「啵」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "掃過"))
+                ev.append((c.start + seg_ * k + min(1.6, seg_ * 0.38) + 0.3, "啵"))
         elif sc == "書架翻書":                           # 每本書打開「翻頁」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
