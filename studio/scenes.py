@@ -15634,3 +15634,298 @@ def _rainbow_bridge(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
               stroke=max(2, fs // 12), stroke_fill=(90, 140, 220), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.28 望遠鏡、後照鏡
+SCENES.update({
+    "望遠鏡": (4, "看見你了|遠遠就認出你|最想看的風景|{year} 望遠鏡裡的你",
+            "從雙筒望遠鏡看出去：兩個圓形鏡頭，畫面甩過來先模糊、轉一下對焦變清楚，下面一句話"
+            "（旅行、找到你、搞笑、風景；字：一張一句）"),
+    "後照鏡": (4, "一路走來|後照鏡裡的回憶|謝謝有你同行|{year} 下一站",
+            "開車中，車窗外的路一直往後跑，車內後照鏡裡一張張照片滑過去，鏡子上有反光，路上一句話"
+            "（公路旅行、回憶、家庭出遊；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 望遠鏡
+def _bino_geo(W, H):
+    """兩個圓的圓心與半徑、鏡頭範圍（整數）。"""
+    if W >= H:
+        r = min(H * 0.38, W * 0.235)
+        cy = H * 0.44
+        dx = r * 0.8
+    else:
+        r = W * 0.29
+        cy = H * 0.42
+        dx = r * 0.78
+    c1, c2 = (W / 2 - dx, cy), (W / 2 + dx, cy)
+    box = (int(c1[0] - r), int(cy - r), int(c2[0] + r), int(cy + r))
+    return c1, c2, r, box
+
+
+@lru_cache(maxsize=4)
+def _bino_mask(W, H):
+    """鏡頭遮罩（0~1，邊緣柔和）和鏡頭內暗角，回傳 (alpha HxWx1, 亮度 HxWx1)。"""
+    c1, c2, r, _ = _bino_geo(W, H)
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d1 = np.sqrt((xx - c1[0]) ** 2 + (yy - c1[1]) ** 2)
+    d2 = np.sqrt((xx - c2[0]) ** 2 + (yy - c2[1]) ** 2)
+    d = np.minimum(d1, d2)
+    soft = max(1.5, S * 0.006)
+    a = np.clip((r - d) / soft, 0, 1)
+    vig = 1.0 - 0.55 * np.clip((d / r - 0.62) / 0.38, 0, 1) ** 2
+    return a[..., None], vig[..., None].astype(np.float32)
+
+
+@lru_cache(maxsize=4)
+def _bino_reticle(W, H):
+    """鏡頭裡的細刻度（RGBA，快取）。"""
+    c1, c2, r, _ = _bino_geo(W, H)
+    S = min(W, H)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    lw = max(1, int(S * 0.002))
+    col = (235, 240, 235, 120)
+    cx, cy = W / 2, c1[1]
+    # 中間十字＋水平刻度
+    d.line([(cx - r * 0.5, cy), (cx + r * 0.5, cy)], fill=col, width=lw)
+    d.line([(cx, cy - r * 0.18), (cx, cy + r * 0.18)], fill=col, width=lw)
+    for k in range(-5, 6):
+        if k == 0:
+            continue
+        hh = r * (0.05 if k % 5 else 0.09)
+        x_ = cx + k * r * 0.09
+        d.line([(x_, cy - hh), (x_, cy + hh)], fill=col, width=lw)
+    return lay
+
+
+@_sc("望遠鏡")
+def _binoculars(x: Ctx):
+    """雙筒望遠鏡：畫面甩過來（動態模糊）→ 轉一下對焦變清楚 → 輕輕晃，下面一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["望遠鏡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    c1, c2, r, (bx0, by0, bx1, by1) = _bino_geo(W, H)
+    bw, bh = max(8, bx1 - bx0), max(8, by1 - by0)
+    pad = int(S * 0.04)
+    vw, vh = bw + pad * 2, bh + pad * 2
+    t_pan = min(0.75, seg * 0.22)
+    t_foc = min(0.7, seg * 0.2)
+    view = np.zeros((H, W, 3), np.float32)
+    shx = math.sin(x.lt * 1.7) * S * 0.006 + math.sin(x.lt * 4.3) * S * 0.002
+    shy = math.cos(x.lt * 1.3) * S * 0.005
+    cur = x.img(i, vw, vh)
+    if i == 0:
+        t_pan = 0.0
+    if lt < t_pan:
+        u = _e(lt / t_pan)
+        off = int((1 - u) * vw * 0.9)
+        strip = np.zeros((vh, vw * 2, 3), np.uint8)
+        prev = x.img(i - 1, vw, vh) if i > 0 else np.full((vh, vw, 3), 30, np.uint8)
+        strip[:, :vw] = prev
+        strip[:, vw:] = cur
+        sx0 = vw - off
+        frame = strip[:, sx0:sx0 + vw]
+        k = max(1, int(abs(math.sin(u * math.pi)) * S * 0.08))
+        frame = cv2.blur(frame, (k * 2 + 1, 1)) if k > 1 else frame
+    else:
+        frame = cur
+    # 對焦：剛停下來模糊，轉一下變清楚（中間稍微過頭一點再回來）
+    if lt < t_pan + t_foc:
+        f = max(0.0, (lt - t_pan) / t_foc) if lt >= t_pan else 0.0
+        sig = S * 0.012 * (1 - _e(f)) + (S * 0.003 * math.sin(f * math.pi) if f > 0 else 0)
+        if sig > 0.4:
+            frame = _acc.big_blur(frame, sig) if hasattr(_acc, "big_blur") else cv2.GaussianBlur(frame, (0, 0), sig)
+    ox, oy = int(bx0 - pad + shx), int(by0 - pad + shy)
+    xs0, ys0 = max(0, ox), max(0, oy)
+    xs1, ys1 = min(W, ox + vw), min(H, oy + vh)
+    if xs1 > xs0 and ys1 > ys0:
+        view[ys0:ys1, xs0:xs1] = frame[ys0 - oy:ys1 - oy, xs0 - ox:xs1 - ox]
+    a, vig = _bino_mask(W, H)
+    bg = np.array((14, 14, 17), np.float32)
+    out = view * vig * a + bg * (1 - a)
+    im = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).convert("RGBA")
+    ret = _bino_reticle(W, H)
+    im.alpha_composite(ret)
+    # 對焦中：右上角小字「FOCUS」閃一下
+    if t_pan <= lt < t_pan + t_foc:
+        fa = int(200 * math.sin((lt - t_pan) / t_foc * math.pi))
+        _text(im, (c2[0] + r * 0.45, c2[1] - r * 0.62), "FOCUS", max(8, int(S * 0.03)), fill=(150, 255, 170), kind="latin",
+              shadow=False, alpha=fa)
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - (t_pan + t_foc * 0.6)) / 0.5) if lt > t_pan + t_foc * 0.6 else 0.0
+    if i < n - 1 and lt > seg - 0.3:
+        ta *= max(0.0, (seg - lt) / 0.3)
+    if ta > 0:
+        k_ = _k(line, "round")
+        if land:
+            ty, mw, mh = (by1 + H) / 2, W * 0.8, (H - by1) * 0.62
+        else:
+            ty, mw, mh = by1 + (H - by1) * 0.32, W * 0.88, H * 0.07
+        fs = min(_fit(line, k_, mw, mh), int(S * 0.11))
+        _text(im, (W / 2, ty + (1 - ta) * S * 0.025), line, fs, fill=(255, 250, 235), kind=k_,
+              stroke=max(2, fs // 14), stroke_fill=(40, 40, 50), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 後照鏡
+def _mirror_geo(W, H):
+    if W >= H:
+        mw, mh = W * 0.46, H * 0.27
+        cx, cy = W * 0.5, H * 0.23
+    else:
+        mw, mh = W * 0.86, W * 0.32
+        cx, cy = W * 0.5, H * 0.2
+    return cx, cy, mw, mh
+
+
+@lru_cache(maxsize=4)
+def _car_bg(W, H):
+    """車內看出去：天空、遠山、道路（不畫車道線），車頂、A 柱、儀表板（回傳 (背景, 前景車內 RGBA, 地平線 y)）。"""
+    S = min(W, H)
+    land = W >= H
+    hz = H * (0.5 if land else 0.52)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array((95, 150, 215), np.float32) * (1 - yy) + np.array((250, 205, 160), np.float32) * np.clip(yy * 1.6, 0, 1)
+    im = Image.fromarray(np.clip(np.repeat(sky, W, 1), 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(28)
+    # 遠山兩層
+    for layer, (col, amp, base) in enumerate((((150, 160, 190), 0.09, 0.0), ((105, 125, 150), 0.06, 0.01))):
+        pts = [(0, hz)]
+        ph = rnd.uniform(0, 6)
+        for k in range(41):
+            u = k / 40
+            y_ = hz - H * base - H * amp * (0.5 + 0.5 * math.sin(u * 7 + ph) * math.sin(u * 3.1 + ph * 0.7))
+            pts.append((u * W, y_))
+        pts += [(W, hz), (0, hz)]
+        d.polygon(pts, fill=col + (255,))
+    # 地面＋道路
+    d.rectangle([0, hz, W, H], fill=(110, 140, 90, 255))
+    vx = W / 2
+    d.polygon([(vx - S * 0.01, hz), (vx + S * 0.01, hz), (W * 1.05, H), (-W * 0.05, H)], fill=(70, 72, 78, 255))
+    lw = max(2, int(S * 0.008))
+    d.line([(vx - S * 0.012, hz), (-W * 0.02, H)], fill=(235, 235, 225, 255), width=lw)
+    d.line([(vx + S * 0.012, hz), (W * 1.02, H)], fill=(235, 235, 225, 255), width=lw)
+    # 車內前景：車頂、A 柱、儀表板
+    fg = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    g = ImageDraw.Draw(big)
+    dark = (28, 28, 32, 255)
+    g.rectangle([0, 0, W * q, H * 0.05 * q], fill=dark)
+    g.pieslice([-W * 0.3 * q, -H * 0.1 * q, W * 1.3 * q, H * 0.16 * q], 0, 180, fill=dark)
+    g.polygon([(0, 0), (W * (0.1 if land else 0.06) * q, 0), (W * (0.03 if land else 0.0) * q, H * 0.82 * q), (0, H * 0.82 * q)], fill=dark)
+    g.polygon([(W * q, 0), (W * (0.9 if land else 0.94) * q, 0), (W * (0.97 if land else 1.0) * q, H * 0.82 * q), (W * q, H * 0.82 * q)], fill=dark)
+    dy = H * (0.8 if land else 0.82)
+    g.pieslice([-W * 0.4 * q, dy * q, W * 1.4 * q, (dy + H * 0.5) * q], 180, 360, fill=(38, 36, 40, 255))
+    if dy + H * 0.25 < H:
+        g.rectangle([0, (dy + H * 0.25) * q, W * q, H * q], fill=(38, 36, 40, 255))
+    g.arc([-W * 0.4 * q, dy * q, W * 1.4 * q, (dy + H * 0.5) * q], 180, 360, fill=(80, 78, 84, 255), width=max(2, int(S * 0.006 * q)))
+    fg = big.resize((W, H), Image.LANCZOS)
+    return im, fg, hz
+
+
+@_sc("後照鏡")
+def _rear_mirror(x: Ctx):
+    """開車：路一直往後跑，後照鏡裡照片一張張從右邊滑進來停住（鏡子反光），路上一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["後照鏡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    bg, fg, hz = _car_bg(W, H)
+    im = bg.copy()
+    d = ImageDraw.Draw(im)
+    # 中間的虛線往下跑（越近越大）
+    vx = W / 2
+    for k in range(8):
+        u0 = ((k + (x.lt * 1.6) % 1) / 8)
+        u1 = u0 + 0.045
+        y0 = hz + (H - hz) * u0 ** 2
+        y1 = hz + (H - hz) * min(1.0, u1) ** 2
+        w0, w1 = S * 0.004 + S * 0.02 * u0 ** 2, S * 0.004 + S * 0.02 * min(1.0, u1) ** 2
+        d.polygon([(vx - w0, y0), (vx + w0, y0), (vx + w1, y1), (vx - w1, y1)], fill=(250, 215, 90, 255))
+    # 路邊的柱子往兩邊後面跑
+    for k in range(5):
+        u = ((k + (x.lt * 0.9) % 1) / 5) ** 2
+        for side in (-1, 1):
+            px = vx + side * (S * 0.02 + W * 0.62 * u)
+            ph_ = S * 0.02 + H * 0.35 * u
+            pw_ = max(1, S * 0.002 + S * 0.012 * u)
+            yb = hz + (H - hz) * u * 0.9
+            d.rectangle([px - pw_, yb - ph_, px + pw_, yb], fill=(235, 235, 235, 255))
+            d.rectangle([px - pw_, yb - ph_, px + pw_, yb - ph_ * 0.85], fill=(220, 60, 60, 255))
+    im.alpha_composite(fg)
+    # 後照鏡
+    cx, cy, mw, mh = _mirror_geo(W, H)
+    vib = math.sin(x.lt * 23) * S * 0.0015
+    fr = max(3, int(S * 0.016))
+    rad = int(mh * 0.28)
+    mwi, mhi = int(mw), int(mh)
+    # 鏡座
+    d = ImageDraw.Draw(im)
+    d.rectangle([cx - S * 0.012, 0, cx + S * 0.012, cy - mh / 2 + fr], fill=(45, 45, 50, 255))
+    t_in = min(0.8, seg * 0.22)
+    cur = x.img(i, mwi, mhi)
+    if lt < t_in and i > 0:
+        u = _e(lt / t_in)
+        prev = x.img(i - 1, mwi, mhi)
+        off = int((1 - u) * mwi)
+        pic = np.concatenate([prev, cur], 1)[:, mwi - off:mwi - off + mwi]
+        k = max(1, int(math.sin(u * math.pi) * S * 0.05))
+        if k > 1:
+            pic = cv2.blur(pic, (k * 2 + 1, 1))
+    else:
+        pic = cur
+    a_in = _out(lt / 0.4) if i == 0 else 1.0
+    pic = np.ascontiguousarray(pic)
+    pim = Image.fromarray(pic).convert("RGBA")
+    # 鏡面反光（斜的亮帶）
+    gl = Image.new("L", (mwi, mhi), 0)
+    gd = ImageDraw.Draw(gl)
+    sx = mwi * (0.15 + 0.08 * math.sin(x.lt * 0.7))
+    gd.polygon([(sx, 0), (sx + mwi * 0.12, 0), (sx - mwi * 0.05, mhi), (sx - mwi * 0.17, mhi)], fill=60)
+    gd.polygon([(sx + mwi * 0.17, 0), (sx + mwi * 0.2, 0), (sx + mwi * 0.03, mhi), (sx, mhi)], fill=40)
+    white = Image.new("RGBA", (mwi, mhi), (255, 255, 255, 0))
+    white.putalpha(gl)
+    pim.alpha_composite(white)
+    mk = Image.new("L", (mwi, mhi), 0)
+    ImageDraw.Draw(mk).rounded_rectangle([0, 0, mwi - 1, mhi - 1], rad, fill=int(255 * a_in))
+    frame_im = Image.new("RGBA", (mwi + fr * 2, mhi + fr * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(frame_im).rounded_rectangle([0, 0, mwi + fr * 2 - 1, mhi + fr * 2 - 1], rad + fr, fill=(30, 30, 34, 255))
+    ImageDraw.Draw(frame_im).rounded_rectangle([fr * 0.4, fr * 0.4, mwi + fr * 1.6, mhi + fr * 1.6], rad + fr // 2,
+                                               outline=(85, 85, 92, 255), width=max(1, fr // 4))
+    pim.putalpha(mk)
+    frame_im.alpha_composite(pim, (fr, fr))
+    # 鏡子上的小字
+    tag = "鏡中的回憶 比看起來更近"
+    _text(frame_im, (fr + mwi * 0.97, fr + mhi * 0.9), tag, max(8, int(mh * 0.07)), fill=(255, 255, 255), kind="title",
+          anchor="rm", shadow=True, alpha=170)
+    _drop(im, frame_im, cx, cy + vib, 0.0, shadow=0.4)
+    # 一句話（擋風玻璃下半，路上面）
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.8) / 0.5) if (lt > t_in * 0.8 or i == 0) else 0.0
+    if i < n - 1 and lt > seg - 0.3:
+        ta *= max(0.0, (seg - lt) / 0.3)
+    if ta > 0:
+        k_ = _k(line, "round")
+        if land:
+            ty, mw2, mh2 = H * 0.62, W * 0.7, H * 0.11
+        else:
+            ty, mw2, mh2 = H * 0.6, W * 0.86, H * 0.065
+        fs = min(_fit(line, k_, mw2, mh2), int(S * 0.11))
+        _text(im, (W / 2, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 252, 240), kind=k_,
+              stroke=max(2, fs // 12), stroke_fill=(60, 70, 100), alpha=int(255 * ta))
+    return _np(im)

@@ -1413,6 +1413,40 @@ def _彩虹滑音():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _望遠鏡對焦():
+    """望遠鏡對焦：轉輪「喀喀喀」細細的齒輪聲＋最後清脆一聲到位。"""
+    d = 0.7
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k, st in enumerate((0.0, 0.07, 0.13, 0.18, 0.22, 0.25)):
+        i = int(st * SR)
+        m = min(n - i, int(0.03 * SR))
+        tk = np.arange(m, dtype=np.float32) / SR
+        x[i:i + m] += (_bp_fast(_noise(0.031, 300 + k)[:m], 2500, 7000) * np.exp(-tk / 0.004) * 0.7
+                       + np.sin(2 * np.pi * 3200 * tk) * np.exp(-tk / 0.006) * 0.3)
+    i = int(0.34 * SR)
+    m = n - i
+    tk = np.arange(m, dtype=np.float32) / SR
+    x[i:] += (np.sin(2 * np.pi * 1800 * tk) * 0.5 + np.sin(2 * np.pi * 2700 * tk) * 0.3) * np.exp(-tk / 0.05)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _方向燈():
+    """方向燈：車內「滴答、滴答」三下。"""
+    d = 1.6
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    for k in range(6):
+        i = int(k * 0.25 * SR)
+        m = min(n - i, int(0.06 * SR))
+        tk = np.arange(m, dtype=np.float32) / SR
+        f = 1400 if k % 2 == 0 else 1050
+        x[i:i + m] += (np.sin(2 * np.pi * f * tk) * 0.6 + _bp_fast(_noise(0.061, 400 + k)[:m], 1500, 5000) * 0.5) * np.exp(-tk / 0.008)
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

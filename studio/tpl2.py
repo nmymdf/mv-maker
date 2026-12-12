@@ -1218,6 +1218,19 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.02, "旋轉木馬"))
             for k in range(1, n_):
                 ev.append((c.start + seg_ * k + min(1.6, seg_ * 0.4) * 0.9, "叮"))
+        elif sc == "望遠鏡":                             # 每張甩過來「咻短」、對焦「望遠鏡對焦」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                if k > 0:
+                    ev.append((c.start + seg_ * k + 0.02, "咻短"))
+                ev.append((c.start + seg_ * k + (min(0.75, seg_ * 0.22) if k > 0 else 0.0) + 0.05, "望遠鏡對焦"))
+        elif sc == "後照鏡":                             # 開場「汽車駛過」，每張換照片「方向燈」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "汽車駛過"))
+            for k in range(1, n_):
+                ev.append((c.start + seg_ * k - 0.3, "方向燈"))
         elif sc == "彩虹橋":                             # 每張滑上來「彩虹滑音」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
