@@ -15282,3 +15282,355 @@ def _drawer_files(x: Ctx):
             _text(im, (tpos[0], tpos[1] + (1 - ta) * S * 0.03), line, fs, fill=(90, 55, 30), kind=k_,
                   stroke=max(2, fs // 14), stroke_fill=(255, 250, 238), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.27 旋轉木馬、彩虹橋
+SCENES.update({
+    "旋轉木馬": (4, "童年的旋轉木馬|轉呀轉|一起長大|{year} 快樂時光",
+             "傍晚遊樂園的旋轉木馬，紅白條紋頂棚、金色柱子和燈泡，照片掛在柱子上轉一圈，轉到前面停下來變亮，旁邊一句話"
+             "（孩子、成長、遊樂園、家庭出遊；字：一張一句）"),
+    "彩虹橋": (4, "雨過天晴|有你真好|每天都是好天氣|{year} 彩虹日",
+            "藍天白雲下一道大彩虹，照片從左邊的雲朵沿著彩虹滑上來、停在中間，再從右邊滑下去，後面拖著小星星"
+            "（孩子、祝福、旅行、開心；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 旋轉木馬
+@lru_cache(maxsize=4)
+def _carou_bg(W, H):
+    """傍晚遊樂園：紫到橘的天空、遠處燈串、地面（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array((70, 50, 120), np.float32) * (1 - yy) + np.array((250, 160, 120), np.float32) * yy
+    im = Image.fromarray(np.clip(np.repeat(sky, W, 1), 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    gy = H * 0.84
+    d.rectangle([0, gy, W, H], fill=(70, 45, 60, 255))
+    d.rectangle([0, gy, W, gy + max(1, S * 0.004)], fill=(110, 70, 80, 255))
+    rnd = random.Random(27)
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    # 兩條垂下來的燈串
+    for row in range(2):
+        y0 = H * (0.08 + row * 0.1)
+        sag = H * 0.06
+        nb = 14 if W >= H else 9
+        for k in range(nb + 1):
+            u = k / nb
+            bx = u * W
+            by = y0 + sag * 4 * u * (1 - u)
+            col = [(255, 220, 120), (255, 150, 170), (150, 220, 255)][(k + row) % 3]
+            r = S * 0.012
+            gd.ellipse([bx - r * 3, by - r * 3, bx + r * 3, by + r * 3], fill=col + (60,))
+            gd.ellipse([bx - r, by - r, bx + r, by + r], fill=col + (255,))
+        pts = [(u / 40 * W, y0 + sag * 4 * (u / 40) * (1 - u / 40)) for u in range(41)]
+        d.line(pts, fill=(40, 30, 50, 255), width=max(1, int(S * 0.003)))
+    # 遠處散景光點
+    for _ in range(30):
+        bx, by = rnd.uniform(0, W), rnd.uniform(H * 0.45, gy)
+        r = S * rnd.uniform(0.008, 0.02)
+        col = rnd.choice([(255, 210, 140), (255, 160, 190), (180, 210, 255)])
+        gd.ellipse([bx - r, by - r, bx + r, by + r], fill=col + (90,))
+    im.alpha_composite(glow.filter(ImageFilter.GaussianBlur(max(1, S * 0.004))))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _carou_parts(W, H, land):
+    """頂棚、底座圖（RGBA）和幾何：回傳 (頂棚圖, 頂棚左上, 底座圖, 底座左上, 幾何 dict)。"""
+    S = min(W, H)
+    cx = W * 0.4 if land else W * 0.5
+    rx = min(W * 0.29, H * 0.56) if land else W * 0.42
+    ry = rx * 0.17
+    top_y = H * 0.1 if land else H * 0.12        # 頂棚尖端
+    eave = H * 0.3 if land else H * 0.25         # 屋簷（柱子從這裡開始）
+    base = H * 0.8 if land else H * 0.64         # 底座中心
+    q = 2
+    # ---- 頂棚：條紋圓錐＋波浪邊＋燈泡
+    cw, chh = int(rx * 2.3), int(eave - top_y + ry * 2.2 + S * 0.08)
+    can = Image.new("RGBA", (cw * q, chh * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(can)
+    ox, oy = cw / 2, S * 0.05                     # 尖端在頂棚圖裡的位置
+    ey = oy + (eave - top_y)
+    R = rx * 1.12
+    nst = 12
+    for k in range(nst):
+        a0, a1 = math.pi * k / nst, math.pi * (k + 1) / nst
+        pts = [(ox * q, oy * q)]
+        for j in range(5):
+            a = a0 + (a1 - a0) * j / 4
+            pts.append(((ox - R * math.cos(a)) * q, (ey + ry * 1.12 * math.sin(a)) * q))
+        d.polygon(pts, fill=((220, 50, 60, 255) if k % 2 == 0 else (250, 244, 232, 255)))
+    # 波浪邊（半圓垂片）
+    nsc = 16
+    for k in range(nsc):
+        a = math.pi * (k + 0.5) / nsc
+        sx, sy = ox - R * math.cos(a), ey + ry * 1.12 * math.sin(a)
+        rr = R * math.pi / nsc * 0.55
+        col = (220, 50, 60, 255) if k % 2 == 0 else (250, 244, 232, 255)
+        d.pieslice([(sx - rr) * q, (sy - rr) * q, (sx + rr) * q, (sy + rr) * q], 0, 180, fill=col)
+        d.arc([(sx - rr) * q, (sy - rr) * q, (sx + rr) * q, (sy + rr) * q], 0, 180, fill=(210, 170, 70, 255),
+              width=max(1, int(S * 0.004 * q)))
+    # 金色邊條＋燈泡
+    d.arc([(ox - R) * q, (ey - ry * 1.12) * q, (ox + R) * q, (ey + ry * 1.12) * q], 0, 180, fill=(225, 185, 80, 255),
+          width=max(2, int(S * 0.008 * q)))
+    for k in range(13):
+        a = math.pi * (k + 0.5) / 13
+        bx, by = ox - R * math.cos(a), ey + ry * 1.12 * math.sin(a)
+        r = S * 0.007
+        d.ellipse([(bx - r) * q, (by - r) * q, (bx + r) * q, (by + r) * q], fill=(255, 240, 170, 255))
+    # 尖端金球＋小旗
+    r = S * 0.018
+    d.line([(ox * q, oy * q), (ox * q, (oy - S * 0.045) * q)], fill=(200, 160, 60, 255), width=max(2, int(S * 0.005 * q)))
+    d.polygon([(ox * q, (oy - S * 0.045) * q), ((ox + S * 0.05) * q, (oy - S * 0.035) * q), (ox * q, (oy - S * 0.025) * q)],
+              fill=(240, 80, 100, 255))
+    d.ellipse([(ox - r) * q, (oy - r) * q, (ox + r) * q, (oy + r) * q], fill=(235, 195, 90, 255))
+    can = can.resize((cw, chh), Image.LANCZOS)
+    can_xy = (int(cx - ox), int(top_y - oy))
+    # ---- 底座：兩層圓盤
+    bw, bh = int(rx * 2.4), int(ry * 4.2)
+    bs = Image.new("RGBA", (bw * q, bh * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(bs)
+    bx0, by0 = bw / 2, ry * 1.3
+    Rb = rx * 1.15
+    d.ellipse([(bx0 - Rb) * q, (by0 + ry * 0.5) * q, (bx0 + Rb) * q, (by0 + ry * 2.9) * q], fill=(120, 40, 50, 255))
+    d.rectangle([(bx0 - Rb) * q, (by0 + ry * 0.5 + ry * 1.2 - ry * 1.2) * q, (bx0 + Rb) * q, (by0 + ry * 1.7) * q], fill=(120, 40, 50, 255))
+    d.ellipse([(bx0 - Rb) * q, (by0 - ry * 1.2 + ry * 0.5) * q, (bx0 + Rb) * q, (by0 + ry * 1.7) * q], fill=(235, 220, 200, 255),
+              outline=(220, 180, 80, 255), width=max(2, int(S * 0.008 * q)))
+    for k in range(18):
+        a = math.pi * (k + 0.5) / 18
+        lx, ly = bx0 - Rb * math.cos(a), by0 + ry * 1.7 + ry * 1.2 * math.sin(a) - ry * 0.05
+        r = S * 0.006
+        d.ellipse([(lx - r) * q, (ly - r) * q, (lx + r) * q, (ly + r) * q], fill=(255, 235, 160, 255))
+    bs = bs.resize((bw, bh), Image.LANCZOS)
+    bs_xy = (int(cx - bx0), int(base - by0 - ry * 0.55))
+    geo = dict(cx=cx, rx=rx, ry=ry, eave=eave, base=base, top=top_y)
+    return can, can_xy, bs, bs_xy, geo
+
+
+@_sc("旋轉木馬")
+def _carousel(x: Ctx):
+    """照片掛在旋轉木馬的柱子上轉，轉到正前面停住、上下輕輕起伏、變亮；下一張接著轉過來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["旋轉木馬"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    N = max(4, n)
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _carou_bg(W, H).copy()
+    can, can_xy, bs, bs_xy, g = _carou_parts(W, H, land)
+    cx, rx, ry = g["cx"], g["rx"], g["ry"]
+    step = 2 * math.pi / N
+    t_rot = min(1.6, seg * 0.4)
+    # 轉的角度：每張轉 step，最前面那張 = 第 i 張；剛開始先多轉一點進來
+    prev = -(i - 1) * step if i > 0 else step * 1.4
+    p_r = _e(lt / t_rot) if t_rot > 0 else 1.0
+    rot = prev + (-(i) * step - prev) * p_r
+    hold = 1.0 - abs(1 - p_r)                     # 停住了沒（0 轉動中 ~ 1 停住）
+    mid_y = (g["eave"] + g["base"]) / 2 - ry * 0.2
+    pw0 = rx * 0.72
+    ph0 = pw0 * 0.75
+    cards = []
+    for k in range(N):
+        a = k * step + rot
+        z = math.cos(a)
+        px = cx + rx * math.sin(a)
+        bob = math.sin(x.lt * 2.2 + k * 1.7) * S * 0.018
+        sc = 0.5 + 0.5 * (z + 1) / 2
+        front = k == i % N and z > 0.9
+        if front:
+            sc *= 1.0 + 0.3 * _e((lt - t_rot) / 0.4) if lt > t_rot else 1.0
+        py = mid_y + ry * z * 0.9 + bob
+        cards.append((z, k, px, py, sc, front))
+    gold = (225, 185, 80, 255)
+    lw = max(2, int(S * 0.008))
+
+    def pole(px, z):
+        d_ = ImageDraw.Draw(im)
+        y0 = g["eave"] + ry * z * 1.0
+        y1 = g["base"] + ry * z * 0.9
+        c_ = tuple(int(v * (0.65 + 0.35 * (z + 1) / 2)) for v in gold[:3]) + (255,)
+        d_.line([(px, y0), (px, y1)], fill=c_, width=lw)
+
+    def card(k, px, py, sc, z, front):
+        w_, h_ = max(8, int(pw0 * sc)), max(6, int(ph0 * sc))
+        ph_ = x.img(k % max(1, len(x.media)), w_, h_).astype(np.float32)
+        lum = 0.55 + 0.45 * (z + 1) / 2
+        if front:
+            lum = min(1.0, lum + 0.1 * hold)
+        ph_ = np.clip(ph_ * lum, 0, 255).astype(np.uint8)
+        bd = max(2, int(S * 0.012 * sc))
+        cd_ = _card_img(ph_, bd, color=(235, 195, 95))
+        dd = ImageDraw.Draw(cd_)
+        dd.rectangle([bd * 0.4, bd * 0.4, cd_.width - bd * 0.4, cd_.height - bd * 0.4], outline=(255, 240, 180, 255),
+                     width=max(1, bd // 3))
+        _ac(im, cd_, int(px - cd_.width / 2), int(py - cd_.height / 2))
+
+    back = sorted([c_ for c_ in cards if c_[0] < 0], key=lambda c_: c_[0])
+    fr = sorted([c_ for c_ in cards if c_[0] >= 0], key=lambda c_: c_[0])
+    _ac(im, bs, *bs_xy)
+    for z, k, px, py, sc, f in back:
+        pole(px, z)
+        card(k, px, py, sc, z, f)
+    # 中間金色柱子（有鏡子面板）
+    d = ImageDraw.Draw(im)
+    cw_ = rx * 0.14
+    d.rectangle([cx - cw_, g["eave"], cx + cw_, g["base"]], fill=(190, 60, 70, 255))
+    d.rectangle([cx - cw_ * 0.6, g["eave"] + ry * 0.8, cx + cw_ * 0.6, g["base"] - ry * 0.8], fill=(250, 225, 190, 255),
+                outline=gold, width=max(1, lw // 2))
+    for z, k, px, py, sc, f in fr:
+        pole(px, z)
+        card(k, px, py, sc, z, f)
+    _ac(im, can, *can_xy)
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_rot * 0.9) / 0.5) if lt > t_rot * 0.9 else 0.0
+    if i < n - 1 and lt > seg - 0.3:
+        ta *= max(0.0, (seg - lt) / 0.3)
+    if ta > 0:
+        k_ = _k(line, "round")
+        if land:
+            tx, ty = W * 0.83, H * 0.5
+            fs = min(_fit(line, k_, W * 0.28, H * 0.13), int(S * 0.11))
+        else:
+            tx, ty = W * 0.5, H * 0.79
+            fs = min(_fit(line, k_, W * 0.86, H * 0.065), int(S * 0.12))
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 245, 220), kind=k_,
+              stroke=max(2, fs // 12), stroke_fill=(200, 60, 80), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 彩虹橋
+_RB7 = [(235, 70, 70), (250, 150, 60), (250, 220, 80), (110, 200, 100), (80, 170, 235), (90, 110, 210), (160, 100, 200)]
+
+
+@lru_cache(maxsize=4)
+def _rainbow_bg(W, H, land):
+    """藍天白雲＋大彩虹＋兩邊雲朵＋草地（不透明 RGBA，快取）。回傳 (圖, 圓心, 半徑)。"""
+    S = min(W, H)
+    im = _bal2_sky(W, H).copy()
+    if land:
+        cx, cy, R = W * 0.5, H * 0.98, min(W * 0.44, H * 0.86)
+    else:
+        cx, cy, R = W * 0.5, H * 0.6, W * 0.46
+    q = 2
+    lay = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    bw = R * 0.055
+    for j, col in enumerate(_RB7):
+        r = R - j * bw
+        d.arc([(cx - r) * q, (cy - r) * q, (cx + r) * q, (cy + r) * q], 180, 360, fill=col + (215,), width=int(bw * q) + 2)
+    lay = lay.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(max(1, S * 0.003)))
+    im.alpha_composite(lay)
+    # 草地（直式在彩虹腳下）
+    d = ImageDraw.Draw(im)
+    gy = cy - R * 0.02 if not land else H * 0.9
+    pts = [(0, gy)] + [(u / 20 * W, gy - math.sin(u / 20 * math.pi) * S * 0.04) for u in range(21)] + [(W, H), (0, H)]
+    d.polygon(pts, fill=(120, 195, 110, 255))
+    d.line(pts[:22], fill=(150, 215, 130, 255), width=max(1, int(S * 0.006)))
+    rnd = random.Random(31)
+    for _ in range(40 if not land else 24):                 # 草地上的小花
+        fx_, fy_ = rnd.uniform(0, W), rnd.uniform(gy + S * 0.02, H)
+        r = S * rnd.uniform(0.006, 0.012) * (0.6 + 0.6 * (fy_ - gy) / max(1, H - gy))
+        col = rnd.choice([(255, 255, 255), (255, 220, 90), (255, 160, 190), (200, 170, 255)])
+        for k in range(5):
+            a = k * math.pi * 2 / 5
+            d.ellipse([fx_ + math.cos(a) * r - r * 0.7, fy_ + math.sin(a) * r - r * 0.7,
+                       fx_ + math.cos(a) * r + r * 0.7, fy_ + math.sin(a) * r + r * 0.7], fill=col + (255,))
+        d.ellipse([fx_ - r * 0.5, fy_ - r * 0.5, fx_ + r * 0.5, fy_ + r * 0.5], fill=(250, 190, 60, 255))
+    # 兩邊雲朵蓋住彩虹腳
+    cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(cl)
+    for sx in (cx - R + bw * 3.5, cx + R - bw * 3.5):
+        base_y = min(cy, gy) - S * 0.02
+        r = R * 0.16
+        for k, (ox, oy, rr) in enumerate(((-1.1, 0.1, 0.75), (-0.4, -0.35, 0.95), (0.45, -0.25, 0.9), (1.1, 0.12, 0.7), (0, 0.2, 1.0))):
+            cd.ellipse([sx + ox * r - rr * r, base_y + oy * r - rr * r, sx + ox * r + rr * r, base_y + oy * r + rr * r * 0.85],
+                       fill=(255, 255, 255, 255))
+    im.alpha_composite(cl.filter(ImageFilter.GaussianBlur(max(1, S * 0.002))))
+    return im, (cx, cy), R
+
+
+def _rb_star(cx, cy, r):
+    pts = []
+    for k in range(10):
+        a = -math.pi / 2 + k * math.pi / 5
+        rr = r if k % 2 == 0 else r * 0.45
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+
+
+@_sc("彩虹橋")
+def _rainbow_bridge(x: Ctx):
+    """照片從左邊雲朵沿著彩虹滑上來、停在中間（輕輕晃），再從右邊滑下去，後面拖著小星星。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["彩虹橋"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    bg, (cx, cy), R = _rainbow_bg(W, H, land)
+    im = bg.copy()
+    if land:
+        pw = int(min(W * 0.36, H * 0.5 * 4 / 3))
+        rp = R * 0.5
+    else:
+        pw = int(W * 0.62)
+        rp = R * 0.42
+    ph = int(pw * 3 / 4)
+    t_in = min(1.3, seg * 0.32)
+    t_out = min(1.0, seg * 0.24) if i < n - 1 else 0.0
+    if lt < t_in:
+        u = _out(lt / t_in)
+        ang = math.pi * (1 - 0.5 * u)
+        sc = 0.35 + 0.65 * u
+    elif t_out and lt > seg - t_out:
+        u = _e((lt - (seg - t_out)) / t_out)
+        ang = math.pi * 0.5 * (1 - u)
+        sc = 1 - 0.65 * u
+    else:
+        ang, sc, u = math.pi / 2, 1.0, 0.0
+    moving = lt < t_in or (t_out and lt > seg - t_out)
+    px = cx + rp * math.cos(ang)
+    py = cy - rp * math.sin(ang) - (ph * 0.15 if land else 0)
+    if not moving:
+        py += math.sin((lt - t_in) * 1.8) * S * 0.008
+    # 星星尾巴
+    if moving:
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        for k in range(8):
+            a2 = ang + (0.05 + k * 0.045)              # 尾巴在左邊（滑來的方向）
+            sx, sy = cx + rp * math.cos(a2), cy - rp * math.sin(a2) - (ph * 0.15 if land else 0)
+            r = S * 0.022 * (1 - k / 9) * (0.7 + 0.3 * math.sin(x.lt * 9 + k))
+            col = _RB7[(k + i) % len(_RB7)]
+            d.polygon(_rb_star(sx, sy + (k % 2 - 0.5) * S * 0.03, r), fill=(255, 250, 220, int(230 * (1 - k / 9))))
+            d.ellipse([sx - r * 0.3, sy - r * 0.3, sx + r * 0.3, sy + r * 0.3], fill=col + (200,))
+        im.alpha_composite(lay)
+    bd = max(2, int(S * 0.014 * sc))
+    w_, h_ = max(8, int(pw * sc)), max(6, int(ph * sc))
+    card = _card_img(x.img(i, w_, h_), bd, color=(255, 253, 246))
+    tilt = (ang - math.pi / 2) * 18 if moving else math.sin((lt - t_in) * 1.3 + i) * 1.5
+    _drop(im, card, px, py, tilt, shadow=0.35)
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.85) / 0.5) if lt > t_in * 0.85 else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= 1 - _e((lt - (seg - t_out)) / (t_out * 0.6))
+    if ta > 0:
+        k_ = _k(line, "round")
+        if land:
+            tx, ty = W * 0.5, H * 0.89
+            fs = min(_fit(line, k_, W * 0.6, H * 0.1), int(S * 0.1))
+        else:
+            tx, ty = W * 0.5, H * 0.8
+            fs = min(_fit(line, k_, W * 0.86, H * 0.065), int(S * 0.12))
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
+              stroke=max(2, fs // 12), stroke_fill=(90, 140, 220), alpha=int(255 * ta))
+    return _np(im)

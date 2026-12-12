@@ -91,6 +91,8 @@ def _style_for(t: dict) -> str:
         return "輕快流行"
     if "百葉窗" in desc:
         return "溫馨木吉他"
+    if "旋轉木馬" in desc or "彩虹" in desc:
+        return "可愛童趣"
     if "電腦桌面" in desc:
         return "復古 Lo-fi"
     if "檔案櫃" in desc or "抽屜" in desc:

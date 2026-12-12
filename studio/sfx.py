@@ -1364,6 +1364,55 @@ def _懷舊開機():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("趣味")
+def _旋轉木馬():
+    """旋轉木馬：遊樂園風琴（笛音＋鐘琴）三拍子小旋律，「碰─恰恰」伴奏。"""
+    bpm = 150
+    b = 60 / bpm
+    mel = [(659.25, 1), (783.99, 1), (659.25, 1), (523.25, 2), (587.33, 1), (659.25, 1), (587.33, 1), (493.88, 2), (523.25, 1)]
+    d = sum(k for _, k in mel) * b + 0.6
+    t = _t(d)
+    x = np.zeros_like(t)
+    st = 0.0
+    for f, k in mel:
+        dur = k * b
+        tt = np.clip(t - st, 0, None)
+        on = ((t >= st) & (t < st + dur + 0.25)).astype(np.float32)
+        env = on * np.clip(tt / 0.02, 0, 1) * np.exp(-tt / (dur * 0.9 + 0.1))
+        vib = np.sin(2 * np.pi * 5.5 * tt) * 0.004
+        x += (np.sin(2 * np.pi * f * t * (1 + vib)) + 0.45 * np.sin(2 * np.pi * f * 2 * t) + 0.2 * np.sin(2 * np.pi * f * 3 * t)) * env * 0.3
+        x += np.sin(2 * np.pi * f * 2 * t) * on * np.exp(-tt / 0.25) * 0.15
+        st += dur
+    nb = int((d - 0.6) / b)
+    for k in range(nb):
+        tt = np.clip(t - k * b, 0, None)
+        on = (t >= k * b).astype(np.float32)
+        if k % 3 == 0:
+            x += np.sin(2 * np.pi * 130.81 * t) * on * np.exp(-tt / 0.18) * 0.35
+        else:
+            for f in (329.63, 392.0):
+                x += np.sin(2 * np.pi * f * t) * on * np.exp(-tt / 0.08) * 0.1
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("趣味")
+def _彩虹滑音():
+    """彩虹滑音：一串亮亮的鐘琴音往上滑（叮叮叮叮↗）＋最後閃一下。"""
+    d = 1.4
+    t = _t(d)
+    x = np.zeros_like(t)
+    notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51]
+    for k, f in enumerate(notes):
+        st = k * 0.07
+        tt = np.clip(t - st, 0, None)
+        on = (t >= st).astype(np.float32)
+        env = on * np.clip(tt / 0.004, 0, 1) * np.exp(-tt / 0.35)
+        x += (np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * f * 2.76 * t)) * env * 0.25
+    tt = np.clip(t - 0.6, 0, None)
+    x += np.sin(2 * np.pi * 2093.0 * t) * (t >= 0.6) * np.exp(-tt / 0.4) * 0.12
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
