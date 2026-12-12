@@ -14883,3 +14883,402 @@ def _time_capsule(x: Ctx):
             _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
                   stroke=max(2, fs // 12), stroke_fill=(120, 70, 30), alpha=int(255 * ta))
     return _np(im)
+
+
+# ================================================================ v3.26 電腦桌面、檔案抽屜
+SCENES.update({
+    "電腦桌面": (4, "我的照片|那年夏天|最好的朋友|{year} 存檔完成",
+             "懷舊電腦桌面：滑鼠游標移過去點兩下，一個個視窗跳出來打開照片，標題列寫檔名、下面狀態列一句話，"
+             "下方工作列有開始鈕和年份（懷舊、搞笑、年度回顧；字：一張一句）"),
+    "檔案抽屜": (4, "{year} 春|{year} 夏|{year} 秋|{year} 冬",
+             "木頭檔案櫃的抽屜一格格拉開，照片從檔案夾裡抽出來變大、迴紋針夾著，看完收回去關上抽屜，抽屜標籤寫一句話"
+             "（年度回顧、成長、整理回憶；字：一張一句，也是抽屜標籤）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 電腦桌面
+_PC_GRAY = (198, 198, 198)
+
+
+def _pc_bevel(d, box, raised=True, w=2):
+    """懷舊立體框：左上亮、右下暗。"""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    hi, lo = ((255, 255, 255, 255), (90, 90, 90, 255)) if raised else ((90, 90, 90, 255), (255, 255, 255, 255))
+    for k in range(w):
+        d.line([(x0 + k, y1 - k), (x0 + k, y0 + k), (x1 - k, y0 + k)], fill=hi)
+        d.line([(x0 + k, y1 - k), (x1 - k, y1 - k), (x1 - k, y0 + k)], fill=lo)
+
+
+@lru_cache(maxsize=4)
+def _pc_desk(W, H, year_txt):
+    """藍綠色桌面＋左邊圖示＋下面工作列（不透明 RGBA，快取）。回傳 (圖, 工作列高)。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    base = np.array((0, 128, 128), np.float32) * (1 - 0.25 * yy) + np.array((10, 90, 110), np.float32) * (0.25 * yy)
+    glow = np.exp(-(((xx - 0.55) / 0.6) ** 2 + ((yy - 0.4) / 0.6) ** 2))
+    img = base + glow * np.array((20, 30, 30), np.float32)
+    im = Image.fromarray(np.clip(np.broadcast_to(img, (H, W, 3)), 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    tb = max(12, int(S * 0.07))
+    # 圖示
+    isz = S * 0.075
+    labels = ["我的照片", "回憶", year_txt or "相簿", "資源回收筒"]
+    n_ic = 4 if H > W * 0.9 or W >= H else 3
+    for k in range(n_ic):
+        ix, iy = S * 0.05, S * 0.05 + k * isz * 2.0
+        if k < 3:                                         # 黃色資料夾
+            d.rectangle([ix, iy + isz * 0.12, ix + isz * 0.45, iy + isz * 0.3], fill=(230, 180, 60, 255))
+            d.rectangle([ix, iy + isz * 0.25, ix + isz, iy + isz * 0.85], fill=(250, 210, 90, 255),
+                        outline=(150, 110, 30, 255), width=max(1, int(S * 0.003)))
+            d.rectangle([ix + isz * 0.08, iy + isz * 0.34, ix + isz * 0.92, iy + isz * 0.4], fill=(255, 235, 160, 255))
+        else:                                             # 回收筒
+            d.polygon([(ix + isz * 0.18, iy + isz * 0.25), (ix + isz * 0.82, iy + isz * 0.25),
+                       (ix + isz * 0.72, iy + isz * 0.88), (ix + isz * 0.28, iy + isz * 0.88)],
+                      fill=(225, 225, 225, 255), outline=(90, 90, 90, 255))
+            for j in range(3):
+                xj = ix + isz * (0.36 + j * 0.14)
+                d.line([(xj, iy + isz * 0.33), (xj, iy + isz * 0.8)], fill=(120, 120, 120, 255), width=max(1, int(S * 0.003)))
+        _text(im, (ix + isz / 2, iy + isz * 1.15), labels[k], max(8, int(S * 0.026)), fill=(255, 255, 255),
+              kind="title", shadow=True)
+    # 工作列
+    d.rectangle([0, H - tb, W, H], fill=_PC_GRAY + (255,))
+    d.line([(0, H - tb), (W, H - tb)], fill=(255, 255, 255, 255), width=max(1, int(S * 0.003)))
+    bw = tb * 2.6
+    bx0, by0, bx1, by1 = tb * 0.15, H - tb + tb * 0.15, tb * 0.15 + bw, H - tb * 0.15
+    d.rectangle([bx0, by0, bx1, by1], fill=_PC_GRAY + (255,))
+    _pc_bevel(d, (bx0, by0, bx1, by1), True, max(1, int(tb * 0.06)))
+    # 開始鈕：小星星＋「開始」
+    _text(im, (bx0 + tb * 0.55, (by0 + by1) / 2), "★", int(tb * 0.5), fill=(230, 140, 30), kind="title", shadow=False)
+    _text(im, (bx0 + tb * 1.55, (by0 + by1) / 2), "開始", int(tb * 0.42), fill=(20, 20, 20), kind="title", shadow=False)
+    # 右邊時間區
+    tw = tb * 2.4
+    d.rectangle([W - tw - tb * 0.15, by0, W - tb * 0.15, by1], fill=_PC_GRAY + (255,))
+    _pc_bevel(d, (W - tw - tb * 0.15, by0, W - tb * 0.15, by1), False, max(1, int(tb * 0.05)))
+    _text(im, (W - tw / 2 - tb * 0.15, (by0 + by1) / 2), year_txt or "12:00", int(tb * 0.4), fill=(20, 20, 20),
+          kind=_k(year_txt or "12:00"), shadow=False)
+    return im, tb
+
+
+def _pc_window(photo, title, status, S, active=True):
+    """懷舊視窗（RGBA）：標題列＋_□×、照片、狀態列。"""
+    ph, pw = photo.shape[:2]
+    bd = max(3, int(S * 0.008))
+    th = max(10, int(S * 0.05))
+    sh = max(10, int(S * 0.055))
+    w, h = pw + bd * 2, ph + th + sh + bd * 3
+    im = Image.new("RGBA", (w, h), _PC_GRAY + (255,))
+    d = ImageDraw.Draw(im)
+    _pc_bevel(d, (0, 0, w - 1, h - 1), True, max(1, bd // 2))
+    # 標題列（漸層）
+    c0, c1 = ((0, 0, 128), (20, 130, 210)) if active else ((128, 128, 128), (180, 180, 180))
+    g = np.linspace(0, 1, w - bd * 2, dtype=np.float32)[None, :, None]
+    bar = np.array(c0, np.float32) * (1 - g) + np.array(c1, np.float32) * g
+    bar = np.clip(np.repeat(bar, th, 0), 0, 255).astype(np.uint8)
+    im.paste(Image.fromarray(bar), (bd, bd))
+    fs = max(7, int(th * 0.6))
+    _text(im, (bd + th * 0.3, bd + th / 2), title, fs, fill=(255, 255, 255), kind=_k(title), anchor="lm", shadow=False)
+    bs = th * 0.78
+    for j, sym in enumerate(("×", "□", "_")):
+        x1 = w - bd - th * 0.12 - j * (bs + th * 0.08)
+        bx = (x1 - bs, bd + (th - bs) / 2, x1, bd + (th + bs) / 2)
+        d.rectangle(bx, fill=_PC_GRAY + (255,))
+        _pc_bevel(d, bx, True, 1)
+        cx_, cy_ = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
+        q = bs * 0.22
+        lw = max(1, int(bs * 0.1))
+        if sym == "×":
+            d.line([(cx_ - q, cy_ - q), (cx_ + q, cy_ + q)], fill=(0, 0, 0, 255), width=lw)
+            d.line([(cx_ - q, cy_ + q), (cx_ + q, cy_ - q)], fill=(0, 0, 0, 255), width=lw)
+        elif sym == "□":
+            d.rectangle([cx_ - q, cy_ - q, cx_ + q, cy_ + q], outline=(0, 0, 0, 255), width=lw)
+        else:
+            d.line([(cx_ - q, cy_ + q), (cx_ + q, cy_ + q)], fill=(0, 0, 0, 255), width=lw + 1)
+    # 照片（凹下去的框）
+    py = bd * 2 + th
+    im.paste(Image.fromarray(photo), (bd, py))
+    _pc_bevel(d, (bd - 1, py - 1, bd + pw, py + ph), False, 1)
+    # 狀態列
+    sy0 = py + ph + bd // 2
+    d.rectangle([bd, sy0, w - bd, sy0 + sh], fill=_PC_GRAY + (255,))
+    _pc_bevel(d, (bd, sy0, w - bd - 1, sy0 + sh), False, 1)
+    if status:
+        k_ = _k(status)
+        fs2 = min(_fit(status, k_, pw * 0.9, sh * 0.72), int(sh * 0.72))
+        _text(im, (bd + sh * 0.3, sy0 + sh / 2), status, fs2, fill=(20, 20, 20), kind=k_, anchor="lm", shadow=False)
+    return im
+
+
+def _pc_cursor(im, x, y, S, press=0.0):
+    sz = S * 0.045
+    pts = [(0, 0), (0, 1.0), (0.27, 0.76), (0.45, 1.12), (0.58, 1.06), (0.41, 0.7), (0.72, 0.7)]
+    pp = [(x + px * sz, y + py * sz) for px, py in pts]
+    d = ImageDraw.Draw(im)
+    if press > 0:
+        r = S * (0.02 + 0.05 * press)
+        a = int(200 * (1 - press))
+        d.ellipse([x - r, y - r, x + r, y + r], outline=(255, 255, 255, a), width=max(1, int(S * 0.005)))
+    d.polygon(pp, fill=(255, 255, 255, 255), outline=(0, 0, 0, 255))
+    d.line(pp + [pp[0]], fill=(0, 0, 0, 255), width=max(1, int(S * 0.003)))
+
+
+@_sc("電腦桌面")
+def _pc_desktop(x: Ctx):
+    """游標移過去點兩下 → 視窗跳出來；舊視窗留在後面（變灰）。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["電腦桌面"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    yt = next((p for p in ps if p[:4].isdigit()), "")[:4]
+    bg, tb = _pc_desk(W, H, yt)
+    im = bg.copy()
+    if land:
+        pw = int(min(W * 0.5, (H - tb) * 0.62 * 4 / 3))
+        base = (W * 0.56, (H - tb) * 0.47)
+    else:
+        pw = int(W * 0.74)
+        base = (W * 0.5, (H - tb) * 0.5)
+    ph = int(pw * 3 / 4) if land else int(pw * 1.1)
+    step = S * 0.06
+
+    def pos(k):
+        o = (k % 3) - 1
+        return base[0] + o * step, base[1] + o * step * 0.8
+
+    t_move = min(0.55, seg * 0.18)
+    t_pop = min(0.3, seg * 0.1)
+    # 後面的舊視窗
+    for k in range(max(0, i - 2), i):
+        wx, wy = pos(k)
+        win = _pc_window(x.img(k, pw, ph), f"回憶_{k + 1:02d}.jpg", ps[k % len(ps)], S, active=False)
+        _ac(im, win, int(wx - win.width / 2), int(wy - win.height / 2))
+    wx, wy = pos(i)
+    p_from = pos(i - 1) if i > 0 else (S * 0.09, S * 0.09)
+    t_appear = t_move + 0.12
+    if lt >= t_appear:
+        a = min(1.0, (lt - t_appear) / t_pop)
+        sc = 0.6 + 0.4 * _back(a, 1.2)
+        win = _pc_window(x.img(i, pw, ph), f"回憶_{i + 1:02d}.jpg", ps[i % len(ps)], S, active=True)
+        if sc != 1:
+            win = win.resize((max(4, int(win.width * sc)), max(4, int(win.height * sc))), Image.BILINEAR)
+        if a < 1:
+            win = _fade(win, min(1.0, a * 2))
+        sh = Image.new("RGBA", win.size, (0, 0, 0, 0))
+        sh.putalpha(win.split()[3].point(lambda v: v // 3))
+        _ac(im, sh, int(wx - win.width / 2 + S * 0.012), int(wy - win.height / 2 + S * 0.014))
+        _ac(im, win, int(wx - win.width / 2), int(wy - win.height / 2))
+    # 游標：移到新視窗的位置（點兩下），之後慢慢晃到右下
+    tgt = (wx + pw * 0.18, wy + ph * 0.12)
+    if lt < t_move:
+        u = _e(lt / t_move)
+        cx = p_from[0] + pw * 0.18 + (tgt[0] - p_from[0] - pw * 0.18) * u if i > 0 else p_from[0] + (tgt[0] - p_from[0]) * u
+        cy = p_from[1] + ph * 0.12 + (tgt[1] - p_from[1] - ph * 0.12) * u if i > 0 else p_from[1] + (tgt[1] - p_from[1]) * u
+        press = 0.0
+    else:
+        dt = lt - t_move
+        cx = tgt[0] + math.sin(dt * 0.9) * S * 0.01
+        cy = tgt[1] + dt * S * 0.006
+        press = (dt % 0.14) / 0.14 if dt < 0.28 else 0.0
+    _pc_cursor(im, cx, cy, S, press)
+    return _np(im)
+
+
+# -------- 檔案抽屜
+@lru_cache(maxsize=4)
+def _drw_room(W, H, land):
+    """米色牆＋木地板（不透明 RGBA，快取）。"""
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    wall = np.array((236, 226, 206), np.float32) * (1 - 0.15 * yy)
+    lamp = np.exp(-(((xx - (0.62 if land else 0.5)) / 0.55) ** 2 + ((yy - 0.25) / 0.55) ** 2))
+    img = np.broadcast_to(wall, (H, W, 3)) + lamp * np.array((22, 18, 6), np.float32)
+    fy = int(H * (0.86 if land else 0.92))
+    fl = np.zeros((H - fy, W, 3), np.float32) + np.array((150, 105, 65), np.float32)
+    rnd = np.random.default_rng(5)
+    plank = max(4, int(min(W, H) * 0.12))
+    for x0 in range(0, W, plank):
+        fl[:, x0:x0 + plank] *= rnd.uniform(0.88, 1.06)
+        fl[:, x0:x0 + 1] *= 0.6
+    img = np.array(img)
+    img[fy:] = fl
+    img[fy:fy + max(2, int(H * 0.012))] = (240, 235, 225)
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+
+
+@lru_cache(maxsize=8)
+def _drw_front(w, h, label, lw):
+    """抽屜面板（RGBA）：木紋、標籤框、把手。"""
+    q = 2
+    W2, H2 = int(w * q), int(h * q)
+    yy = np.linspace(0, 1, H2, dtype=np.float32)[:, None]
+    xx = np.linspace(0, 1, W2, dtype=np.float32)[None, :]
+    grain = 0.06 * np.sin(xx * 40 + np.sin(yy * 9) * 2.5) + 0.03 * np.sin(xx * 150 + yy * 7)
+    col = np.array((170, 112, 62), np.float32)[None, None, :] * (1 + grain[:, :, None] - 0.12 * yy[:, :, None])
+    im = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    e = max(2, int(H2 * 0.05))
+    d.rectangle([0, 0, W2 - 1, H2 - 1], outline=(95, 60, 30, 255), width=e)
+    d.line([(e, e), (W2 - e, e)], fill=(205, 150, 95, 255), width=max(1, e // 2))
+    # 標籤框（銅框白卡）
+    lw2, lh2 = W2 * 0.36, H2 * 0.3
+    lx, ly = W2 / 2 - lw2 / 2, H2 * 0.16
+    d.rounded_rectangle([lx - e, ly - e, lx + lw2 + e, ly + lh2 + e], radius=e, fill=(190, 150, 80, 255),
+                        outline=(120, 90, 40, 255), width=max(1, e // 2))
+    d.rectangle([lx, ly, lx + lw2, ly + lh2], fill=(250, 246, 232, 255))
+    if label:
+        k_ = _k(label, "hand")
+        fs = min(_fit(label, k_, lw2 * 0.9, lh2 * 0.8), int(lh2 * 0.8))
+        _text(im, (W2 / 2, ly + lh2 / 2), label, fs, fill=(60, 40, 25), kind=k_, shadow=False)
+    # 把手
+    hw, hh = W2 * 0.28, H2 * 0.14
+    hy = H2 * 0.64
+    d.rounded_rectangle([W2 / 2 - hw / 2, hy, W2 / 2 + hw / 2, hy + hh], radius=int(hh / 2), fill=(210, 190, 140, 255),
+                        outline=(110, 85, 40, 255), width=max(1, e // 2))
+    d.line([(W2 / 2 - hw * 0.4, hy + hh * 0.3), (W2 / 2 + hw * 0.4, hy + hh * 0.3)], fill=(250, 240, 200, 255),
+           width=max(1, int(hh * 0.18)))
+    return im.resize((max(2, int(w)), max(2, int(h))), Image.LANCZOS)
+
+
+_DRW_TABS = [(250, 215, 120), (240, 140, 120), (130, 190, 240), (150, 210, 140), (220, 170, 230)]
+
+
+@_sc("檔案抽屜")
+def _drawer_files(x: Ctx):
+    """三格抽屜輪流拉開 → 照片從檔案夾抽出來變大（迴紋針），看完收回、抽屜關上。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["檔案抽屜"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _drw_room(W, H, land).copy()
+    d = ImageDraw.Draw(im)
+    if land:
+        cw, ch = min(W * 0.3, H * 0.5), H * 0.66
+        ccx, cy0 = W * 0.27, H * 0.2
+        pw = int(min(W * 0.42, H * 0.56 * 4 / 3))
+        pc = (W * 0.68, H * 0.42)
+        tpos = (W * 0.68, H * 0.42 + pw * 3 / 8 + S * 0.1)
+    else:
+        cw, ch = W * 0.62, H * 0.35
+        ccx, cy0 = W * 0.5, H * 0.56
+        pw = int(W * 0.76)
+        pc = (W * 0.5, H * 0.22)
+        tpos = (W * 0.5, H * 0.22 + pw * 3 / 8 + S * 0.09)
+    ph = int(pw * 3 / 4)
+    # 櫃子本體
+    m = cw * 0.06
+    d.rectangle([ccx - cw / 2, cy0, ccx + cw / 2, cy0 + ch], fill=(120, 76, 40, 255))
+    d.rectangle([ccx - cw / 2 - m * 0.4, cy0 - m * 0.6, ccx + cw / 2 + m * 0.4, cy0], fill=(140, 92, 50, 255))
+    d.rectangle([ccx - cw / 2 + m * 0.3, cy0 + ch, ccx - cw / 2 + m * 1.2, cy0 + ch + m * 0.6], fill=(80, 50, 25, 255))
+    d.rectangle([ccx + cw / 2 - m * 1.2, cy0 + ch, ccx + cw / 2 - m * 0.3, cy0 + ch + m * 0.6], fill=(80, 50, 25, 255))
+    # 小盆栽 / 檯燈：櫃子上面一盆小綠葉
+    pot_w = cw * 0.18
+    px0, py1 = (ccx + cw * 0.25 if land else ccx - cw * 0.36), cy0 - m * 0.6
+    d.polygon([(px0 - pot_w / 2, py1 - pot_w * 0.7), (px0 + pot_w / 2, py1 - pot_w * 0.7),
+               (px0 + pot_w * 0.38, py1), (px0 - pot_w * 0.38, py1)], fill=(200, 110, 70, 255))
+    for j in range(5):
+        a_ = -math.pi / 2 + (j - 2) * 0.45
+        lx_, ly_ = px0 + math.cos(a_) * pot_w * 0.75, py1 - pot_w * 0.7 + math.sin(a_) * pot_w * 0.75
+        d.ellipse([lx_ - pot_w * 0.2, ly_ - pot_w * 0.2, lx_ + pot_w * 0.2, ly_ + pot_w * 0.2], fill=(90, 160, 80, 255))
+    nd = 3
+    gap = m * 0.5
+    dh = (ch - gap * (nd + 1)) / nd
+    dw = cw - gap * 2
+    di = i % nd
+    base_k = (i // nd) * nd
+    t_open = min(0.6, seg * 0.18)
+    t_close = min(0.5, seg * 0.15) if i < n - 1 else 0.0
+    if lt < t_open:
+        o = _out(lt / t_open)
+    elif t_close and lt > seg - t_close:
+        o = 1 - _e((lt - (seg - t_close)) / t_close)
+    else:
+        o = 1.0
+    # 抽屜：先畫關著的，最後畫拉開的那格（在前面）
+    fronts = []
+    for k in range(nd):
+        y = cy0 + gap + k * (dh + gap)
+        lab = ps[(base_k + k) % len(ps)]
+        fronts.append((k, y, lab))
+        d.rectangle([ccx - dw / 2, y, ccx + dw / 2, y + dh], fill=(55, 35, 18, 255))
+    for k, y, lab in fronts:
+        if k == di:
+            continue
+        f = _drw_front(int(dw), int(dh), lab, 0)
+        _ac(im, f, int(ccx - dw / 2), int(y))
+    k, y, lab = fronts[di]
+    # 拉開：抽屜面板往前（往下＋變大），上面露出抽屜裡面＋檔案夾
+    sc = 1 + 0.1 * o
+    fw, fh = dw * sc, dh * sc
+    fy = y + o * dh * 0.38
+    inner_top = y + dh * 0.05
+    if o > 0.02:
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        ld.polygon([(ccx - dw / 2, inner_top), (ccx + dw / 2, inner_top), (ccx + fw / 2, fy), (ccx - fw / 2, fy)],
+                   fill=(150, 100, 55, 255))
+        ld.polygon([(ccx - dw / 2 + gap, inner_top + 2), (ccx + dw / 2 - gap, inner_top + 2),
+                    (ccx + fw / 2 - gap, fy), (ccx - fw / 2 + gap, fy)], fill=(70, 45, 22, 255))
+        nt = 5
+        for j in range(nt):
+            tt = (j + 1) / (nt + 1)
+            yy_ = inner_top + (fy - inner_top) * tt
+            ww_ = dw + (fw - dw) * tt - gap * 3
+            col = _DRW_TABS[(j + i) % len(_DRW_TABS)]
+            ld.rectangle([ccx - ww_ / 2, yy_ - (fy - inner_top) * 0.1, ccx + ww_ / 2, yy_ + 2], fill=col + (255,),
+                         outline=(90, 70, 40, 255))
+            tx_ = ccx - ww_ / 2 + ww_ * (0.12 + 0.2 * ((j + i) % 4))
+            tw_ = ww_ * 0.18
+            th_ = max(3, (fy - inner_top) * 0.08)
+            ld.rectangle([tx_, yy_ - (fy - inner_top) * 0.1 - th_, tx_ + tw_, yy_ - (fy - inner_top) * 0.1],
+                         fill=col + (255,), outline=(90, 70, 40, 255))
+        im.alpha_composite(lay)
+    f = _drw_front(int(fw), int(fh), lab, 0)
+    if o > 0.02:
+        sh = Image.new("RGBA", (int(fw), int(fh * 0.25)), (0, 0, 0, 90))
+        _ac(im, sh.filter(ImageFilter.GaussianBlur(max(1, S * 0.008))), int(ccx - fw / 2), int(fy + fh * 0.9))
+    _ac(im, f, int(ccx - fw / 2), int(fy))
+    # 照片從抽屜裡抽出來
+    t_up = t_open * 0.7
+    t_dn = (seg - t_close) if t_close else seg + 1
+    if lt > t_up:
+        a = min(1.0, (lt - t_up) / 0.7)
+        if lt > t_dn:
+            a = max(0.0, 1 - (lt - t_dn) / (t_close * 0.9))
+        u = _out(a)
+        sx, sy = ccx, (inner_top + fy) / 2
+        cx = sx + (pc[0] - sx) * u
+        cyy = sy + (pc[1] - sy) * u - math.sin(a * math.pi) * S * 0.05
+        s_ = 0.2 + 0.8 * u
+        w_, h_ = max(6, int(pw * s_)), max(6, int(ph * s_))
+        bd = max(2, int(S * 0.012 * s_))
+        card = _card_img(x.img(i, w_, h_), bd, color=(255, 252, 244))
+        cd = ImageDraw.Draw(card)
+        # 迴紋針（左上角）
+        cl = card.width * 0.08
+        cxp, cyp = card.width * 0.12, 0
+        lw = max(1, int(S * 0.004 * s_))
+        cd.rounded_rectangle([cxp, cyp - cl * 0.2, cxp + cl * 0.42, cyp + cl * 1.1], radius=int(cl * 0.2),
+                             outline=(150, 155, 165, 255), width=lw)
+        cd.rounded_rectangle([cxp + cl * 0.1, cyp, cxp + cl * 0.32, cyp + cl * 0.8], radius=int(cl * 0.11),
+                             outline=(190, 195, 205, 255), width=lw)
+        if u > 0.02:
+            _drop(im, card, cx, cyy, (1 - u) * 12 + math.sin(i * 2.1) * 2.5, shadow=0.45)
+        ta = _out((lt - t_up - 0.5) / 0.4) if lt > t_up + 0.5 else 0.0
+        if lt > t_dn:
+            ta = 0.0
+        line = ps[i % len(ps)]
+        if ta > 0:
+            k_ = _k(line, "hand")
+            fs = min(_fit(line, k_, (W * 0.4 if land else W * 0.86), H * (0.1 if land else 0.055)), int(S * 0.1))
+            _text(im, (tpos[0], tpos[1] + (1 - ta) * S * 0.03), line, fs, fill=(90, 55, 30), kind=k_,
+                  stroke=max(2, fs // 14), stroke_fill=(255, 250, 238), alpha=int(255 * ta))
+    return _np(im)

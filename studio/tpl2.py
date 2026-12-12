@@ -1198,6 +1198,20 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             ev.append((c.start + 0.4, "魔法閃亮"))
             for k in range(1, n_):
                 ev.append((c.start + seg_ * k + 0.15, "咻短"))
+        elif sc == "電腦桌面":                           # 開機音，每個視窗「點擊」兩下
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            ev.append((c.start + 0.02, "懷舊開機"))
+            for k in range(n_):
+                t_m = min(0.55, seg_ * 0.18)
+                ev.append((c.start + seg_ * k + t_m, "點擊"))
+                ev.append((c.start + seg_ * k + t_m + 0.14, "點擊"))
+        elif sc == "檔案抽屜":                           # 每格「抽屜拉開」，照片抽出來「翻頁」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "抽屜拉開"))
+                ev.append((c.start + seg_ * k + min(0.6, seg_ * 0.18) * 0.7, "翻頁"))
         elif sc == "幸運轉盤":                           # 每張「轉盤轉動」（喀喀喀越來越慢＋叮）
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

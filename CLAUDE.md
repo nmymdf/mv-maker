@@ -229,3 +229,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 冰箱上的回憶/新春窗花/書架上的故事/幸運大轉盤/窗外的風景/環遊世界(173 款);sfx 磁鐵吸附/剪刀剪紙/轉盤轉動/拉百葉窗(97);
   app_edit.transition_mix(Ctrl+Alt+Y)、transition_clear(Ctrl+Alt+X);sfx._REV 修過的音效換快取檔名;smoke s_v323/s_v324(含 ast 檢查小工具函式撞名)。
 - v3.25.0(dev):scenes 氣球照片(_bal2_sky/_bal2_img)、時光膠囊(_tcap_bg/_tin_box)共 133;hot 氣球帶著飛/時光膠囊(175 款);smoke s_v325。**新的小工具函式要取獨特名字**(smoke 會抓撞名)。
+- v3.26.0(dev):scenes 電腦桌面(_pc_desk/_pc_window/_pc_bevel/_pc_cursor)、檔案抽屜(_drw_room/_drw_front)共 135;hot 懷舊電腦桌面/回憶抽屜(177 款);sfx 抽屜拉開/懷舊開機(99);smoke s_v326。

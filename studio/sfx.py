@@ -1328,6 +1328,42 @@ def _拉百葉窗():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _抽屜拉開():
+    """抽屜拉開：木頭滑軌「嘶——」摩擦＋最後「叩」一聲停住。"""
+    d = 0.75
+    n = int(SR * d)
+    t = _t(d)
+    x = np.zeros(n, np.float32)
+    env = np.clip(t / 0.06, 0, 1) * np.clip((0.5 - t) / 0.12, 0, 1)
+    rub = _bp_fast(_noise(d, 211), 250, 1800) * (1 + 0.4 * np.sin(2 * np.pi * 23 * t))
+    x += rub * env * 0.5
+    i = int(0.5 * SR)
+    m = n - i
+    tk = np.arange(m, dtype=np.float32) / SR
+    knock = (np.sin(2 * np.pi * 180 * tk) * 0.8 + np.sin(2 * np.pi * 410 * tk) * 0.35) * np.exp(-tk / 0.05)
+    knock += _bp_fast(_noise(m / SR + 0.001, 212)[:m], 400, 3000) * np.exp(-tk / 0.012) * 0.6
+    x[i:] += knock
+    return _stereo(_norm(x, 0.55))
+
+
+@_s("生活")
+def _懷舊開機():
+    """懷舊開機：柔和的四個和弦音慢慢疊起來＋亮亮的尾音。"""
+    d = 2.2
+    t = _t(d)
+    x = np.zeros_like(t)
+    for k, f in enumerate((261.63, 392.0, 523.25, 659.25)):
+        st = k * 0.12
+        tt = np.clip(t - st, 0, None)
+        on = (t >= st).astype(np.float32)
+        env = on * np.clip(tt / 0.08, 0, 1) * np.exp(-tt / 1.1)
+        x += (np.sin(2 * np.pi * f * t) + 0.3 * np.sin(2 * np.pi * f * 2 * t) + 0.12 * np.sin(2 * np.pi * f * 3.01 * t)) * env * 0.3
+    tt = np.clip(t - 0.5, 0, None)
+    x += np.sin(2 * np.pi * 1046.5 * t) * (t >= 0.5) * np.exp(-tt / 0.6) * 0.15
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
