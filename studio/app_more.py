@@ -91,6 +91,10 @@ def _style_for(t: dict) -> str:
         return "輕快流行"
     if "百葉窗" in desc:
         return "溫馨木吉他"
+    if "洗衣機" in desc:
+        return "輕快流行"
+    if "打字機" in desc:
+        return "復古 Lo-fi"
     if "販賣機" in desc:
         return "輕快流行"
     if "映像管" in desc or "老電視" in desc:

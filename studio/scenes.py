@@ -16699,3 +16699,388 @@ def _old_tv(x: Ctx):
         d.line([(kx, ky), (kx + math.cos(ang) * kr * 0.75, ky + math.sin(ang) * kr * 0.75)], fill=(240, 235, 220, 255),
                width=max(2, int(kr * 0.18)))
     return _np(im)
+
+
+# ================================================================ v3.32 滾筒洗衣機、復古打字機
+SCENES.update({
+    "滾筒洗衣機": (4, "把煩惱丟進去|洗一洗|全部變乾淨|{year} 清爽出發",
+              "洗衣店裡的滾筒洗衣機：照片在圓形玻璃門裡轉啊轉（泡泡、水波），慢慢停下來轉正，"
+              "面板顯示 DONE，旁邊一句話（搞笑、生活、日常、朋友；字：一張一句）"),
+    "復古打字機": (4, "親愛的你|這是我們的故事|每一個字都是想念|{year} 未完待續",
+              "書桌上的老打字機：紙捲上來露出照片，下面一個字一個字打出來（紙跟著往左移），"
+              "打完「叮」一聲回到中間，換下一張紙（回憶、家人、旅行、情書；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 滾筒洗衣機
+def _wash_geo(W, H):
+    land = W >= H
+    if land:
+        bh = H * 0.86
+        bw = bh * 0.78
+        cx = W * 0.34
+    else:
+        bw = W * 0.8
+        bh = min(H * 0.62, bw * 1.2)
+        cx = W * 0.5
+    y0 = H * 0.08 if land else max(H * 0.06, H * 0.42 - bh / 2)
+    x0 = cx - bw / 2
+    pnl = bh * 0.17
+    dr = min(bw * 0.36, (bh - pnl) * 0.36)
+    dcx, dcy = cx, y0 + pnl + (bh - pnl) * 0.48
+    return dict(land=land, x0=x0, y0=y0, bw=bw, bh=bh, cx=cx, pnl=pnl, dr=dr, dcx=dcx, dcy=dcy)
+
+
+@lru_cache(maxsize=4)
+def _wash_room(W, H):
+    """洗衣店：薄荷綠磁磚牆、地板、旁邊一台洗衣機的邊、白色洗衣機機身（門是透明洞）。回傳 (背景, 機身 RGBA)。"""
+    g = _wash_geo(W, H)
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    wall = np.zeros((H, W, 3), np.float32) + np.array((176, 222, 210), np.float32)
+    t_ = S * 0.09
+    grout = (((xx % t_) < max(1.0, S * 0.004)) | ((yy % t_) < max(1.0, S * 0.004))).astype(np.float32)
+    wall -= grout[..., None] * 26
+    wall *= (1 - 0.22 * ((xx / W - 0.5) ** 2 + (yy / H - 0.4) ** 2))[..., None]
+    floor_y = g["y0"] + g["bh"] - S * 0.01
+    fl = yy >= floor_y
+    chk = (((xx // (S * 0.08)) + ((yy - floor_y) // (S * 0.05))) % 2).astype(np.float32)
+    fade = np.clip((yy[fl] - floor_y) / max(1.0, H - floor_y), 0, 1)[:, None]
+    wall[fl] = (np.array((222, 220, 212), np.float32) - chk[fl][:, None] * 22) * (1 - 0.25 * fade)
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 機身（2 倍超取樣）
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    b = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    x0, y0, bw, bh, pnl = g["x0"], g["y0"], g["bw"], g["bh"], g["pnl"]
+    # 旁邊另一台（只露一半，畫面寬才畫）
+    for sx in ((x0 - bw * 1.04,) if g["land"] else ()) + ((x0 + bw * 1.04,) if g["land"] and x0 + bw * 2.04 < W * 0.62 else ()):
+        b.rounded_rectangle(Q(sx, y0, sx + bw, y0 + bh), radius=bw * 0.05 * q, fill=(222, 226, 230, 255))
+        b.ellipse(Q(sx + bw / 2 - g["dr"], g["dcy"] - g["dr"], sx + bw / 2 + g["dr"], g["dcy"] + g["dr"]), fill=(150, 160, 170, 255))
+    b.rounded_rectangle(Q(x0 + bw * 0.02, y0 + bh * 0.02, x0 + bw * 1.02, y0 + bh + S * 0.012), radius=bw * 0.05 * q,
+                        fill=(0, 0, 0, 60))
+    b.rounded_rectangle(Q(x0, y0, x0 + bw, y0 + bh), radius=bw * 0.05 * q, fill=(246, 247, 249, 255))
+    b.rounded_rectangle(Q(x0, y0, x0 + bw, y0 + pnl), radius=bw * 0.05 * q, fill=(232, 235, 240, 255))
+    b.rectangle(Q(x0, y0 + pnl - bh * 0.01, x0 + bw, y0 + pnl), fill=(210, 214, 220, 255))
+    # 洗衣精抽屜、旋鈕
+    b.rounded_rectangle(Q(x0 + bw * 0.06, y0 + pnl * 0.25, x0 + bw * 0.3, y0 + pnl * 0.75), radius=pnl * 0.08 * q,
+                        fill=(215, 220, 226, 255), outline=(190, 196, 204, 255), width=max(1, int(q * S * 0.002)))
+    kx, ky, kr = x0 + bw * 0.84, y0 + pnl * 0.5, pnl * 0.3
+    b.ellipse(Q(kx - kr, ky - kr, kx + kr, ky + kr), fill=(200, 205, 212, 255))
+    b.ellipse(Q(kx - kr * 0.78, ky - kr * 0.78, kx + kr * 0.78, ky + kr * 0.78), fill=(238, 240, 244, 255))
+    b.line(Q(kx, ky, kx, ky - kr * 0.7), fill=(90, 100, 110, 255), width=max(2, int(kr * 0.15 * q)))
+    # 門：鉻圈＋洞
+    dcx, dcy, dr = g["dcx"], g["dcy"], g["dr"]
+    R1 = dr * 1.2
+    b.ellipse(Q(dcx - R1, dcy - R1, dcx + R1, dcy + R1), fill=(150, 156, 166, 255))
+    b.ellipse(Q(dcx - R1 * 0.95, dcy - R1 * 0.95, dcx + R1 * 0.95, dcy + R1 * 0.95), fill=(214, 219, 226, 255))
+    b.ellipse(Q(dcx - dr * 1.04, dcy - dr * 1.04, dcx + dr * 1.04, dcy + dr * 1.04), fill=(60, 66, 76, 255))
+    b.ellipse(Q(dcx - dr, dcy - dr, dcx + dr, dcy + dr), fill=(0, 0, 0, 0))
+    # 門把
+    b.rounded_rectangle(Q(dcx + R1 * 0.82, dcy - dr * 0.28, dcx + R1 * 1.02, dcy + dr * 0.28), radius=dr * 0.06 * q,
+                        fill=(170, 176, 186, 255))
+    shell = big.resize((W, H), Image.LANCZOS)
+    return im, shell
+
+
+@lru_cache(maxsize=4)
+def _wash_mask(W, H):
+    g = _wash_geo(W, H)
+    D = max(4, int(g["dr"] * 2))
+    yy, xx = np.mgrid[0:D, 0:D].astype(np.float32)
+    rr = np.sqrt((xx - D / 2 + 0.5) ** 2 + (yy - D / 2 + 0.5) ** 2) / (D / 2)
+    a = np.clip((1 - rr) * D * 0.5, 0, 1)
+    shade = 1 - 0.45 * np.clip((rr - 0.55) / 0.45, 0, 1) ** 1.5
+    return a.astype(np.float32), shade[..., None].astype(np.float32)
+
+
+@_sc("滾筒洗衣機")
+def _washer(x: Ctx):
+    """照片在洗衣機門裡轉（越轉越慢、停下轉正），泡泡＋水波，面板倒數 → DONE，一句話。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["滾筒洗衣機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _wash_geo(W, H)
+    room, shell = _wash_room(W, H)
+    im = room.copy()
+    D = max(4, int(g["dr"] * 2))
+    a, shade = _wash_mask(W, H)
+    t_spin = max(0.3, seg * 0.55)
+    u = min(1.0, lt / t_spin)
+    turns = 3
+    ang = 360 * turns * _out(u)
+    spd = turns * 3 * (1 - u) ** 2 / t_spin            # 每秒幾圈（大概）
+    pic = x.img(i, D, D).astype(np.float32)
+    c_ = (D / 2 - 0.5, D / 2 - 0.5)
+    if spd > 0.25:
+        acc = np.zeros_like(pic)
+        k_n = 4
+        sw_ = min(40.0, spd * 24)
+        for k in range(k_n):
+            M = cv2.getRotationMatrix2D(c_, ang + sw_ * (k / (k_n - 1) - 0.5), 1.0)
+            acc += cv2.warpAffine(pic, M, (D, D), borderMode=cv2.BORDER_REFLECT)
+        rot = acc / k_n
+    else:
+        M = cv2.getRotationMatrix2D(c_, ang, 1.0)
+        rot = cv2.warpAffine(pic, M, (D, D), borderMode=cv2.BORDER_REFLECT)
+    # 水：下半部偏藍，水面波浪（轉的時候才有）
+    wet = max(0.0, 1 - u * 1.25)
+    if wet > 0:
+        yy = np.arange(D, dtype=np.float32)[:, None]
+        xx = np.arange(D, dtype=np.float32)[None, :]
+        lvl = D * (0.62 + 0.05 * np.sin(xx / D * 9 + x.lt * 7))
+        wm = np.clip((yy - lvl) / max(2.0, D * 0.02), 0, 1) * wet
+        rot = rot * (1 - wm[..., None] * 0.45) + np.array((90, 170, 220), np.float32) * (wm[..., None] * 0.45)
+    rot = rot * shade
+    disk = Image.fromarray(np.clip(rot, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 泡泡
+    if wet > 0:
+        dd = _dr(disk)
+        rnd = random.Random(i * 31 + x.seed)
+        for k in range(26):
+            bx = rnd.uniform(0.1, 0.9) * D
+            by = D * rnd.uniform(0.58, 0.95) + math.sin(x.lt * 5 + k) * D * 0.015
+            br = D * rnd.uniform(0.02, 0.06)
+            al = int(200 * wet)
+            dd.ellipse([bx - br, by - br, bx + br, by + br], fill=(255, 255, 255, al // 2), outline=(255, 255, 255, al),
+                       width=max(1, int(br * 0.15)))
+    disk.putalpha(Image.fromarray((a * 255).astype(np.uint8)))
+    ox, oy = int(g["dcx"] - D / 2), int(g["dcy"] - D / 2)
+    # 機身晃動
+    jig = math.sin(x.lt * 60) * S * 0.003 * min(1.0, spd / 2)
+    im.alpha_composite(disk, (ox + int(jig), oy))
+    # 玻璃反光
+    gl = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    gd.ellipse([D * 0.12, D * 0.08, D * 0.62, D * 0.42], fill=(255, 255, 255, 34))
+    gd.arc([D * 0.06, D * 0.06, D * 0.94, D * 0.94], 200, 250, fill=(255, 255, 255, 120), width=max(2, int(D * 0.02)))
+    gl.putalpha(Image.fromarray(np.minimum(np.asarray(gl.getchannel("A")), (a * 255).astype(np.uint8))))
+    im.alpha_composite(gl, (ox + int(jig), oy))
+    _ac(im, shell, int(jig), 0)
+    # 面板顯示：轉的時候倒數，停了 DONE（綠）
+    x0, y0, bw, pnl = g["x0"], g["y0"], g["bw"], g["pnl"]
+    d = _dr(im)
+    lx0, ly0, lx1, ly1 = x0 + bw * 0.38, y0 + pnl * 0.28, x0 + bw * 0.7, y0 + pnl * 0.72
+    d.rounded_rectangle([lx0, ly0, lx1, ly1], radius=pnl * 0.08, fill=(24, 30, 36, 255))
+    if u < 1:
+        txt, col = f"0:{max(0, int((1 - u) * 59)):02d}", (255, 170, 60)
+    else:
+        txt, col = "DONE", (110, 255, 140)
+    _text(im, ((lx0 + lx1) / 2, (ly0 + ly1) / 2), txt, max(7, int((ly1 - ly0) * 0.62)), fill=col, kind="latin", shadow=False)
+    # 停下來「叮」：門外一圈光
+    if u >= 1 and lt - t_spin < 0.4:
+        p_ = (lt - t_spin) / 0.4
+        rr_ = g["dr"] * (1.25 + 0.3 * p_)
+        d.ellipse([g["dcx"] - rr_, g["dcy"] - rr_, g["dcx"] + rr_, g["dcy"] + rr_], outline=(255, 255, 255, int(200 * (1 - p_))),
+                  width=max(2, int(S * 0.008)))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_spin * 0.85) / 0.4) if lt > t_spin * 0.85 else 0.0
+    if i < n - 1 and lt > seg - 0.25:
+        ta *= max(0.0, (seg - lt) / 0.25)
+    if ta > 0:
+        k_ = _k(line, "round")
+        if g["land"]:
+            tx0 = g["x0"] + g["bw"] + S * 0.06
+            bx_w = W - tx0 - S * 0.05
+            fs = min(_fit(line, k_, bx_w, H * 0.16), int(S * 0.12))
+            cx_, cy_ = tx0 + bx_w / 2, H * 0.45
+        else:
+            top = g["y0"] + g["bh"] + S * 0.02
+            fs = min(_fit(line, k_, W * 0.86, (H - top) * 0.4), int(S * 0.12))
+            cx_, cy_ = W / 2, top + (H - top) * 0.5
+        _text(im, (cx_, cy_ + (1 - ta) * S * 0.03), line, fs, fill=(26, 92, 124), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(255, 255, 255), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 復古打字機
+def _tw_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        pw = S * 0.74
+        py = H * 0.74
+    else:
+        pw = W * 0.8
+        py = H * 0.64
+    phw = pw * 0.84
+    phh = phw * (0.66 if land else 0.86)
+    mt = pw * 0.07
+    lh = pw * 0.15
+    bm = lh * 0.75                                   # 字下面的紙（藏在滾筒後面）
+    full = mt + phh + pw * 0.04 + lh + bm
+    return dict(land=land, S=S, pw=pw, py=py, phw=phw, phh=phh, mt=mt, lh=lh, bm=bm, full=full, cx=W / 2)
+
+
+@lru_cache(maxsize=4)
+def _tw_desk(W, H):
+    """木頭書桌＋檯燈暖光（背景）。"""
+    S = min(W, H)
+    wood = _wood(W, H, 9).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    lamp = 0.55 + 0.6 * np.exp(-(((xx - W * 0.82) / (S * 0.7)) ** 2 + ((yy - H * 0.1) / (S * 0.7)) ** 2))
+    wood = wood * lamp[..., None] * np.array((1.08, 1.0, 0.88), np.float32)
+    im = Image.fromarray(np.clip(wood, 0, 255).astype(np.uint8)).convert("RGBA")
+    g = _tw_geo(W, H)
+    side = (W - g["pw"] * 1.42) / 2
+    if side > S * 0.3:
+        # 左邊：一疊打好字的信紙＋鋼筆；右邊：咖啡杯
+        for k, ang in enumerate((-12, -4, 6)):
+            sw_, sh_ = int(S * 0.3), int(S * 0.4)
+            sheet = Image.fromarray(_paper(sw_, sh_, (240, 234, 220), 20 + k, 5)).convert("RGBA")
+            sd = ImageDraw.Draw(sheet)
+            for j in range(9):
+                yj = sh_ * (0.12 + j * 0.085)
+                sd.line([(sw_ * 0.12, yj), (sw_ * (0.88 - (j % 3) * 0.12), yj)], fill=(120, 110, 100), width=max(1, S // 300))
+            _drop(im, sheet, side * 0.5 + k * S * 0.02, H * 0.4 + k * S * 0.03, ang, shadow=0.45)
+        d = ImageDraw.Draw(im, "RGBA")
+        px_, py_ = side * 0.5, H * 0.78
+        d.line([(px_ - S * 0.14, py_ + S * 0.05), (px_ + S * 0.12, py_ - S * 0.04)], fill=(20, 20, 24, 255), width=max(3, int(S * 0.022)))
+        d.line([(px_ + S * 0.08, py_ - S * 0.027), (px_ + S * 0.12, py_ - S * 0.04)], fill=(210, 180, 90, 255), width=max(3, int(S * 0.022)))
+        mx_, my_, r_ = W - side * 0.5, H * 0.45, S * 0.11
+        d.ellipse([mx_ - r_ * 1.05 + S * 0.01, my_ - r_ * 1.05 + S * 0.015, mx_ + r_ * 1.05 + S * 0.01, my_ + r_ * 1.05 + S * 0.015],
+                  fill=(0, 0, 0, 70))
+        d.ellipse([mx_ + r_ * 0.8, my_ - r_ * 0.3, mx_ + r_ * 1.45, my_ + r_ * 0.3], outline=(235, 232, 225, 255), width=max(3, int(r_ * 0.16)))
+        d.ellipse([mx_ - r_, my_ - r_, mx_ + r_, my_ + r_], fill=(238, 235, 228, 255))
+        d.ellipse([mx_ - r_ * 0.8, my_ - r_ * 0.8, mx_ + r_ * 0.8, my_ + r_ * 0.8], fill=(92, 56, 30, 255))
+        d.ellipse([mx_ - r_ * 0.3, my_ - r_ * 0.45, mx_ + r_ * 0.1, my_ - r_ * 0.25], fill=(170, 120, 80, 160))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _tw_body(W, H):
+    """打字機（墨綠機身、鉻色滾筒、兩邊旋鈕、一排排圓鍵），RGBA，畫在紙的前面。"""
+    g = _tw_geo(W, H)
+    S, pw, py, cx = g["S"], g["pw"], g["py"], g["cx"]
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    b = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    bw = min(pw * 1.42, W * 0.94)
+    top = py + pw * 0.02
+    b.rounded_rectangle(Q(cx - bw / 2 - S * 0.01, top + S * 0.02, cx + bw / 2 + S * 0.01, H + S * 0.2), radius=S * 0.05 * q,
+                        fill=(0, 0, 0, 90))
+    b.polygon(Q(cx - bw * 0.42, top, cx + bw * 0.42, top, cx + bw * 0.52, H + 5, cx - bw * 0.52, H + 5), fill=(34, 66, 60, 255))
+    b.rounded_rectangle(Q(cx - bw * 0.45, top, cx + bw * 0.45, top + pw * 0.16), radius=S * 0.03 * q, fill=(44, 82, 74, 255))
+    # 品牌小牌
+    b.rounded_rectangle(Q(cx - pw * 0.14, top + pw * 0.05, cx + pw * 0.14, top + pw * 0.11), radius=S * 0.008 * q,
+                        fill=(200, 170, 90, 255))
+    # 鍵盤：一排排圓鍵（下面超出畫面也沒關係）
+    ky = top + pw * 0.22
+    rows = 0
+    while ky < H + pw * 0.05 and rows < 4:
+        nk = 10 - rows % 2
+        span = bw * (0.74 + rows * 0.04)
+        kr = span / nk * 0.34
+        for k in range(nk):
+            kx = cx - span / 2 + span * (k + 0.5) / nk
+            b.ellipse(Q(kx - kr * 1.1, ky - kr * 1.1 + kr * 0.25, kx + kr * 1.1, ky + kr * 1.1 + kr * 0.25), fill=(18, 22, 22, 255))
+            b.ellipse(Q(kx - kr, ky - kr, kx + kr, ky + kr), fill=(28, 30, 30, 255), outline=(190, 190, 180, 255),
+                      width=max(1, int(kr * 0.16 * q)))
+            b.ellipse(Q(kx - kr * 0.62, ky - kr * 0.62, kx + kr * 0.62, ky + kr * 0.62), fill=(236, 230, 214, 255))
+        ky += kr * 2.7
+        rows += 1
+    # 滾筒（鉻色圓柱）＋兩邊旋鈕
+    rl = pw * 1.3
+    rh = pw * 0.07
+    shell = big.resize((W, H), Image.LANCZOS)
+    yy = np.linspace(-1, 1, max(2, int(rh)), dtype=np.float32)
+    shade = (0.35 + 0.65 * np.sqrt(np.clip(1 - yy ** 2, 0, 1))) ** 0.8
+    hl = np.exp(-((yy + 0.45) / 0.18) ** 2) * 0.6
+    col = np.clip((np.array((150, 150, 150), np.float32)[None, :] * shade[:, None] + 255 * hl[:, None]), 0, 255)
+    roller = np.repeat(col[:, None, :], max(2, int(rl)), axis=1).astype(np.uint8)
+    rim = Image.fromarray(roller).convert("RGBA")
+    _ac(shell, rim, int(cx - rl / 2), int(py - rh * 0.5))
+    d = ImageDraw.Draw(shell, "RGBA")
+    for sgn in (-1, 1):
+        kx = cx + sgn * (rl / 2 + rh * 0.4)
+        d.ellipse([kx - rh * 0.6, py - rh * 0.75, kx + rh * 0.6, py + rh * 0.75], fill=(30, 30, 30, 255),
+                  outline=(120, 120, 120, 255), width=max(1, int(rh * 0.08)))
+    # 紙壓桿
+    d.rectangle([cx - rl * 0.45, py - rh * 1.05, cx + rl * 0.45, py - rh * 0.8], fill=(200, 200, 205, 230))
+    return shell
+
+
+def _tw_paper(x: Ctx, k, typed, g, line, kind, fs):
+    """一張紙（RGBA）：上面照片、下面打好的字（typed 個字）。"""
+    pw, full = int(g["pw"]), int(g["full"])
+    pap = Image.fromarray(_paper(pw, full, (246, 241, 228), 5 + k, 6)).convert("RGBA")
+    phw, phh = int(g["phw"]), int(g["phh"])
+    pic = x.img(k, phw, phh)
+    pap.alpha_composite(Image.fromarray(pic).convert("RGBA"), (int((pw - phw) / 2), int(g["mt"])))
+    d = ImageDraw.Draw(pap)
+    d.rectangle([(pw - phw) / 2 - 1, g["mt"] - 1, (pw + phw) / 2, g["mt"] + phh], outline=(120, 110, 95), width=1)
+    if typed > 0:
+        f = _font(kind, fs)
+        tw_ = d.textlength(line, font=f)
+        x0 = pw / 2 - tw_ / 2
+        d.text((x0, full - g["bm"] - g["lh"] * 0.5), line[:typed], font=f, fill=(34, 30, 28), anchor="lm")
+    return pap
+
+
+@_sc("復古打字機")
+def _typewriter(x: Ctx):
+    """紙捲上來露出照片 → 一個字一個字打（紙往左移）→「叮」回到中間 → 下一張紙把舊的推上去。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["復古打字機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _tw_geo(W, H)
+    S, pw, py, cx, full = g["S"], g["pw"], g["py"], g["cx"], g["full"]
+    im = _tw_desk(W, H).copy()
+    line = ps[i % len(ps)]
+    kind = _k(line, "serif")
+    fs = min(_fit(line, kind, pw * 0.86, g["lh"] * 0.62), int(S * 0.07))
+    f = _font(kind, fs)
+    tw_ = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=f)
+    t_in = min(0.8, seg * 0.22)
+    t_type = min(max(0.6, len(line) * 0.12), seg * 0.5)
+    t_ret = min(0.35, seg * 0.1)
+    u_in = _e(lt / t_in)
+    nch = len(line)
+    typed = 0 if lt < t_in else min(nch, int((lt - t_in) / t_type * nch) + 1)
+    if lt >= t_in + t_type:
+        typed = nch
+    # 紙往左移：打的位置永遠在中間；打完彈回中間
+    f_w = (ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line[:typed], font=f) if typed else 0)
+    dx = tw_ / 2 - f_w
+    if lt >= t_in + t_type:
+        dx = -tw_ / 2 * (1 - _back(min(1.0, (lt - t_in - t_type) / t_ret), 1.2))
+    vis = full * u_in
+    # 上一張紙被推上去
+    if i > 0 and lt < t_in:
+        old = _tw_paper(x, i - 1, len(ps[(i - 1) % len(ps)]), g, ps[(i - 1) % len(ps)], _k(ps[(i - 1) % len(ps)], "serif"),
+                        min(_fit(ps[(i - 1) % len(ps)], _k(ps[(i - 1) % len(ps)], "serif"), pw * 0.86, g["lh"] * 0.62), int(S * 0.07)))
+        oy = py - full - vis
+        _ac(im, old, int(cx - pw / 2), int(oy))
+    if vis > 1:
+        pap = _tw_paper(x, i, typed, g, line, kind, fs)
+        crop = pap.crop((0, 0, pap.width, max(1, int(vis))))
+        # 紙的陰影
+        sh = Image.new("RGBA", crop.size, (0, 0, 0, 70))
+        _ac(im, sh, int(cx - pw / 2 + dx + S * 0.01), int(py - vis + S * 0.01))
+        _ac(im, crop, int(cx - pw / 2 + dx), int(py - vis))
+    # 打字中：字錘打到的地方一個小閃
+    im.alpha_composite(_tw_body(W, H))
+    if t_in <= lt < t_in + t_type:
+        ph = ((lt - t_in) / t_type * nch) % 1
+        if ph < 0.35:
+            d = ImageDraw.Draw(im, "RGBA")
+            r_ = S * 0.012
+            yk = py - g["bm"] - g["lh"] * 0.5
+            d.ellipse([cx - r_, yk + g["lh"] * 0.2, cx + r_, yk + g["lh"] * 0.2 + r_ * 2], fill=(255, 240, 200, 110))
+    # 打完「叮」：右上角小鈴鐺字
+    if t_in + t_type <= lt < t_in + t_type + 0.6:
+        p_ = (lt - t_in - t_type) / 0.6
+        _text(im, (min(cx + pw * 0.7, W - S * 0.09), py - pw * 0.3 - p_ * S * 0.06), "叮！", max(8, int(S * 0.075)), fill=(255, 220, 120),
+              kind="round", stroke=max(1, int(S * 0.004)), stroke_fill=(90, 60, 20), alpha=int(255 * (1 - p_)))
+    return _np(im)

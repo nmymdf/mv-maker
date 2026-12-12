@@ -1528,6 +1528,47 @@ def _轉台雜訊():
     return _stereo(_norm(x, 0.45))
 
 
+@_s("生活")
+def _洗衣機():
+    """滾筒洗衣機：水嘩啦＋馬達轉動越來越慢，最後「叮」一聲。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    swish = _bp_fast(_noise(d, 811)[:n], 300, 2500) * (0.5 + 0.5 * np.sin(2 * np.pi * 2.2 * t * (1.4 - t / d))) * 0.35
+    env = np.clip((1.45 - t) / 0.3, 0, 1)
+    f = 90 + 60 * np.clip(1 - t / 1.45, 0, 1)
+    ph = np.cumsum(2 * np.pi * f / SR)
+    hum = (np.sin(ph) * 0.25 + np.sin(ph * 2) * 0.08) * env
+    x += swish * env + hum
+    i = int(1.5 * SR)
+    tt = t[i:] - t[i]
+    x[i:] += (np.sin(2 * np.pi * 1320 * tt) * 0.5 + np.sin(2 * np.pi * 2640 * tt) * 0.15) * np.exp(-tt / 0.25)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _打字機():
+    """老打字機：一串「喀喀喀」打字聲，最後換行「叮」。"""
+    d = 1.6
+    n = int(SR * d)
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(812)
+    tk_n = int(0.025 * SR)
+    tk = np.arange(tk_n, dtype=np.float32) / SR
+    clk = _bp_fast(_noise(0.026, 813)[:tk_n], 1200, 7000)
+    st = 0.0
+    while st < 1.05:
+        i = int(st * SR)
+        v = rnd.uniform(0.6, 1.0)
+        x[i:i + tk_n] += clk * np.exp(-tk / 0.006) * v + np.sin(2 * np.pi * 180 * tk) * np.exp(-tk / 0.01) * 0.3 * v
+        st += rnd.uniform(0.07, 0.13)
+    i = int(1.15 * SR)
+    tt = np.arange(n - i, dtype=np.float32) / SR
+    x[i:] += (np.sin(2 * np.pi * 2100 * tt) * 0.45 + np.sin(2 * np.pi * 5300 * tt) * 0.12) * np.exp(-tt / 0.18)
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
