@@ -14565,3 +14565,321 @@ def _globe(x: Ctx):
             if fade > 0.02:
                 _drop(im, card, cx, cy, math.sin(i * 2.3) * 4 * _out(b), shadow=0.5)
     return _np(im)
+
+
+# ================================================================ v3.25 氣球照片、時光膠囊
+SCENES.update({
+    "氣球照片": (4, "生日快樂|一起長大|願望都實現|{year} 飛呀飛",
+             "藍天白雲，一串彩色氣球綁著照片慢慢飛上來、輕輕搖擺，到中間停一下再飛走，下面一句話"
+             "（生日、孩子、畢業、祝福；字：一張一句）"),
+    "時光膠囊": (4, "封存於 {year}|那年的我們|好久不見|未來的自己 你好",
+             "草地上挖出一個鐵盒時光膠囊，蓋子打開冒出金光，照片一張張飛出來，鐵盒上貼著標籤"
+             "（回憶、年度回顧、畢業、成長；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 氣球照片
+@lru_cache(maxsize=4)
+def _bal2_sky(W, H):
+    """淺藍天空＋幾朵白雲（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    img = np.array((110, 175, 240), np.float32) * (1 - yy) + np.array((205, 230, 250), np.float32) * yy
+    im = Image.fromarray(np.clip(np.repeat(img, W, 1), 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(12)
+    cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cl)
+    for _ in range(5 if W >= H else 4):
+        cx, cy = rnd.uniform(0, W), rnd.uniform(H * 0.05, H * 0.9)
+        r = S * rnd.uniform(0.06, 0.1)
+        for k in range(5):
+            ox, oy = (k - 2) * r * 0.75, -math.sin(k / 4 * math.pi) * r * 0.5
+            rr = r * (0.7 + 0.3 * math.sin(k / 4 * math.pi))
+            d.ellipse([cx + ox - rr, cy + oy - rr, cx + ox + rr, cy + oy + rr * 0.8], fill=(255, 255, 255, 200))
+    im.alpha_composite(cl.filter(ImageFilter.GaussianBlur(max(1, S * 0.006))))
+    return im
+
+
+_BAL2_COLS = [(240, 80, 90), (255, 190, 60), (80, 170, 240), (130, 210, 110), (200, 120, 230), (255, 140, 180)]
+
+
+@lru_cache(maxsize=24)
+def _bal2_img(r, col):
+    """一顆氣球（RGBA，寬 2r、高 2.6r）：有亮點和綁口。"""
+    w, h = int(r * 2), int(r * 2.6)
+    q = 2
+    im = Image.new("RGBA", (w * q, h * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    R = r * q
+    dark = tuple(int(v * 0.78) for v in col)
+    d.ellipse([0, 0, R * 2, R * 2.3], fill=dark + (255,))
+    d.ellipse([R * 0.08, R * 0.04, R * 1.88, R * 2.18], fill=col + (255,))
+    d.ellipse([R * 0.4, R * 0.3, R * 0.85, R * 0.95], fill=(255, 255, 255, 120))
+    d.polygon([(R * 0.85, R * 2.28), (R * 1.15, R * 2.28), (R * 1.0, R * 2.15)], fill=dark + (255,))
+    d.polygon([(R * 0.88, R * 2.42), (R * 1.12, R * 2.42), (R * 1.0, R * 2.26)], fill=dark + (255,))
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@_sc("氣球照片")
+def _balloon_photo(x: Ctx):
+    """一串氣球綁著照片從下面飛上來、搖擺，停在中間一下，再往上飛走；下一張接著上來。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["氣球照片"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    im = _bal2_sky(W, H).copy()
+    if land:
+        pw = int(min(W * 0.36, H * 0.42 * 4 / 3))
+        cx0 = W * 0.42
+        tx, ty = W * 0.8, H * 0.6
+    else:
+        pw = int(W * 0.66)
+        cx0 = W * 0.5
+        tx, ty = W * 0.5, H * 0.86
+    ph = int(pw * 3 / 4)
+    rB = S * 0.065
+    t_in = min(1.2, seg * 0.3)
+    t_out = min(1.0, seg * 0.25) if i < n - 1 else 0.0
+    rest_y = H * 0.66 if land else H * 0.52
+
+    def bunch(k, cy, sway, a=1.0):
+        """第 k 張的氣球串：照片卡中心 (cx, cy)。"""
+        cx = cx0 + math.sin(x.lt * 1.3 + k) * S * 0.015
+        top = cy - ph / 2 - S * 0.012
+        knot = (cx, top - S * 0.1)
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        offs = [(-1.6, -0.25), (0.0, -0.55), (1.6, -0.2), (-0.8, 0.35), (0.85, 0.3)]
+        bals = []
+        for j, (ox, oy) in enumerate(offs):
+            bx = knot[0] + ox * rB * 1.15 + math.sin(x.lt * 1.7 + j * 1.3) * rB * 0.12 + sway * rB * 0.3
+            by = knot[1] - rB * 2.3 + oy * rB * 1.6
+            bals.append((bx, by, _BAL2_COLS[(j + k * 2 + x.seed) % len(_BAL2_COLS)]))
+        for bx, by, col in bals:
+            ld.line([(bx, by + rB * 1.3), knot], fill=(250, 250, 250, 230), width=max(1, int(S * 0.0025)))
+        for lx in (cx - pw * 0.3, cx + pw * 0.3):
+            ld.line([knot, (lx, top)], fill=(250, 250, 250, 230), width=max(1, int(S * 0.003)))
+        for bx, by, col in sorted(bals, key=lambda b: b[1]):
+            bi = _bal2_img(int(rB), col)
+            _ac(lay, bi, int(bx - bi.width / 2), int(by - rB * 1.15))
+        ld.ellipse([knot[0] - S * 0.006, knot[1] - S * 0.006, knot[0] + S * 0.006, knot[1] + S * 0.006], fill=(250, 90, 110, 255))
+        if a < 1:
+            lay = _fade(lay, a)
+        im.alpha_composite(lay)
+        bd = max(2, int(S * 0.014))
+        card = _card_img(x.img(k, pw, ph), bd, color=(255, 253, 246))
+        if a < 1:
+            card = _fade(card, a)
+        _drop(im, card, cx, cy, sway * 3, shadow=0.35)
+
+    # 上一張還在往上飛走（這張剛上來時）
+    if i > 0 and lt < t_in * 0.8:
+        p0 = lt / (t_in * 0.8)
+        bunch(i - 1, rest_y - _e(p0) * H * 1.2 - (H * 0.08 if t_out else 0), math.sin(x.lt * 1.1 + i), 1.0)
+    # 這一張
+    if lt < t_in:
+        cy = rest_y + (1 - _out(lt / t_in)) * H * 1.05
+    elif t_out and lt > seg - t_out:
+        cy = rest_y - _e((lt - (seg - t_out)) / t_out) * H * 0.08
+    else:
+        cy = rest_y + math.sin((lt - t_in) * 1.6) * S * 0.01
+    bunch(i, cy, math.sin(x.lt * 1.1 + i + 1), 1.0)
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.8) / 0.5) if lt > t_in * 0.8 else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= 1 - _e((lt - (seg - t_out)) / t_out)
+    if ta > 0:
+        k_ = _k(line, "round")
+        if land:
+            fs = min(_fit(line, k_, W * 0.32, H * 0.14), int(S * 0.11))
+        else:
+            fs = min(_fit(line, k_, W * 0.86, H * 0.07), int(S * 0.12))
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
+              stroke=max(2, fs // 12), stroke_fill=(230, 90, 120), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 時光膠囊
+@lru_cache(maxsize=4)
+def _tcap_bg(W, H, land):
+    """傍晚天空＋草地＋挖開的土坑（不透明 RGBA，快取）。回傳 (圖, 鐵盒中心, 鐵盒寬)。"""
+    S = min(W, H)
+    gy = H * (0.6 if land else 0.66)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array((250, 200, 150), np.float32) * (1 - yy) + np.array((255, 230, 190), np.float32) * yy
+    img = np.repeat(sky, W, 1)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    # 遠山
+    pts = [(0, gy)]
+    for k in range(13):
+        pts.append((W * k / 12, gy - S * (0.08 + 0.05 * math.sin(k * 1.7))))
+    pts.append((W, gy))
+    d.polygon(pts, fill=(170, 160, 150, 255))
+    # 草地
+    g = np.linspace(0, 1, int(H - gy) + 1, dtype=np.float32)[:, None, None]
+    grass = np.array((120, 170, 80), np.float32) * (1 - g) + np.array((80, 130, 55), np.float32) * g
+    gr = Image.fromarray(np.clip(np.repeat(grass, W, 1), 0, 255).astype(np.uint8)).convert("RGBA")
+    im.alpha_composite(gr, (0, int(gy)))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(3)
+    for _ in range(int(W * 0.25)):
+        bx = rnd.uniform(0, W)
+        by = rnd.uniform(gy, H)
+        L = S * rnd.uniform(0.008, 0.02)
+        d.line([(bx, by), (bx + rnd.uniform(-0.3, 0.3) * L, by - L)], fill=(70, 130, 50, 255), width=max(1, int(S * 0.002)))
+    bw = S * (0.48 if land else 0.48)
+    bc = (W * (0.27 if land else 0.5), H * (0.8 if land else 0.86))
+    # 土坑
+    d.ellipse([bc[0] - bw * 0.75, bc[1] - bw * 0.22, bc[0] + bw * 0.75, bc[1] + bw * 0.3], fill=(110, 75, 45, 255))
+    d.ellipse([bc[0] - bw * 0.62, bc[1] - bw * 0.15, bc[0] + bw * 0.62, bc[1] + bw * 0.22], fill=(80, 52, 32, 255))
+    # 鏟子插在旁邊
+    sx = bc[0] + bw * 0.95 if land else bc[0] - bw * 0.85
+    d.line([(sx, bc[1] - bw * 0.85), (sx, bc[1] - bw * 0.05)], fill=(140, 100, 60, 255), width=max(2, int(S * 0.012)))
+    d.rectangle([sx - S * 0.03, bc[1] - bw * 0.9, sx + S * 0.03, bc[1] - bw * 0.85], fill=(120, 85, 50, 255))
+    d.polygon([(sx - S * 0.035, bc[1] - bw * 0.07), (sx + S * 0.035, bc[1] - bw * 0.07), (sx + S * 0.03, bc[1] + bw * 0.1),
+               (sx, bc[1] + bw * 0.16), (sx - S * 0.03, bc[1] + bw * 0.1)], fill=(170, 175, 185, 255))
+    return im, bc, bw
+
+
+def _tin_box(bw, label, open_):
+    """鐵盒（RGBA）：盒身＋標籤；open_ 0~1 蓋子往上掀。回傳 (圖, 盒口中心 y 在圖裡的位置)。"""
+    w = int(bw)
+    h = int(bw * 0.62)
+    lid_h = int(bw * 0.16)
+    L = int(bw * 0.6) + lid_h
+    W_, H_ = int(w * 1.3), h + L
+    im = Image.new("RGBA", (W_, H_), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ox = (W_ - w) // 2
+    by0 = H_ - h
+    # 打開的蓋子：鉸鏈在後面，從正面看是一片立在盒口後面的蓋子內面（越開越高）
+    if open_ > 0:
+        pnl = int(bw * 0.34 * min(1.15, open_))
+        x0_, x1_ = ox - w * 0.03, ox + w * 1.03
+        d.rounded_rectangle([x0_, by0 - pnl - lid_h * 0.5, x1_, by0 + 2], radius=max(2, lid_h // 3), fill=(205, 140, 70, 255))
+        d.rectangle([x0_ + w * 0.05, by0 - pnl - lid_h * 0.5 + lid_h * 0.45, x1_ - w * 0.05, by0], fill=(150, 95, 50, 255))
+        d.rectangle([x0_ + w * 0.05, by0 - pnl - lid_h * 0.5 + lid_h * 0.45, x1_ - w * 0.05, by0 - pnl * 0.7],
+                    fill=(170, 110, 60, 255))
+    # 盒身（金屬漸層）
+    body = np.zeros((h, w, 4), np.uint8)
+    gx = np.linspace(-1, 1, w, dtype=np.float32)
+    v = 150 + 70 * np.exp(-((gx + 0.35) / 0.3) ** 2) - 40 * gx ** 2
+    body[..., 0] = np.clip(v * 0.95, 0, 255)[None, :]
+    body[..., 1] = np.clip(v * 0.6, 0, 255)[None, :]
+    body[..., 2] = np.clip(v * 0.35, 0, 255)[None, :]
+    body[..., 3] = 255
+    bi = Image.fromarray(body, "RGBA")
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], radius=max(2, w // 18), fill=255)
+    bi.putalpha(m)
+    im.alpha_composite(bi, (ox, by0))
+    # 盒口裡面暗、發光
+    if open_ > 0:
+        d.rectangle([ox + w * 0.03, by0 - max(1, int(bw * 0.02)), ox + w * 0.97, by0 + max(2, int(bw * 0.04))], fill=(60, 35, 20, 255))
+    # 標籤
+    lw, lh = w * 0.62, h * 0.42
+    lx, ly = ox + (w - lw) / 2, by0 + h * 0.3
+    d.rectangle([lx, ly, lx + lw, ly + lh], fill=(250, 240, 215, 255))
+    d.rectangle([lx + lw * 0.04, ly + lh * 0.08, lx + lw * 0.96, ly + lh * 0.92], outline=(190, 150, 100, 255), width=max(1, int(bw * 0.006)))
+    k_ = _k(label, "hand")
+    fs = min(_fit(label, k_, lw * 0.86, lh * 0.6), int(bw * 0.12))
+    _text(im, (lx + lw / 2, ly + lh / 2), label, fs, fill=(90, 60, 40), kind=k_, shadow=False)
+    # 關著的蓋子
+    if open_ <= 0:
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle([ox - w * 0.03, by0 - lid_h, ox + w * 1.03, by0 + lid_h * 0.3], radius=max(2, lid_h // 3),
+                            fill=(205, 140, 70, 255))
+        d.rectangle([ox + w * 0.02, by0 - lid_h * 0.8, ox + w * 0.98, by0 - lid_h * 0.62], fill=(240, 190, 120, 255))
+    return im, by0
+
+
+@_sc("時光膠囊")
+def _time_capsule(x: Ctx):
+    """草地上的鐵盒時光膠囊：一開始蓋子掀開冒金光，照片一張張從盒子裡飛出來變大，看完飛到旁邊排好。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    land = W >= H
+    ps = _parts(x.text, SCENES["時光膠囊"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    bg, bc, bw = _tcap_bg(W, H, land)
+    im = bg.copy()
+    t_open = min(1.2, x.dur * 0.1)
+    op = _back(min(1.0, x.lt / t_open), 1.2) if x.lt < t_open else 1.0
+    label = "TIME CAPSULE"
+    box, mouth = _tin_box(bw, label, max(0.0, op))
+    bx0 = int(bc[0] - box.width / 2)
+    by0 = int(bc[1] + bw * 0.12 - box.height)
+    _ac(im, box, bx0, by0)
+    mouth_y = by0 + mouth
+    # 光芒（盒子打開後）
+    if op > 0.2:
+        g = min(1.0, (op - 0.2) / 0.5)
+        pulse = 0.85 + 0.15 * math.sin(x.lt * 3)
+        gl = _glow_sprite(int(bw * 0.9 * pulse), (255, 220, 120))
+        gl = _fade(gl, g * 0.9)
+        _ac(im, gl, int(bc[0] - gl.width / 2), int(mouth_y - gl.height / 2))
+        # 光束
+        rays = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(rays)
+        oy = mouth_y
+        for k in range(7):
+            a = math.radians(-90 + (k - 3) * 14 + math.sin(x.lt * 0.8 + k) * 3)
+            L = S * 0.9
+            ww = math.radians(3.5)
+            rd.polygon([(bc[0], oy), (bc[0] + math.cos(a - ww) * L, oy + math.sin(a - ww) * L),
+                        (bc[0] + math.cos(a + ww) * L, oy + math.sin(a + ww) * L)], fill=(255, 235, 160, int(50 * g)))
+        im.alpha_composite(rays.filter(ImageFilter.GaussianBlur(max(1, S * 0.01))))
+    # 已經看過的照片：小小的排在旁邊（最多 3 張）
+    if land:
+        pw = int(min(W * 0.4, H * 0.56 * 4 / 3))
+        cc = (W * 0.68, H * 0.42)
+        slots = [(W * 0.08 + k * W * 0.11, H * 0.16, (k - 1) * 6.0) for k in range(3)]
+        tx, ty = W * 0.68, H * 0.86
+    else:
+        pw = int(W * 0.74)
+        cc = (W * 0.5, H * 0.3)
+        slots = [(W * 0.2 + k * W * 0.3, H * 0.08, (k - 1) * 6.0) for k in range(3)]
+        tx, ty = W * 0.5, H * 0.54
+    ph = int(pw * 3 / 4)
+    osc = 0.3
+    bd = max(2, int(S * 0.014))
+    for j, k in enumerate(range(max(0, i - 3), i)):
+        sx_, sy_, sa_ = slots[k % 3]
+        if k == i - 1 and lt < 0.6:
+            p_ = _e(lt / 0.6)
+            cx_ = cc[0] + (sx_ - cc[0]) * p_
+            cy_ = cc[1] + (sy_ - cc[1]) * p_
+            s_ = 1 + (osc - 1) * p_
+            a_ = sa_ * p_
+        else:
+            cx_, cy_, s_, a_ = sx_, sy_, osc, sa_
+        w_, h_ = max(6, int(pw * s_)), max(6, int(ph * s_))
+        _drop(im, _card_img(x.img(k, w_, h_), max(2, int(bd * s_)), color=(255, 250, 238)), cx_, cy_, a_, shadow=0.4)
+    # 這一張：從盒子裡飛出來
+    start = t_open * 0.7 if i == 0 else 0.15
+    if lt > start:
+        a = min(1.0, (lt - start) / 0.7)
+        sc = 0.12 + 0.88 * _out(a)
+        cx = bc[0] + (cc[0] - bc[0]) * _out(a)
+        cy = mouth_y + (cc[1] - mouth_y) * _out(a) - math.sin(a * math.pi) * S * 0.08
+        w_, h_ = max(6, int(pw * sc)), max(6, int(ph * sc))
+        card = _card_img(x.img(i, w_, h_), max(2, int(bd * sc)), color=(255, 250, 238))
+        _drop(im, card, cx, cy, (1 - a) * 25 + math.sin(i * 1.9) * 3, shadow=0.45)
+        line = ps[i % len(ps)]
+        ta = _out((lt - start - 0.5) / 0.45) if lt > start + 0.5 else 0.0
+        if ta > 0:
+            k_ = _k(line, "hand")
+            fs = min(_fit(line, k_, (W * 0.5 if land else W * 0.86), H * (0.1 if land else 0.06)), int(S * 0.1))
+            _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_,
+                  stroke=max(2, fs // 12), stroke_fill=(120, 70, 30), alpha=int(255 * ta))
+    return _np(im)
