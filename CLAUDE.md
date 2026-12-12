@@ -231,4 +231,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.25.0(dev):scenes 氣球照片(_bal2_sky/_bal2_img)、時光膠囊(_tcap_bg/_tin_box)共 133;hot 氣球帶著飛/時光膠囊(175 款);smoke s_v325。**新的小工具函式要取獨特名字**(smoke 會抓撞名)。
 - v3.26.0(dev):scenes 電腦桌面(_pc_desk/_pc_window/_pc_bevel/_pc_cursor)、檔案抽屜(_drw_room/_drw_front)共 135;hot 懷舊電腦桌面/回憶抽屜(177 款);sfx 抽屜拉開/懷舊開機(99);smoke s_v326。
 - v3.23.0~v3.27.0(dev,12/12 已發 2 版,12/13 跟著發布):scenes 冰箱門/剪紙窗花/書架翻書/幸運轉盤/百葉窗/地球儀/氣球照片/時光膠囊/電腦桌面/檔案抽屜/旋轉木馬(_carou_bg/_carou_parts)/彩虹橋(_rainbow_bg/_RB7/_rb_star)共 137;
-  hot 179 款(v3.27 童年旋轉木馬/彩虹滑梯);sfx 共 101(v3.27 旋轉木馬/彩虹滑音);快速鍵 Ctrl+Alt+Y(轉場輪流)、Ctrl+Alt+X(拿掉轉場);smoke s_v323~s_v327。
+  hot 179 款(v3.27 童年旋轉木馬/彩虹滑梯);sfx 共 101(v3.27 旋轉木馬/彩虹滑音);快速鍵 Ctrl+Alt+Y(轉場輪流)、Ctrl+Alt+X(拿掉轉場)、Ctrl+Alt+N(app_edit.color_unify 色調統一,Clip._unify 記錄可拿掉);smoke s_v323~s_v327。

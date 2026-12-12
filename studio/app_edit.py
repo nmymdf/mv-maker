@@ -840,6 +840,78 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"拿掉 {len(targets)} 個轉場（Ctrl+Z 復原）", "ok")
 
+    def color_unify(self):
+        """Ctrl+Alt+N：選取的照片／影片（只選一個 = 同一軌全部）亮度、冷暖往中間值靠（不同相機、不同時間拍的看起來一致）。
+        再按一次 = 拿掉這次加的調整（記在片段上 _unify）。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        import cv2
+        import numpy as np
+        sel = sorted([c for c in self.selected_clips() if c.kind in ("photo", "video")], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("先選照片或影片片段（只選一個 = 同一軌全部）", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_unify", None)]
+        if done and len(done) == len(sel):
+            self.checkpoint()
+            for c in done:
+                db, dt = c._unify
+                c.brightness = round(c.brightness - db, 3)
+                c.temperature = round(c.temperature - dt, 3)
+                c._unify = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的色調統一（Ctrl+Z 復原）", "ok")
+            return
+        if len(sel) < 3:
+            self.say("色調統一要三個以上的照片／影片才看得出中間值", "warn")
+            return
+        cache = getattr(self, "_tone_cache", None)
+        if cache is None:
+            cache = self._tone_cache = {}
+        tones = {}
+        for c in sel:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            v = cache.get(key)
+            if v is None:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.3), 2), 160) if c.kind == "video" \
+                        else load_picture(c.path, 160)
+                    sm = cv2.resize(img[:, :, :3], (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+                    v = (float(sm.mean() / 255), float((sm[..., 0].mean() - sm[..., 2].mean()) / 255))
+                except Exception:
+                    v = False
+                cache[key] = v
+            if v:
+                tones[c.id] = v
+        if len(tones) < 3:
+            self.say("讀不到足夠的畫面（要三個以上）", "warn")
+            return
+        ls_ = sorted(v[0] for v in tones.values())
+        ws_ = sorted(v[1] for v in tones.values())
+        tl, tw = ls_[len(ls_) // 2], ws_[len(ws_) // 2]
+        self.checkpoint()
+        n = 0
+        for c in sel:
+            if c.id not in tones or getattr(c, "_unify", None):
+                continue
+            lum, warm = tones[c.id]
+            db = round(max(-0.15, min(0.15, (tl - lum) * 0.7)), 3)
+            dt = round(max(-0.2, min(0.2, (tw - warm) * 1.4)), 3)
+            if abs(db) <= 0.01 and abs(dt) <= 0.01:
+                continue
+            c.brightness = round(c.brightness + db, 3)
+            c.temperature = round(c.temperature + dt, 3)
+            c._unify = (db, dt)
+            n += 1
+        self.after_edit(audio=False)
+        if n:
+            self.say(f"{n} 個片段的亮度、冷暖調得一致了（再按 Ctrl+Alt+N 拿掉，Ctrl+Z 復原）", "ok")
+        else:
+            self.say("選取的片段色調本來就很一致，不用調", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

@@ -3495,6 +3495,42 @@ def run_smoke(app, w):
                         e_.close()
         except Exception:
             bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+N：色調統一（三張明暗冷暖不同的圖 → 往中間靠；再按一次拿掉）
+        try:
+            from .model import History as _Hi
+            import tempfile as _tf
+            import numpy as _npn
+            from PIL import Image as _PI
+            td_ = _tf.mkdtemp(prefix="avs_unify_")
+            ps_ = []
+            for k_, col_ in enumerate(((40, 40, 60), (128, 120, 110), (230, 200, 150), (120, 128, 140))):
+                f_ = os.path.join(td_, f"u{k_}.png")
+                arr_ = _npn.zeros((90, 160, 3), _npn.uint8) + _npn.array(col_, _npn.uint8)
+                arr_[::7] = 255 - arr_[::7]
+                _PI.fromarray(arr_).save(f_)
+                ps_.append(f_)
+            saved_, hist_ = w.p, w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            cl_ = [Clip("photo", tid_, k * 3.0, 3.0, ps_[k]) for k in range(4)]
+            pp_.clips += cl_
+            w.p, w.hist = pp_, _Hi()
+            try:
+                w.sel = [cl_[1].id]
+                w.color_unify()
+                if not (cl_[0].brightness > 0.01 and cl_[2].brightness < -0.01 and cl_[2].temperature < -0.01):
+                    bad.append(f"color_unify {[(c_.brightness, c_.temperature) for c_ in cl_]}")
+                w.color_unify()
+                if any(abs(c_.brightness) > 1e-6 or abs(c_.temperature) > 1e-6 for c_ in cl_):
+                    bad.append(f"color_unify undo {[(c_.brightness, c_.temperature) for c_ in cl_]}")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+                import shutil as _sh
+                _sh.rmtree(td_, ignore_errors=True)
+        except Exception:
+            bad.append("color_unify exception " + traceback.format_exc()[-400:])
         report.append(f"v327 bad={bad}")
         if bad:
             report.append("FAIL v327")
