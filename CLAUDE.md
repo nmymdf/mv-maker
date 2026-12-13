@@ -255,3 +255,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.37.0(dev,12/13 已發 2 版,下次發布):scenes 時光沙漏(_hgl_geo/_hgl_bg/_hgl_parts 玻璃泡遮罩+前景,沙堆裡是照片,先變回沙再翻轉)、螢火蟲瓶(_ffj_geo/_ffj_bg/_ffj_jar)共 153;
   hot 時光沙漏/夏夜螢火蟲(195 款);sfx 沙漏流沙/螢火蟲夜(117);_style_for 沙漏→感人鋼琴、螢火蟲→溫馨木吉他;smoke s_v337。
   (本機 smoke 沒有 data/fonts 時 s_v3174 花字檢查會失敗,CI 會先抓字型,不算錯)
+- v3.38.0(dev,12/13 已發 2 版,下次發布):scenes 溫暖壁爐(_frp_geo/_frp_room/_frp_fire,金框 _gold_frame)、堆雪人(_snm_geo/_snm_bg)共 155;
+  hot 溫暖壁爐(節日祝福,HOLIDAY_TPL 聖誕)/堆雪人(寶貝成長)(197 款);sfx 壁爐柴火/雪球啪(119);smoke s_v338。

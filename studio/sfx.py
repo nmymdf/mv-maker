@@ -1726,6 +1726,39 @@ def _螢火蟲夜():
     return _stereo(_norm(x, 0.42))
 
 
+@_s("生活")
+def _壁爐柴火():
+    """溫暖壁爐：柴火劈啪聲（隨機小爆裂）＋低低的火焰呼呼聲。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = _bp_fast(_noise(d + 0.01, 871)[:n], 80, 600) * 0.25 * np.clip(t / 0.2, 0, 1) * np.clip((d - t) / 0.4, 0, 1)
+    rnd = np.random.default_rng(872)
+    for k in range(26):
+        j = int(rnd.uniform(0.05, d - 0.1) * SR)
+        m = int(rnd.uniform(0.004, 0.02) * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        x[j:j + m] += _bp_fast(_noise(0.03, 873 + k)[:m], 1500, 7000) * np.exp(-tt / 0.004) * rnd.uniform(0.4, 1.0)
+    return _stereo(_norm(x, 0.45))
+
+
+@_s("生活")
+def _雪球啪():
+    """堆雪人：雪球飛過來「咻」→ 打中「啪」一聲（軟軟的雪）。"""
+    d = 0.9
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.42 * SR)
+    tt = t[:m]
+    x[:m] += _bp_fast(_noise(0.43, 881)[:m], 1500, 6000) * (tt / 0.42) ** 2 * 0.25
+    j = int(0.45 * SR)
+    t2 = t[j:] - t[j]
+    x[j:] += _bp_fast(_noise(d, 882)[:n - j], 200, 3000) * np.exp(-t2 / 0.06) * 0.9
+    x[j:] += np.sin(2 * np.pi * 110 * t2) * np.exp(-t2 / 0.05) * 0.4
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

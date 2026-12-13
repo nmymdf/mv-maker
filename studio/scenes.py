@@ -18744,3 +18744,328 @@ def _firefly_jar(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 190), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(70, 60, 20), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "溫暖壁爐": (5, "最溫暖的地方|圍著爐火聊天|家的味道|{year} 平安喜樂",
+             "冬夜客廳的磚砌壁爐：爐火一閃一閃、掛著聖誕襪和燈串，壁爐上的金色相框換照片（火光一亮就換），"
+             "一句話（冬天、聖誕、家人、團圓；字：一張一句）"),
+    "堆雪人": (5, "下雪囉|一起堆雪人|冬天的笑容|{year} 雪白的回憶",
+            "下雪的傍晚：戴帽子圍圍巾的雪人，肚子是一張圓形照片，雪球「啪」一下打過來就換下一張，"
+            "一句話（冬天、孩子、聖誕、旅行；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 溫暖壁爐
+def _frp_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx = W * 0.36
+        fw = H * 0.86                     # 壁爐寬
+        mantel = H * 0.5                  # 壁爐檯面
+        fb = H * 0.94                     # 地板線
+        ph = H * 0.36
+        pw = ph * 1.3
+        pc = (cx, mantel - ph / 2 - S * 0.04)
+        x0 = cx + fw / 2 + S * 0.04
+        text, text_w = ((x0 + W) / 2, H * 0.46), W - x0 - S * 0.08
+    else:
+        cx = W * 0.5
+        fw = W * 0.9
+        mantel = H * 0.46
+        fb = H * 0.8
+        pw = W * 0.74
+        ph = pw * 0.78
+        pc = (cx, mantel - ph / 2 - S * 0.06)
+        text, text_w = (W / 2, (fb + H) / 2), W * 0.86
+    return dict(land=land, S=S, cx=cx, fw=fw, mantel=mantel, fb=fb, pw=pw, ph=ph, pc=pc, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _frp_room(W, H):
+    """客廳：暖色條紋壁紙、木地板、磚砌壁爐（中間黑洞）、木頭檯面、聖誕襪、綠色花圈（燈泡另外畫）。不透明 RGBA。"""
+    g = _frp_geo(W, H)
+    S, cx, fw, mt, fb = g["S"], g["cx"], g["fw"], g["mantel"], g["fb"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    stripe = (np.sin(xx / max(4.0, S * 0.035) * np.pi) > 0.4).astype(np.float32)[..., None]
+    wall = np.array((120, 46, 42), np.float32) * (1 - 0.08 * stripe)
+    floor = np.array((96, 62, 38), np.float32) * (1 + 0.1 * np.sin(xx * 0.05 + yy * 0.01))[..., None]
+    img = np.where((yy < fb)[..., None], wall, floor)
+    v = 1 - 0.45 * (((xx / W - 0.5) ** 2) * 2 + ((yy / H - 0.5) ** 2) * 2)
+    im = Image.fromarray(np.clip(img * np.clip(v, 0.3, 1)[..., None], 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    x0, x1 = cx - fw / 2, cx + fw / 2
+    top = mt + S * 0.03
+    d.rectangle([x0, top, x1, fb], fill=(150, 70, 52, 255))
+    bh, bw = max(4.0, S * 0.03), max(8.0, S * 0.07)
+    r = 0
+    y = top
+    while y < fb:
+        off = (bw / 2) if r % 2 else 0
+        xb = x0 - off
+        while xb < x1:
+            c = 140 + (int(xb * 7 + y * 3) % 30)
+            rx0, rx1, ry1 = max(x0, xb + 1), min(x1, xb + bw - 1), min(fb, y + bh - 1)
+            if rx1 > rx0 and ry1 > y + 1:
+                d.rectangle([rx0, y + 1, rx1, ry1], fill=(c + 20, c // 2, c // 3, 255))
+            xb += bw
+        y += bh
+        r += 1
+    ow, oh = fw * 0.56, (fb - top) * 0.66
+    ox0, oy0 = cx - ow / 2, fb - oh
+    d.rounded_rectangle([ox0 - S * 0.015, oy0 - S * 0.015, ox0 + ow + S * 0.015, fb], radius=int(ow * 0.2), fill=(70, 40, 34, 255))
+    d.rounded_rectangle([ox0, oy0, ox0 + ow, fb], radius=int(ow * 0.18), fill=(22, 12, 10, 255))
+    d.rectangle([ox0, fb - S * 0.035, ox0 + ow, fb], fill=(30, 18, 14, 255))
+    # 木頭
+    for k in range(3):
+        lx = cx + (k - 1) * ow * 0.26
+        d.rounded_rectangle([lx - ow * 0.18, fb - S * 0.06, lx + ow * 0.18, fb - S * 0.025], radius=int(S * 0.02), fill=(96, 60, 34, 255))
+    # 檯面
+    d.rounded_rectangle([x0 - S * 0.03, mt, x1 + S * 0.03, top + S * 0.01], radius=int(S * 0.01), fill=(84, 52, 30, 255))
+    d.line([(x0 - S * 0.03, mt + S * 0.006), (x1 + S * 0.03, mt + S * 0.006)], fill=(140, 96, 60, 255), width=max(1, int(S * 0.006)))
+    # 花圈（檯面下緣一條綠色葉子）
+    rnd = random.Random(W + H * 13)
+    for k in range(int(fw / max(2.0, S * 0.012))):
+        gx = x0 + k * S * 0.012
+        gy = top + S * 0.012 + math.sin(k * 0.35) * S * 0.012
+        rr = S * rnd.uniform(0.014, 0.022)
+        d.ellipse([gx - rr, gy - rr, gx + rr, gy + rr], fill=rnd.choice([(30, 96, 46, 255), (40, 120, 56, 255), (24, 80, 40, 255)]))
+    # 聖誕襪
+    for k, col in enumerate(((200, 36, 40), (30, 120, 60), (200, 36, 40))):
+        sx = cx + (k - 1) * fw * 0.3
+        sy = top + S * 0.03
+        sw, sh = S * 0.06, S * 0.13
+        d.line([(sx, top), (sx, sy)], fill=(230, 210, 160, 255), width=max(1, int(S * 0.004)))
+        d.polygon([(sx - sw / 2, sy), (sx + sw / 2, sy), (sx + sw / 2, sy + sh * 0.75), (sx + sw * 1.2, sy + sh * 0.82),
+                   (sx + sw * 1.2, sy + sh), (sx - sw / 2, sy + sh)], fill=col + (255,))
+        d.ellipse([sx + sw * 0.5, sy + sh * 0.75, sx + sw * 1.4, sy + sh * 1.02], fill=col + (255,))
+        d.rounded_rectangle([sx - sw * 0.62, sy - sh * 0.06, sx + sw * 0.62, sy + sh * 0.2], radius=int(sw * 0.15), fill=(250, 248, 240, 255))
+    return im
+
+
+def _frp_fire(im, g, t):
+    """爐火：幾層橘黃色火舌（sin 擺動）＋火光。"""
+    S, cx, fb = g["S"], g["cx"], g["fb"]
+    ow = g["fw"] * 0.56
+    base = fb - S * 0.05
+    d = _dr(im)
+    for layer, (col, hk, wk) in enumerate((((220, 70, 20, 230), 1.0, 1.0), ((255, 150, 40, 235), 0.72, 0.7), ((255, 230, 120, 240), 0.42, 0.4))):
+        for k in range(5):
+            fx = cx + (k - 2) * ow * 0.15 * wk + math.sin(t * 3 + k) * S * 0.006
+            fh = S * (0.16 + 0.05 * math.sin(t * 5.3 + k * 1.7) + 0.03 * math.sin(t * 9.1 + k)) * hk
+            fw_ = ow * 0.11 * (1 + 0.3 * wk)
+            tip = (fx + math.sin(t * 4 + k * 2) * S * 0.02, base - fh)
+            d.polygon([(fx - fw_, base), tip, (fx + fw_, base)], fill=col)
+            d.ellipse([fx - fw_, base - fh * 0.35, fx + fw_, base + fw_ * 0.3], fill=col)
+
+
+@_sc("溫暖壁爐")
+def _fireplace(x: Ctx):
+    """爐火一直燒；壁爐上的金框照片：火光一亮（暖白閃一下）就換下一張，慢慢推近；燈串一閃一閃；一句話。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["溫暖壁爐"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _frp_geo(W, H)
+    S = g["S"]
+    im = _frp_room(W, H).copy()
+    t = x.lt
+    flick = 0.75 + 0.15 * math.sin(t * 7.3) + 0.1 * math.sin(t * 13.1)
+    glow = _gsp(int(g["fw"] * 0.55), (255, 150, 60))
+    glow = Image.fromarray((np.asarray(glow, np.float32) * [1, 1, 1, 0.55 * flick]).astype(np.uint8), "RGBA")
+    _frp_fire(im, g, t)
+    _ac(im, glow, int(g["cx"] - glow.width / 2), int(g["fb"] - S * 0.1 - glow.height / 2))
+    # 相框
+    pw, ph = max(40, int(g["pw"])), max(32, int(g["ph"]))
+    fr, (px0, py0, pww, phh) = _gold_frame(pw, ph)
+    zoom = 1.0 + 0.06 * q
+    a = x.img(i, int(pww * zoom), int(phh * zoom))
+    oy, ox = (a.shape[0] - phh) // 2, (a.shape[1] - pww) // 2
+    a = a[oy:oy + phh, ox:ox + pww]
+    a = (a.astype(np.float32) * np.array((1.0, 0.95, 0.86), np.float32) * (0.92 + 0.08 * flick)).clip(0, 255).astype(np.uint8)
+    frame = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    frame.paste(Image.fromarray(a).convert("RGBA"), (px0, py0))
+    frame.alpha_composite(fr)
+    cxp, cyp = g["pc"]
+    sh = Image.new("RGBA", frame.size, (20, 6, 4, 0))
+    sh.putalpha(Image.fromarray((np.asarray(frame.getchannel("A"), np.float32) * 0.45).astype(np.uint8)))
+    _ac(im, sh, int(cxp - pw / 2 + S * 0.012), int(cyp - ph / 2 + S * 0.016))
+    _ac(im, frame, int(cxp - pw / 2), int(cyp - ph / 2))
+    # 換照片時火光一亮
+    fl = max(0.0, 1 - lt / 0.35) if i > 0 else 0.0
+    if fl > 0:
+        ov = Image.new("RGBA", (W, H), (255, 220, 170, int(70 * fl)))
+        im.alpha_composite(ov)
+    # 燈串（檯面下緣）
+    d = _dr(im)
+    x0 = g["cx"] - g["fw"] / 2
+    top = g["mantel"] + S * 0.03
+    for k in range(14):
+        bx = x0 + (k + 0.5) / 14 * g["fw"]
+        by = top + S * 0.02 + math.sin(k * 0.35 * 1.4) * S * 0.01
+        on = 0.5 + 0.5 * math.sin(t * 3 + k * 1.3)
+        col = ((255, 80, 80), (255, 210, 80), (120, 200, 255), (140, 255, 140))[k % 4]
+        _ac(im, _gsp(int(S * 0.025), col), int(bx - S * 0.025), int(by - S * 0.025)) if on > 0.5 else None
+        d = _dr(im)
+        r = S * 0.008
+        d.ellipse([bx - r, by - r, bx + r, by + r], fill=tuple(int(c * (0.5 + 0.5 * on)) for c in col) + (255,))
+    line = ps[i % len(ps)]
+    ta = _out((lt - 0.3) / 0.45) if lt > 0.3 else 0.0
+    if ta > 0:
+        k_ = _k(line, "serif")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 238, 200), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(110, 30, 20), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 堆雪人
+def _snm_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx = W * 0.34
+        Rb = H * 0.25
+        base = H * 0.95
+        text, text_w = ((cx + Rb * 1.5 + W) / 2, H * 0.44), W - cx - Rb * 1.5 - S * 0.08
+    else:
+        cx = W * 0.5
+        Rb = min(W * 0.36, H * 0.19)
+        base = H * 0.8
+        text, text_w = (W / 2, (base + H) / 2 + S * 0.02), W * 0.86
+    Rh = Rb * 0.56
+    bc = (cx, base - Rb)
+    hc = (cx, base - 2 * Rb - Rh * 0.85)
+    return dict(land=land, S=S, cx=cx, Rb=Rb, Rh=Rh, base=base, bc=bc, hc=hc, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _snm_bg(W, H):
+    """下雪的傍晚：藍紫色天空、遠山與雪松剪影、雪地、雪人的頭（帽子、圍巾、眼睛、紅蘿蔔鼻子、樹枝手）。不透明 RGBA。"""
+    g = _snm_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (64, 84, 140), (170, 150, 190))).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 17 + H)
+    hor = g["base"] - g["Rb"] * 0.45
+    for k in range(9):
+        px = W * k / 8
+        d.polygon([(px - S * 0.3, hor), (px, hor - S * rnd.uniform(0.12, 0.25)), (px + S * 0.3, hor)], fill=(110, 120, 170, 255))
+    x = -S * 0.05
+    while x < W + S * 0.05:
+        h = S * rnd.uniform(0.1, 0.2)
+        d.polygon([(x - h * 0.3, hor + 2), (x, hor - h), (x + h * 0.3, hor + 2)], fill=(52, 70, 96, 255))
+        d.polygon([(x - h * 0.2, hor - h * 0.45), (x, hor - h * 1.02), (x + h * 0.2, hor - h * 0.45)], fill=(230, 236, 248, 255))
+        x += h * rnd.uniform(0.35, 0.8)
+    yy = np.linspace(0, 1, H - int(hor), dtype=np.float32)[:, None, None]
+    snow = (np.array((230, 236, 250), np.float32) - np.array((30, 26, 10), np.float32) * yy).astype(np.uint8)
+    im.paste(Image.fromarray(np.broadcast_to(snow, (H - int(hor), W, 3)).copy()).convert("RGBA"), (0, int(hor)))
+    d = _dr(im)
+    cx, Rb, Rh = g["cx"], g["Rb"], g["Rh"]
+    bx, by = g["bc"]
+    hx, hy = g["hc"]
+    d.ellipse([cx - Rb * 1.3, g["base"] - Rb * 0.12, cx + Rb * 1.3, g["base"] + Rb * 0.12], fill=(170, 180, 215, 255))
+    lw = max(2, int(S * 0.012))
+    for sgn in (-1, 1):                               # 樹枝手
+        sx, sy = bx + sgn * Rb * 0.85, by - Rb * 0.45
+        reach = max(1.1, min(1.6, (min(cx, W - cx) - S * 0.03) / max(1.0, Rb)))
+        ex, ey = bx + sgn * Rb * reach, by - Rb * (0.45 + 0.6 * reach / 1.6)
+        d.line([(sx, sy), (ex, ey)], fill=(90, 60, 36, 255), width=lw)
+        d.line([(sx + (ex - sx) * 0.7, sy + (ey - sy) * 0.7), (ex + sgn * Rb * 0.05, ey + Rb * 0.15)], fill=(90, 60, 36, 255), width=max(1, lw - 1))
+    d.ellipse([cx - Rb, by - Rb, cx + Rb, by + Rb], fill=(246, 248, 255, 255))
+    d.ellipse([cx - Rb * 0.95, by - Rb * 0.1, cx + Rb * 0.9, by + Rb], fill=(222, 228, 246, 255))
+    d.ellipse([cx - Rb * 0.95, by - Rb * 0.98, cx + Rb * 0.95, by + Rb * 0.6], fill=(246, 248, 255, 255))
+    d.ellipse([hx - Rh, hy - Rh, hx + Rh, hy + Rh], fill=(248, 250, 255, 255))
+    d.ellipse([hx - Rh * 0.9, hy + Rh * 0.1, hx + Rh * 0.95, hy + Rh], fill=(226, 232, 248, 255))
+    d.ellipse([hx - Rh * 0.95, hy - Rh * 0.98, hx + Rh * 0.95, hy + Rh * 0.6], fill=(248, 250, 255, 255))
+    er = Rh * 0.09
+    for sgn in (-1, 1):
+        d.ellipse([hx + sgn * Rh * 0.35 - er, hy - Rh * 0.2 - er, hx + sgn * Rh * 0.35 + er, hy - Rh * 0.2 + er], fill=(30, 30, 40, 255))
+    d.polygon([(hx, hy - Rh * 0.02), (hx + Rh * 0.75, hy + Rh * 0.12), (hx, hy + Rh * 0.16)], fill=(240, 120, 30, 255))
+    for k in range(5):
+        a = math.pi * (0.25 + 0.5 * k / 4)
+        mx, my = hx + math.cos(a) * Rh * 0.48, hy + math.sin(a) * Rh * 0.42 + Rh * 0.08
+        d.ellipse([mx - er * 0.6, my - er * 0.6, mx + er * 0.6, my + er * 0.6], fill=(40, 40, 50, 255))
+    # 帽子
+    d.rounded_rectangle([hx - Rh * 0.95, hy - Rh * 0.92, hx + Rh * 0.95, hy - Rh * 0.74], radius=int(Rh * 0.06), fill=(36, 30, 40, 255))
+    d.rectangle([hx - Rh * 0.6, hy - Rh * 1.7, hx + Rh * 0.6, hy - Rh * 0.8], fill=(40, 34, 46, 255))
+    d.rectangle([hx - Rh * 0.6, hy - Rh * 1.05, hx + Rh * 0.6, hy - Rh * 0.88], fill=(200, 40, 50, 255))
+    # 圍巾
+    sy = hy + Rh * 0.92
+    d.rounded_rectangle([hx - Rh * 0.95, sy - Rh * 0.16, hx + Rh * 0.95, sy + Rh * 0.16], radius=int(Rh * 0.12), fill=(210, 40, 50, 255))
+    d.rounded_rectangle([hx + Rh * 0.35, sy, hx + Rh * 0.68, sy + Rh * 0.95], radius=int(Rh * 0.1), fill=(190, 32, 44, 255))
+    for k in range(4):
+        sxk = hx - Rh * 0.8 + k * Rh * 0.5
+        d.line([(sxk, sy - Rh * 0.14), (sxk, sy + Rh * 0.14)], fill=(250, 240, 240, 255), width=max(1, int(Rh * 0.06)))
+    return im
+
+
+@_sc("堆雪人")
+def _snowman(x: Ctx):
+    """雪人肚子上的圓形照片；雪球從畫面外飛過來打中肚子「啪」一下 → 雪花炸開、照片換下一張（圓形放大出現）；下雪；一句話。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["堆雪人"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _snm_geo(W, H)
+    S, Rb = g["S"], g["Rb"]
+    bx, by = g["bc"]
+    im = _snm_bg(W, H).copy()
+    t_hit = 0.45
+    pr = int(Rb * 0.8)
+    pop = _back(lt / 0.5) if i > 0 else _out(lt / 0.6)
+    rr = max(2, int(pr * min(1.0, max(0.05, pop))))
+    if i > 0 and lt < 0.5:                            # 上一張還在下面
+        prv = Image.fromarray(x.img(i - 1, 2 * pr, 2 * pr)).convert("RGBA")
+        mk = Image.new("L", (4 * pr, 4 * pr), 0)
+        ImageDraw.Draw(mk).ellipse([0, 0, 4 * pr - 1, 4 * pr - 1], fill=255)
+        prv.putalpha(mk.resize((2 * pr, 2 * pr), Image.LANCZOS))
+        _ac(im, prv, int(bx - pr), int(by - pr))
+    pic = Image.fromarray(x.img(i, 2 * rr, 2 * rr)).convert("RGBA")
+    mk = Image.new("L", (4 * rr, 4 * rr), 0)
+    ImageDraw.Draw(mk).ellipse([0, 0, 4 * rr - 1, 4 * rr - 1], fill=255)
+    pic.putalpha(mk.resize((2 * rr, 2 * rr), Image.LANCZOS))
+    _ac(im, pic, int(bx - rr), int(by - rr))
+    d = _dr(im)
+    d.ellipse([bx - pr - S * 0.008, by - pr - S * 0.008, bx + pr + S * 0.008, by + pr + S * 0.008], outline=(255, 255, 255, 255),
+              width=max(2, int(S * 0.012)))
+    # 下一張的雪球飛過來
+    if i < n - 1:
+        tf = 0.5
+        st = seg - tf
+        if lt > st:
+            p = (lt - st) / tf
+            sx0, sy0 = (W + S * 0.1, by - S * 0.4) if g["land"] else (W + S * 0.1, by - S * 0.5)
+            fx = sx0 + (bx - sx0) * p
+            fy = sy0 + (by - sy0) * p - math.sin(math.pi * p) * S * 0.2
+            r = S * 0.04
+            d.ellipse([fx - r, fy - r, fx + r, fy + r], fill=(250, 252, 255, 255), outline=(200, 210, 235, 255), width=max(1, int(S * 0.004)))
+    # 打中時雪花炸開
+    if i > 0 and lt < t_hit + 0.3:
+        p = lt / (t_hit + 0.3)
+        rnd = random.Random(i * 7 + x.seed)
+        for k in range(30):
+            a = rnd.uniform(0, 2 * math.pi)
+            dist = S * rnd.uniform(0.05, 0.25) * _out(p)
+            r = S * rnd.uniform(0.006, 0.016) * (1 - p * 0.5)
+            ex, ey = bx + math.cos(a) * dist, by + math.sin(a) * dist + p * p * S * 0.1
+            d.ellipse([ex - r, ey - r, ex + r, ey + r], fill=(255, 255, 255, int(255 * (1 - p))))
+    _snowfall(d, W, H, x.lt, 5 + x.seed, n=60)
+    line = ps[i % len(ps)]
+    ta = _out((lt - 0.4) / 0.45) if lt > 0.4 else 0.0
+    if i < n - 1:
+        ta *= max(0.0, min(1.0, (seg - 0.5 - lt) / 0.25 + 1))
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(60, 80, 160), alpha=int(255 * ta))
+    return _np(im)
