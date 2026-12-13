@@ -246,3 +246,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.33.0(dev,12/13 已發 2 版,下次發布):scenes 烤吐司機(_tst_geo/_tst_kitchen/_tst_body/_tst_slice 吐司形遮罩+烤色邊)、魔術帽(_mh_geo/_mh_stage 布幕聚光燈+帽沿後半/_mh_hat 帽身+帽沿前半蓋住照片下緣/_mh_card)共 147;
   hot 早安吐司(生活 Vlog)/魔術表演(寶貝成長)(189 款);sfx 吐司彈出/魔術變身(111);_style_for 吐司→輕快流行、魔術→可愛童趣;
   app_edit.smart_durations(Ctrl+Alt+P 照片依人臉數+細節量調長短,總長不變,_smartdur 還原);smoke s_v333。
+- v3.34.0(dev):速度 scenes._opaque(_dr 不透明檢查記在圖上 _av_opq=(w,h,id(im.im)),之後只看四角;putalpha 挖圓角會重掃),玩具積木 1080p 快 3 倍,畫面逐像素相同;
+  _tst_slice 快取(_TST_CACHE);smoke s_v334。

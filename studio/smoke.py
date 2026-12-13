@@ -3885,6 +3885,34 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v333")
 
+    def s_v334():
+        """v3.34：_dr 不透明檢查有記憶（快），但被 putalpha 挖成圓形後要重新判斷；吐司片有快取。"""
+        bad = []
+        try:
+            from . import scenes as _scn
+            from PIL import Image as _I34, ImageDraw as _D34
+            im_ = _I34.new("RGBA", (64, 40), (10, 20, 30, 255))
+            if not (_scn._opaque(im_) and _scn._opaque(im_)):
+                bad.append("opaque first")
+            mk_ = _I34.new("L", (64, 40), 0)
+            _D34.Draw(mk_).ellipse([4, 4, 60, 36], fill=255)
+            im_.putalpha(mk_)
+            if _scn._opaque(im_):
+                bad.append("opaque after putalpha")
+            im2_ = im_.copy()
+            if _scn._opaque(im2_):
+                bad.append("opaque copy")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            x_ = _scn.Ctx(phs_, 320, 180, 1.0, 4, 0.5, "", 3)
+            a_, b_ = _scn._tst_slice(x_, 0, 80, 78), _scn._tst_slice(x_, 0, 80, 78)
+            if a_ is not b_ or a_.size != (80, 78):
+                bad.append("toast cache")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-400:])
+        report.append(f"v334 bad={bad}")
+        if bad:
+            report.append("FAIL v334")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -3899,7 +3927,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

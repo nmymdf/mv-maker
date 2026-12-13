@@ -238,9 +238,28 @@ def _dr(im):
     if im.mode != "RGBA":
         return ImageDraw.Draw(im)
     d = ImageDraw.Draw(im, "RGBA")
-    if _BLEND and im.getchannel("A").getextrema()[0] == 255:
+    if _BLEND and _opaque(im):
         d.draw = Image.core.draw(im.im, 1)
     return d
+
+
+def _opaque(im):
+    """整張圖是不是不透明。檢查過是不透明就記在圖上（同一張畫面一格裡會畫很多次，每次都掃整張 alpha 很慢）；
+    之後只再看四個角落（之後被 putalpha 挖成圓角／圓形的話角落會透明，就重新掃）。"""
+    w, h = im.size
+    if getattr(im, "_av_opq", None) == (w, h, id(im.im)):
+        try:
+            if all(im.getpixel(p)[3] == 255 for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))):
+                return True
+        except Exception:
+            pass
+    ok = im.getchannel("A").getextrema()[0] == 255
+    if ok:
+        try:
+            im._av_opq = (w, h, id(im.im))
+        except Exception:
+            pass
+    return ok
 
 
 _BLEND = os.environ.get("AV_SCENE_NOBLEND") != "1"
@@ -17222,13 +17241,29 @@ def _tst_slice_mask(w, h):
 def _tst_slice_shape(w, h):
     outer = _tst_slice_mask(w, h)
     k = max(3, int(w * 0.06)) | 1
-    inner = outer.filter(ImageFilter.MinFilter(k))
+    inner = Image.fromarray(cv2.erode(np.asarray(outer), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))))
     return outer, inner
 
 
+_TST_CACHE = {}
+
+
 def _tst_slice(x: Ctx, i, w, h):
-    """一片照片吐司（RGBA）：外面一圈烤得金黃的吐司邊，裡面是照片（邊緣微微烤色）。"""
+    """一片照片吐司（RGBA）：外面一圈烤得金黃的吐司邊，裡面是照片（邊緣微微烤色）。照片的吐司會記住（不用每格重算）。"""
     w, h = max(8, int(w)), max(8, int(h))
+    m = x.m(i)
+    key = None if _is_video(m) else (m, w, h, x.faces.get(m))
+    if key is not None and key in _TST_CACHE:
+        return _TST_CACHE[key]
+    im = _tst_slice_make(x, i, w, h)
+    if key is not None:
+        if len(_TST_CACHE) > 12:
+            _TST_CACHE.clear()
+        _TST_CACHE[key] = im
+    return im
+
+
+def _tst_slice_make(x: Ctx, i, w, h):
     outer, inner = _tst_slice_shape(w, h)
     crust = np.zeros((h, w, 3), np.float32) + np.array((176, 112, 52), np.float32)
     yy = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
