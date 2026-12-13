@@ -248,3 +248,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   app_edit.smart_durations(Ctrl+Alt+P 照片依人臉數+細節量調長短,總長不變,_smartdur 還原);smoke s_v333。
 - v3.34.0(dev):速度 scenes._opaque(_dr 不透明檢查記在圖上 _av_opq=(w,h,id(im.im)),之後只看四角;putalpha 挖圓角會重掃),玩具積木 1080p 快 3 倍,畫面逐像素相同;
   _tst_slice 快取(_TST_CACHE);smoke s_v334。
+- v3.35.0(dev,12/13 已發 2 版,下次發布):scenes 公寓窗燈(_apt_geo/_apt_win/_apt_city/_apt_neighbors/_apt_big 窗簾大窗)、投籃機(_hoop_geo/_hoop_room/_hoop_ball 快取/_hoop_ring 前後半圈)共 149;
+  hot 萬家燈火/投籃高手(191 款);sfx 窗燈亮起/投籃進球(113);app_edit.rainbow_order(Ctrl+Alt+I 依顏色排彩虹,_rainbow_key);smoke s_v335。

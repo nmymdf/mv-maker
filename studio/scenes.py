@@ -17577,3 +17577,521 @@ def _magic_hat(x: Ctx):
         _text(im, (cx_, cy_t + (1 - ta) * S * 0.03), line, fs, fill=(255, 214, 110), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(90, 30, 20), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "公寓窗燈": (6, "晚安|每一扇窗都有一個故事|有你在的地方就是家|{year} 一起回家",
+             "夜晚的公寓大樓：窗戶一扇一扇亮起暖黃的燈，亮起來的窗裡是照片，再放大到旁邊的大窗（窗簾、暖光），"
+             "一句暖暖的話；看過的窗會一直亮著（家人、晚安、回家、城市；字：一張一句）"),
+    "投籃機": (5, "第一球|手感正熱|連進三球|{year} 全壘打的一年",
+            "電玩場的投籃機：籃球從前面飛起來「唰」一聲進籃，分數加一、籃板上的螢幕換成照片（閃一下），"
+            "一圈燈泡跑馬燈，旁邊一句話（朋友、孩子、運動、遊樂場；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 公寓窗燈
+def _apt_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cols, rows = 3, 4
+        bx0, bx1 = W * 0.05, W * 0.05 + min(W * 0.4, S * 0.78)
+        by0, by1 = H * 0.15, H * 1.0
+        bw_ = S * 0.62
+        big = (W * 0.5 + (bx1 - W * 0.05) * 0.5 + bw_ * 0.0, H * 0.43)
+        big = ((bx1 + W) / 2, H * 0.42)
+        bw_ = min(S * 0.68, (W - bx1) * 0.82)
+        bh_ = bw_ * 0.75
+        text = (big[0], min(H * 0.9, big[1] + bh_ / 2 + S * 0.12))
+        text_w = W - bx1 - S * 0.06
+    else:
+        cols, rows = 4, 2
+        bx0, bx1 = W * 0.06, W * 0.94
+        by0, by1 = H * 0.64, H * 1.0
+        bw_ = W * 0.8
+        bh_ = bw_ * 0.75
+        big = (W / 2, H * 0.31)
+        text = (W / 2, (big[1] + bh_ / 2 + by0) / 2)
+        text_w = W * 0.86
+    return dict(land=land, S=S, cols=cols, rows=rows, bx0=bx0, bx1=bx1, by0=by0, by1=by1, big=big, bw=bw_, bh=bh_,
+                text=text, text_w=text_w)
+
+
+def _apt_win(g, k):
+    """第 k 扇窗（由上到下、由左到右）的位置 (x0, y0, x1, y1)。"""
+    cols, rows = g["cols"], g["rows"]
+    r, c = divmod(k % (cols * rows), cols)
+    cw = (g["bx1"] - g["bx0"]) / cols
+    top = g["by0"] + g["S"] * 0.06
+    chh = (g["by1"] - top) / rows
+    ww, wh = cw * 0.6, chh * 0.6
+    x0 = g["bx0"] + c * cw + (cw - ww) / 2
+    y0 = top + r * chh + (chh - wh) * 0.42
+    return (x0, y0, x0 + ww, y0 + wh)
+
+
+@lru_cache(maxsize=4)
+def _apt_city(W, H):
+    """夜景：深藍天空、星星、月亮、遠方大樓剪影（小窗點點），前面公寓（磚牆、每層樓的窗台、暗的窗）。不透明 RGBA。"""
+    g = _apt_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (10, 16, 44), (54, 46, 86)).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 7 + H * 3)
+    for _ in range(int(W * H / 6000) + 25):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.55
+        r = S * (0.001 + rnd.random() * 0.0022)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 240, int(90 + rnd.random() * 140)))
+    # 月亮（有光暈）
+    mx, my, mr = (W * 0.93, H * 0.1, S * 0.045) if g["land"] else (W * 0.84, H * 0.07, S * 0.06)
+    gl = _gsp(int(mr * 3.2), (255, 240, 200))
+    _ac(im, gl, int(mx - gl.width / 2), int(my - gl.height / 2))
+    d = _dr(im)
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 246, 214, 255))
+    d.ellipse([mx - mr * 0.45, my - mr * 0.3, mx - mr * 0.15, my], fill=(236, 226, 196, 255))
+    # 遠方大樓剪影
+    x = -S * 0.02
+    while x < W:
+        bw = S * rnd.uniform(0.07, 0.16)
+        bh = H * rnd.uniform(0.18, 0.42) if g["land"] else H * rnd.uniform(0.12, 0.3)
+        top = H - bh - (0 if g["land"] else H * 0.2)
+        d.rectangle([x, top, x + bw, H], fill=(26, 28, 52, 255))
+        sp = max(4.0, S * 0.022)
+        yy = top + sp
+        while yy < H - sp:
+            xx = x + sp * 0.6
+            while xx < x + bw - sp * 0.6:
+                if rnd.random() < 0.22:
+                    d.rectangle([xx, yy, xx + sp * 0.4, yy + sp * 0.5], fill=(255, 214, 130, int(80 + rnd.random() * 120)))
+                xx += sp
+            yy += sp * 1.2
+        x += bw + S * rnd.uniform(0.005, 0.02)
+    # 前面的公寓
+    bx0, bx1, by0, by1 = g["bx0"], g["bx1"], g["by0"], g["by1"]
+    yy_, xx_ = np.mgrid[0:max(2, int(by1 - by0) + 1), 0:max(2, int(bx1 - bx0) + 1)].astype(np.float32)
+    bh_, bw_ = max(3.0, S * 0.024), max(6.0, S * 0.05)
+    row = yy_ // bh_
+    brick = 0.88 + 0.12 * np.sin((row * 12.9898 + ((xx_ + (row % 2) * bw_ / 2) // bw_) * 78.233)) ** 2
+    mort = (((xx_ + (row % 2) * bw_ / 2) % bw_) < 1.2) | ((yy_ % bh_) < 1.2)
+    wall = np.array((92, 58, 54), np.float32) * brick[..., None]
+    wall[mort] = (62, 44, 46)
+    shade = 0.55 + 0.45 * (xx_ / max(1.0, xx_.max()))[..., None]   # 月光從右邊來
+    wall = wall * shade
+    bl = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    _ac(im, bl, int(bx0), int(by0))
+    d = _dr(im)
+    # 屋頂矮牆＋水塔
+    d.rectangle([bx0 - S * 0.01, by0 - S * 0.012, bx1 + S * 0.01, by0 + S * 0.012], fill=(120, 104, 100, 255))
+    tx = bx0 + (bx1 - bx0) * 0.72
+    tw, th = S * 0.07, S * 0.06
+    d.rectangle([tx - tw * 0.4, by0 - th * 0.5, tx - tw * 0.3, by0], fill=(50, 50, 70, 255))
+    d.rectangle([tx + tw * 0.3, by0 - th * 0.5, tx + tw * 0.4, by0], fill=(50, 50, 70, 255))
+    d.rounded_rectangle([tx - tw / 2, by0 - th * 1.3, tx + tw / 2, by0 - th * 0.45], radius=tw * 0.15, fill=(70, 72, 96, 255))
+    # 每層樓的窗台與暗窗
+    n = g["cols"] * g["rows"]
+    for k in range(n):
+        x0, y0, x1, y1 = _apt_win(g, k)
+        fw = max(2, int((x1 - x0) * 0.06))
+        d.rectangle([x0 - fw, y0 - fw, x1 + fw, y1 + fw], fill=(170, 160, 150, 255))
+        d.rectangle([x0, y0, x1, y1], fill=(22, 26, 46, 255))
+        d.polygon([(x0, y0), (x0 + (x1 - x0) * 0.35, y0), (x0, y0 + (y1 - y0) * 0.6)], fill=(44, 50, 80, 255))
+        d.rectangle([x0 - fw * 2, y1 + fw, x1 + fw * 2, y1 + fw * 2.6], fill=(190, 180, 170, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _apt_neighbors(W, H, seed):
+    """沒有照片的窗戶裡，有幾戶本來就開著燈（固定）。回傳窗戶編號的順序（前面放照片）與開燈的鄰居。"""
+    g = _apt_geo(W, H)
+    n = g["cols"] * g["rows"]
+    rnd = random.Random(seed * 31 + 7)
+    order = list(range(n))
+    rnd.shuffle(order)
+    return tuple(order), frozenset(k for k in order[6:] if rnd.random() < 0.35)
+
+
+def _apt_pane(d, rect, col, a):
+    x0, y0, x1, y1 = rect
+    d.rectangle([x0, y0, x1, y1], fill=col + (int(255 * a),))
+
+
+def _apt_mullion(d, rect, fw):
+    x0, y0, x1, y1 = rect
+    mx = (x0 + x1) / 2
+    d.rectangle([mx - fw / 2, y0, mx + fw / 2, y1], fill=(200, 188, 170, 255))
+    d.rectangle([x0, y0 + (y1 - y0) * 0.38 - fw / 2, x1, y0 + (y1 - y0) * 0.38 + fw / 2], fill=(200, 188, 170, 255))
+
+
+def _apt_big(x: Ctx, i, w, h):
+    """大窗（RGBA）：木頭窗框、照片、兩邊綁起來的窗簾、上面一條窗簾桿。"""
+    w, h = max(12, int(w)), max(10, int(h))
+    fr = max(3, int(min(w, h) * 0.045))
+    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rectangle([0, 0, w - 1, h - 1], fill=(150, 98, 58, 255))
+    d.rectangle([fr * 0.35, fr * 0.35, w - 1 - fr * 0.35, h - 1 - fr * 0.35], outline=(196, 140, 88, 255), width=max(1, fr // 4))
+    pw, ph = w - fr * 2, h - fr * 2
+    pic = x.img(i, pw, ph).astype(np.float32)
+    pic = pic * np.array((1.06, 1.0, 0.9), np.float32) + 6
+    card.paste(Image.fromarray(np.clip(pic, 0, 255).astype(np.uint8)), (fr, fr))
+    d = ImageDraw.Draw(card, "RGBA")
+    # 窗簾（兩邊）：上面寬、中間綁起來、下面散開
+    cw = pw * 0.15
+    for sgn in (-1, 1):
+        ex = fr if sgn < 0 else w - fr
+        pts = [(ex, fr), (ex - sgn * cw, fr), (ex - sgn * cw * 0.35, fr + ph * 0.55),
+               (ex - sgn * cw * 0.7, h - fr), (ex, h - fr)]
+        d.polygon(pts, fill=(214, 92, 84, 255))
+        for k in range(1, 4):
+            t = k / 4
+            d.line([(ex - sgn * cw * t, fr), (ex - sgn * cw * 0.35 * t, fr + ph * 0.55), (ex - sgn * cw * 0.7 * t, h - fr)],
+                   fill=(176, 66, 64, 255), width=max(1, int(cw * 0.05)))
+        ty = fr + ph * 0.55
+        d.rounded_rectangle([ex - sgn * cw * 0.42 - cw * 0.12, ty - cw * 0.08, ex - sgn * cw * 0.42 + cw * 0.12, ty + cw * 0.08],
+                            radius=cw * 0.05, fill=(246, 206, 120, 255))
+    d.rectangle([0, fr * 0.3, w - 1, fr * 0.9], fill=(96, 62, 36, 255))
+    return card
+
+
+@_sc("公寓窗燈")
+def _apartment_lights(x: Ctx):
+    """一扇窗亮燈（閃兩下）→ 照片從那扇窗放大到大窗（彈一下）→ 一句話 → 縮回窗裡（之後一直亮著）、下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["公寓窗燈"][1], 1)
+    g = _apt_geo(W, H)
+    nwin = g["cols"] * g["rows"]
+    n = max(1, min(6, len(x.media), nwin))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    S = g["S"]
+    order, neigh = _apt_neighbors(W, H, x.seed)
+    im = _apt_city(W, H).copy()
+    d = _dr(im)
+    t_on = min(0.5, seg * 0.16)
+    t_grow = min(0.6, seg * 0.2)
+    t_back = min(0.4, seg * 0.12)
+    # 鄰居的燈（暖黃、淡淡的窗簾影子）
+    for k in neigh:
+        r = _apt_win(g, k)
+        _apt_pane(d, r, (255, 206, 120), 0.86)
+        d.rectangle([r[0], r[1], r[0] + (r[2] - r[0]) * 0.22, r[3]], fill=(214, 150, 90, 230))
+    # 已經看過的照片窗：一直亮著（小照片、暖色）；現在這扇：亮燈中
+    glow = _gsp(int(min(W, H) * 0.09), (255, 190, 100))
+    for j in range(i + 1):
+        r = _apt_win(g, order[j])
+        a = 1.0
+        if j == i:
+            if lt < t_on:
+                p = lt / t_on
+                a = _e(p) * (0.4 if 0.3 < p < 0.45 else 1.0)
+            if a < 0.02:
+                continue
+        ww, wh = int(r[2] - r[0]), int(r[3] - r[1])
+        if ww < 4 or wh < 4:
+            continue
+        gx, gy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+        if a > 0.3:
+            gl2 = glow if a > 0.98 else Image.fromarray((np.asarray(glow, np.float32) * [1, 1, 1, a]).astype(np.uint8), "RGBA")
+            _ac(im, gl2, int(gx - glow.width / 2), int(gy - glow.height / 2))
+        pic = x.img(j, ww, wh).astype(np.float32)
+        warm = pic * np.array((1.1, 0.98, 0.78), np.float32) + 18
+        dark = np.array((22, 26, 46), np.float32)
+        px = dark + (warm - dark) * a
+        _ac(im, Image.fromarray(np.clip(px, 0, 255).astype(np.uint8)).convert("RGBA"), int(r[0]), int(r[1]))
+    d = _dr(im)
+    for j in range(i + 1):
+        if j == i and lt < t_on * 0.15:
+            continue
+        r = _apt_win(g, order[j])
+        _apt_mullion(d, r, max(1.0, (r[2] - r[0]) * 0.05))
+    # 大窗：從小窗飛出來、放大
+    grow = _back((lt - t_on) / t_grow, 1.4) if lt > t_on else 0.0
+    if i < n - 1 and lt > seg - t_back:
+        grow = min(grow, 1 - _e((lt - (seg - t_back)) / t_back))
+    if grow > 0.01:
+        r = _apt_win(g, order[i])
+        sx, sy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+        sw, sh = r[2] - r[0], r[3] - r[1]
+        bx, by = g["big"]
+        gw, gh = g["bw"], g["bh"]
+        k = grow
+        cx_ = sx + (bx - sx) * k
+        cy_ = sy + (by - sy) * k
+        w_ = max(12, sw + (gw - sw) * k)
+        h_ = max(10, sh + (gh - sh) * k)
+        if k > 0.5:
+            bg = _gsp(int(max(w_, h_) * 0.75), (255, 180, 90))
+            a2 = min(1.0, (k - 0.5) * 2) * 0.55
+            bg2 = Image.fromarray((np.asarray(bg, np.float32) * [1, 1, 1, a2]).astype(np.uint8), "RGBA")
+            _ac(im, bg2, int(cx_ - bg.width / 2), int(cy_ - bg.height / 2))
+        card = _apt_big(x, i, w_, h_)
+        sh_ = Image.new("RGBA", card.size, (0, 0, 0, 0))
+        sh_.putalpha(Image.fromarray((np.asarray(card.getchannel("A"), np.float32) * 0.45).astype(np.uint8)))
+        _ac(im, sh_, int(cx_ - w_ / 2 + S * 0.012), int(cy_ - h_ / 2 + S * 0.016))
+        _ac(im, card, int(cx_ - w_ / 2), int(cy_ - h_ / 2))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_on - t_grow * 0.7) / 0.4) if lt > t_on + t_grow * 0.7 else 0.0
+    if i < n - 1 and lt > seg - t_back - 0.15:
+        ta *= max(0.0, (seg - lt - t_back * 0.3) / (t_back + 0.15))
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.11), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 226, 150), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(40, 26, 50), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 投籃機
+def _hoop_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        mx = W * 0.36
+        y0 = H * 0.03
+        text = (mx + S * 0.5 + (W - (mx + S * 0.5)) / 2, H * 0.46)
+        text_w = W - (mx + S * 0.5) - S * 0.06
+    else:
+        mx = W / 2
+        y0 = H * 0.5 - S * 0.42
+        text = (W / 2, max(S * 0.09, y0 * 0.52))
+        text_w = W * 0.86
+    hdh = S * 0.1                      # 分數看板高
+    bbw, bbh = S * 0.62, S * 0.42      # 籃板（螢幕）
+    bb_y0 = y0 + hdh + S * 0.025
+    hoop_y = bb_y0 + bbh + S * 0.015
+    return dict(land=land, S=S, mx=mx, y0=y0, hdh=hdh, bbw=bbw, bbh=bbh, bb_y0=bb_y0, hoop_y=hoop_y,
+                rx=S * 0.1, ry=S * 0.026, net_h=S * 0.1, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _hoop_room(W, H):
+    """電玩場：深紫牆＋霓虹燈條、機台外框（兩邊紅藍霓虹柱）、往前的球道（透視木地板）、前面排隊的籃球。不透明 RGBA。"""
+    g = _hoop_geo(W, H)
+    S, mx = g["S"], g["mx"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    bg = np.zeros((H, W, 3), np.float32) + np.array((26, 14, 46), np.float32)
+    bg *= (0.7 + 0.5 * np.exp(-(((xx - mx) / (S * 0.8)) ** 2 + ((yy - g["bb_y0"]) / (S * 0.7)) ** 2)))[..., None]
+    # 地毯點點（電玩場的花地毯）
+    fl_y = g["hoop_y"] + g["net_h"] + S * 0.06
+    m = yy > fl_y
+    dots = ((np.sin(xx * 0.09) * np.sin(yy * 0.11)) > 0.75).astype(np.float32)
+    carpet = np.array((34, 20, 60), np.float32) + dots[..., None] * np.array((60, 30, 90), np.float32)
+    bg[m] = carpet[m]
+    im = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    # 機台外框
+    half = S * 0.45
+    top = g["y0"] - S * 0.02
+    d.rectangle([mx - half, top, mx + half, H], fill=(18, 18, 30, 255))
+    # 網子（後面）：斜格子
+    nx0, nx1 = mx - half * 0.92, mx + half * 0.92
+    ny0, ny1 = g["bb_y0"] - S * 0.01, fl_y
+    step = max(6.0, S * 0.035)
+    k = -int((ny1 - ny0) / step) - 2
+    while nx0 + k * step < nx1:
+        xa = nx0 + k * step
+        d.line([(xa, ny0), (xa + (ny1 - ny0), ny1)], fill=(60, 56, 84, 255), width=1)
+        d.line([(xa + (ny1 - ny0), ny0), (xa, ny1)], fill=(60, 56, 84, 255), width=1)
+        k += 1
+    # 球道：往前變寬的木地板
+    lane_t, lane_b = fl_y, H
+    wt, wb = half * 0.9, half * 1.0
+    pts = [(mx - wt, lane_t), (mx + wt, lane_t), (mx + wb, lane_b), (mx - wb, lane_b)]
+    d.polygon(pts, fill=(176, 120, 70, 255))
+    for j in range(1, 8):
+        t = j / 8
+        xa, xb = mx - wt + 2 * wt * t, mx - wb + 2 * wb * t
+        d.line([(xa, lane_t), (xb, lane_b)], fill=(140, 92, 52, 255), width=max(1, int(S * 0.004)))
+    d.rectangle([mx - wt, lane_t, mx + wt, lane_t + S * 0.012], fill=(220, 220, 230, 255))
+    # 兩邊霓虹柱（紅、藍）
+    for sgn, col in ((-1, (255, 60, 110)), (1, (60, 190, 255))):
+        px = mx + sgn * half
+        gl = _gsp(int(S * 0.05), col)
+        for yv in np.arange(top, H, gl.height * 0.45):
+            _ac(im, gl, int(px - gl.width / 2), int(yv - gl.height / 2))
+        d = _dr(im)
+        d.rectangle([px - S * 0.008, top, px + S * 0.008, H], fill=col + (255,))
+        d.rectangle([px - S * 0.003, top, px + S * 0.003, H], fill=(255, 255, 255, 255))
+    # 前面排隊的球（只露出上半）
+    br = S * 0.085
+    for j, ox in enumerate((-1.6, -0.55, 0.55, 1.6)):
+        bx, by = mx + ox * br * 1.25, H + br * 0.35
+        if abs(bx - mx) + br > wb:
+            continue
+        _ac(im, _hoop_ball(int(br), 15 * j), int(bx - br), int(by - br))
+    # 分數看板外框
+    hw = g["bbw"] * 0.62
+    d = _dr(im)
+    d.rounded_rectangle([mx - hw / 2, g["y0"], mx + hw / 2, g["y0"] + g["hdh"]], radius=S * 0.015, fill=(8, 8, 12, 255),
+                        outline=(255, 200, 60, 255), width=max(2, int(S * 0.006)))
+    # 籃板外框（白邊）
+    bx0, by0 = mx - g["bbw"] / 2, g["bb_y0"]
+    d.rounded_rectangle([bx0 - S * 0.014, by0 - S * 0.014, bx0 + g["bbw"] + S * 0.014, by0 + g["bbh"] + S * 0.014],
+                        radius=S * 0.012, fill=(235, 235, 240, 255))
+    d.rectangle([bx0, by0, bx0 + g["bbw"], by0 + g["bbh"]], fill=(10, 10, 16, 255))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _hoop_ball(r, rot):
+    """籃球（RGBA）：橘色、立體打光、黑色球縫。rot = 轉的角度（每 15 度一張快取）。"""
+    r = max(3, int(r))
+    q = 2
+    R = r * q
+    yy, xx = np.ogrid[-R:R + 1, -R:R + 1]
+    dist = np.sqrt(xx * xx + yy * yy) / R
+    lit = np.clip(1.15 - np.sqrt(((xx + R * 0.35) ** 2 + (yy + R * 0.4) ** 2)) / (R * 1.9), 0.35, 1.1)
+    rgb = np.zeros((2 * R + 1, 2 * R + 1, 4), np.float32)
+    rgb[..., 0] = 236 * lit
+    rgb[..., 1] = 116 * lit
+    rgb[..., 2] = 40 * lit
+    rgb[..., 3] = np.clip((1 - dist) * R * 1.5, 0, 1) * 255
+    im = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    lw = max(2, int(R * 0.06))
+    c = (30, 16, 10, 255)
+    d.line([(R, 1), (R, 2 * R - 1)], fill=c, width=lw)
+    d.line([(1, R), (2 * R - 1, R)], fill=c, width=lw)
+    d.arc([-R * 0.55, R * 0.1, R * 0.95, R * 1.9], -60, 60, fill=c, width=lw)
+    d.arc([R * 1.05, R * 0.1, R * 2.55, R * 1.9], 120, 240, fill=c, width=lw)
+    a = np.asarray(im.getchannel("A")).copy()
+    im = im.rotate(rot, resample=Image.BICUBIC)
+    im.putalpha(Image.fromarray(a))
+    return im.resize((2 * r + 1, 2 * r + 1), Image.LANCZOS)
+
+
+def _hoop_ring(d, g, wig):
+    """籃框：後半圈、網子（往下收窄，進球時晃動）、前半圈。回傳 (畫後面, 畫前面) 兩個函式。"""
+    mx, hy, rx, ry, nh, S = g["mx"], g["hoop_y"], g["rx"], g["ry"], g["net_h"], g["S"]
+    lw = max(2, int(S * 0.008))
+
+    def back():
+        d.arc([mx - rx, hy - ry, mx + rx, hy + ry], 180, 360, fill=(200, 60, 20, 255), width=lw)
+
+    def front():
+        nb = rx * (0.55 + 0.12 * wig)
+        for k in range(9):
+            t = k / 8
+            a = math.pi * t
+            xt = mx - math.cos(a) * rx
+            yt = hy + math.sin(a) * ry
+            xb = mx - math.cos(a) * nb + wig * S * 0.006 * math.sin(k)
+            d.line([(xt, yt), (xb, hy + nh)], fill=(245, 245, 245, 230), width=max(1, lw // 2))
+        for j in (0.35, 0.7):
+            w_ = rx + (nb - rx) * j
+            d.arc([mx - w_, hy + nh * j - ry * 0.8, mx + w_, hy + nh * j + ry * 0.8], 0, 180, fill=(245, 245, 245, 210),
+                  width=max(1, lw // 2))
+        d.arc([mx - rx, hy - ry, mx + rx, hy + ry], 0, 180, fill=(236, 80, 30, 255), width=lw)
+        d.rectangle([mx - S * 0.02, hy - ry * 0.4 - S * 0.03, mx + S * 0.02, hy - ry * 0.4], fill=(200, 200, 210, 255))
+    return back, front
+
+
+@_sc("投籃機")
+def _hoop_shot(x: Ctx):
+    """球從前面飛起來 → 落進籃框（網子晃）→ 分數加一、籃板螢幕閃一下換成照片 → 一句話；燈泡跑馬燈一直轉。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["投籃機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _hoop_geo(W, H)
+    S, mx = g["S"], g["mx"]
+    im = _hoop_room(W, H).copy()
+    t_shot = min(0.7, seg * 0.25)
+    scored = lt >= t_shot
+    score = i + (1 if scored else 0)
+    # 籃板螢幕：進球前 = 上一張照片（第一張是 READY），進球後 = 這一張（白光閃一下）
+    bx0, by0, bbw, bbh = mx - g["bbw"] / 2, g["bb_y0"], g["bbw"], g["bbh"]
+    show = i if scored else i - 1
+    sw_, sh_ = max(4, int(bbw)), max(4, int(bbh))
+    if show >= 0:
+        pic = x.img(show, sw_, sh_).astype(np.float32)
+        if scored:
+            fl = max(0.0, 1 - (lt - t_shot) / 0.35)
+            pic = pic + (255 - pic) * fl * 0.85
+        im.alpha_composite(Image.fromarray(np.clip(pic, 0, 255).astype(np.uint8)).convert("RGBA"), (int(bx0), int(by0)))
+    else:
+        _text(im, (mx, by0 + bbh / 2), "READY?", int(S * 0.09), fill=(120, 255, 140), kind="latin",
+              alpha=int(255 * (0.55 + 0.45 * math.sin(lt * 9))), shadow=False)
+    d = _dr(im)
+    # 籃板的白框線＋玻璃反光
+    d.rectangle([mx - bbw * 0.17, by0 + bbh * 0.58, mx + bbw * 0.17, by0 + bbh - 2], outline=(255, 255, 255, 200),
+                width=max(2, int(S * 0.005)))
+    d.polygon([(bx0 + bbw * 0.06, by0), (bx0 + bbw * 0.2, by0), (bx0 + bbw * 0.06, by0 + bbh * 0.45)], fill=(255, 255, 255, 34))
+    # 籃板外一圈燈泡（跑馬燈；進球後快速閃）
+    nb_ = 22
+    per = 2 * (bbw + bbh)
+    spd = 14 if scored and lt - t_shot < 0.8 else 5
+    for k in range(nb_):
+        s = per * k / nb_
+        if s < bbw:
+            px, py = bx0 + s, by0 - S * 0.03
+        elif s < bbw + bbh:
+            px, py = bx0 + bbw + S * 0.03, by0 + (s - bbw)
+        elif s < 2 * bbw + bbh:
+            px, py = bx0 + bbw - (s - bbw - bbh), by0 + bbh + S * 0.03
+        else:
+            px, py = bx0 - S * 0.03, by0 + bbh - (s - 2 * bbw - bbh)
+        on = (int(lt * spd) + k) % 3 == 0
+        r = S * 0.009
+        col = (255, 220, 90) if on else (110, 80, 40)
+        d.ellipse([px - r, py - r, px + r, py + r], fill=col + (255,))
+    # 分數看板
+    sc_fs = int(g["hdh"] * 0.62)
+    pop = 1.0 + (0.25 * max(0.0, 1 - (lt - t_shot) / 0.3) if scored else 0.0)
+    _text(im, (mx - g["bbw"] * 0.15, g["y0"] + g["hdh"] / 2), "SCORE", int(g["hdh"] * 0.38), fill=(255, 200, 60),
+          kind="latin", shadow=False)
+    _text(im, (mx + g["bbw"] * 0.17, g["y0"] + g["hdh"] / 2), f"{score:02d}", int(sc_fs * pop), fill=(255, 70, 60),
+          kind="latin", stroke=max(1, int(S * 0.003)), stroke_fill=(90, 10, 10), shadow=False)
+    # 籃框＋球
+    wig = math.sin((lt - t_shot) * 26) * max(0.0, 1 - (lt - t_shot) / 0.6) if scored else 0.0
+    back, front = _hoop_ring(d, g, wig)
+    back()
+    hy = g["hoop_y"]
+    ball = None
+    if lt < t_shot:
+        u = lt / t_shot
+        side = 1 if i % 2 == 0 else -1
+        x0b, y0b = mx + side * S * 0.18, H + S * 0.12
+        xb = x0b + (mx - x0b) * u
+        peak = min(hy - S * 0.28, g["bb_y0"] + g["bbh"] * 0.4)
+        yb = (1 - u) ** 2 * y0b + 2 * (1 - u) * u * (peak - (hy - peak) * 0.9) + u * u * (hy - S * 0.01)
+        rb = S * (0.11 - 0.06 * u)
+        ball = (xb, yb, rb, int(u * 360) // 15 * 15, u > 0.82)
+    elif lt < t_shot + 0.35:
+        u = (lt - t_shot) / 0.35
+        rb = S * 0.05
+        ball = (mx, hy - S * 0.01 + u * (g["net_h"] + S * 0.06), rb, 0, True)
+    if ball and ball[4]:
+        bi = _hoop_ball(int(ball[2]), ball[3])
+        _ac(im, bi, int(ball[0] - bi.width / 2), int(ball[1] - bi.height / 2))
+        d = _dr(im)
+        back, front = _hoop_ring(d, g, wig)
+    front()
+    if ball and not ball[4]:
+        bi = _hoop_ball(int(ball[2]), ball[3])
+        _ac(im, bi, int(ball[0] - bi.width / 2), int(ball[1] - bi.height / 2))
+    # 「唰！」＋ +1
+    if scored and lt - t_shot < 0.7:
+        p_ = (lt - t_shot) / 0.7
+        _text(im, (mx + g["rx"] * 2.1, hy + g["net_h"] * 0.6 - p_ * S * 0.06), "+1", int(S * 0.08), fill=(255, 230, 80), kind="latin",
+              stroke=max(2, int(S * 0.006)), stroke_fill=(120, 40, 10), alpha=int(255 * (1 - p_)))
+        _text(im, (mx - g["rx"] * 2.1, hy + g["net_h"] * 0.6 - p_ * S * 0.05), "唰！", int(S * 0.07), fill=(255, 255, 255), kind="round",
+              stroke=max(2, int(S * 0.005)), stroke_fill=(220, 60, 120), alpha=int(255 * (1 - p_)))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_shot - 0.15) / 0.4) if lt > t_shot + 0.15 else 0.0
+    if i < n - 1 and lt > seg - 0.3:
+        ta *= max(0.0, (seg - lt) / 0.3)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.13), int(S * 0.11))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(220, 50, 120), alpha=int(255 * ta))
+    return _np(im)

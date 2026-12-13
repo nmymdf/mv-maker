@@ -1612,6 +1612,48 @@ def _魔術變身():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _窗燈亮起():
+    """公寓窗燈：開關「喀」一聲 → 燈管輕輕嗡一下 → 暖暖的兩個音（像回家的門鈴）。"""
+    d = 1.5
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    ck = int(0.015 * SR)
+    x[:ck] += _bp_fast(_noise(0.016, 841)[:ck], 1500, 7000) * np.exp(-np.arange(ck, dtype=np.float32) / SR / 0.003) * 0.7
+    hm = int(0.35 * SR)
+    th = np.arange(hm, dtype=np.float32) / SR
+    i = int(0.03 * SR)
+    x[i:i + hm] += (np.sin(2 * np.pi * 120 * th) * 0.08 + np.sin(2 * np.pi * 240 * th) * 0.04) * np.sin(np.pi * th / 0.35)
+    for k, fq in enumerate((659.25, 523.25)):
+        j = int((0.2 + k * 0.28) * SR)
+        tt = t[j:] - t[j]
+        x[j:] += (np.sin(2 * np.pi * fq * tt) * 0.3 + np.sin(2 * np.pi * fq * 2 * tt) * 0.07) * np.exp(-tt / 0.45)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _投籃進球():
+    """投籃機：球丟出去「咚」→ 進網「唰」→ 計分「叮叮」兩聲。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    th_ = int(0.12 * SR)
+    tt = np.arange(th_, dtype=np.float32) / SR
+    f = 90 + 80 * np.exp(-tt / 0.02)
+    x[:th_] += np.sin(np.cumsum(2 * np.pi * f / SR)) * np.exp(-tt / 0.04) * 0.6
+    i = int(0.5 * SR)
+    sw = int(0.22 * SR)
+    env = np.sin(np.linspace(0, np.pi, sw)).astype(np.float32) ** 0.7
+    x[i:i + sw] += _bp_fast(_noise(0.23, 842)[:sw], 2500, 9000) * env * 0.55
+    for k, fq in enumerate((1568.0, 2093.0)):
+        j = int((0.78 + k * 0.12) * SR)
+        tt2 = t[j:] - t[j]
+        x[j:] += np.sign(np.sin(2 * np.pi * fq * tt2)) * np.exp(-tt2 / 0.09) * 0.12
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

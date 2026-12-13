@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 import time
 
@@ -668,6 +669,49 @@ class EditActions:
             return
         self._reorder(seq, order)
         self.say(f"{len(seq)} 個片段依拍攝時間排好了（Ctrl+Z 復原）", "ok")
+
+    @staticmethod
+    def _rainbow_key(path):
+        """照片／影片的主要顏色 → 排序用的 (組, 值)：彩色的照色相（紅→橙→黃→綠→藍→紫），灰灰的放最後照亮度。"""
+        import cv2
+        import numpy as np
+        from .scenes import _raw
+        img = _raw(path, 96)
+        hsv = cv2.cvtColor(np.ascontiguousarray(img[:, :, :3]), cv2.COLOR_RGB2HSV).reshape(-1, 3).astype(np.float32)
+        h = hsv[:, 0] * (np.pi / 90.0)            # OpenCV 色相 0~180 → 弧度
+        sat, val = hsv[:, 1] / 255.0, hsv[:, 2] / 255.0
+        w = sat * val
+        w = w * (val > 0.15)
+        if float(w.mean()) < 0.12:
+            return (1, -float(val.mean()))
+        ang = math.atan2(float((np.sin(h) * w).sum()), float((np.cos(h) * w).sum()))
+        hue = (math.degrees(ang) + 360.0 + 12.0) % 360.0     # 稍微偏紅的紫紅也算紅（排最前面）
+        return (0, hue)
+
+    def rainbow_order(self):
+        """Ctrl+Alt+I：同一軌選取的連續片段依照片顏色排成彩虹（紅→橙→黃→綠→藍→紫，灰灰的放最後）。
+        只選一個 → 同一軌全部。空白、轉場留在原位，分離的聲音跟著；一次復原。"""
+        c = self.primary_clip()
+        if c is not None and len([x for x in self.selected_clips() if x.track == c.track]) == 1:
+            cs = self.p.track_clips(c.track)
+            if len(cs) >= 2:
+                self.sel = [x.id for x in cs]
+        seq = self._sel_run()
+        if not seq:
+            return
+        keys = {}
+        for x in seq:
+            try:
+                keys[x.id] = self._rainbow_key(x.path) if x.kind in ("photo", "video") and x.path and os.path.exists(x.path) \
+                    else (2, 0.0)
+            except Exception:
+                keys[x.id] = (2, 0.0)
+        order = sorted(seq, key=lambda x: (keys[x.id], seq.index(x)))
+        if [x.id for x in order] == [x.id for x in seq]:
+            self.say("已經是照顏色排好的順序", "ok")
+            return
+        self._reorder(seq, order)
+        self.say(f"{len(seq)} 個片段依顏色排成彩虹（紅→橙→黃→綠→藍→紫；Ctrl+Z 復原）", "ok")
 
     def fit_to_music(self):
         """Ctrl+Alt+E：同一軌選取的連續片段（只選一個 = 同一軌全部）裡的照片／字卡等平均拉長或縮短，

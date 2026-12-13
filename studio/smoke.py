@@ -3913,6 +3913,91 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v334")
 
+    def s_v335():
+        """v3.35：公寓窗燈、投籃機場景＋範本音效、新音效沒有 NaN；Ctrl+Alt+I 彩虹排序。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            import numpy as _np35
+            for n_ in ("窗燈亮起", "投籃進球"):
+                a_ = _sx.SFX[n_][1]()
+                if _np35.isnan(a_).any() or abs(a_).max() < 0.05:
+                    bad.append("sfx bad " + n_)
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("公寓窗燈", "投籃機"):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180)):
+                    for lt_ in (0.05, 0.3, 0.6, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 6:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_, sc_n, sfx_ in (("萬家燈火", "公寓窗燈", "音效：窗燈亮起"), ("投籃高手", "投籃機", "音效：投籃進球")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                pz_ = Project.new("16:9")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                if sc_n not in [getattr(c_, "scene", "") for c_ in pz_.clips]:
+                    bad.append("scene missing " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                for (W_, H_) in ((180, 320), (10, 18)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {n_} {W_}")
+                    finally:
+                        e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+I：彩虹排序（做幾張純色圖：藍、紅、灰、綠、黃 → 紅黃綠藍灰）
+        try:
+            from .model import History as _Hi35
+            from PIL import Image as _I35
+            import tempfile as _tf35
+            td_ = _tf35.mkdtemp(prefix="av_rb_")
+            cols_ = {"blue": (40, 80, 230), "red": (230, 40, 40), "gray": (128, 128, 128), "green": (40, 200, 60), "yellow": (240, 220, 40)}
+            paths_ = {}
+            for k_, c_ in cols_.items():
+                paths_[k_] = os.path.join(td_, k_ + ".png")
+                _I35.new("RGB", (64, 48), c_).save(paths_[k_])
+            saved_, hist_ = w.p, w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            names_ = ["blue", "red", "gray", "green", "yellow"]
+            cl_ = [Clip("photo", tid_, k * 2.0, 2.0, paths_[nm_]) for k, nm_ in enumerate(names_)]
+            pp_.clips += cl_
+            w.p, w.hist = pp_, _Hi35()
+            try:
+                w.sel = [cl_[0].id]
+                w.rainbow_order()
+                got_ = [os.path.basename(c_.path)[:-4] for c_ in sorted(cl_, key=lambda c_: c_.start)]
+                if got_ != ["red", "yellow", "green", "blue", "gray"]:
+                    bad.append(f"rainbow {got_}")
+                if any(abs(a_.start - k * 2.0) > 0.002 for k, a_ in enumerate(sorted(cl_, key=lambda c_: c_.start))):
+                    bad.append("rainbow gaps")
+                report.append(f"v335 rainbow {got_}")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+                import shutil as _sh35
+                _sh35.rmtree(td_, ignore_errors=True)
+        except Exception:
+            bad.append("rainbow exception " + traceback.format_exc()[-400:])
+        report.append(f"v335 bad={bad}")
+        if bad:
+            report.append("FAIL v335")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -3927,7 +4012,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
