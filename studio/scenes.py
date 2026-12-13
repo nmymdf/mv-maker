@@ -18095,3 +18095,313 @@ def _hoop_shot(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(220, 50, 120), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "公園鞦韆": (5, "盪高一點|風吹過來的味道|童年的笑聲|{year} 一起長大",
+             "陽光下的公園鞦韆：照片掛在鞦韆上盪來盪去（越盪越慢、停下來看清楚），盪到最高換下一張，"
+             "地上影子跟著動、一句話（孩子、童年、公園、家人；字：一張一句）"),
+    "蒲公英許願": (5, "許個願吧|輕輕一吹|願望飛到遠方|{year} 願望都實現",
+              "黃昏草地上的蒲公英：毛球裡是一張圓形照片，絨毛一根根長出來，輕輕一吹整顆散成種子飛走，換下一張，"
+              "一句話（許願、孩子、回憶、浪漫；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 公園鞦韆
+def _swg_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx = W * 0.36
+        bar = H * 0.1
+        L = H * 0.5
+        cw = S * 0.46
+        text = (cx + S * 0.62 + (W - cx - S * 0.62) / 2, H * 0.4)
+        text_w = W - cx - S * 0.68
+    else:
+        cx = W * 0.5
+        bar = H * 0.2
+        L = H * 0.36
+        cw = W * 0.6
+        text = (W / 2, H * 0.85)
+        text_w = W * 0.86
+    ch = cw * 0.78
+    ground = bar + L + ch * 0.5 + S * 0.16
+    return dict(land=land, S=S, cx=cx, bar=bar, L=L, cw=cw, ch=ch, ground=min(H * 0.97, ground), text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _swg_park(W, H):
+    """公園：藍天白雲、遠方圓圓的樹、草地、紅色鞦韆架（A 字形）。不透明 RGBA。"""
+    g = _swg_geo(W, H)
+    S, gy = g["S"], g["ground"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    sky = np.array((120, 186, 240), np.float32) + (yy / max(1, gy))[..., None] * np.array((100, 50, 10), np.float32)
+    sun = np.exp(-(((xx - W * 0.9) / (S * 0.5)) ** 2 + ((yy - H * 0.05) / (S * 0.5)) ** 2))
+    sky = sky + sun[..., None] * np.array((60, 50, 20), np.float32)
+    grass = np.array((110, 176, 70), np.float32) * (0.9 + 0.15 * ((yy - gy) / max(1.0, H - gy)))[..., None]
+    gn = (np.sin(xx * 0.7 + np.sin(yy * 0.3) * 3) * np.sin(yy * 0.9)) > 0.6
+    grass[gn] *= 0.9
+    img = np.where((yy < gy - S * 0.1)[..., None], sky, grass)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W + H * 5)
+    # 白雲
+    for k in range(3 if g["land"] else 2):
+        ccx, ccy = W * (0.55 + 0.25 * k) % W, H * (0.08 + 0.06 * k)
+        for j in range(5):
+            r = S * rnd.uniform(0.04, 0.07)
+            ox = (j - 2) * r * 0.9
+            d.ellipse([ccx + ox - r, ccy - r * (0.7 + 0.3 * (j % 2)), ccx + ox + r, ccy + r * 0.6], fill=(255, 255, 255, 230))
+    # 遠方的樹（草地上方一排）
+    ty = gy - S * 0.1
+    x = -S * 0.05
+    while x < W + S * 0.1:
+        r = S * rnd.uniform(0.06, 0.11)
+        d.rectangle([x - r * 0.12, ty - r * 0.6, x + r * 0.12, ty + S * 0.01], fill=(110, 80, 50, 255))
+        col = rnd.choice([(70, 140, 70), (60, 126, 66), (88, 156, 76)])
+        d.ellipse([x - r, ty - r * 2.1, x + r, ty - r * 0.3], fill=col + (255,))
+        d.ellipse([x - r * 0.6, ty - r * 2.0, x + r * 0.2, ty - r * 1.3], fill=tuple(min(255, c + 30) for c in col) + (255,))
+        x += r * rnd.uniform(1.4, 2.2)
+    d.rectangle([0, ty, W, ty + S * 0.012], fill=(96, 160, 64, 255))
+    # 小花
+    for _ in range(int(W * H / 9000) + 10):
+        fx, fy = rnd.random() * W, gy - S * 0.05 + rnd.random() * (H - gy + S * 0.05)
+        r = S * 0.006
+        d.ellipse([fx - r, fy - r, fx + r, fy + r], fill=rnd.choice([(255, 255, 255, 255), (255, 220, 80, 255), (255, 150, 180, 255)]))
+    # 鞦韆架
+    cx, bar = g["cx"], g["bar"]
+    half = g["cw"] * 0.95 if g["land"] else W * 0.36
+    lw = max(4, int(S * 0.018))
+    for sgn in (-1, 1):
+        px = cx + sgn * half
+        d.line([(px, bar), (px + sgn * S * 0.14, gy + S * 0.02)], fill=(200, 50, 50, 255), width=lw)
+        d.line([(px, bar), (px - sgn * S * 0.06, gy + S * 0.02)], fill=(176, 40, 40, 255), width=lw)
+    d.rounded_rectangle([cx - half - lw, bar - lw, cx + half + lw, bar + lw], radius=lw, fill=(220, 64, 60, 255))
+    d.line([(cx - half - lw, bar - lw * 0.4), (cx + half + lw, bar - lw * 0.4)], fill=(255, 140, 130, 255), width=max(1, lw // 3))
+    return im
+
+
+def _swg_card(x: Ctx, i, w, h):
+    w, h = max(10, int(w)), max(10, int(h))
+    bd = max(3, int(w * 0.04))
+    seat = max(4, int(h * 0.1))
+    card = Image.new("RGBA", (w, h + seat), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=bd, fill=(255, 252, 244, 255))
+    card.paste(Image.fromarray(x.img(i, w - bd * 2, h - bd * 2)), (bd, bd))
+    d.rounded_rectangle([-bd, h - seat * 0.2, w + bd - 1, h + seat - 1], radius=seat * 0.3, fill=(170, 110, 60, 255))
+    d.line([(0, h + seat * 0.35), (w, h + seat * 0.35)], fill=(140, 86, 44, 255), width=max(1, seat // 6))
+    return card
+
+
+@_sc("公園鞦韆")
+def _park_swing(x: Ctx):
+    """一開始從最高點盪下來 → 越盪越慢、在中間停住看照片＋一句話 → 再越盪越高，盪到最高（照片在畫面外側）換下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["公園鞦韆"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _swg_geo(W, H)
+    S, cx, bar, L, cw, ch = g["S"], g["cx"], g["bar"], g["L"], g["cw"], g["ch"]
+    im = _swg_park(W, H).copy()
+    k = max(2, int(round(seg / 1.5)))
+    amp = 7 + 38 * (1 - 2 * q) ** 2
+    if i == 0:
+        amp = 7 + 38 * max(0.0, 1 - 2 * q) ** 2 * 0.6 if q < 0.5 else amp
+    if i == n - 1 and q > 0.5:
+        amp = 7 * (1 - (q - 0.5) * 1.2)
+    th = amp * math.cos(2 * math.pi * k * q)
+    tr = math.radians(th)
+    px, py = cx + math.sin(tr) * L, bar + math.cos(tr) * L
+    # 地上影子
+    d = _dr(im)
+    sw = cw * 0.55 * (1 - 0.3 * abs(math.sin(tr)))
+    sx = cx + math.sin(tr) * L * 0.8
+    d.ellipse([sx - sw, g["ground"] - S * 0.02, sx + sw, g["ground"] + S * 0.025], fill=(40, 80, 30, 80))
+    # 繩子：從橫桿到照片上面兩個角
+    card = _swg_card(x, i, cw, ch)
+    hc = card.height
+    ctr = (px, py)
+    lw = max(2, int(S * 0.006))
+    for sgn in (-1, 1):
+        lx, ly = sgn * cw * 0.42, -hc / 2
+        rx = ctr[0] + lx * math.cos(tr) + ly * math.sin(tr)
+        ry = ctr[1] - lx * math.sin(tr) + ly * math.cos(tr)
+        d.line([(cx, bar), (rx, ry)], fill=(120, 96, 70, 255), width=lw)
+    d.ellipse([cx - lw * 2.2, bar - lw * 2.2, cx + lw * 2.2, bar + lw * 2.2], fill=(80, 80, 90, 255))
+    rc = card.rotate(th, resample=Image.BICUBIC, expand=True) if abs(th) > 0.05 else card
+    shd = Image.new("RGBA", rc.size, (0, 0, 0, 0))
+    shd.putalpha(Image.fromarray((np.asarray(rc.getchannel("A"), np.float32) * 0.3).astype(np.uint8)))
+    _ac(im, shd, int(px - rc.width / 2 + S * 0.012), int(py - rc.height / 2 + S * 0.016))
+    _ac(im, rc, int(px - rc.width / 2), int(py - rc.height / 2))
+    # 一句話（盪得小的時候）
+    line = ps[i % len(ps)]
+    ta = max(0.0, min(1.0, (0.36 - abs(q - 0.5)) / 0.1)) if not (i == n - 1 and q > 0.5) else 1.0
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(60, 120, 200), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 蒲公英許願
+def _dnd_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx, cy, R = W * 0.36, H * 0.44, S * 0.34
+        text = (cx + R * 1.2 + (W - cx - R * 1.2) / 2, H * 0.44)
+        text_w = W - cx - R * 1.35
+    else:
+        cx, cy, R = W * 0.5, H * 0.42, W * 0.4
+        text = (W / 2, H * 0.12)
+        text_w = W * 0.86
+    return dict(land=land, S=S, cx=cx, cy=cy, R=R, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _dnd_meadow(W, H):
+    """黃昏草地：橘粉色天空、柔和光點、前景高高的草（剪影）。不透明 RGBA。"""
+    g = _dnd_geo(W, H)
+    S = g["S"]
+    bg = _night_bg(W, H, (250, 176, 120), (120, 80, 96)).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    sun = np.exp(-(((xx - W * 0.82) / (S * 0.45)) ** 2 + ((yy - H * 0.55) / (S * 0.35)) ** 2))
+    bg = bg + sun[..., None] * np.array((80, 60, 20), np.float32)
+    hor = H * 0.78
+    gk = np.clip((yy - (hor - H * 0.06)) / (H * 0.12), 0, 1)[..., None]
+    field = np.array((96, 84, 58), np.float32) * (1 - 0.35 * np.clip((yy - hor) / (H - hor + 1), 0, 1))[..., None]
+    bg = bg * (1 - gk) + field * gk
+    im = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 11 + H)
+    for _ in range(14):
+        r = int(S * rnd.uniform(0.02, 0.06))
+        gl = _gsp(r, (255, 230, 180))
+        _ac(im, gl, int(rnd.random() * W - r), int(rnd.random() * H * 0.8 - r))
+    d = _dr(im)
+    for _ in range(int(W / max(2.0, S * 0.008))):
+        bx = rnd.random() * W
+        hh = S * rnd.uniform(0.08, 0.3)
+        lean = S * rnd.uniform(-0.05, 0.05)
+        d.line([(bx, H), (bx + lean, H - hh - (H - hor) * 0.6)], fill=rnd.choice([(60, 54, 40, 255), (84, 80, 50, 255), (110, 96, 60, 255)]),
+               width=max(1, int(S * 0.004)))
+    # 蒲公英的莖
+    cx, cy, R = g["cx"], g["cy"], g["R"]
+    pts = [(cx + math.sin(t * 1.4) * S * 0.03, cy + R * 0.2 + (H - cy) * t) for t in np.linspace(0, 1, 16)]
+    d.line(pts, fill=(96, 120, 60, 255), width=max(3, int(S * 0.012)))
+    lf = [(cx, H - S * 0.02), (cx - S * 0.2, H - S * 0.18), (cx - S * 0.05, H - S * 0.07)]
+    d.polygon(lf, fill=(84, 108, 54, 255))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _dnd_fluff(R):
+    """一圈絨毛（RGBA）：從中心放射的白色細線，尾端一朵小毛球。"""
+    R = max(8, int(R))
+    q = 2
+    sz = (2 * R + 1) * q
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(R)
+    c = sz / 2
+    for k in range(110):
+        a = k / 110 * 2 * math.pi + rnd.uniform(-0.02, 0.02)
+        r1 = R * q * rnd.uniform(0.86, 0.98)
+        ex, ey = c + math.cos(a) * r1, c + math.sin(a) * r1
+        d.line([(c + math.cos(a) * R * q * 0.6, c + math.sin(a) * R * q * 0.6), (ex, ey)], fill=(255, 255, 250, 150), width=q)
+        for j in range(5):
+            b = a + (j - 2) * 0.22
+            d.line([(ex, ey), (ex + math.cos(b) * R * q * 0.08, ey + math.sin(b) * R * q * 0.08)], fill=(255, 255, 255, 190), width=1)
+    return im.resize((2 * R + 1, 2 * R + 1), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _dnd_seed(r):
+    """一顆飛走的種子（RGBA）：小傘狀絨毛＋下面一根短細線。"""
+    r = max(3, int(r))
+    im = Image.new("RGBA", (2 * r + 1, 3 * r + 1), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for j in range(7):
+        b = math.pi + j / 6 * math.pi
+        d.line([(r, r), (r + math.cos(b) * r, r + math.sin(b) * r)], fill=(255, 255, 255, 220), width=1)
+    d.line([(r, r), (r, r * 2.6)], fill=(240, 236, 220, 220), width=1)
+    d.ellipse([r - 1, r * 2.6 - 1, r + 1, r * 2.6 + 1], fill=(150, 120, 80, 255))
+    return im
+
+
+@_sc("蒲公英許願")
+def _dandelion(x: Ctx):
+    """圓形照片慢慢出現、絨毛一根根長出來 → 一句話 → 一陣風：照片淡掉、種子往右上飛走 → 下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["蒲公英許願"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _dnd_geo(W, H)
+    S, cx, cy, R = g["S"], g["cx"], g["cy"], g["R"]
+    im = _dnd_meadow(W, H).copy()
+    t_in = min(0.7, seg * 0.22)
+    t_blow = min(0.9, seg * 0.28) if i < n - 1 else 0.0
+    grow = _out(lt / t_in)
+    blow = _e((lt - (seg - t_blow)) / t_blow) if t_blow > 0 and lt > seg - t_blow else 0.0
+    sway = math.sin(lt * 1.3) * S * 0.006
+    hx, hy = cx + sway, cy
+    d = _dr(im)
+    br = max(2.0, S * 0.022)
+    d.ellipse([hx - br, hy + R * 0.2 - br * 1.6, hx + br, hy + R * 0.2 + br * 0.4], fill=(150, 130, 70, 255))
+    # 絨毛（長出來；吹走時變淡）
+    fa = grow * (1 - blow)
+    if fa > 0.02:
+        fl = _dnd_fluff(int(R))
+        if fa < 0.99:
+            fl = Image.fromarray((np.asarray(fl, np.float32) * [1, 1, 1, fa]).astype(np.uint8), "RGBA")
+        _ac(im, fl, int(hx - fl.width / 2), int(hy - fl.height / 2))
+    # 圓形照片
+    pr = int(R * 0.62 * (0.6 + 0.4 * grow))
+    pa = grow * (1 - blow)
+    if pa > 0.02 and pr > 4:
+        pic = Image.fromarray(x.img(i, 2 * pr, 2 * pr)).convert("RGBA")
+        mk = Image.new("L", (2 * pr * 2, 2 * pr * 2), 0)
+        ImageDraw.Draw(mk).ellipse([0, 0, 4 * pr - 1, 4 * pr - 1], fill=255)
+        mk = mk.resize((2 * pr, 2 * pr), Image.LANCZOS)
+        mk = Image.fromarray((np.asarray(mk, np.float32) * pa).astype(np.uint8))
+        pic.putalpha(mk)
+        gl = _gsp(int(pr * 1.25), (255, 246, 220))
+        if pa < 0.99:
+            gl = Image.fromarray((np.asarray(gl, np.float32) * [1, 1, 1, pa * 0.7]).astype(np.uint8), "RGBA")
+        _ac(im, gl, int(hx - gl.width / 2), int(hy - gl.height / 2))
+        _ac(im, pic, int(hx - pr), int(hy - pr))
+        d = _dr(im)
+        d.ellipse([hx - pr, hy - pr, hx + pr, hy + pr], outline=(255, 255, 250, int(200 * pa)), width=max(1, int(S * 0.005)))
+    # 吹走的種子
+    if blow > 0:
+        rnd = random.Random(i * 97 + x.seed)
+        sd = _dnd_seed(int(S * 0.026))
+        for k in range(40):
+            a = rnd.uniform(0, 2 * math.pi)
+            r0 = R * rnd.uniform(0.3, 0.95)
+            sp = rnd.uniform(0.6, 1.4)
+            bm = blow ** 1.7
+            bx = hx + math.cos(a) * r0 * (1 + bm) + bm * sp * W * 0.6
+            by = hy + math.sin(a) * r0 * (1 + bm) - bm * sp * H * 0.3 + math.sin(blow * 6 + k) * S * 0.03
+            al = 1 - max(0.0, blow - 0.6) / 0.4
+            s2 = sd if al > 0.98 else Image.fromarray((np.asarray(sd, np.float32) * [1, 1, 1, al]).astype(np.uint8), "RGBA")
+            _ac(im, s2, int(bx - sd.width / 2), int(by - sd.height / 3))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.8) / 0.4) if lt > t_in * 0.8 else 0.0
+    ta *= 1 - blow
+    if ta > 0:
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 250, 236), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(150, 80, 70), alpha=int(255 * ta))
+    return _np(im)

@@ -1654,6 +1654,45 @@ def _投籃進球():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _鞦韆吱呀():
+    """公園鞦韆：鐵鍊「吱—呀」兩聲（一來一回）＋一陣風。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    x += _bp_fast(_noise(d, 851)[:n], 300, 1800) * np.sin(np.pi * t / d) ** 2 * 0.12
+    for k, (st, f0, f1) in enumerate(((0.1, 620, 820), (0.95, 760, 560))):
+        m = int(0.42 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        f = f0 + (f1 - f0) * (tt / 0.42)
+        ph = np.cumsum(2 * np.pi * f / SR)
+        buzz = np.sign(np.sin(ph)) * 0.5 + np.sin(ph * 2) * 0.3
+        am = (0.6 + 0.4 * np.sin(2 * np.pi * 38 * tt)) * np.sin(np.pi * tt / 0.42) ** 0.8
+        i = int(st * SR)
+        x[i:i + m] += _bp_fast((buzz * am).astype(np.float32), 400, 3000) * 0.4
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _吹蒲公英():
+    """蒲公英許願：輕輕吹一口氣「呼—」→ 細細的閃閃鈴聲往上飄。"""
+    d = 1.7
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.7 * SR)
+    tt = np.arange(m, dtype=np.float32) / SR
+    env = np.sin(np.pi * np.clip(tt / 0.7, 0, 1)) ** 1.5
+    x[:m] += _bp_fast(_noise(0.71, 852)[:m], 500, 4000) * env * 0.5
+    notes = (2093.0, 2349.3, 2637.0, 3136.0, 3520.0)
+    for k, fq in enumerate(notes):
+        j = int((0.45 + k * 0.13) * SR)
+        t2 = t[j:] - t[j]
+        x[j:] += np.sin(2 * np.pi * fq * t2) * np.exp(-t2 / 0.3) * 0.12
+    return _stereo(_norm(x, 0.45))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
