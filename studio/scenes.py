@@ -18405,3 +18405,342 @@ def _dandelion(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 250, 236), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(150, 80, 70), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "時光沙漏": (5, "時間過得好快|一點一滴|都是珍貴的回憶|{year} 珍惜每一刻",
+             "木桌上的老沙漏：細沙從上面流下來，下面堆起來的沙慢慢變成一張照片，沙流完沙漏翻過來換下一張，"
+             "一句話（年度回顧、時間、回憶、長輩、成長；字：一張一句）"),
+    "螢火蟲瓶": (5, "收集每一道光|夏夜的約定|閃閃發亮的日子|{year} 你是我的光",
+             "夏夜森林裡的玻璃罐：螢火蟲從四面八方飛進罐子，罐子裡的照片被照亮，飛走後換下一張，"
+             "手寫字一句話（夏天、回憶、孩子、浪漫；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 時光沙漏
+def _hgl_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        HH = H * 0.86
+        cx, cy = W * 0.33, H * 0.5
+    else:
+        HH = min(H * 0.64, W * 1.45)
+        cx, cy = W * 0.5, H * 0.42
+    BW = HH * 0.56
+    if land:
+        x0 = cx + BW / 2 + S * 0.04
+        text, text_w = ((x0 + W) / 2, H * 0.5), W - x0 - S * 0.08
+    else:
+        text, text_w = (W / 2, (cy + HH / 2 + H) / 2), W * 0.86
+    return dict(land=land, S=S, cx=cx, cy=cy, HH=HH, BW=BW, B=BW * 0.4, cap=HH * 0.06, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _hgl_bg(W, H):
+    """暖色書房：深咖啡牆、右上檯燈暖光、散景光點、木桌面、沙漏影子。不透明 RGBA。"""
+    g = _hgl_geo(W, H)
+    S = g["S"]
+    bg = _night_bg(W, H, (76, 52, 38), (34, 22, 18)).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    lamp = np.exp(-(((xx - W * 0.86) / (S * 0.6)) ** 2 + ((yy - H * 0.1) / (S * 0.5)) ** 2))
+    bg += lamp[..., None] * np.array((110, 76, 30), np.float32)
+    ty = g["cy"] + g["HH"] / 2 - g["cap"] * 0.4
+    wood = np.array((110, 70, 40), np.float32) * (1 + 0.12 * np.sin(xx * 0.03 + np.sin(yy * 0.05) * 2))[..., None]
+    wood *= (1 - 0.3 * np.clip((yy - ty) / max(1.0, H - ty), 0, 1))[..., None]
+    bg = np.where((yy >= ty)[..., None], wood, bg)
+    im = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 7 + H)
+    for _ in range(12):
+        r = int(S * rnd.uniform(0.02, 0.05))
+        _ac(im, _gsp(r, (255, 200, 120)), int(rnd.random() * W - r), int(rnd.random() * ty * 0.9 - r))
+    d = _dr(im)
+    d.line([(0, ty), (W, ty)], fill=(150, 100, 60, 255), width=max(1, int(S * 0.006)))
+    cx, bw = g["cx"], g["BW"]
+    sh = Image.new("L", (int(bw * 1.6), int(S * 0.08)), 0)
+    ImageDraw.Draw(sh).ellipse([0, 0, sh.width - 1, sh.height - 1], fill=120)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, S * 0.012)))
+    shl = Image.new("RGBA", sh.size, (20, 10, 4, 255))
+    shl.putalpha(sh)
+    _ac(im, shl, int(cx - sh.width / 2 + S * 0.03), int(ty - sh.height * 0.45))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _hgl_parts(W, H):
+    """沙漏小圖座標、上下兩個玻璃泡的遮罩、沙的紋理、前景（玻璃反光＋木頭上下蓋＋柱子）。"""
+    g = _hgl_geo(W, H)
+    sw, sh = int(g["BW"]) + 4, int(g["HH"]) + 4
+    B, cap = g["B"], g["cap"]
+    gh = g["HH"] / 2 - cap
+    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    rx, ry = xx - sw / 2, yy - sh / 2
+    v = np.abs(ry) / max(1.0, gh)
+    nk = B * 0.08
+    hw = nk + (B - nk) * np.sin(np.clip(v / 0.55, 0, 1) * np.pi / 2) ** 1.2
+    hw = hw * (1 - np.clip((v - 0.8) / 0.2, 0, 1) ** 2 * 0.25)
+    inside = (np.abs(rx) <= hw) & (v <= 1)
+    low = inside & (ry >= 0)
+    up = inside & (ry < 0)
+    rnd = np.random.default_rng(sw * 3 + sh)
+    sand = np.array((222, 184, 124), np.float32) * (0.9 + 0.2 * rnd.random((sh, sw, 1), dtype=np.float32))
+    # 前景
+    fr = np.zeros((sh, sw, 4), np.float32)
+    fr[inside] = (255, 255, 255, 26)
+    edge = inside & ~(np.roll(inside, 2, 1) & np.roll(inside, -2, 1) & np.roll(inside, 2, 0) & np.roll(inside, -2, 0))
+    fr[edge] = (255, 250, 236, 150)
+    hl = inside & (np.abs(rx + hw * 0.6) < np.maximum(1.0, hw * 0.07)) & (v > 0.15) & (v < 0.85)
+    fr[hl] = (255, 255, 255, 90)
+    front = Image.fromarray(fr.astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(front)
+    S = g["S"]
+    pw = max(3, int(g["BW"] * 0.05))
+    for sgn in (-1, 1):
+        px = sw / 2 + sgn * (g["BW"] / 2 - pw * 1.4)
+        d.rounded_rectangle([px - pw / 2, sh / 2 - gh - 1, px + pw / 2, sh / 2 + gh + 1], radius=pw // 2, fill=(132, 84, 46, 255))
+        d.line([(px - pw * 0.2, sh / 2 - gh), (px - pw * 0.2, sh / 2 + gh)], fill=(176, 120, 72, 255), width=max(1, pw // 4))
+    for top in (True, False):
+        y0 = 2 if top else sh - 2 - cap
+        d.rounded_rectangle([2, y0, sw - 3, y0 + cap], radius=max(2, int(cap * 0.3)), fill=(118, 72, 40, 255))
+        d.line([(6, y0 + cap * 0.25), (sw - 7, y0 + cap * 0.25)], fill=(170, 116, 70, 255), width=max(1, int(cap * 0.12)))
+        d.line([(6, y0 + cap * 0.8), (sw - 7, y0 + cap * 0.8)], fill=(84, 50, 26, 255), width=max(1, int(cap * 0.08)))
+    return dict(sw=sw, sh=sh, rx=rx, ry=ry, v=v, hw=hw, low=low, up=up, sand=sand, front=front, gh=gh, nk=nk)
+
+
+@_sc("時光沙漏")
+def _hourglass(x: Ctx):
+    """上面的沙流下來、下面堆起來的沙變成照片（沙的高度＝照片露出多少）→ 一句話 → 照片變回沙、沙漏翻過來 → 下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["時光沙漏"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _hgl_geo(W, H)
+    P = _hgl_parts(W, H)
+    S, B = g["S"], g["B"]
+    last = i == n - 1
+    t_flip = 0.0 if last else min(0.55, seg * 0.16)
+    t_sandify = 0.0 if last else min(0.35, seg * 0.1)
+    t_fill = max(0.3, seg - t_flip - t_sandify - min(0.6, seg * 0.15))
+    p = _e(lt / t_fill) * 0.97 + 0.03 if lt < t_fill else 1.0
+    sandify = _e((lt - (seg - t_flip - t_sandify)) / max(0.01, t_sandify)) if not last else 0.0
+    flip = _e((lt - (seg - t_flip)) / t_flip) if t_flip > 0 and lt > seg - t_flip else 0.0
+    rx, v, up, low = P["rx"], P["v"], P["up"], P["low"]
+    bend = 1 - np.clip((rx / B) ** 2, 0, 1)
+    # 上面的沙（中間凹下去）
+    lev = (1 - p) ** 0.75 * 0.94
+    upper = up & (v <= lev - 0.08 * lev * bend)
+    # 下面：堆起來的高度（中間凸起）；沙堆裡面是照片，最上面一層是沙
+    ve = 1 - p * 0.92 - 0.07 * p * bend
+    band = max(0.02, 0.04 * (1 - p) + 0.015)
+    pile = low & (v >= ve)
+    top_band = pile & (v < ve + band)
+    gh, sw, sh = P["gh"], P["sw"], P["sh"]
+    pic = np.zeros((sh, sw, 3), np.float32)
+    ph = x.img(i, int(2 * B), max(4, int(gh))).astype(np.float32)
+    y0 = sh // 2
+    x0 = int(sw / 2 - B)
+    hh, ww = min(ph.shape[0], sh - y0), min(ph.shape[1], sw - x0)
+    pic[y0:y0 + hh, x0:x0 + ww] = ph[:hh, :ww]
+    sand = P["sand"]
+    out = np.zeros((sh, sw, 4), np.float32)
+    photo_px = pile & ~top_band
+    if sandify > 0:
+        pic = pic * (1 - sandify) + sand * sandify
+    out[..., :3] = np.where(photo_px[..., None], pic, sand)
+    alpha = (upper | pile).astype(np.float32)
+    # 流下來的沙（細細一條）
+    if 0.03 < p < 0.999:
+        stream = (np.abs(rx) < max(1.0, P["nk"] * 0.45)) & ((up & (v < lev)) | (low & (v < ve)))
+        alpha = np.maximum(alpha, stream.astype(np.float32))
+    out[..., 3] = alpha * 255
+    spr = Image.fromarray(out.astype(np.uint8), "RGBA")
+    spr.alpha_composite(P["front"])
+    im = _hgl_bg(W, H).copy()
+    cx, cy = g["cx"], g["cy"]
+    if flip > 0:
+        lift = math.sin(math.pi * flip)
+        sc = 1 - 0.32 * lift
+        spr = spr.resize((max(4, int(sw * sc)), max(4, int(sh * sc))), Image.BILINEAR)
+        spr = spr.rotate(-180 * flip, resample=Image.BICUBIC, expand=True)
+        cy = cy - lift * S * 0.05
+    _ac(im, spr, int(cx - spr.width / 2), int(cy - spr.height / 2))
+    # 一句話（照片露出一半以後出現，翻轉前收）
+    line = ps[i % len(ps)]
+    ta = _out((p - 0.45) / 0.3) * (1 - sandify) if p > 0.45 else 0.0
+    if ta > 0:
+        k_ = _k(line, "serif")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 236, 200), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(90, 56, 30), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 螢火蟲瓶
+def _ffj_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        JH = H * 0.8
+        JW = JH * 0.68
+        cx, cy = W * 0.34, H * 0.52
+        x0 = cx + JW / 2 + S * 0.05
+        text, text_w = ((x0 + W) / 2, H * 0.48), W - x0 - S * 0.08
+    else:
+        JW = min(W * 0.72, H * 0.42)
+        JH = JW / 0.68
+        cx, cy = W * 0.5, H * 0.44
+        text, text_w = (W / 2, (cy + JH / 2 + H) / 2), W * 0.86
+    return dict(land=land, S=S, JW=JW, JH=JH, cx=cx, cy=cy, text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _ffj_bg(W, H):
+    """夏夜森林：深藍綠漸層、星星、月光、樹的剪影、草地、罐子放在青苔石頭上。不透明 RGBA。"""
+    g = _ffj_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (10, 20, 46), (14, 34, 30))).convert("RGBA")
+    rnd = random.Random(W * 5 + H * 3)
+    d = _dr(im)
+    for _ in range(int(W * H / 5000) + 20):
+        sx, sy = rnd.random() * W, rnd.random() * H * 0.55
+        r = rnd.choice((0.6, 0.8, 1.2)) * max(1.0, S * 0.002)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 240, rnd.randint(90, 220)))
+    mx, my = W * 0.84, H * 0.14
+    _ac(im, _gsp(int(S * 0.18), (150, 180, 220)), int(mx - S * 0.18), int(my - S * 0.18))
+    d = _dr(im)
+    mr = S * 0.05
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(246, 242, 220, 255))
+    hor = H * 0.62
+    x = -S * 0.1
+    while x < W + S * 0.1:
+        r = S * rnd.uniform(0.08, 0.16)
+        col = rnd.choice([(12, 30, 28, 255), (16, 38, 32, 255), (10, 26, 24, 255)])
+        top = hor - r * rnd.uniform(2.2, 3.4)
+        d.polygon([(x - r, hor + S * 0.02), (x, top), (x + r, hor + S * 0.02)], fill=col)
+        d.polygon([(x - r * 0.8, hor - r * 0.6), (x, top - r * 0.2), (x + r * 0.8, hor - r * 0.6)], fill=col)
+        x += r * rnd.uniform(0.9, 1.5)
+    yy = np.linspace(0, 1, H - int(hor), dtype=np.float32)[:, None, None]
+    ground = (np.array((18, 46, 30), np.float32) * (1 - 0.4 * yy)).astype(np.uint8)
+    im.paste(Image.fromarray(np.broadcast_to(ground, (H - int(hor), W, 3)).copy()).convert("RGBA"), (0, int(hor)))
+    d = _dr(im)
+    by = g["cy"] + g["JH"] / 2
+    d.ellipse([g["cx"] - g["JW"] * 0.75, by - S * 0.035, g["cx"] + g["JW"] * 0.75, by + S * 0.06], fill=(40, 62, 44, 255))
+    d.ellipse([g["cx"] - g["JW"] * 0.6, by - S * 0.03, g["cx"] + g["JW"] * 0.5, by + S * 0.01], fill=(64, 92, 56, 255))
+    for _ in range(int(W / max(2.0, S * 0.007))):
+        bx = rnd.random() * W
+        hh = S * rnd.uniform(0.05, 0.2)
+        d.line([(bx, H), (bx + S * rnd.uniform(-0.04, 0.04), H - hh)], fill=rnd.choice([(20, 52, 34, 255), (28, 66, 40, 255)]),
+               width=max(1, int(S * 0.004)))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _ffj_jar(JW, JH):
+    """玻璃罐（RGBA 前景）：金屬蓋、麻繩、玻璃反光。回傳 (前景, 照片框 (x0, y0, x1, y1), 圓角)。"""
+    JW, JH = max(20, int(JW)), max(20, int(JH))
+    q = 2
+    im = Image.new("RGBA", (JW * q, JH * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    w, h = JW * q, JH * q
+    body = [w * 0.02, h * 0.16, w * 0.98, h * 0.995]
+    rad = w * 0.16
+    d.rounded_rectangle(body, radius=rad, fill=(200, 230, 240, 34), outline=(220, 240, 250, 150), width=max(2, int(w * 0.012)))
+    d.rounded_rectangle([w * 0.12, h * 0.08, w * 0.88, h * 0.18], radius=w * 0.03, fill=(200, 230, 240, 40),
+                        outline=(220, 240, 250, 150), width=max(2, int(w * 0.01)))
+    d.rounded_rectangle([w * 0.1, 0, w * 0.9, h * 0.095], radius=w * 0.03, fill=(150, 140, 120, 255))
+    for k in range(6):
+        yk = h * (0.012 + k * 0.014)
+        d.line([(w * 0.11, yk), (w * 0.89, yk)], fill=(190, 180, 150, 255) if k % 2 else (120, 110, 92, 255), width=max(1, q))
+    for k in range(3):
+        yk = h * (0.115 + k * 0.022)
+        d.line([(w * 0.1, yk), (w * 0.9, yk + h * 0.006)], fill=(186, 150, 96, 255), width=max(2, int(h * 0.01)))
+    d.line([(w * 0.86, h * 0.14), (w * 0.95, h * 0.24), (w * 0.9, h * 0.27)], fill=(186, 150, 96, 255), width=max(2, int(h * 0.009)))
+    d.rounded_rectangle([w * 0.1, h * 0.24, w * 0.16, h * 0.86], radius=w * 0.03, fill=(255, 255, 255, 70))
+    d.rounded_rectangle([w * 0.82, h * 0.3, w * 0.85, h * 0.6], radius=w * 0.015, fill=(255, 255, 255, 50))
+    im = im.resize((JW, JH), Image.LANCZOS)
+    box = (int(JW * 0.17), int(JH * 0.27), int(JW * 0.83), int(JH * 0.9))
+    return im, box, max(2, int(JW * 0.06))
+
+
+@_sc("螢火蟲瓶")
+def _firefly_jar(x: Ctx):
+    """螢火蟲從畫面各處飛進罐子 → 照片被照亮＋一句話 → 螢火蟲飛走、照片變暗 → 下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["螢火蟲瓶"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _ffj_geo(W, H)
+    S, cx, cy, JW, JH = g["S"], g["cx"], g["cy"], g["JW"], g["JH"]
+    im = _ffj_bg(W, H).copy()
+    t_in = min(1.2, seg * 0.35)
+    t_out = 0.0 if i == n - 1 else min(0.8, seg * 0.22)
+    gin = _out(lt / t_in)
+    gout = _e((lt - (seg - t_out)) / t_out) if t_out > 0 and lt > seg - t_out else 0.0
+    gl = gin * (1 - gout)
+    jar, box, rad = _ffj_jar(int(JW), int(JH))
+    jx, jy = int(cx - jar.width / 2), int(cy - jar.height / 2)
+    bx0, by0, bx1, by1 = box
+    # 罐子裡的光
+    if gl > 0.02:
+        glow = _gsp(int(JW * 0.55), (255, 214, 110))
+        if gl < 0.99:
+            glow = Image.fromarray((np.asarray(glow, np.float32) * [1, 1, 1, gl]).astype(np.uint8), "RGBA")
+        _ac(im, glow, int(cx - glow.width / 2), int(jy + (by0 + by1) / 2 - glow.height / 2))
+    # 照片（亮度跟著螢火蟲）
+    pw, ph = bx1 - bx0, by1 - by0
+    pa = min(1.0, gin * 1.6) * (1 - gout)
+    if pa > 0.02 and pw > 4 and ph > 4:
+        arr = x.img(i, pw, ph).astype(np.float32)
+        warm = np.array((1.0, 0.92, 0.72), np.float32)
+        b = 0.28 + 0.72 * gl
+        arr = np.clip(arr * (b * (warm + (1 - warm) * gl)), 0, 255).astype(np.uint8)
+        pic = Image.fromarray(arr).convert("RGBA")
+        mk = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(mk).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=rad, fill=int(255 * pa))
+        pic.putalpha(mk)
+        _ac(im, pic, jx + bx0, jy + by0)
+    _ac(im, jar, jx, jy)
+    # 螢火蟲
+    rnd = random.Random(x.seed * 31 + i)
+    for k in range(26):
+        ox, oy = rnd.random() * W, rnd.random() * H * 0.85
+        ix = jx + bx0 + rnd.random() * pw
+        iy = jy + by0 + rnd.random() * ph
+        off = rnd.random()
+        sp = rnd.uniform(0.8, 1.6)
+        ph_ = rnd.random() * 6.28
+        gk = max(0.0, min(1.0, gin * 1.5 - off * 0.5))
+        ok = max(0.0, min(1.0, gout * 1.4 - off * 0.4))
+        k_in = _e(gk) * (1 - _e(ok))
+        wx = ox + math.sin(lt * sp + ph_) * S * 0.04
+        wy = oy + math.cos(lt * sp * 0.8 + ph_) * S * 0.03
+        if ok > 0:                                   # 飛走：往上散開
+            wx = ix + (ox - ix) * 0.6 + math.sin(ph_) * S * 0.2 * ok
+            wy = iy - ok * H * 0.4 - S * 0.05
+        jxk = ix + math.sin(lt * 2.2 * sp + ph_) * pw * 0.06
+        jyk = iy + math.cos(lt * 1.8 * sp + ph_) * ph * 0.05
+        fx = wx + (jxk - wx) * k_in
+        fy = wy + (jyk - wy) * k_in
+        fl = 0.55 + 0.45 * math.sin(lt * 5 * sp + ph_ * 3)
+        r = max(2, int(S * 0.022 * (0.6 + 0.6 * fl)))
+        spr = _gsp(r, (255, 236, 120))
+        _ac(im, spr, int(fx - spr.width / 2), int(fy - spr.height / 2))
+        d = _dr(im)
+        cr = max(1.0, S * 0.0045)
+        d.ellipse([fx - cr, fy - cr, fx + cr, fy + cr], fill=(255, 255, 210, int(150 + 100 * fl)))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.7) / 0.45) * (1 - gout) if lt > t_in * 0.7 else 0.0
+    if ta > 0:
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.12), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 190), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(70, 60, 20), alpha=int(255 * ta))
+    return _np(im)

@@ -252,3 +252,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 萬家燈火/投籃高手(191 款);sfx 窗燈亮起/投籃進球(113);app_edit.rainbow_order(Ctrl+Alt+I 依顏色排彩虹,_rainbow_key);smoke s_v335。
 - v3.36.0(dev,12/13 已發 2 版,下次發布):scenes 公園鞦韆(_swg_geo/_swg_park/_swg_card,V 字繩、擺幅兩端大中間停)、蒲公英許願(_dnd_geo/_dnd_meadow/_dnd_fluff/_dnd_seed)共 151;
   hot 盪鞦韆/蒲公英的願望(193 款);sfx 鞦韆吱呀/吹蒲公英(115);_style_for 鞦韆→可愛童趣、蒲公英→感人鋼琴;smoke s_v336。
+- v3.37.0(dev,12/13 已發 2 版,下次發布):scenes 時光沙漏(_hgl_geo/_hgl_bg/_hgl_parts 玻璃泡遮罩+前景,沙堆裡是照片,先變回沙再翻轉)、螢火蟲瓶(_ffj_geo/_ffj_bg/_ffj_jar)共 153;
+  hot 時光沙漏/夏夜螢火蟲(195 款);sfx 沙漏流沙/螢火蟲夜(117);_style_for 沙漏→感人鋼琴、螢火蟲→溫馨木吉他;smoke s_v337。
+  (本機 smoke 沒有 data/fonts 時 s_v3174 花字檢查會失敗,CI 會先抓字型,不算錯)

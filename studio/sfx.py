@@ -1693,6 +1693,39 @@ def _吹蒲公英():
     return _stereo(_norm(x, 0.45))
 
 
+@_s("生活")
+def _沙漏流沙():
+    """時光沙漏：木頭沙漏翻過來「叩」一聲＋細沙沙沙流下來。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.12 * SR)
+    tt = t[:m]
+    x[:m] += (np.sin(2 * np.pi * 180 * tt) * 0.6 + np.sin(2 * np.pi * 410 * tt) * 0.3) * np.exp(-tt / 0.03)
+    x[:m] += _bp_fast(_noise(0.13, 861)[:m], 800, 3000) * np.exp(-tt / 0.01) * 0.4
+    env = np.clip((t - 0.15) / 0.3, 0, 1) * np.clip((d - t) / 0.5, 0, 1)
+    grains = _bp_fast(_noise(d + 0.01, 862)[:n], 3000, 9000) * (0.6 + 0.4 * np.sin(2 * np.pi * 7 * t) ** 2)
+    x += grains * env * 0.35
+    return _stereo(_norm(x, 0.45))
+
+
+@_s("生活")
+def _螢火蟲夜():
+    """螢火蟲瓶：夏夜蟲鳴（唧唧唧）＋幾個輕輕的亮晶晶鈴聲。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    chirp = np.sin(2 * np.pi * 4300 * t) * (np.sin(2 * np.pi * 28 * t) > 0.3) * (np.sin(2 * np.pi * 1.6 * t) > -0.2)
+    x += chirp.astype(np.float32) * 0.08 * np.clip(t / 0.2, 0, 1) * np.clip((d - t) / 0.4, 0, 1)
+    for k, fq in enumerate((1568.0, 2093.0, 2637.0, 3136.0)):
+        j = int((0.2 + k * 0.32) * SR)
+        t2 = t[j:] - t[j]
+        x[j:] += (np.sin(2 * np.pi * fq * t2) + 0.3 * np.sin(2 * np.pi * fq * 2.01 * t2)) * np.exp(-t2 / 0.45) * 0.13
+    return _stereo(_norm(x, 0.42))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
