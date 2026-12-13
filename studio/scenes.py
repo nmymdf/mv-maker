@@ -19757,3 +19757,187 @@ def _slg_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 210), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(150, 30, 40), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "跨年水晶球": (5, "再見了今年|謝謝一路陪伴|一起倒數|{year} 新年快樂",
+              "跨年夜的城市：大樓頂上的水晶球一閃一閃慢慢降下來，看板倒數 5、4、3、2、1，照片放在金色相框一張張跳出來，"
+              "最後一張時水晶球落地、滿天煙火和彩紙（跨年、新年、回顧、家人；字：一張一句，最後一句放年份）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 跨年水晶球
+def _nyb_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ch = H * 0.6
+        cw = min(ch * 4 / 3, W * 0.6)
+        card = (W * 0.6, H * 0.44)
+        px = min(W * 0.16, card[0] - cw / 2 - S * 0.14)
+        pole = (px, H * 0.1, H * 0.56)
+        ball_r = S * 0.065
+        sign = (px, H * 0.72, S * 0.16)
+        text, text_w, text_h = (card[0], H * 0.87), cw * 1.1, H * 0.1
+    else:
+        cw = W * 0.8
+        ch = min(cw, H * 0.46)
+        card = (W * 0.5, H * 0.52)
+        top = card[1] - ch / 2
+        ball_r = min(S * 0.06, top * 0.18)
+        pole = (W * 0.5, top * 0.18, top - ball_r * 1.6)
+        sign = (W * 0.84, top * 0.5, min(S * 0.14, top * 0.6))
+        text, text_w, text_h = (W * 0.5, card[1] + ch / 2 + (H * 0.88 - card[1] - ch / 2) * 0.5), W * 0.86, S * 0.12
+    return dict(land=land, S=S, cw=int(cw), ch=int(ch), card=card, pole=pole, ball_r=ball_r, sign=sign,
+                text=text, text_w=text_w, text_h=text_h)
+
+
+@lru_cache(maxsize=4)
+def _nyb_bg(W, H):
+    """跨年夜背景：城市天際線（_skyline）＋放水晶球的大樓與旗桿（橫式在左邊；直式只有旗桿在上面）。"""
+    g = _nyb_geo(W, H)
+    S = g["S"]
+    im = _skyline(W, H, 7).copy()
+    d = _dr(im)
+    px, p0, p1 = g["pole"]
+    col = (20, 18, 40, 255)
+    if g["land"]:
+        bw = S * 0.2
+        d.polygon([(px - bw / 2, H), (px - bw / 2, p1 + S * 0.03), (px - bw * 0.38, p1), (px + bw * 0.38, p1),
+                   (px + bw / 2, p1 + S * 0.03), (px + bw / 2, H)], fill=col)
+        rnd = random.Random(W + H)
+        for wy in np.arange(p1 + S * 0.06, H, S * 0.03):
+            for wx in np.arange(px - bw * 0.4, px + bw * 0.4, S * 0.025):
+                if rnd.random() < 0.3:
+                    d.rectangle([wx, wy, wx + S * 0.01, wy + S * 0.012], fill=(255, 214, 140, rnd.randint(80, 200)))
+        sx, sy, ss = g["sign"]                          # 倒數看板外框
+        d.rounded_rectangle([sx - ss * 0.62, sy - ss * 0.55, sx + ss * 0.62, sy + ss * 0.55], radius=ss * 0.08,
+                            fill=(8, 8, 16, 255), outline=(90, 90, 120, 255), width=max(2, int(S * 0.006)))
+    pw = max(2, S * 0.008)
+    d.rectangle([px - pw, p0, px + pw, p1], fill=(150, 150, 170, 255))
+    d.rectangle([px - pw * 4, p1 - pw, px + pw * 4, p1 + pw], fill=(150, 150, 170, 255))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _nyb_ball(r):
+    """水晶球（RGBA）：很多小三角形切面，藍白紫金交錯，邊緣暗、左上亮。"""
+    r = max(3, int(r))
+    sz = 2 * r + 2
+    arr = np.zeros((sz, sz, 4), np.uint8)
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx, dy = (xx - r - 0.5) / r, (yy - r - 0.5) / r
+    rr = np.sqrt(dx * dx + dy * dy)
+    inside = rr <= 1
+    lat = np.arcsin(np.clip(dy, -1, 1))
+    lon = np.arcsin(np.clip(dx / np.maximum(1e-3, np.sqrt(np.maximum(1e-6, 1 - dy * dy))), -1, 1))
+    cell = (np.floor(lat * 4.5).astype(int) * 7 + np.floor(lon * 4.5 + (np.floor(lat * 4.5) % 2) * 0.5).astype(int) * 3)
+    pal = np.array([(210, 230, 255), (150, 190, 255), (230, 200, 255), (255, 230, 160), (190, 240, 255), (255, 255, 255)],
+                   np.float32)
+    col = pal[cell % len(pal)]
+    shade = np.clip(1.05 - 0.55 * rr - 0.25 * (dx + dy), 0.3, 1.3)[..., None]
+    arr[..., :3] = np.clip(col * shade, 0, 255).astype(np.uint8)
+    arr[..., 3] = np.where(inside, 255, 0).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+@_sc("跨年水晶球")
+def _nyb_scene(x: Ctx):
+    """水晶球從整段開頭慢慢降到最後一張的一半；看板倒數（還剩幾張）；照片放金色相框一張一張彈出；
+    最後一張球落地：閃光、煙火、彩紙。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["跨年水晶球"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _nyb_geo(W, H)
+    S, cw, ch = g["S"], g["cw"], g["ch"]
+    ccx, ccy = g["card"]
+    im = _nyb_bg(W, H).copy()
+    d = _dr(im)
+    t_land = max(0.1, x.dur - seg * 0.5)
+    px, p0, p1 = g["pole"]
+    br = g["ball_r"]
+    fb = min(1.0, x.lt / t_land)
+    by = p0 + br + (p1 - br * 1.2 - p0 - br) * fb
+    landed = x.lt >= t_land
+    tb = x.lt - t_land
+    # 光暈＋球（落地時閃一下）
+    glow_k = 1.0 + (1.6 * max(0.0, 1 - tb / 0.8) if landed else 0.25 * math.sin(x.lt * 5))
+    gl = _glow_sprite(br * 2.6 * glow_k, (200, 220, 255))
+    _ac(im, gl, int(px - gl.width / 2), int(by - gl.height / 2))
+    b = _nyb_ball(br)
+    _ac(im, b, int(px - b.width / 2), int(by - b.height / 2))
+    d = _dr(im)
+    rnd = random.Random(int(x.lt * 8))                  # 切面一閃一閃
+    for k in range(7):
+        a, rr = rnd.uniform(0, 6.283), rnd.uniform(0, 0.85)
+        sx_, sy_ = px + math.cos(a) * br * rr, by + math.sin(a) * br * rr
+        s_ = br * 0.12
+        d.polygon([(sx_, sy_ - s_ * 2), (sx_ + s_ * 0.4, sy_), (sx_, sy_ + s_ * 2), (sx_ - s_ * 0.4, sy_)], fill=(255, 255, 255, 230))
+        d.polygon([(sx_ - s_ * 2, sy_), (sx_, sy_ + s_ * 0.4), (sx_ + s_ * 2, sy_), (sx_, sy_ - s_ * 0.4)], fill=(255, 255, 255, 230))
+    # 倒數看板：還剩幾張（最後一張落地後變成 ★）
+    sx, sy, ss = g["sign"]
+    num = "★" if landed else str(n - i)
+    pulse = 1 - 0.25 * min(1.0, lt / 0.4)
+    fs = int(ss * 0.9 * (1 + 0.25 * (1 - min(1.0, lt / 0.25))))
+    _text(im, (sx, sy), num, fs, fill=(255, 220, 90), kind="latin" if num.isdigit() else "title", stroke=max(2, fs // 12),
+          stroke_fill=(200, 60, 40), alpha=int(255 * (0.75 + 0.25 * pulse)))
+    # 照片卡（金色相框），每張開頭彈出
+    pop = min(0.45, seg * 0.18)
+    p = min(1.0, lt / pop)
+    sc = 0.6 + 0.4 * _back(p, 1.6)
+    if i > 0 and lt < pop:                              # 上一張縮小淡出
+        pc = _card_img(x.img(i - 1, cw, ch), max(3, int(S * 0.016)), color=(226, 184, 80))
+        k_ = 1 - p
+        pc = pc.resize((max(2, int(pc.width * (0.9 + 0.1 * k_))), max(2, int(pc.height * (0.9 + 0.1 * k_)))), Image.BILINEAR)
+        pc.putalpha(pc.getchannel("A").point(lambda v: int(v * k_)))
+        _ac(im, pc, int(ccx - pc.width / 2), int(ccy - pc.height / 2))
+    card = _card_img(x.img(i, cw, ch), max(3, int(S * 0.016)), color=(226, 184, 80))
+    if sc < 0.999 or sc > 1.001:
+        card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+    if p < 1:
+        card.putalpha(card.getchannel("A").point(lambda v: int(v * min(1.0, p * 2.5))))
+    _drop(im, card, ccx, ccy, 0, shadow=0.55)
+    # 落地：煙火＋彩紙
+    if landed:
+        d = _dr(im)
+        for kk in range(6):
+            t0 = kk * 0.3
+            tt = tb - t0
+            if tt < 0 or tt > 1.8:
+                continue
+            rr_ = random.Random(kk * 31 + x.seed)
+            side = kk % 2
+            bx = W * ((0.06 + 0.3 * rr_.random()) if side == 0 else (0.64 + 0.3 * rr_.random()))
+            by_ = H * (0.1 + 0.22 * rr_.random())
+            col = _FW_COLS[kk % len(_FW_COLS)]
+            a = max(0.0, 1 - tt / 1.8)
+            if tt < 0.5:
+                fl = _glow_sprite(S * 0.08 * (1 - tt / 0.5) + 2, col)
+                _ac(im, fl, int(bx - fl.width / 2), int(by_ - fl.height / 2))
+                d = _dr(im)
+            for ring, (cnt, rk) in enumerate(((32, 1.0), (20, 0.6))):
+                R = S * 0.22 * rk * _out(tt / 0.9)
+                for k in range(cnt):
+                    ang = k / cnt * 6.283 + ring * 0.15
+                    fall = tt * tt * S * 0.05
+                    qx, qy = bx + math.cos(ang) * R, by_ + math.sin(ang) * R + fall
+                    tx_, ty_ = bx + math.cos(ang) * R * 0.75, by_ + math.sin(ang) * R * 0.75 + fall * 0.8
+                    d.line([(tx_, ty_), (qx, qy)], fill=col + (int(150 * a),), width=max(1, int(S * 0.004)))
+                    r = S * (0.007 if ring == 0 else 0.005)
+                    d.ellipse([qx - r, qy - r, qx + r, qy + r], fill=tuple(min(255, c + 40) for c in col) + (int(250 * a),))
+        if tb < 2.5:
+            _confetti(d, W, H, tb, 77 + x.seed, W * 0.3, H * 1.02, a=max(0.0, 1 - tb / 2.5), n=40)
+            _confetti(d, W, H, tb, 78 + x.seed, W * 0.7, H * 1.02, a=max(0.0, 1 - tb / 2.5), n=40)
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - pop * 0.8) / 0.4) if lt > pop * 0.8 else 0.0
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.12))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 236, 170), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(110, 40, 120), alpha=int(255 * ta))
+    return _np(im)

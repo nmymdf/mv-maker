@@ -1813,6 +1813,28 @@ def _禮物打開():
     x *= np.minimum(1.0, t / 0.002)
     return _stereo(_norm(x, 0.5))
 
+
+@_s("生活")
+def _跨年歡呼():
+    """跨年水晶球落地：「碰」一聲低音煙火＋一大群人「耶～」歡呼（很多段濾過的雜訊疊起來）＋口哨。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.sin(2 * np.pi * 55 * t) * np.exp(-t / 0.25) * 0.8
+    x += _bp_fast(_noise(d, 921)[:n], 60, 600) * np.exp(-t / 0.2) * 0.6
+    env = np.minimum(1.0, np.maximum(0.0, t - 0.05) / 0.35) * np.exp(-np.maximum(0.0, t - 0.9) / 0.9)
+    for k, (lo, hi) in enumerate(((300, 900), (500, 1500), (800, 2400), (1200, 3500))):
+        wob = 1 + 0.35 * np.sin(2 * np.pi * (3 + k * 1.3) * t + k)
+        x += _bp_fast(_noise(d, 922 + k)[:n], lo, hi) * env * wob * 0.32
+    for k, (t0, f0) in enumerate(((0.4, 1800), (0.9, 2200))):
+        j = int(t0 * SR)
+        m = int(0.45 * SR)
+        tt = t[:m]
+        f = f0 + 900 * np.minimum(1.0, tt / 0.3)
+        x[j:j + m] += np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * tt / 0.45) * 0.1
+    x *= np.minimum(1.0, t / 0.003)
+    return _stereo(_norm(x, 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

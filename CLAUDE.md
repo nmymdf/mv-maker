@@ -262,3 +262,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   v3.31 smoke s_v331 掃全部場景各比例;v3.34 scenes._dr 不透明檢查快取;smoke s_v331~s_v339。
 - v3.40.0(12/14 第 2 版):scenes 薑餅屋(_gbh_geo/_gbh_bg/_gbh_curtain,窗簾拉開/拉上、軟糖燈、煙囪煙)、雪橇送禮(_slg_geo/_slg_bg/_slg_sleigh/_slg_box,禮物落地彈出照片卡、上一張被擠走)共 158;
   hot 甜蜜薑餅屋/雪橇送禮物(200 款,HOLIDAY_TPL 聖誕);sfx 窗簾拉開/禮物打開(122);smoke s_v340。
+- v3.41.0(dev,12/14 已發 2 版,下次發布):scenes 跨年水晶球(_nyb_geo/_nyb_bg/_nyb_ball,球整段慢慢降、看板倒數、落地煙火彩紙)共 159;hot 水晶球倒數(201 款,HOLIDAY_TPL 跨年);sfx 跨年歡呼(123);smoke s_v341。
