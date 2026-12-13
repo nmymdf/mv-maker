@@ -260,5 +260,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.31.0~v3.39.0(12/14 發布):scenes 滾筒洗衣機/復古打字機/烤吐司機/魔術帽/公寓窗燈/投籃機/公園鞦韆/蒲公英許願/時光沙漏/螢火蟲瓶/溫暖壁爐/堆雪人/聖誕樹吊飾(_xtr_*)共 156;
   hot 198 款;sfx 120;快速鍵 Ctrl+Alt+P(smart_durations)、Ctrl+Alt+I(rainbow_order)、Ctrl+Alt+A(trans_sfx_toggle 轉場配音效,「轉場音效」軌 auto="轉場音效");
   v3.31 smoke s_v331 掃全部場景各比例;v3.34 scenes._dr 不透明檢查快取;smoke s_v331~s_v339。
-- v3.40.0(dev):scenes 薑餅屋(_gbh_geo/_gbh_bg/_gbh_curtain,窗簾拉開/拉上、軟糖燈、煙囪煙)、雪橇送禮(_slg_geo/_slg_bg/_slg_sleigh/_slg_box,禮物落地彈出照片卡、上一張被擠走)共 158;
+- v3.40.0(12/14 第 2 版):scenes 薑餅屋(_gbh_geo/_gbh_bg/_gbh_curtain,窗簾拉開/拉上、軟糖燈、煙囪煙)、雪橇送禮(_slg_geo/_slg_bg/_slg_sleigh/_slg_box,禮物落地彈出照片卡、上一張被擠走)共 158;
   hot 甜蜜薑餅屋/雪橇送禮物(200 款,HOLIDAY_TPL 聖誕);sfx 窗簾拉開/禮物打開(122);smoke s_v340。
