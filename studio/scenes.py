@@ -19941,3 +19941,239 @@ def _nyb_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 236, 170), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(110, 40, 120), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "冬至湯圓": (5, "冬至吃湯圓|一家人團團圓圓|暖暖的一碗|添一歲 平平安安|冬至快樂",
+             "冬天的餐桌上一碗熱騰騰的甜湯，紅白湯圓浮浮沉沉、熱氣往上飄，照片變成圓滾滾的湯圓從碗裡冒出來，"
+             "換下一張時「咚」一聲掉回碗裡（冬至、元宵、家人團圓、吃飯聚會；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 冬至湯圓
+def _tgy_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        D = H * 0.56
+        cx = W * 0.32
+        cy = H * 0.06 + D / 2
+        bw = min(W * 0.42, H * 0.9)
+        yb = min(H * 0.74, H * 0.98 - bw * 0.32)
+        text, text_w, text_h = (W * 0.75, H * 0.44), W * 0.4, H * 0.14
+    else:
+        D = min(W * 0.8, H * 0.5)
+        cx = W * 0.5
+        cy = H * 0.08 + D / 2
+        bw = min(W * 0.9, H * 0.6)
+        yb = min(H * 0.76, H * 0.96 - bw * 0.32)
+        top = cy + D / 2
+        text, text_w, text_h = (W * 0.5, top + (yb - bw * 0.1 - top) * 0.5), W * 0.86, max(S * 0.06, (yb - bw * 0.1 - top) * 0.6)
+        text_h = min(text_h, S * 0.12)
+    return dict(land=land, S=S, D=int(D), c=(cx, cy), bw=bw, yb=yb, text=text, text_w=text_w, text_h=text_h)
+
+
+@lru_cache(maxsize=4)
+def _tgy_bg(W, H):
+    """冬天的餐桌：暖紅色的牆（柔和燈光光點）、木頭桌面、一個青花白瓷碗（碗口橢圓、甜湯）。回傳 RGBA。"""
+    g = _tgy_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top, bot = np.array([110, 34, 30], np.float32), np.array([58, 20, 18], np.float32)
+    arr = np.repeat(top + (bot - top) * yy, W, axis=1)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 7 + H)
+    for _ in range(14):                                  # 牆上的暖色光點（散景）
+        r = S * rnd.uniform(0.03, 0.08)
+        gl = _glow_sprite(r, (255, rnd.randint(170, 210), 120))
+        gl.putalpha(gl.getchannel("A").point(lambda v: int(v * 0.45)))
+        _ac(im, gl, int(rnd.uniform(0, W) - r), int(rnd.uniform(0, H * 0.55) - r))
+    ty = int(g["yb"] - g["bw"] * 0.16)                  # 桌面從碗口稍上方開始
+    ty = max(0, min(H - 2, ty))
+    wd = _wood(W, H - ty, 11)
+    tab = Image.fromarray(wd).convert("RGBA")
+    im.alpha_composite(tab, (0, ty))
+    d = _dr(im)
+    d.rectangle([0, ty, W, ty + max(1, int(S * 0.006))], fill=(40, 22, 14, 200))
+    cx, _ = g["c"]
+    bw, yb = g["bw"], g["yb"]
+    rx, ry = bw / 2, bw * 0.11
+    depth = bw * 0.32
+    d.ellipse([int(cx - rx * 0.95), int(yb + depth - ry * 0.5), int(cx + rx * 0.95), int(yb + depth + ry * 0.7)],
+              fill=(20, 10, 6, 110))                    # 碗下面的影子
+    # 碗身：下半橢圓（白瓷，左亮右暗）
+    body = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(body).chord([int(cx - rx), int(yb - depth), int(cx + rx), int(yb + depth)], 0, 180, fill=255)
+    rel = (np.arange(W, dtype=np.float32)[None, :] - cx) / max(1.0, rx)
+    shade = np.clip(1.0 - 0.28 * (rel + 0.35) ** 2, 0.55, 1.0)
+    col = np.zeros((H, W, 4), np.uint8)
+    base = np.array([246, 244, 238], np.float32)
+    col[..., :3] = np.clip(base[None, None, :] * shade[..., None], 0, 255).astype(np.uint8)
+    col[..., 3] = np.asarray(body)
+    im.alpha_composite(Image.fromarray(col, "RGBA"))
+    d = _dr(im)
+    # 青花：碗身兩條藍線＋一排小圓點
+    for k, f in enumerate((0.28, 0.62)):
+        yy_ = yb + depth * f
+        half = rx * math.sqrt(max(0.0, 1 - f * f)) * 0.98
+        d.arc([int(cx - half), int(yy_ - ry * 0.6), int(cx + half), int(yy_ + ry * 0.6)], 0, 180, fill=(40, 70, 150, 230),
+              width=max(1, int(S * (0.006 if k == 0 else 0.004))))
+    f = 0.45
+    half = rx * math.sqrt(1 - f * f) * 0.9
+    for j in range(13):
+        a = math.pi * (j + 0.5) / 13
+        px_ = cx + math.cos(a) * half
+        py_ = yb + depth * f + math.sin(a) * ry * 0.6
+        rr = S * 0.008
+        d.ellipse([int(px_ - rr), int(py_ - rr), int(px_ + rr), int(py_ + rr)], fill=(50, 80, 165, 220))
+    # 碗口＋甜湯
+    d.ellipse([int(cx - rx), int(yb - ry), int(cx + rx), int(yb + ry)], fill=(240, 238, 232, 255),
+              outline=(200, 196, 188, 255), width=max(1, int(S * 0.004)))
+    k = 0.9
+    d.ellipse([int(cx - rx * k), int(yb - ry * k), int(cx + rx * k), int(yb + ry * k)], fill=(196, 120, 70, 255))
+    d.ellipse([int(cx - rx * 0.7), int(yb - ry * 0.75), int(cx + rx * 0.2), int(yb - ry * 0.1)], fill=(226, 160, 100, 120))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _tgy_ball(r, red):
+    """一顆湯圓（RGBA）：白或粉紅，左上亮點、下緣暗一點。"""
+    r = max(2, int(r))
+    sz = 2 * r + 2
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx, dy = (xx - r - 0.5) / r, (yy - r - 0.5) / r
+    rr = np.sqrt(dx * dx + dy * dy)
+    base = np.array((236, 110, 120) if red else (250, 248, 242), np.float32)
+    shade = np.clip(1.05 - 0.25 * (dy + 0.4) - 0.15 * rr, 0.6, 1.1)[..., None]
+    hl = np.clip(1 - np.sqrt((dx + 0.35) ** 2 + (dy + 0.4) ** 2) / 0.35, 0, 1)[..., None] * 90
+    arr = np.zeros((sz, sz, 4), np.uint8)
+    arr[..., :3] = np.clip(base * shade + hl, 0, 255).astype(np.uint8)
+    arr[..., 3] = (np.clip((1 - rr) * r, 0, 1) * 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+@lru_cache(maxsize=8)
+def _tgy_rim(D, seed):
+    """照片湯圓的外框（RGBA，中間挖空）：白白軟軟的糯米邊＋左上亮光。"""
+    D = max(8, int(D))
+    m = max(3, int(D * 0.06))
+    sz = D + m * 2
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    c = sz / 2
+    rr = np.sqrt((xx - c) ** 2 + (yy - c) ** 2)
+    R_in, R_out = D / 2 - 1, sz / 2 - 1
+    ring = np.clip(R_out - rr, 0, 1) * np.clip(rr - R_in + 1, 0, 1)
+    t = np.clip((rr - R_in) / max(1.0, R_out - R_in), 0, 1)
+    pink = (seed % 2 == 1)
+    base = np.array((248, 196, 204) if pink else (252, 250, 245), np.float32)
+    sh = (1.08 - 0.3 * np.abs(t - 0.45) - 0.12 * ((yy - c) / c))[..., None]
+    arr = np.zeros((sz, sz, 4), np.uint8)
+    arr[..., :3] = np.clip(base * sh, 0, 255).astype(np.uint8)
+    arr[..., 3] = (ring * 255).astype(np.uint8)
+    im = Image.fromarray(arr, "RGBA")
+    ImageDraw.Draw(im).arc([int(m * 0.6), int(m * 0.6), int(sz - m * 0.6), int(sz - m * 0.6)], 200, 250,
+                           fill=(255, 255, 255, 230), width=max(1, m // 2))
+    return im
+
+
+def _tgy_photo(x, i, D):
+    pic = _circle_img(x.img(i, D, D))
+    rim = _tgy_rim(D, i)
+    out = rim.copy()
+    m = (rim.width - pic.width) // 2
+    out.alpha_composite(pic, (m, m))
+    out.alpha_composite(rim)
+    return out
+
+
+@_sc("冬至湯圓")
+def _tgy_scene(x: Ctx):
+    """照片是圓滾滾的湯圓：從碗裡冒上來（彈一下）停在上面；換下一張時上一張縮小掉回碗裡、湯面一圈漣漪。
+    碗裡紅白小湯圓上下浮動，熱氣一直往上飄。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["冬至湯圓"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _tgy_geo(W, H)
+    S, D = g["S"], g["D"]
+    cx, cy = g["c"]
+    bw, yb = g["bw"], g["yb"]
+    rx, ry = bw / 2, bw * 0.11
+    im = _tgy_bg(W, H).copy()
+    # 碗裡的小湯圓（上下浮）
+    for j in range(7):
+        rj = random.Random(j * 13 + 5)
+        fx_ = (j + 0.5) / 7 * 1.5 - 0.75 + rj.uniform(-0.05, 0.05)
+        fy_ = rj.uniform(-0.45, 0.35)
+        if fx_ * fx_ + fy_ * fy_ * 1.2 > 0.62:
+            fy_ *= 0.5
+        r_ = bw * rj.uniform(0.045, 0.06)
+        bob = math.sin(x.lt * 2.2 + j * 1.7) * ry * 0.06
+        b = _tgy_ball(r_, j % 3 == 1)
+        _ac(im, b, int(cx + fx_ * rx * 0.8 - b.width / 2), int(yb + fy_ * ry * 0.8 - b.height * 0.62 + bob))
+    # 換張時湯面漣漪
+    if i > 0 and lt < 0.9:
+        d = _dr(im)
+        for k in range(2):
+            pr = (lt - k * 0.15) / 0.75
+            if 0 < pr < 1:
+                a_ = int(200 * (1 - pr))
+                d.ellipse([int(cx - rx * 0.85 * pr), int(yb - ry * 0.85 * pr), int(cx + rx * 0.85 * pr), int(yb + ry * 0.85 * pr)],
+                          outline=(255, 230, 200, a_), width=max(1, int(S * 0.005)))
+    # 熱氣：在 1/4 大小畫幾條彎彎的白線再模糊放大
+    q4 = 4
+    sw, shh = max(4, W // q4), max(4, H // q4)
+    st = Image.new("L", (sw, shh), 0)
+    sd = ImageDraw.Draw(st)
+    top_y = max(0.0, cy - D * 0.3)
+    for k in range(5):
+        x0_ = (cx + (k - 2) * rx * 0.3) / q4
+        ph = x.lt * 0.9 + k * 0.37
+        pts = []
+        for s in range(14):
+            v = s / 13
+            yv = (yb - ry * 0.4) - (yb - ry * 0.4 - top_y) * v
+            xv = x0_ * q4 + math.sin(v * 5.5 + ph * 2.4 + k) * S * 0.03 * (0.4 + v)
+            pts.append((xv / q4, yv / q4))
+        a_ = int(100 + 45 * math.sin(x.lt * 1.3 + k * 2))
+        sd.line(pts, fill=a_, width=max(1, int(S * 0.035 / q4)))
+    st = st.filter(ImageFilter.GaussianBlur(max(1, S * 0.02 / q4))).resize((W, H), Image.BILINEAR)
+    # 熱氣往上越淡
+    fade = np.clip((np.arange(H, dtype=np.float32) - top_y) / max(1.0, yb - top_y), 0, 1)[:, None]
+    sa = np.clip(np.asarray(st, np.float32) * fade * 1.1, 0, 255).astype(np.uint8)
+    lay = np.zeros((H, W, 4), np.uint8)
+    lay[..., :3] = 255
+    lay[..., 3] = sa
+    im.alpha_composite(Image.fromarray(lay, "RGBA"))
+    # 照片湯圓：從碗口冒上來
+    pop = min(0.6, seg * 0.22)
+    p = min(1.0, lt / pop)
+    if i > 0 and lt < pop:                              # 上一張縮小掉回碗裡
+        k_ = _e(lt / pop)
+        pc = _tgy_photo(x, i - 1, D)
+        s_ = max(0.12, 1 - 0.85 * k_)
+        pc = pc.resize((max(2, int(pc.width * s_)), max(2, int(pc.height * s_))), Image.BILINEAR)
+        pc.putalpha(pc.getchannel("A").point(lambda v: int(v * (1 - k_ * 0.7))))
+        yy_ = cy + (yb - cy) * k_
+        _ac(im, pc, int(cx - pc.width / 2), int(yy_ - pc.height / 2))
+    card = _tgy_photo(x, i, D)
+    sc = 0.25 + 0.75 * _back(p, 1.4)
+    bob = math.sin(max(0.0, lt - pop) * 2.0) * S * 0.008
+    if abs(sc - 1) > 0.001:
+        card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+    if p < 1:
+        card.putalpha(card.getchannel("A").point(lambda v: int(v * min(1.0, p * 3))))
+    yy_ = yb + (cy - yb) * _out(p) + bob
+    _drop(im, card, cx, yy_, 0, shadow=0.45)
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - pop * 0.7) / 0.4) if lt > pop * 0.7 else 0.0
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.13))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 240, 214), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(150, 36, 30), alpha=int(255 * ta))
+    return _np(im)

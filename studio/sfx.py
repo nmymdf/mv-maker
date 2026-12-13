@@ -1835,6 +1835,24 @@ def _跨年歡呼():
     x *= np.minimum(1.0, t / 0.003)
     return _stereo(_norm(x, 0.55))
 
+
+@_s("生活")
+def _湯圓下鍋():
+    """湯圓掉進甜湯：「咚」一聲（往下滑的低音）＋水花（短短的濾過雜訊）＋兩三個小氣泡「啵」。"""
+    d = 0.9
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    f = 420 * np.exp(-t / 0.05) + 140
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.09) * 0.8
+    x += _bp_fast(_noise(d, 951)[:n], 900, 5000) * np.exp(-np.maximum(0.0, t - 0.01) / 0.06) * (t > 0.01) * 0.35
+    for k, (t0, f0) in enumerate(((0.18, 900), (0.31, 1300), (0.47, 1100))):
+        j = int(t0 * SR)
+        m = int(0.06 * SR)
+        tt = t[:m]
+        x[j:j + m] += np.sin(2 * np.pi * np.cumsum(f0 + 2500 * tt / 0.06) / SR) * np.exp(-tt / 0.02) * (0.22 - k * 0.04)
+    x *= np.minimum(1.0, t / 0.002)
+    return _stereo(_norm(x, 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
