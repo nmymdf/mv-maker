@@ -884,6 +884,74 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"拿掉 {len(targets)} 個轉場（Ctrl+Z 復原）", "ok")
 
+    # 轉場名稱關鍵字 → 音效（快的「咻長／甩動」、滑動擦除「咻短」、柔和溶解「掃過」小聲）
+    _TSFX_RULES = [(("光速", "縮放", "推擠", "甩", "旋轉", "穿越", "漩渦", "故障", "閃"), "咻長", 0.42),
+                   (("翻", "方塊", "鐵捲門", "百葉"), "方塊翻牌", 0.38),
+                   (("上", "升"), "上升嗖", 0.38), (("下", "降", "掉"), "下降嗖", 0.38),
+                   (("滑", "擦", "推", "左", "右", "拉"), "咻短", 0.40),
+                   (("淡", "溶解", "光暈", "模糊", "漏光", "疊影", "亮度", "墨"), "掃過", 0.28)]
+
+    @classmethod
+    def _trans_sfx_for(cls, name):
+        for keys, snd, vol in cls._TSFX_RULES:
+            if any(k in name for k in keys):
+                return snd, vol
+        return "咻高亮", 0.32
+
+    def trans_sfx_toggle(self):
+        """Ctrl+Alt+A：選取片段（只選一個 = 同一軌全部）有轉場的地方自動配「咻」音效（依轉場種類挑）；
+        放在獨立的「轉場音效」軌，再按一次拿掉。一次復原。"""
+        from .model import Clip
+        from . import sfx as _sfx
+        from mvmaker.media import probe
+        p = self.p
+        mine = [c for c in p.clips if getattr(c, "auto", "") == "轉場音效"]
+        if mine:
+            self.checkpoint()
+            ids = {c.id for c in mine}
+            tids = {c.track for c in mine}
+            p.clips = [c for c in p.clips if c.id not in ids]
+            for tid in tids:
+                tr = p.track(tid)
+                if tr is not None and tr.name == "轉場音效" and not p.track_clips(tid):
+                    p.tracks = [t for t in p.tracks if t.id != tid]
+            self.after_edit()
+            self.say(f"拿掉 {len(mine)} 個轉場音效（再按 Ctrl+Alt+A 重新加）", "ok")
+            return
+        sel = sorted([c for c in self.selected_clips() if c.is_visual()], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in p.track_clips(sel[0].track) if c.is_visual()]
+        if not sel:
+            sel = [c for c in p.clips if c.is_visual()]
+        pts = sorted({round(c.start, 3): c.trans for c in sel
+                      if c.trans not in ("", "無") and c.start > 0.05}.items())
+        if not pts:
+            self.say("選取的片段沒有轉場（先按 Ctrl+T 或 Ctrl+Alt+Y 加轉場，再按 Ctrl+Alt+A）", "warn")
+            return
+        self.checkpoint()
+        tr = p.add_track("audio")
+        tr.name = "轉場音效"
+        n, last = 0, -9.0
+        lens = {}
+        for t, name in pts:
+            if t - last < 0.4:                       # 太密就跳過，不要吵
+                continue
+            snd, vol = self._trans_sfx_for(name)
+            try:
+                path = _sfx.sfx_path(snd)
+                if path not in lens:
+                    lens[path] = float(probe(path)["duration"] or 0.6)
+            except Exception:
+                continue
+            d = lens[path]
+            st = round(max(0.0, t - min(0.15, d * 0.3)), 3)
+            c = Clip("audio", tr.id, st, round(min(d, 2.0), 3), path, name="音效：" + snd, src_len=d, volume=vol)
+            c.auto = "轉場音效"
+            p.clips.append(c)
+            last, n = t, n + 1
+        self.after_edit()
+        self.say(f"{n} 個轉場配上「咻」音效（在「轉場音效」軌；再按 Ctrl+Alt+A 拿掉，Ctrl+Z 復原）", "ok")
+
     def bookend_fade(self):
         """Ctrl+Alt+B：整支影片開頭從黑畫面淡入、結尾淡出到黑畫面，音樂開頭淡入 1 秒、結尾淡出 2 秒；再按一次拿掉。
         開頭 = 從 0 秒開始的照片／影片，結尾 = 在最後結束的照片／影片和文字（鎖住的軌道不動）。一次復原。"""

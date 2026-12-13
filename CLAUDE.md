@@ -257,3 +257,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   (本機 smoke 沒有 data/fonts 時 s_v3174 花字檢查會失敗,CI 會先抓字型,不算錯)
 - v3.38.0(dev,12/13 已發 2 版,下次發布):scenes 溫暖壁爐(_frp_geo/_frp_room/_frp_fire,金框 _gold_frame)、堆雪人(_snm_geo/_snm_bg)共 155;
   hot 溫暖壁爐(節日祝福,HOLIDAY_TPL 聖誕)/堆雪人(寶貝成長)(197 款);sfx 壁爐柴火/雪球啪(119);smoke s_v338。
+- v3.31.0~v3.39.0(dev,12/13 已發 2 版,下次發布):scenes 滾筒洗衣機/復古打字機/烤吐司機/魔術帽/公寓窗燈/投籃機/公園鞦韆/蒲公英許願/時光沙漏/螢火蟲瓶/溫暖壁爐/堆雪人/聖誕樹吊飾(_xtr_*)共 156;
+  hot 198 款;sfx 120;快速鍵 Ctrl+Alt+P(smart_durations)、Ctrl+Alt+I(rainbow_order)、Ctrl+Alt+A(trans_sfx_toggle 轉場配音效,「轉場音效」軌 auto="轉場音效");
+  v3.31 smoke s_v331 掃全部場景各比例;v3.34 scenes._dr 不透明檢查快取;smoke s_v331~s_v339。

@@ -1759,6 +1759,25 @@ def _雪球啪():
     return _stereo(_norm(x, 0.5))
 
 
+
+@_s("生活")
+def _吊飾叮噹():
+    """聖誕樹吊飾：玻璃球掛上樹「叮～」一聲（幾個不整數倍的高音泛音、慢慢消失）＋小小的鈴鐺碎響。"""
+    d = 1.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for f, a, tau in ((1568, 0.5, 0.5), (2349, 0.3, 0.35), (3951, 0.18, 0.22), (5274, 0.1, 0.12)):
+        x += np.sin(2 * np.pi * f * t) * np.exp(-t / tau) * a
+    rnd = np.random.default_rng(891)
+    for k in range(5):
+        j = int(SR * (0.05 + 0.06 * k))
+        tt = t[:n - j]
+        f = 4200 + rnd.uniform(-600, 600)
+        x[j:] += np.sin(2 * np.pi * f * tt) * np.exp(-tt / 0.05) * 0.12
+    x *= np.minimum(1.0, t / 0.003)
+    return _stereo(_norm(x, 0.42))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

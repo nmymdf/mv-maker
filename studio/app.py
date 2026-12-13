@@ -746,6 +746,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）
         sc("Ctrl+Alt+Y", self.transition_mix)                # 每個接點換不同的柔和轉場（再按換一組）
         sc("Ctrl+Alt+N", self.color_unify)                  # 色調統一（只選一個 = 同一軌全部）
+        sc("Ctrl+Alt+A", self.trans_sfx_toggle)             # 有轉場的地方自動配「咻」音效（再按拿掉）
         sc("Ctrl+Alt+B", self.bookend_fade)                 # 開頭淡入、結尾淡出到黑畫面（再按拿掉）
         sc("Ctrl+Alt+I", self.rainbow_order)                 # 選取的連續片段依照片顏色排成彩虹（只選一個 = 同一軌全部）
         sc("Ctrl+Alt+P", self.smart_durations)               # 照片依內容調長短（人多、細節多久一點；總長不變；再按回原本）

@@ -19069,3 +19069,202 @@ def _snowman(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(60, 80, 160), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "聖誕樹吊飾": (5, "掛上聖誕樹|最亮的那一顆|一起過聖誕|{year} Merry Christmas",
+              "聖誕夜的窗前：大大的圓形吊飾照片從上面垂下來輕輕晃，看完縮小飛到聖誕樹上掛好，"
+              "樹上越掛越多、燈串一閃一閃、星星發光，一句話（聖誕、冬天、家人、孩子；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 聖誕樹吊飾
+_XTR_SLOTS = [(0.34, -0.28), (0.44, 0.36), (0.58, -0.5), (0.66, 0.16), (0.8, -0.18), (0.84, 0.56)]
+_XTR_COLS = [(214, 40, 52), (232, 186, 60), (60, 120, 210), (190, 60, 170), (40, 160, 110), (240, 120, 40)]
+
+
+def _xtr_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        tcx, ttop, tbot = W * 0.26, H * 0.12, H * 0.88
+        half = min(W * 0.21, (tbot - ttop) * 0.42)
+        tr_ = tcx + half + S * 0.03
+        R = min(H * 0.29, (W - tr_) * 0.4)
+        bc = ((tr_ + W) / 2, H * 0.44)
+        text, text_w = (bc[0], H * 0.89), (W - tr_) * 0.92
+    else:
+        tcx, ttop, tbot = W * 0.5, H * 0.6, H * 0.94
+        half = min(W * 0.38, (tbot - ttop) * 0.45)
+        bc, R = (W * 0.5, H * 0.29), min(W * 0.34, H * 0.18)
+        text, text_w = (W * 0.5, (bc[1] + R + ttop - S * 0.08) / 2 + S * 0.02), W * 0.86
+    rs = max(3.0, half * 0.15)
+    slots = []
+    for v, u in _XTR_SLOTS:
+        y = ttop + (tbot - ttop) * (0.12 + 0.8 * v)
+        hw = half * (0.12 + 0.8 * v)
+        slots.append((tcx + u * hw, y))
+    return dict(land=land, S=S, tcx=tcx, ttop=ttop, tbot=tbot, half=half, bc=bc, R=R, rs=rs, slots=slots,
+                text=text, text_w=text_w)
+
+
+@lru_cache(maxsize=4)
+def _xtr_bg(W, H):
+    """聖誕夜：深藍窗外下雪的夜空、暖色木地板、三層聖誕樹（深淺綠）、樹幹、禮物盒。回傳 (不透明 RGBA, 燈串點)。"""
+    g = _xtr_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (20, 30, 66), (60, 54, 96))).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 31 + H)
+    for k in range(60):                                  # 窗外星點
+        sx, sy, r = rnd.uniform(0, W), rnd.uniform(0, H * 0.7), S * rnd.uniform(0.001, 0.003)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 250, 230, rnd.randint(90, 200)))
+    fl = g["tbot"] - S * 0.02
+    yy = np.linspace(0, 1, max(1, H - int(fl)), dtype=np.float32)[:, None, None]
+    wood = (np.array((120, 76, 48), np.float32) - np.array((50, 32, 20), np.float32) * yy).astype(np.uint8)
+    im.paste(Image.fromarray(np.broadcast_to(wood, (H - int(fl), W, 3)).copy()).convert("RGBA"), (0, int(fl)))
+    d = _dr(im)
+    for k in range(1, 6):
+        yk = fl + (H - fl) * (k / 6) ** 1.3
+        d.line([(0, yk), (W, yk)], fill=(80, 50, 30, 120), width=max(1, int(S * 0.002)))
+    tcx, ttop, tbot, half = g["tcx"], g["ttop"], g["tbot"], g["half"]
+    hgt = tbot - ttop
+    tw = half * 0.16
+    d.rectangle([tcx - tw, tbot - hgt * 0.1, tcx + tw, tbot + S * 0.005], fill=(96, 60, 34, 255))
+    tiers = [(0.0, 0.42, 0.55), (0.22, 0.7, 0.8), (0.45, 0.92, 1.0)]
+    for a, b, wd in tiers:
+        y0, y1 = ttop + hgt * a, ttop + hgt * b
+        hw = half * wd
+        d.polygon([(tcx, y0), (tcx - hw, y1), (tcx + hw, y1)], fill=(24, 92, 56, 255))
+        d.polygon([(tcx, y0), (tcx - hw * 0.25, y1 - hgt * 0.02), (tcx + hw * 0.55, y1 - hgt * 0.02)], fill=(34, 116, 70, 255))
+        for k in range(9):                               # 下緣鋸齒葉
+            ux = tcx - hw + hw * 2 * (k + 0.5) / 9
+            d.polygon([(ux - hw / 9, y1 - hgt * 0.01), (ux, y1 + hgt * 0.025), (ux + hw / 9, y1 - hgt * 0.01)], fill=(22, 84, 50, 255))
+    # 禮物盒
+    gifts = [(-1.25, 0.34, (200, 40, 50), (250, 220, 120)), (1.15, 0.28, (60, 110, 200), (250, 250, 255)),
+             (0.55, 0.22, (240, 200, 70), (200, 40, 50))]
+    for u, sz, col, rib in gifts:
+        gw = half * sz
+        gx = tcx + u * half * 0.75
+        if gx - gw / 2 < 2 or gx + gw / 2 > W - 2:
+            continue
+        gy1 = tbot + S * 0.01
+        d.rectangle([gx - gw / 2, gy1 - gw * 0.8, gx + gw / 2, gy1], fill=col + (255,))
+        d.rectangle([gx - gw * 0.07, gy1 - gw * 0.8, gx + gw * 0.07, gy1], fill=rib + (255,))
+        d.rectangle([gx - gw / 2, gy1 - gw * 0.5, gx + gw / 2, gy1 - gw * 0.38], fill=rib + (255,))
+        d.ellipse([gx - gw * 0.22, gy1 - gw * 0.95, gx, gy1 - gw * 0.78], outline=rib + (255,), width=max(2, int(gw * 0.05)))
+        d.ellipse([gx, gy1 - gw * 0.95, gx + gw * 0.22, gy1 - gw * 0.78], outline=rib + (255,), width=max(2, int(gw * 0.05)))
+    # 燈串：三條斜斜的弧線上的點
+    lights = []
+    for k, (a, b) in enumerate(((0.2, 0.36), (0.42, 0.62), (0.66, 0.86))):
+        for j in range(12):
+            f = j / 11
+            v = a + (b - a) * f
+            hw = half * (0.1 + 0.85 * v)
+            u = -0.9 + 1.8 * f
+            lights.append((tcx + u * hw, ttop + hgt * v + math.sin(f * math.pi) * hgt * 0.03, k * 12 + j))
+    return im, tuple(lights)
+
+
+def _xtr_ball(pic, r, col, S):
+    """圓形照片吊飾（RGBA）：外圈金色、上面金色蓋子＋掛環、左上反光。pic 是 2r×2r 的 RGB。"""
+    r = max(3, int(r))
+    pad = max(2, int(r * 0.32))
+    sz = 2 * r + 2 * pad
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    cx = cy = sz // 2
+    d = ImageDraw.Draw(im, "RGBA")
+    rim = max(2, int(r * 0.07))
+    d.ellipse([cx - r - rim, cy - r - rim, cx + r + rim, cy + r + rim], fill=col + (255,))
+    p = Image.fromarray(pic).convert("RGBA")
+    mk = Image.new("L", (4 * r, 4 * r), 0)
+    ImageDraw.Draw(mk).ellipse([0, 0, 4 * r - 1, 4 * r - 1], fill=255)
+    p.putalpha(mk.resize((2 * r, 2 * r), Image.LANCZOS))
+    im.alpha_composite(p, (cx - r, cy - r))
+    gl = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    ImageDraw.Draw(gl).ellipse([cx - r * 0.7, cy - r * 0.82, cx - r * 0.05, cy - r * 0.38], fill=(255, 255, 255, 70))
+    im.alpha_composite(gl)
+    cw, ch = r * 0.36, r * 0.2
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([cx - cw / 2, cy - r - rim - ch, cx + cw / 2, cy - r - rim + 2], fill=(226, 180, 70, 255),
+                outline=(150, 110, 30, 255), width=max(1, int(r * 0.02)))
+    hr = r * 0.09
+    d.ellipse([cx - hr, cy - r - rim - ch - hr * 1.8, cx + hr, cy - r - rim - ch + hr * 0.2], outline=(200, 160, 60, 255),
+              width=max(1, int(r * 0.03)))
+    return im
+
+
+@_sc("聖誕樹吊飾")
+def _xtr_scene(x: Ctx):
+    """每張照片是一顆大吊飾：從上面垂下來彈一下 → 輕輕晃 → 縮小飛到聖誕樹上的位置掛好；掛過的一直在樹上。燈串閃、星星發光、下雪、一句話。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["聖誕樹吊飾"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _xtr_geo(W, H)
+    S, R, rs = g["S"], g["R"], g["rs"]
+    bg, lights = _xtr_bg(W, H)
+    im = bg.copy()
+    d = _dr(im)
+    for lx, ly, k in lights:                              # 燈串一閃一閃
+        on = 0.55 + 0.45 * math.sin(x.lt * 3.2 + k * 1.7)
+        col = _XTR_COLS[k % len(_XTR_COLS)]
+        r = S * 0.007
+        d.ellipse([lx - r * 2.2, ly - r * 2.2, lx + r * 2.2, ly + r * 2.2], fill=col + (int(70 * on),))
+        d.ellipse([lx - r, ly - r, lx + r, ly + r], fill=tuple(min(255, c + 60) for c in col) + (int(150 + 105 * on),))
+    # 樹頂星星
+    sx, sy = g["tcx"], g["ttop"]
+    sr = g["half"] * 0.16
+    gl = _glow_sprite(sr * (2.4 + 0.3 * math.sin(x.lt * 2)), (255, 226, 120))
+    _ac(im, gl, int(sx - gl.width / 2), int(sy - gl.height / 2))
+    d = _dr(im)
+    d.polygon([(sx + math.cos(-math.pi / 2 + k * math.pi / 5) * (sr if k % 2 == 0 else sr * 0.45),
+                sy + math.sin(-math.pi / 2 + k * math.pi / 5) * (sr if k % 2 == 0 else sr * 0.45)) for k in range(10)],
+              fill=(255, 214, 80, 255), outline=(200, 150, 30, 255))
+    # 已經掛上去的
+    for j in range(i):
+        px, py = g["slots"][j % len(g["slots"])]
+        b = _xtr_ball(x.img(j, 2 * int(rs), 2 * int(rs)), rs, _XTR_COLS[j % len(_XTR_COLS)], S)
+        sw = math.sin(x.lt * 2.2 + j) * rs * 0.06
+        _ac(im, b, int(px - b.width / 2 + sw), int(py - b.height / 2))
+    # 現在這張：垂下來 → 晃 → 飛到樹上（最後一張不飛）
+    fly = min(0.8, seg * 0.25) if i < n - 1 else 0.0
+    drop = min(0.7, seg * 0.25)
+    bx, by = g["bc"]
+    cx, cy, rr = bx, by, R
+    a_rib = 1.0
+    if lt < drop:
+        p = _back(lt / drop, 1.3)
+        cy = -R * 1.4 + (by + R * 1.4) * p
+    elif fly and lt > seg - fly:
+        p = (lt - (seg - fly)) / fly
+        e = p * p * (3 - 2 * p)
+        tx, ty = g["slots"][i % len(g["slots"])]
+        cx = bx + (tx - bx) * e
+        cy = by + (ty - by) * e - math.sin(math.pi * e) * S * 0.12
+        rr = R + (rs - R) * e
+        a_rib = max(0.0, 1 - p * 2.5)
+    sw = math.sin((lt - drop) * 2.4) * S * 0.012 if lt > drop else 0.0
+    cx += sw * a_rib
+    if a_rib > 0:
+        d = _dr(im)
+        d.line([(bx, 0), (cx, cy - rr * 1.3)], fill=(214, 40, 52, int(255 * a_rib)), width=max(2, int(S * 0.008)))
+    ir = max(3, int(rr))
+    big = _xtr_ball(x.img(i, 2 * ir, 2 * ir), ir, _XTR_COLS[i % len(_XTR_COLS)], S)
+    _ac(im, big, int(cx - big.width / 2), int(cy - big.height / 2))
+    d = _dr(im)
+    _snowfall(d, W, H, x.lt, 11 + x.seed, n=40, scale=0.8)
+    line = ps[i % len(ps)]
+    ta = _out((lt - drop * 0.8) / 0.45) if lt > drop * 0.8 else 0.0
+    if fly:
+        ta *= max(0.0, min(1.0, (seg - fly - lt) / 0.25 + 1))
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], S * 0.11), int(S * 0.09))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 200), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(140, 24, 34), alpha=int(255 * ta))
+    return _np(im)
