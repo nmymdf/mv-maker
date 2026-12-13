@@ -1569,6 +1569,49 @@ def _打字機():
     return _stereo(_norm(x, 0.5))
 
 
+@_s("生活")
+def _吐司彈出():
+    """烤吐司機：計時器滴答 → 「叮」＋彈簧「啵」一聲吐司跳出來。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    tk_n = int(0.02 * SR)
+    tk = np.arange(tk_n, dtype=np.float32) / SR
+    for k in range(6):
+        i = int(k * 0.09 * SR)
+        x[i:i + tk_n] += np.sin(2 * np.pi * 3200 * tk) * np.exp(-tk / 0.003) * 0.25
+    i = int(0.6 * SR)
+    tt = t[i:] - t[i]
+    x[i:] += (np.sin(2 * np.pi * 1760 * tt) * 0.45 + np.sin(2 * np.pi * 3520 * tt) * 0.12) * np.exp(-tt / 0.3)
+    f = 220 + 500 * np.exp(-tt / 0.05)
+    x[i:] += np.sin(np.cumsum(2 * np.pi * f / SR)) * np.exp(-tt / 0.07) * 0.5
+    x[i:i + int(0.03 * SR)] += _bp_fast(_noise(0.031, 821)[:int(0.03 * SR)], 500, 4000) * 0.4
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _魔術變身():
+    """魔術帽：魔杖「咻」一聲 → 「噗」一團煙 → 往上閃閃的鈴聲。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.25 * SR)
+    sw = _bp_fast(_noise(0.26, 831)[:m], 1500, 6000) * np.sin(np.linspace(0, np.pi, m)).astype(np.float32) * 0.35
+    x[:m] += sw
+    i = int(0.25 * SR)
+    pf = int(0.3 * SR)
+    pt = np.arange(pf, dtype=np.float32) / SR
+    x[i:i + pf] += _bp_fast(_noise(0.31, 832)[:pf], 120, 1200) * np.exp(-pt / 0.08) * 0.7
+    notes = (1046.5, 1318.5, 1568.0, 2093.0, 2637.0, 3136.0)
+    for k, fq in enumerate(notes):
+        j = int((0.4 + k * 0.08) * SR)
+        tt = t[j:] - t[j]
+        x[j:] += np.sin(2 * np.pi * fq * tt) * np.exp(-tt / 0.35) * 0.22
+    return _stereo(_norm(x, 0.5))
+
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

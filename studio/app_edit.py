@@ -952,6 +952,90 @@ class EditActions:
         else:
             self.say("選取的片段色調本來就很一致，不用調", "ok")
 
+    def _photo_weight(self, path):
+        """智慧長度用：照片「值得看多久」的分數（人臉越多、細節越多越久）。有快取。"""
+        cache = getattr(self, "_pw_cache", None)
+        if cache is None:
+            cache = self._pw_cache = {}
+        v = cache.get(path)
+        if v is not None:
+            return v
+        try:
+            from .engine import load_picture
+            import cv2
+            from mvmaker.autopick import detect_faces
+            img = load_picture(path, 320)[:, :, :3]
+            g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+            edges = float((cv2.Canny(g, 80, 160) > 0).mean())
+            nf = len([f for f in detect_faces(img) if f[2] * f[3] >= img.shape[0] * img.shape[1] * 0.004])
+            v = (edges, nf)
+        except Exception:
+            v = (0.0, 0)
+        cache[path] = v
+        return v
+
+    def smart_durations(self):
+        """Ctrl+Alt+P：選取的照片（只選一個 = 同一軌全部）依內容調長短：人多的大合照、細節多的風景看久一點，
+        簡單的畫面短一點；照片加起來的總長度不變（不會跟音樂對不上）。再按一次 = 回到原本的長度。一次復原。"""
+        sel = [c for c in self.selected_clips() if c.kind == "photo"]
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.kind == "photo"]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and not c.group
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("先選照片片段（只選一個 = 同一軌全部照片）", "warn")
+            return
+        ids = {c.id for c in sel}
+        done = [c for c in sel if getattr(c, "_smartdur", None)]
+        if done and len(done) == len(sel):
+            self.checkpoint()
+            for c in sorted(done, key=lambda c: -c.start):
+                self._set_dur_ripple(c, c._smartdur, ids)
+                c._smartdur = None
+            self.after_edit()
+            self.say(f"{len(done)} 張照片回到原本的長度（Ctrl+Z 復原）", "ok")
+            return
+        if len(sel) < 3:
+            self.say("智慧長度要三張以上的照片才比得出來", "warn")
+            return
+        ws = {c.id: self._photo_weight(c.path) for c in sel}
+        eds = sorted(v[0] for v in ws.values())
+        med = max(1e-3, eds[len(eds) // 2])
+        score = {}
+        for c in sel:
+            e, nf = ws[c.id]
+            score[c.id] = 1.0 + 0.22 * min(nf, 5) + 0.35 * max(-1.0, min(1.5, e / med - 1.0))
+        tot = sum(c.dur for c in sel)
+        avg = tot / len(sel)
+        raw = {c.id: score[c.id] for c in sel}
+        k = tot / sum(raw[c.id] * 1.0 for c in sel) if sel else 1
+        new = {}
+        for c in sel:
+            new[c.id] = max(max(0.6, avg * 0.6), min(avg * 1.8, raw[c.id] * k))
+        # 夾住上下限後再補回總長（照可以動的比例分）
+        for _ in range(4):
+            diff = tot - sum(new.values())
+            if abs(diff) < 1e-3:
+                break
+            room = [c for c in sel if (diff > 0 and new[c.id] < avg * 1.8 - 1e-3) or
+                    (diff < 0 and new[c.id] > max(0.6, avg * 0.6) + 1e-3)]
+            if not room:
+                break
+            for c in room:
+                new[c.id] = max(max(0.6, avg * 0.6), min(avg * 1.8, new[c.id] + diff / len(room)))
+        if max(abs(new[c.id] - c.dur) for c in sel) < 0.15:
+            self.say("這些照片內容差不多，長度不用調", "ok")
+            return
+        self.checkpoint()
+        for c in sorted(sel, key=lambda c: -c.start):
+            old = c.dur
+            if self._set_dur_ripple(c, round(new[c.id], 2), ids):
+                c._smartdur = old
+        self.after_edit()
+        lo, hi = min(c.dur for c in sel), max(c.dur for c in sel)
+        self.say(f"{len(sel)} 張照片依內容調長短（{lo:.1f}~{hi:.1f} 秒，人多、細節多的久一點；總長度不變。"
+                 "再按 Ctrl+Alt+P 回原本長度）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

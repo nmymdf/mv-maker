@@ -3802,6 +3802,89 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v332")
 
+    def s_v333():
+        """v3.33：烤吐司機、魔術帽場景＋範本音效、新音效沒有 NaN。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            import numpy as _np33
+            for n_ in ("吐司彈出", "魔術變身"):
+                a_ = _sx.SFX[n_][1]()
+                if _np33.isnan(a_).any() or abs(a_).max() < 0.05:
+                    bad.append("sfx bad " + n_)
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for n_ in ("烤吐司機", "魔術帽"):
+                for (W_, H_) in ((320, 180), (180, 320)):
+                    for lt_ in (0.1, 0.5, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX[n_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[n_][1], 3))
+                        if o_.shape[:2] != (H_, W_) or o_.std() < 6:
+                            bad.append(f"scene {n_} {W_}x{H_} {lt_}")
+            for n_, sc_n, sfx_ in (("早安吐司", "烤吐司機", "音效：吐司彈出"), ("魔術表演", "魔術帽", "音效：魔術變身")):
+                t_ = _hot.HOT.get(n_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append("hot " + n_)
+                    continue
+                pz_ = Project.new("16:9")
+                _bp(pz_, n_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx " + n_)
+                if sc_n not in [getattr(c_, "scene", "") for c_ in pz_.clips]:
+                    bad.append("scene missing " + n_)
+                _dm.MY_MEDIA[n_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", n_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append("hotmy " + n_)
+                    continue
+                for (W_, H_) in ((180, 320), (10, 18)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {n_} {W_}")
+                    finally:
+                        e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Alt+P：照片智慧長度（總長度不變、人多細節多的比較長；再按一次回原本）
+        try:
+            from .model import History as _Hi3
+            saved_, hist_ = w.p, w.hist
+            pp_ = Project()
+            tid_ = pp_.main_track().id
+            dp_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            cand_ = sorted(os.path.join(dp_, f) for f in os.listdir(dp_) if f.endswith(".jpg"))[:6] if os.path.isdir(dp_) else []
+            phs3_ = cand_ or [m for m in saved_.media if m.lower().endswith(".jpg")]
+            cl_ = [Clip("photo", tid_, k * 3.0, 3.0, phs3_[k % len(phs3_)]) for k in range(6)]
+            pp_.clips += cl_
+            w.p, w.hist = pp_, _Hi3()
+            try:
+                w.sel = [cl_[0].id]
+                w.smart_durations()
+                tot_ = sum(c_.dur for c_ in cl_)
+                if abs(tot_ - 18.0) > 0.08:
+                    bad.append(f"smartdur total {tot_:.2f}")
+                if any(abs(cl_[k + 1].start - cl_[k].end) > 0.002 for k in range(5)):
+                    bad.append("smartdur gaps")
+                if len(set(phs3_[:6])) >= 3 and max(c_.dur for c_ in cl_) - min(c_.dur for c_ in cl_) < 0.1:
+                    bad.append(f"smartdur same {[round(c_.dur, 2) for c_ in cl_]}")
+                report.append(f"v333 smartdur {[round(c_.dur, 2) for c_ in cl_]}")
+                w.sel = [cl_[0].id]
+                w.smart_durations()
+                if any(abs(c_.dur - 3.0) > 0.02 for c_ in cl_):
+                    bad.append(f"smartdur undo {[round(c_.dur, 2) for c_ in cl_]}")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("smartdur exception " + traceback.format_exc()[-400:])
+        report.append(f"v333 bad={bad}")
+        if bad:
+            report.append("FAIL v333")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -3816,7 +3899,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

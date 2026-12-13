@@ -17084,3 +17084,461 @@ def _typewriter(x: Ctx):
         _text(im, (min(cx + pw * 0.7, W - S * 0.09), py - pw * 0.3 - p_ * S * 0.06), "叮！", max(8, int(S * 0.075)), fill=(255, 220, 120),
               kind="round", stroke=max(1, int(S * 0.004)), stroke_fill=(90, 60, 20), alpha=int(255 * (1 - p_)))
     return _np(im)
+
+
+SCENES.update({
+    "烤吐司機": (4, "早安|今天也要元氣滿滿|熱騰騰的好心情|{year} 美好的每一天",
+             "早餐廚房的鉻色烤吐司機：壓下把手、槽口發出橘光，「叮」一聲照片吐司跳出來（吐司邊框），"
+             "冒著熱氣，旁邊一句話（早安、生活、美食、家人；字：一張一句）"),
+    "魔術帽": (4, "見證奇蹟的時刻|變！|最珍貴的回憶|{year} 魔法般的一年",
+            "舞台聚光燈下的魔術帽：魔杖點一下、冒出一團煙，照片從帽子裡升起變大（金框、星星閃閃），"
+            "旁邊一句金色的話（孩子、驚喜、生日、表演；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 烤吐司機
+def _tst_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx = W * 0.34
+        base = H * 0.93
+        bw = S * 0.86
+        bh = S * 0.24
+        cw = S * 0.66
+    else:
+        cx = W * 0.5
+        base = H * 0.5 + W * 0.62
+        bw = W * 0.78
+        bh = W * 0.24
+        cw = W * 0.66
+    ch = cw * 0.98
+    top = base - bh
+    slot_y = top + bh * 0.06
+    return dict(land=land, S=S, cx=cx, base=base, bw=bw, bh=bh, top=top, cw=cw, ch=ch, slot_y=slot_y)
+
+
+@lru_cache(maxsize=4)
+def _tst_kitchen(W, H):
+    """廚房：白色小磁磚牆（暖光）、木頭檯面、遠處果醬罐與馬克杯（不透明 RGBA）。"""
+    g = _tst_geo(W, H)
+    S = g["S"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    wall = np.zeros((H, W, 3), np.float32) + np.array((242, 236, 226), np.float32)
+    tw_, th_ = S * 0.12, S * 0.06
+    row = (yy // th_)
+    off = (row % 2) * tw_ * 0.5
+    gl = max(1.0, S * 0.004)
+    grout = ((((xx + off) % tw_) < gl) | ((yy % th_) < gl)).astype(np.float32)
+    wall -= grout[..., None] * np.array((34, 36, 38), np.float32)
+    sun = np.exp(-(((xx - W * 0.85) / (S * 0.9)) ** 2 + ((yy - H * 0.05) / (S * 0.8)) ** 2))
+    wall = wall * (0.8 + 0.28 * sun)[..., None] * np.array((1.04, 1.0, 0.94), np.float32)
+    ct = g["base"] - S * 0.035
+    if ct < H:
+        wd = _wood(W, max(2, int(H - ct) + 2), 11).astype(np.float32)
+        wd = wd[: H - int(ct)]
+        wall[int(ct):] = wd * 1.15
+        wall[int(ct):int(ct) + max(2, int(S * 0.012))] = np.array((170, 122, 80), np.float32)
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 遠處小東西（畫面夠寬才放）：果醬罐、馬克杯
+    if g["land"]:
+        jx, jy, jr = g["cx"] + g["bw"] * 0.62, ct, S * 0.06
+        if jx + jr < W * 0.56:
+            d.rounded_rectangle([jx - jr, jy - jr * 2.2, jx + jr, jy], radius=jr * 0.3, fill=(190, 40, 60, 235))
+            d.rectangle([jx - jr * 1.05, jy - jr * 2.6, jx + jr * 1.05, jy - jr * 2.15], fill=(240, 240, 235, 255))
+            d.rectangle([jx - jr * 0.6, jy - jr * 1.6, jx + jr * 0.6, jy - jr * 0.8], fill=(250, 245, 230, 255))
+        mx = g["cx"] - g["bw"] * 0.62
+        mr = S * 0.065
+        if mx - mr * 1.6 > 0:
+            d.ellipse([mx + mr * 0.6, ct - mr * 1.7, mx + mr * 1.5, ct - mr * 0.7], outline=(70, 130, 170, 255), width=max(2, int(mr * 0.2)))
+            d.rounded_rectangle([mx - mr, ct - mr * 2.1, mx + mr, ct], radius=mr * 0.25, fill=(90, 150, 190, 255))
+    # 檯面上的影子
+    d.ellipse([g["cx"] - g["bw"] * 0.56, g["base"] - S * 0.03, g["cx"] + g["bw"] * 0.56, g["base"] + S * 0.04], fill=(0, 0, 0, 60))
+    # 吐司機上面（槽口）：畫在照片後面
+    cx, bw, top, bh = g["cx"], g["bw"], g["top"], g["bh"]
+    d.rounded_rectangle([cx - bw * 0.48, top - bh * 0.06, cx + bw * 0.48, top + bh * 0.2], radius=bh * 0.12, fill=(196, 200, 206, 255))
+    sw = g["cw"] * 1.08
+    d.rounded_rectangle([cx - sw / 2, g["slot_y"] - bh * 0.04, cx + sw / 2, g["slot_y"] + bh * 0.07], radius=bh * 0.04,
+                        fill=(24, 22, 22, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _tst_body(W, H):
+    """鉻色吐司機前面（RGBA）：直的金屬反光、黑色底座、旋鈕。把手另外畫（會動）。"""
+    g = _tst_geo(W, H)
+    cx, bw, bh, top, base, S = g["cx"], g["bw"], g["bh"], g["top"], g["base"], g["S"]
+    x0, x1 = int(cx - bw / 2), int(cx + bw / 2)
+    y0 = int(g["slot_y"] + bh * 0.07)
+    hh, ww = max(2, int(base - y0)), max(2, x1 - x0)
+    u = np.linspace(0, 1, ww, dtype=np.float32)[None, :]
+    v = np.linspace(0, 1, hh, dtype=np.float32)[:, None]
+    m = 150 + 70 * np.clip(np.sin(u * math.pi), 0, 1) ** 0.6 - 60 * (np.abs(u - 0.5) * 2) ** 3
+    m = m + 70 * np.exp(-((u - 0.28) / 0.05) ** 2) + 40 * np.exp(-((u - 0.72) / 0.09) ** 2)
+    m = m - 30 * v
+    rgb = np.stack([m * 0.98, m * 1.0, m * 1.04], -1)
+    rgb[int(hh * 0.86):] = np.array((34, 34, 36), np.float32)
+    rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+    q = 2
+    mk = Image.new("L", (ww * q, hh * q), 0)
+    ImageDraw.Draw(mk).rounded_rectangle([0, -hh * q * 0.2, ww * q - 1, hh * q - 1], radius=int(bh * 0.18 * q), fill=255)
+    mk = mk.resize((ww, hh), Image.LANCZOS)
+    body = Image.fromarray(rgb).convert("RGBA")
+    body.putalpha(mk)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    lay.alpha_composite(body, (x0, y0)) if x0 >= 0 else _ac(lay, body, x0, y0)
+    d = ImageDraw.Draw(lay, "RGBA")
+    # 旋鈕＋刻度
+    kx, ky, kr = cx - bw * 0.3, y0 + hh * 0.55, bh * 0.11
+    d.ellipse([kx - kr, ky - kr, kx + kr, ky + kr], fill=(40, 40, 44, 255), outline=(220, 220, 225, 255), width=max(1, int(kr * 0.15)))
+    d.line([kx, ky, kx + kr * 0.6, ky - kr * 0.6], fill=(240, 240, 240, 255), width=max(1, int(kr * 0.2)))
+    for k in range(5):
+        a = math.radians(-150 + k * 30)
+        d.ellipse([kx + math.cos(a) * kr * 1.6 - 1.5, ky + math.sin(a) * kr * 1.6 - 1.5,
+                   kx + math.cos(a) * kr * 1.6 + 1.5, ky + math.sin(a) * kr * 1.6 + 1.5], fill=(60, 60, 64, 220))
+    # 把手的直溝
+    lx = cx + bw * 0.5 + max(2, S * 0.004)
+    d.rounded_rectangle([lx - S * 0.006, y0 + hh * 0.12, lx + S * 0.006, y0 + hh * 0.78], radius=S * 0.004, fill=(60, 60, 64, 255))
+    return lay
+
+
+def _tst_slice_mask(w, h):
+    """吐司片的形狀（L）：上面兩個圓弧、下面方的。"""
+    q = 2
+    m = Image.new("L", (w * q, h * q), 0)
+    d = ImageDraw.Draw(m)
+    W_, H_ = w * q, h * q
+    r = W_ * 0.29
+    d.ellipse([W_ * 0.02, H_ * 0.02, W_ * 0.02 + 2 * r, H_ * 0.02 + 2 * r * 0.9], fill=255)
+    d.ellipse([W_ * 0.98 - 2 * r, H_ * 0.02, W_ * 0.98, H_ * 0.02 + 2 * r * 0.9], fill=255)
+    d.rectangle([W_ * 0.3, H_ * 0.02, W_ * 0.7, H_ * 0.3], fill=255)
+    d.rounded_rectangle([W_ * 0.07, H_ * 0.26, W_ * 0.93, H_ - 1], radius=int(W_ * 0.06), fill=255)
+    return m.resize((w, h), Image.LANCZOS)
+
+
+@lru_cache(maxsize=6)
+def _tst_slice_shape(w, h):
+    outer = _tst_slice_mask(w, h)
+    k = max(3, int(w * 0.06)) | 1
+    inner = outer.filter(ImageFilter.MinFilter(k))
+    return outer, inner
+
+
+def _tst_slice(x: Ctx, i, w, h):
+    """一片照片吐司（RGBA）：外面一圈烤得金黃的吐司邊，裡面是照片（邊緣微微烤色）。"""
+    w, h = max(8, int(w)), max(8, int(h))
+    outer, inner = _tst_slice_shape(w, h)
+    crust = np.zeros((h, w, 3), np.float32) + np.array((176, 112, 52), np.float32)
+    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    crust = crust * (0.85 + 0.25 * (1 - yy))
+    pic = x.img(i, w, h).astype(np.float32)
+    ia = np.asarray(inner, np.float32)[..., None] / 255
+    blur = cv2.GaussianBlur(ia, (0, 0), max(1.0, w * 0.04))
+    if blur.ndim == 2:
+        blur = blur[..., None]
+    toast = np.clip(1 - blur, 0, 1) * 0.55
+    pic = pic * (1 - toast) + np.array((150, 96, 40), np.float32) * toast
+    rgb = crust * (1 - ia) + pic * ia
+    im = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).convert("RGBA")
+    im.putalpha(outer)
+    return im
+
+
+@_sc("烤吐司機")
+def _toaster(x: Ctx):
+    """壓下把手 → 槽口橘光、機身微抖 →「叮」照片吐司跳出來（彈一下）→ 冒熱氣、一句話 → 吐司往下收、下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["烤吐司機"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _tst_geo(W, H)
+    S, cx, bw, bh, cw, ch, sy = g["S"], g["cx"], g["bw"], g["bh"], g["cw"], g["ch"], g["slot_y"]
+    im = _tst_kitchen(W, H).copy()
+    t_pop = min(0.9, seg * 0.3)
+    t_up = min(0.45, seg * 0.14)
+    t_dn = min(0.3, seg * 0.1)
+    # 吐司高度：0 = 藏在槽裡，1 = 跳出來
+    if lt < t_pop:
+        h_ = 0.0
+    elif lt < t_pop + t_up:
+        h_ = _back((lt - t_pop) / t_up, 2.2)
+    else:
+        h_ = 1.0
+    if i < n - 1 and lt > seg - t_dn:
+        h_ *= max(0.0, (seg - lt) / t_dn)
+    # 烤的時候槽口橘光
+    heat = 0.0
+    if lt < t_pop:
+        heat = _e(lt / max(0.05, t_pop * 0.5)) * (0.75 + 0.25 * math.sin(lt * 30))
+    if heat > 0.02:
+        gs = _gsp(int(cw * 0.42), (255, 120, 30))
+        gl = gs.copy()
+        gl.putalpha(Image.fromarray((np.asarray(gs.getchannel("A"), np.float32) * heat * 0.8).astype(np.uint8)))
+        _ac(im, gl, int(cx - gs.width / 2), int(sy - gs.height / 2))
+    jig = math.sin(lt * 70) * S * 0.0025 if 0 < heat else 0.0
+    if h_ > 0.001:
+        rise = ch * 0.92 * h_
+        sl = _tst_slice(x, i, cw, ch)
+        top_y = sy + bh * 0.02 - rise
+        vis = int(min(ch, max(1, sy + bh * 0.06 - top_y)))
+        crop = sl.crop((0, 0, sl.width, vis))
+        _ac(im, crop, int(cx - cw / 2), int(top_y))
+    im.alpha_composite(_tst_body(W, H)) if not jig else _ac(im, _tst_body(W, H), int(jig), 0)
+    # 把手：烤的時候壓在下面，跳出來時回到上面
+    d = ImageDraw.Draw(im, "RGBA")
+    y_top, y_bot = g["top"] + bh * 0.3, g["base"] - bh * 0.3
+    if lt < t_pop:
+        lv = _e(lt / max(0.05, t_pop * 0.25))
+    else:
+        lv = 1 - _out((lt - t_pop) / 0.12)
+    ly = y_top + (y_bot - y_top) * lv
+    lx = cx + bw * 0.5
+    d.rounded_rectangle([lx - S * 0.004, ly - bh * 0.07, lx + bw * 0.13, ly + bh * 0.07], radius=bh * 0.06, fill=(30, 30, 32, 255))
+    d.rounded_rectangle([lx + bw * 0.01, ly - bh * 0.05, lx + bw * 0.12, ly - bh * 0.01], radius=bh * 0.03, fill=(90, 90, 96, 255))
+    # 熱氣（跳出來之後）
+    if h_ > 0.6:
+        tp = lt - t_pop - t_up * 0.6
+        top_y = sy + bh * 0.02 - ch * 0.92 * h_
+        for k in range(3):
+            ph = (tp * 0.7 + k / 3) % 1
+            al = math.sin(ph * math.pi) * 0.55 * min(1.0, tp / 0.4) * min(1.0, h_)
+            if al <= 0.02:
+                continue
+            bx = cx + (k - 1) * cw * 0.28 + math.sin(tp * 2.5 + k * 2) * cw * 0.05
+            by = top_y - ph * ch * 0.45
+            sp = _gsp(int(cw * 0.12 * (0.8 + ph)), (255, 255, 255))
+            spa = sp.copy()
+            spa.putalpha(Image.fromarray((np.asarray(sp.getchannel("A"), np.float32) * al).astype(np.uint8)))
+            _ac(im, spa, int(bx - sp.width / 2), int(by - sp.height / 2))
+    # 一句話
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_pop - t_up * 0.5) / 0.4) if lt > t_pop + t_up * 0.5 else 0.0
+    if i < n - 1 and lt > seg - t_dn - 0.15:
+        ta *= max(0.0, (seg - lt) / (t_dn + 0.15))
+    if ta > 0:
+        k_ = _k(line, "round")
+        if g["land"]:
+            x0 = cx + bw * 0.5 + bw * 0.18
+            bx_w = W - x0 - S * 0.05
+            fs = min(_fit(line, k_, bx_w, H * 0.15), int(S * 0.12))
+            cx_, cy_ = x0 + bx_w / 2, H * 0.42
+        else:
+            top = sy - ch * 0.92
+            fs = min(_fit(line, k_, W * 0.86, top * 0.4), int(S * 0.12))
+            cx_, cy_ = W / 2, top * 0.5
+        _text(im, (cx_, cy_ + (1 - ta) * S * 0.03), line, fs, fill=(196, 96, 30), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(255, 250, 238), alpha=int(255 * ta))
+    # 「叮！」
+    if t_pop <= lt < t_pop + 0.55:
+        p_ = (lt - t_pop) / 0.55
+        _text(im, (min(cx + bw * 0.55, W - S * 0.08), g["top"] - bh * 0.2 - p_ * S * 0.06), "叮！", max(8, int(S * 0.07)),
+              fill=(255, 214, 90), kind="round", stroke=max(1, int(S * 0.005)), stroke_fill=(110, 60, 20), alpha=int(255 * (1 - p_)))
+    return _np(im)
+
+
+# -------- 魔術帽
+def _mh_geo(W, H):
+    land = W >= H
+    S = min(W, H)
+    if land:
+        cx = W * 0.36
+        hr = S * 0.17                   # 帽口半徑（橫）
+        hat_y = H * 0.95 - hr * 1.15    # 帽口（橢圓中心）
+        cw = S * 0.62
+    else:
+        cx = W * 0.5
+        hr = W * 0.2
+        hat_y = H * 0.5 + W * 0.42
+        cw = W * 0.7
+    ch = cw * 0.78
+    return dict(land=land, S=S, cx=cx, hat_y=hat_y, hr=hr, cw=cw, ch=ch)
+
+
+@lru_cache(maxsize=4)
+def _mh_stage(W, H):
+    """舞台：深紅布幕（兩邊垂下來、上面一排垂簾）、木頭地板、聚光燈；帽口裡面（黑）。不透明 RGBA。"""
+    g = _mh_geo(W, H)
+    S = g["S"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    back = np.zeros((H, W, 3), np.float32) + np.array((50, 12, 22), np.float32)
+    fold = 0.6 + 0.4 * np.sin(xx / (S * 0.05)) ** 2
+    back = back * fold[..., None]
+    floor_y = g["hat_y"] + g["hr"] * 1.12
+    fl = yy >= floor_y
+    if fl.any():
+        plank = 0.75 + 0.25 * ((xx // (S * 0.18) + (yy // (S * 0.04)) * 0.37) % 1.0)
+        wood = np.array((120, 74, 40), np.float32) * plank[..., None]
+        back[fl] = wood[fl] * np.clip(1 - (yy[fl] - floor_y) / max(1.0, H - floor_y) * 0.4, 0.5, 1)[:, None]
+    # 聚光燈（從上面打到帽子）
+    spot = np.exp(-(((xx - g["cx"]) / (S * 0.42)) ** 2 + ((yy - g["hat_y"] * 0.62) / (S * 0.75)) ** 2))
+    back = back * (0.45 + 1.1 * spot[..., None]) + np.array((60, 50, 30), np.float32) * spot[..., None] * 0.5
+    # 兩邊布幕
+    side = S * 0.16
+    for sgn in (-1, 1):
+        edge = (xx if sgn < 0 else (W - 1 - xx))
+        curl = side * (1 + 0.6 * np.clip((yy - H * 0.55) / (H * 0.45), 0, 1))
+        msk = edge < curl
+        f2 = 0.55 + 0.45 * np.sin(edge / (S * 0.03)) ** 2
+        cur = np.array((170, 24, 40), np.float32) * f2[..., None]
+        back[msk] = cur[msk]
+    # 上面垂簾（波浪下緣、金邊）
+    val_h = S * 0.1 + np.sin(xx / (S * 0.12) * math.pi) ** 2 * S * 0.03
+    vm = yy < val_h
+    vf = 0.65 + 0.35 * np.sin(xx / (S * 0.04)) ** 2
+    back[vm] = (np.array((160, 20, 36), np.float32) * vf[..., None])[vm]
+    gold = (yy >= val_h) & (yy < val_h + max(2.0, S * 0.012))
+    back[gold] = np.array((230, 186, 80), np.float32)
+    im = Image.fromarray(np.clip(back, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    cx, hy, hr = g["cx"], g["hat_y"], g["hr"]
+    d.ellipse([cx - hr * 1.3, floor_y - hr * 0.12, cx + hr * 1.3, floor_y + hr * 0.16], fill=(0, 0, 0, 110))
+    # 帽沿（整圈，後半在照片後面）＋帽口裡面
+    d.ellipse([cx - hr * 1.5, hy - hr * 0.4, cx + hr * 1.5, hy + hr * 0.4], fill=(30, 28, 36, 255))
+    d.ellipse([cx - hr * 1.46, hy - hr * 0.37, cx + hr * 1.46, hy + hr * 0.37], outline=(80, 76, 92, 255), width=max(1, int(hr * 0.03)))
+    d.ellipse([cx - hr, hy - hr * 0.26, cx + hr, hy + hr * 0.26], fill=(10, 8, 12, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _mh_hat(W, H):
+    """帽子前面（RGBA）：黑色帽身（往下稍寬）、紅色緞帶、帽沿；帽口前半圈的邊。照片畫在它後面。"""
+    g = _mh_geo(W, H)
+    cx, hy, hr, S = g["cx"], g["hat_y"], g["hr"], g["S"]
+    q = 2
+    big = Image.new("RGBA", (W * q, H * q), (0, 0, 0, 0))
+    b = ImageDraw.Draw(big)
+    Q = lambda *v: [a * q for a in v]
+    # 帽子倒放（開口朝上）：帽身往下到帽頂，帽沿在上面一圈
+    body_h = hr * 1.0
+    top_w, bot_w = hr * 0.98, hr * 0.86
+    b.polygon(Q(cx - top_w, hy, cx + top_w, hy, cx + bot_w, hy + body_h, cx - bot_w, hy + body_h), fill=(24, 22, 28, 255))
+    b.ellipse(Q(cx - bot_w, hy + body_h - hr * 0.12, cx + bot_w, hy + body_h + hr * 0.12), fill=(24, 22, 28, 255))
+    # 帽身反光（不透明的亮一點顏色；在 RGBA 圖上半透明會變成挖洞）
+    b.polygon(Q(cx - hr * 0.66, hy + hr * 0.1, cx - hr * 0.5, hy + hr * 0.1, cx - hr * 0.44, hy + body_h, cx - hr * 0.58, hy + body_h),
+              fill=(46, 44, 54, 255))
+    # 緞帶（靠近帽沿）
+    rb_y = hy + hr * 0.44
+    b.polygon(Q(cx - top_w * 0.995, rb_y, cx + top_w * 0.995, rb_y, cx + top_w * 0.97, rb_y + hr * 0.22, cx - top_w * 0.97, rb_y + hr * 0.22),
+              fill=(178, 28, 40, 255))
+    # 帽沿前半圈（蓋住照片下緣）
+    b.chord(Q(cx - hr * 1.5, hy - hr * 0.4, cx + hr * 1.5, hy + hr * 0.4), 0, 180, fill=(34, 32, 40, 255))
+    b.arc(Q(cx - hr * 1.5, hy - hr * 0.4, cx + hr * 1.5, hy + hr * 0.4), 10, 170, fill=(96, 92, 110, 255), width=max(2, int(hr * 0.04 * q)))
+    b.chord(Q(cx - hr, hy - hr * 0.26, cx + hr, hy + hr * 0.26), 0, 180, fill=(10, 8, 12, 255))
+    b.arc(Q(cx - hr, hy - hr * 0.26, cx + hr, hy + hr * 0.26), 0, 180, fill=(70, 66, 80, 255), width=max(2, int(hr * 0.04 * q)))
+    hat = big.resize((W, H), Image.LANCZOS)
+    return hat
+
+
+def _mh_card(x: Ctx, i, w, h):
+    w, h = max(8, int(w)), max(8, int(h))
+    bd = max(2, int(min(w, h) * 0.05))
+    card = Image.new("RGBA", (w, h), (226, 182, 80, 255))
+    d = ImageDraw.Draw(card)
+    d.rectangle([bd * 0.35, bd * 0.35, w - 1 - bd * 0.35, h - 1 - bd * 0.35], outline=(255, 232, 150, 255), width=max(1, bd // 4))
+    pic = x.img(i, w - bd * 2, h - bd * 2)
+    card.alpha_composite(Image.fromarray(pic).convert("RGBA"), (bd, bd))
+    return card
+
+
+@_sc("魔術帽")
+def _magic_hat(x: Ctx):
+    """魔杖點帽子 → 一團煙 → 照片從帽子裡升起變大（彈一下、星星繞）→ 金色字 → 照片往上飛走、下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["魔術帽"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _mh_geo(W, H)
+    S, cx, hy, hr, cw, ch = g["S"], g["cx"], g["hat_y"], g["hr"], g["cw"], g["ch"]
+    im = _mh_stage(W, H).copy()
+    t_tap = min(0.6, seg * 0.18)
+    t_up = min(0.8, seg * 0.24)
+    t_out = min(0.35, seg * 0.1)
+    # 照片：從帽子裡升起（小 → 大），最後往上飛走
+    if lt < t_tap:
+        p = 0.0
+    else:
+        p = _back((lt - t_tap) / t_up, 1.4)
+    fly = 0.0
+    if i < n - 1 and lt > seg - t_out:
+        fly = _e((lt - (seg - t_out)) / t_out)
+    if p > 0.001:
+        sc = 0.3 + 0.7 * min(1.15, p)
+        w_, h_ = cw * sc, ch * sc
+        cy_end = hy - hr * 0.3 - ch / 2 - S * 0.03
+        cy_ = hy + h_ * 0.5 + (cy_end - hy - h_ * 0.5) * min(1.1, p)
+        cy_ -= fly * (cy_ + ch)
+        wob = math.sin(lt * 2.2) * 2.0 * min(1.0, p)
+        card = _mh_card(x, i, w_, h_)
+        if abs(wob) > 0.2:
+            card = card.rotate(wob, resample=Image.BICUBIC, expand=True)
+        # 帽口以下的部分要藏在帽子裡（升起時）
+        top0 = cy_ - card.height / 2
+        cut = int(hy - top0)
+        if cut > 0:
+            if cut < card.height:
+                card = card.crop((0, 0, card.width, cut))
+            sh = Image.new("RGBA", card.size, (0, 0, 0, 0))
+            sh.putalpha(Image.fromarray((np.asarray(card.getchannel("A"), np.float32) * 0.35).astype(np.uint8)))
+            _ac(im, sh, int(cx - card.width / 2 + S * 0.012), int(top0 + S * 0.016))
+            _ac(im, card, int(cx - card.width / 2), int(top0))
+    im.alpha_composite(_mh_hat(W, H))
+    # 魔杖（右上斜放，點一下帽沿）
+    d = ImageDraw.Draw(im, "RGBA")
+    tap = math.sin(min(1.0, lt / max(0.05, t_tap)) * math.pi) if lt < t_tap else 0.0
+    ang = math.radians(-38 + 16 * tap)
+    L = hr * 1.2
+    tx, ty = cx + hr * 1.35, hy - hr * 0.1
+    bx, by = tx + math.cos(ang) * L, ty + math.sin(ang) * L
+    wd = max(3, int(S * 0.014))
+    d.line([(tx, ty), (bx, by)], fill=(16, 16, 18, 255), width=wd)
+    d.line([(tx, ty), (tx + math.cos(ang) * L * 0.16, ty + math.sin(ang) * L * 0.16)], fill=(245, 245, 245, 255), width=wd)
+    d.line([(bx, by), (bx - math.cos(ang) * L * 0.12, by - math.sin(ang) * L * 0.12)], fill=(245, 245, 245, 255), width=wd)
+    # 煙（點完帽子那一下冒出來）
+    sm = (lt - t_tap * 0.7) / 0.7
+    if 0 < sm < 1:
+        rnd = random.Random(i * 13 + x.seed)
+        for k in range(9):
+            a = rnd.uniform(0, math.pi * 2)
+            r0 = hr * (0.2 + 0.9 * _out(sm)) * rnd.uniform(0.6, 1.1)
+            px, py = cx + math.cos(a) * r0 * 1.2, hy - hr * 0.2 + math.sin(a) * r0 * 0.5 - sm * hr * 0.4
+            sp = _gsp(int(hr * rnd.uniform(0.35, 0.55)), (245, 240, 250))
+            spa = sp.copy()
+            spa.putalpha(Image.fromarray((np.asarray(sp.getchannel("A"), np.float32) * (1 - sm) * 0.85).astype(np.uint8)))
+            _ac(im, spa, int(px - sp.width / 2), int(py - sp.height / 2))
+    # 星星繞著照片
+    if p > 0.3 and fly < 0.9:
+        cy_c = hy - hr * 0.3 - ch / 2 - S * 0.03 - fly * (hy + ch)
+        for k in range(7):
+            a = lt * 1.6 + k * math.pi * 2 / 7
+            rx, ry = cw * 0.62, ch * 0.62
+            sx_, sy_ = cx + math.cos(a) * rx, cy_c + math.sin(a) * ry
+            tw = 0.5 + 0.5 * math.sin(lt * 7 + k * 1.7)
+            r1 = S * (0.012 + 0.012 * tw)
+            gl = _gsp(int(r1 * 3), (255, 230, 150))
+            _ac(im, gl, int(sx_ - gl.width / 2), int(sy_ - gl.height / 2))
+            d.polygon(_star5(sx_, sy_, r1 * 1.4, r1 * 0.55, -90 + lt * 60), fill=(255, 236, 160, 255))
+    # 一句話（金色）
+    line = ps[i % len(ps)]
+    ta = _out((lt - t_tap - t_up * 0.6) / 0.4) if lt > t_tap + t_up * 0.6 else 0.0
+    if fly > 0:
+        ta *= 1 - fly
+    if ta > 0:
+        k_ = _k(line, "title")
+        if g["land"]:
+            x0 = cx + cw * 0.62 + S * 0.08
+            bx_w = W - S * 0.2 - x0
+            fs = min(_fit(line, k_, bx_w, H * 0.15), int(S * 0.12))
+            cx_, cy_t = x0 + bx_w / 2, H * 0.48
+        else:
+            top = hy - hr * 0.3 - ch - S * 0.03 - S * 0.12
+            fs = min(_fit(line, k_, W * 0.7, max(10, top) * 0.5), int(S * 0.12))
+            cx_, cy_t = W / 2, max(S * 0.2, top * 0.55 + S * 0.08)
+        _text(im, (cx_, cy_t + (1 - ta) * S * 0.03), line, fs, fill=(255, 214, 110), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(90, 30, 20), alpha=int(255 * ta))
+    return _np(im)

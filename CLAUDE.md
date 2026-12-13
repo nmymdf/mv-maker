@@ -243,3 +243,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   **新的場景畫矩形時座標先轉整數並確定右下 ≥ 左上**。速度:金牌老爸放射光改用快取角度場 _medal_theta(166→53ms/格,拿掉 _gold_rays)。smoke s_v331 掃全部場景 4 種比例 × 素材 1/3/7 張 × 頭尾時間。
 - v3.32.0(dev,12/13 已發 2 版,下次跟 v3.31 一起發布):scenes 滾筒洗衣機(_wash_geo/_wash_room/_wash_mask,旋轉多張平均=動態模糊、水波泡泡、面板 DONE)、復古打字機(_tw_geo/_tw_desk/_tw_body/_tw_paper,紙往左移、打完彈回中間)共 145;
   hot 洗衣機轉轉/打字機情書(187 款);sfx 洗衣機/打字機(109);smoke s_v332。
+- v3.33.0(dev,12/13 已發 2 版,下次發布):scenes 烤吐司機(_tst_geo/_tst_kitchen/_tst_body/_tst_slice 吐司形遮罩+烤色邊)、魔術帽(_mh_geo/_mh_stage 布幕聚光燈+帽沿後半/_mh_hat 帽身+帽沿前半蓋住照片下緣/_mh_card)共 147;
+  hot 早安吐司(生活 Vlog)/魔術表演(寶貝成長)(189 款);sfx 吐司彈出/魔術變身(111);_style_for 吐司→輕快流行、魔術→可愛童趣;
+  app_edit.smart_durations(Ctrl+Alt+P 照片依人臉數+細節量調長短,總長不變,_smartdur 還原);smoke s_v333。
