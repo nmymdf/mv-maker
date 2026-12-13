@@ -263,4 +263,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.40.0(12/14 第 2 版):scenes 薑餅屋(_gbh_geo/_gbh_bg/_gbh_curtain,窗簾拉開/拉上、軟糖燈、煙囪煙)、雪橇送禮(_slg_geo/_slg_bg/_slg_sleigh/_slg_box,禮物落地彈出照片卡、上一張被擠走)共 158;
   hot 甜蜜薑餅屋/雪橇送禮物(200 款,HOLIDAY_TPL 聖誕);sfx 窗簾拉開/禮物打開(122);smoke s_v340。
 - v3.41.0(dev,12/14 已發 2 版,下次發布):scenes 跨年水晶球(_nyb_geo/_nyb_bg/_nyb_ball,球整段慢慢降、看板倒數、落地煙火彩紙)共 159;hot 水晶球倒數(201 款,HOLIDAY_TPL 跨年);sfx 跨年歡呼(123);smoke s_v341。
-- v3.42.0(dev,12/14 已發 2 版,下次發布):scenes 冬至湯圓(_tgy_geo/_tgy_bg/_tgy_ball/_tgy_rim/_tgy_photo,照片湯圓從碗裡冒出、換張掉回碗裡+漣漪、熱氣)共 160;hot 冬至湯圓(202 款);sfx 湯圓下鍋(124);_style_for 湯圓/冬至→溫馨木吉他;smoke s_v342。
+- v3.42.0(dev,12/14 已發 2 版,下次發布):scenes 冬至湯圓(_tgy_geo/_tgy_bg/_tgy_ball/_tgy_rim/_tgy_photo,照片湯圓從碗裡冒出、換張掉回碗裡+漣漪、熱氣)、毛線編織(_knt_geo/_knt_tile/_knit_arr/_knt_knit/_knt_bg/_knt_ball,由下往上織出照片再變清楚)共 161;hot 冬至湯圓/暖暖毛線(203 款);sfx 湯圓下鍋/織毛線(125);_style_for 湯圓/冬至/毛線→溫馨木吉他;smoke s_v342。

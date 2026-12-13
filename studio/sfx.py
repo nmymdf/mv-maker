@@ -1853,6 +1853,27 @@ def _湯圓下鍋():
     x *= np.minimum(1.0, t / 0.002)
     return _stereo(_norm(x, 0.55))
 
+
+@_s("生活")
+def _織毛線():
+    """棒針互相碰「喀、喀」的木頭輕響（一直重複、有快有慢）＋毛線摩擦的沙沙聲。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = _bp_fast(_noise(d, 961)[:n], 1500, 6000) * (0.04 + 0.03 * np.sin(2 * np.pi * 3.1 * t) ** 2)
+    rnd = np.random.default_rng(962)
+    tc = 0.05
+    while tc < d - 0.1:
+        j = int(tc * SR)
+        m = int(0.04 * SR)
+        tt = t[:m]
+        f0 = rnd.uniform(1900, 2600)
+        click = (np.sin(2 * np.pi * f0 * tt) + 0.5 * np.sin(2 * np.pi * f0 * 2.7 * tt)) * np.exp(-tt / 0.006)
+        x[j:j + m] += click[:max(0, min(m, n - j))] * rnd.uniform(0.35, 0.6)
+        tc += rnd.uniform(0.16, 0.3)
+    x *= np.minimum(1.0, t / 0.01) * np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

@@ -77,7 +77,7 @@ def _style_for(t: dict) -> str:
         return "新春喜氣"
     if any(k in desc for k in ("母親節", "父親節", "教師節")):
         return "溫馨木吉他"
-    if any(k in desc for k in ("湯圓", "冬至")):
+    if any(k in desc for k in ("湯圓", "冬至", "毛線")):
         return "溫馨木吉他"
     if any(k in desc for k in ("露營", "營火", "入厝", "新居")):
         return "溫馨木吉他"

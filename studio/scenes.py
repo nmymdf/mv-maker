@@ -20177,3 +20177,220 @@ def _tgy_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 240, 214), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(150, 36, 30), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "毛線編織": (5, "一針一線|織進回憶裡|暖暖的冬天|最溫暖的是你們",
+             "暖暖的毛線織出照片：一排一排由下往上織、兩根棒針跟著跑、毛線球滾著放線，織好以後變回清楚的照片；"
+             "下一張直接織在上一張上面（冬天、手作、阿嬤的愛、家人；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 毛線編織
+def _knt_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ch = H * 0.64
+        cw = min(ch * 4 / 3, W * 0.66)
+        c = (W * 0.5, H * 0.43)
+        text, text_w, text_h = (W * 0.5, H * 0.885), cw, H * 0.11
+    else:
+        cw = W * 0.84
+        ch = min(cw * 4 / 3, H * 0.58)
+        c = (W * 0.5, H * 0.08 + S * 0.04 + ch / 2)
+        bot = c[1] + ch / 2 + S * 0.04
+        text, text_w, text_h = (W * 0.5, bot + (H * 0.95 - bot) * 0.45), W * 0.86, min(S * 0.12, (H * 0.95 - bot) * 0.5)
+    cell = max(4, int(S * 0.022))
+    return dict(land=land, S=S, cw=int(cw), ch=int(ch), c=c, cell=cell, text=text, text_w=text_w, text_h=text_h)
+
+
+@lru_cache(maxsize=8)
+def _knt_tile(cell):
+    """一針的明暗（cell 寬 × cell 高）：左右兩片斜斜的橢圓（V 字），中間和縫隙暗。"""
+    cw, chh = cell, cell
+    yy, xx = np.mgrid[0:chh, 0:cw].astype(np.float32)
+    u, v = (xx + 0.5) / cw, (yy + 0.5) / chh
+    out = np.full((chh, cw), 0.5, np.float32)
+    for side in (-1, 1):
+        cx_ = 0.5 + side * 0.22
+        du = (u - cx_ - side * (v - 0.5) * 0.28)
+        dv = (v - 0.5)
+        r = np.sqrt((du / 0.24) ** 2 + (dv / 0.56) ** 2)
+        lobe = np.clip(1 - r, 0, 1) ** 0.6
+        light = 0.75 + 0.45 * (0.5 - v) - side * 0.08 * du
+        out = np.maximum(out, 0.5 + lobe * light)
+    return np.clip(out, 0.4, 1.25)
+
+
+def _knit_arr(arr, cell):
+    """照片 → 毛線織出來的樣子（每格一針，顏色取那一格的平均）。"""
+    h, w = arr.shape[:2]
+    gw, gh = max(1, w // cell), max(1, h // cell)
+    small = cv2.resize(arr, (gw, gh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    small = small * 0.9 + small.mean(axis=(0, 1)) * 0.1          # 毛線顏色稍微柔一點
+    big = np.repeat(np.repeat(small, cell, 0), cell, 1)
+    t = np.tile(_knt_tile(cell), (gh, gw))
+    out = np.zeros_like(arr)
+    hh, ww = min(h, big.shape[0]), min(w, big.shape[1])
+    out[:hh, :ww] = np.clip(big[:hh, :ww] * t[:hh, :ww, None], 0, 255).astype(np.uint8)
+    if hh < h:
+        out[hh:] = out[hh - 1:hh]
+    if ww < w:
+        out[:, ww:] = out[:, ww - 1:ww]
+    return out
+
+
+_KNT_CACHE: dict = {}
+
+
+def _knt_knit(x, i, w, h, cell):
+    key = (x.m(i), w, h, cell)
+    hit = _KNT_CACHE.get(key)
+    if hit is None or _is_video(x.m(i)):
+        a = x.img(i, w, h)
+        hit = (a, _knit_arr(a, cell))
+        if len(_KNT_CACHE) > 24:
+            _KNT_CACHE.clear()
+        _KNT_CACHE[key] = hit
+    return hit
+
+
+@lru_cache(maxsize=4)
+def _knt_bg(W, H):
+    """米白色毛毯（整片針織紋路）＋四周稍暗；照片框外圈是酒紅色的羅紋邊。"""
+    g = _knt_geo(W, H)
+    S, cell = g["S"], g["cell"]
+    c2 = max(4, int(cell * 1.4))
+    gw, gh = W // c2 + 2, H // c2 + 2
+    rng = np.random.default_rng(5)
+    base = np.array([226, 212, 190], np.float32) + rng.normal(0, 4, (gh, gw, 1)).astype(np.float32)
+    big = np.repeat(np.repeat(base, c2, 0), c2, 1)[:H, :W]
+    t = np.tile(_knt_tile(c2), (gh, gw))[:H, :W]
+    arr = big * t[..., None]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    vig = 1 - 0.35 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2
+    arr = np.clip(arr * vig[..., None], 0, 255).astype(np.uint8)
+    im = Image.fromarray(arr).convert("RGBA")
+    cx, cy = g["c"]
+    cw, ch = g["cw"], g["ch"]
+    bd = max(4, int(S * 0.03))
+    rw, rh = cw + bd * 2, ch + bd * 2
+    rib = np.full((rh, rw, 3), (150, 34, 44), np.float32)
+    rt = np.tile(_knt_tile(max(4, int(cell * 0.9))), (rh // max(4, int(cell * 0.9)) + 2, rw // max(4, int(cell * 0.9)) + 2))[:rh, :rw]
+    rib = np.clip(rib * rt[..., None], 0, 255).astype(np.uint8)
+    ri = Image.fromarray(rib).convert("RGBA")
+    _drop(im, ri, cx, cy, 0, shadow=0.45)
+    return im
+
+
+@lru_cache(maxsize=8)
+def _knt_ball(r):
+    """毛線球（RGBA）：酒紅色圓球上一圈一圈的線。"""
+    r = max(4, int(r))
+    sz = 2 * r + 2
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([1, 1, sz - 2, sz - 2], fill=(176, 44, 56, 255))
+    for rot, cnt in ((35, 9), (-50, 8)):              # 兩組交叉纏繞的線
+        lay = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        for k in range(cnt):
+            hh = r * (0.25 + 0.75 * (k + 0.5) / cnt)
+            ld.ellipse([1, int(r - hh), sz - 2, int(r + hh)], outline=(218, 92, 102, 255), width=max(1, r // 14))
+        lay = lay.rotate(rot, resample=Image.BILINEAR)
+        m = Image.new("L", (sz, sz), 0)
+        ImageDraw.Draw(m).ellipse([1, 1, sz - 2, sz - 2], fill=255)
+        lay.putalpha(Image.fromarray(np.minimum(np.asarray(lay.getchannel("A")), np.asarray(m))))
+        im.alpha_composite(lay)
+    arr = np.asarray(im).astype(np.float32)
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx, dy = (xx - r) / r, (yy - r) / r
+    sh = np.clip(1.15 - 0.35 * (dx + dy) - 0.25 * np.sqrt(dx * dx + dy * dy), 0.5, 1.3)
+    arr[..., :3] = np.clip(arr[..., :3] * sh[..., None], 0, 255)
+    return Image.fromarray(arr.astype(np.uint8), "RGBA")
+
+
+@_sc("毛線編織")
+def _knit_scene(x: Ctx):
+    """每張：先由下往上一排一排織出毛線版（棒針在正在織的那一排左右跑、毛線球滾著放線），
+    織完 0.5 秒變回清楚的照片。下一張直接織在上一張上面。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["毛線編織"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _knt_geo(W, H)
+    S, cw, ch, cell = g["S"], g["cw"], g["ch"], g["cell"]
+    cx, cy = g["c"]
+    x0, y0 = int(cx - cw / 2), int(cy - ch / 2)
+    im = _knt_bg(W, H).copy()
+    t_knit = min(2.2, seg * 0.55)
+    t_fade = min(0.5, seg * 0.15)
+    rows = max(1, ch // cell)
+    prog = min(1.0, lt / t_knit)
+    # 底下：上一張（清楚的）；第一張底下是空白毛毯色
+    if i > 0:
+        under = _knt_knit(x, i - 1, cw, ch, cell)[0]
+    else:
+        under = np.full((ch, cw, 3), (236, 226, 208), np.uint8)
+    photo, knit = _knt_knit(x, i, cw, ch, cell)
+    if prog < 1:
+        done = int(rows * prog)
+        frac = rows * prog - done
+        cut = ch - done * cell                       # cut 以下已經織好
+        pic = under.copy()
+        if done > 0:
+            pic[max(0, cut):] = knit[max(0, cut):]
+        # 正在織的那一排：從左到右
+        ry0 = max(0, cut - cell)
+        if done < rows and frac > 0:
+            xe = int(cw * frac)
+            pic[ry0:cut, :xe] = knit[ry0:cut, :xe]
+        needle_y = y0 + cut - cell * 0.5
+        needle_x = x0 + cw * frac
+    else:
+        k = min(1.0, (lt - t_knit) / max(0.05, t_fade))
+        k = _e(k)
+        pic = (knit.astype(np.float32) * (1 - k) + photo.astype(np.float32) * k).astype(np.uint8)
+        needle_y = None
+    im.paste(Image.fromarray(pic), (x0, y0))
+    d = _dr(im)
+    # 毛線球（右下角）＋拉到棒針的線
+    br = S * 0.07
+    bx = cx + cw / 2 + (S * 0.02 if g["land"] else -br * 0.7)
+    by = cy + ch / 2 + (-br * 0.5 if g["land"] else br * 0.3)
+    if g["land"]:
+        bx = min(W - br * 1.1, cx + cw / 2 + br * 1.2)
+    ball = _knt_ball(br)
+    ang = -(x.lt * 120) % 360 if needle_y is not None else 0
+    rb = ball.rotate(ang, resample=Image.BILINEAR)
+    if needle_y is not None:
+        sx_, sy_ = bx - br * 0.6, by - br * 0.4
+        mx_, my_ = (sx_ + needle_x) / 2, max(sy_, needle_y) + S * 0.05
+        pts = [(sx_ + (mx_ - sx_) * u * 2 if u < 0.5 else mx_ + (needle_x - mx_) * (u - 0.5) * 2,
+                (sy_ * (1 - u) ** 2 + 2 * my_ * u * (1 - u) + needle_y * u * u)) for u in np.linspace(0, 1, 16)]
+        d.line(pts, fill=(196, 64, 76, 255), width=max(2, int(S * 0.005)))
+    _ac(im, rb, int(bx - rb.width / 2), int(by - rb.height / 2))
+    if needle_y is not None:
+        d = _dr(im)
+        nl = S * 0.24
+        wob = math.sin(x.lt * 18) * 0.12
+        for side, a0 in ((-1, 0.55 + wob), (1, 0.55 - wob)):
+            ex = needle_x + side * math.cos(a0) * nl
+            ey = needle_y - math.sin(a0) * nl
+            d.line([(needle_x - side * S * 0.01, needle_y + S * 0.01), (ex, ey)], fill=(120, 84, 50, 255), width=max(2, int(S * 0.011)))
+            d.line([(needle_x - side * S * 0.01, needle_y + S * 0.01), (ex, ey)], fill=(200, 160, 110, 255), width=max(1, int(S * 0.005)))
+            rr = S * 0.014
+            d.ellipse([int(ex - rr), int(ey - rr), int(ex + rr), int(ey + rr)], fill=(230, 190, 70, 255))
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_knit * 0.5) / 0.5) if lt > t_knit * 0.5 else 0.0
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.12))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(150, 34, 44), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(255, 246, 230), alpha=int(255 * ta))
+    return _np(im)

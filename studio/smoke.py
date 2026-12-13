@@ -4325,25 +4325,25 @@ def run_smoke(app, w):
             report.append("FAIL v341")
 
     def s_v342():
-        """v3.42：冬至湯圓場景（各種比例、各個時間點）、兩個範本與自動音效、新音效沒有 NaN、節日範本有列進去。"""
+        """v3.42：冬至湯圓、毛線編織場景（各種比例、各個時間點）、兩個範本與自動音效、新音效沒有 NaN、節日範本有列進去。"""
         bad = []
         try:
             from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx, autodirector as _ad
             from .tpl2 import build_pro as _bp
             from .engine import Engine as _Eg
             import numpy as _np42
-            for sn_ in ("湯圓下鍋",):
+            for sn_ in ("湯圓下鍋", "織毛線"):
                 a_ = _sx.SFX[sn_][1]()
                 if _np42.isnan(a_).any() or abs(a_).max() < 0.05:
                     bad.append(f"sfx {sn_}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for scn_ in ("冬至湯圓",):
+            for scn_ in ("冬至湯圓", "毛線編織"):
                 for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200)):
                     for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
                         o_ = _scn._FX[scn_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[scn_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 6:
                             bad.append(f"scene {scn_} {W_}x{H_} {lt_}")
-            for tn_, sfx_ in (("冬至湯圓", "音效：湯圓下鍋"),):
+            for tn_, sfx_ in (("冬至湯圓", "音效：湯圓下鍋"), ("暖暖毛線", "音效：織毛線")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append(f"hot {tn_}")
