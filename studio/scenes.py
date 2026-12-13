@@ -19268,3 +19268,492 @@ def _xtr_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 200), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(140, 24, 34), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "薑餅屋": (5, "甜甜的家|窗裡的笑容|一起過冬天|{year} 甜蜜聖誕",
+            "下雪的夜晚：糖霜屋頂的薑餅屋，窗簾拉開窗裡是照片，屋頂軟糖燈一閃一閃、煙囪冒煙，"
+            "看完窗簾拉上換下一張，一句話（聖誕、冬天、家人、孩子；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 薑餅屋
+_GBH_GUM = [(232, 52, 64), (250, 200, 60), (70, 190, 110), (80, 150, 240), (240, 120, 200)]
+
+
+def _gbh_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        bw = min(W * 0.56, H * 1.05)
+        cx = W * 0.07 + bw / 2 if W * 0.07 + bw < W * 0.66 else W * 0.36
+        ground = H * 0.92
+        by0 = H * 0.36
+        peak = H * 0.05
+        text, text_w = ((cx + bw / 2 + W) / 2 + S * 0.01, H * 0.48), (W - (cx + bw / 2)) * 0.86
+        text_h = S * 0.13
+    else:
+        bw = W * 0.86
+        cx = W * 0.5
+        ground = H * 0.94
+        by0 = H * (0.44 if H > W * 1.4 else 0.4)
+        peak = by0 - min(bw * 0.4, H * 0.2)
+        text, text_w = (W * 0.5, peak * 0.45 + S * 0.02), W * 0.88
+        text_h = min(S * 0.16, max(S * 0.06, peak * 0.4))
+    bh = ground - by0
+    ww, wh = bw * 0.7, bh * 0.66
+    wx0, wy0 = cx - ww / 2, by0 + bh * 0.12
+    return dict(land=land, S=S, cx=cx, bw=bw, ground=ground, by0=by0, bh=bh, peak=peak,
+                win=(int(wx0), int(wy0), int(ww), int(wh)), text=text, text_w=text_w, text_h=text_h)
+
+
+def _gbh_icing(d, pts, w, S):
+    """糖霜：白色粗線＋圓角（一串點連起來）。"""
+    d.line(pts, fill=(255, 255, 255, 255), width=max(2, int(w)), joint="curve")
+    r = w / 2
+    for px, py in (pts[0], pts[-1]):
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 255))
+
+
+def _gbh_peppermint(d, cx, cy, r):
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 255))
+    for k in range(6):
+        a0 = k * 60
+        d.pieslice([cx - r, cy - r, cx + r, cy + r], a0, a0 + 30, fill=(220, 40, 50, 255))
+    d.ellipse([cx - r * 0.22, cy - r * 0.22, cx + r * 0.22, cy + r * 0.22], fill=(255, 255, 255, 255))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(200, 200, 210, 255), width=max(1, int(r * 0.08)))
+
+
+def _gbh_cane(d, x, y0, y1, w, flip):
+    """拐杖糖：直的一段＋上面彎鉤，紅白斜條紋（用一段一段的粗線畫）。"""
+    hook = w * 2.2
+    pts = [(x, y1 - t * (y1 - y0)) for t in np.linspace(0, 1, 24)]
+    for k in range(1, 15):
+        a = math.pi * k / 14
+        pts.append((x + (hook / 2) * (1 - math.cos(a)) * (1 if not flip else -1), y0 - math.sin(a) * hook / 2))
+    for k in range(len(pts) - 1):
+        col = (255, 255, 255, 255) if (k // 2) % 2 == 0 else (214, 36, 48, 255)
+        d.line([pts[k], pts[k + 1]], fill=col, width=max(2, int(w)))
+    r = w / 2
+    for px, py in (pts[0], pts[-1]):
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 255))
+
+
+@lru_cache(maxsize=4)
+def _gbh_bg(W, H):
+    """薑餅屋背景（不透明 RGBA）：下雪夜空、雪地、薑餅屋身＋糖霜屋頂、裝飾。回傳 (圖, 軟糖燈位置, 煙囪口)。窗戶位置留給照片。"""
+    g = _gbh_geo(W, H)
+    S, cx, bw, by0, ground, peak = g["S"], g["cx"], g["bw"], g["by0"], g["ground"], g["peak"]
+    im = Image.fromarray(_night_bg(W, H, (18, 28, 70), (70, 80, 130))).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 17 + H * 3)
+    for k in range(70):
+        sx, sy, r = rnd.uniform(0, W), rnd.uniform(0, H * 0.6), S * rnd.uniform(0.001, 0.0032)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 250, 230, rnd.randint(90, 210)))
+    mr = S * 0.06                                        # 月亮
+    mx, my = (W * 0.93, H * 0.12) if g["land"] else (W * 0.86, H * 0.06)
+    gl = _glow_sprite(mr * 2.6, (255, 240, 200))
+    _ac(im, gl, int(mx - gl.width / 2), int(my - gl.height / 2))
+    d = _dr(im)
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 248, 220, 255))
+    # 遠方雪丘
+    for k, (hy, col) in enumerate(((ground - S * 0.1, (190, 205, 235)), (ground - S * 0.04, (220, 230, 248)))):
+        pts = [(0, H)]
+        for j in range(0, 41):
+            u = j / 40
+            pts.append((u * W, hy + math.sin(u * 7 + k * 2) * S * 0.03 + math.sin(u * 17 + k) * S * 0.01))
+        pts.append((W, H))
+        d.polygon(pts, fill=col + (255,))
+    d.rectangle([0, ground, W, H], fill=(240, 246, 255, 255))
+    # 屋身（薑餅色＋烤過的邊）
+    x0, x1 = cx - bw / 2, cx + bw / 2
+    d.rectangle([x0, by0, x1, ground], fill=(176, 104, 54, 255))
+    d.rectangle([x0, by0, x0 + bw * 0.03, ground], fill=(150, 86, 42, 255))
+    d.rectangle([x1 - bw * 0.03, by0, x1, ground], fill=(150, 86, 42, 255))
+    for k in range(60):                                  # 餅乾上的小洞
+        px, py = rnd.uniform(x0 + bw * 0.05, x1 - bw * 0.05), rnd.uniform(by0 + S * 0.02, ground - S * 0.02)
+        r = S * 0.003
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(140, 78, 36, 255))
+    iw = max(3, S * 0.014)
+    # 下緣糖霜波浪
+    pts = [(x0 + bw * t, by0 + S * 0.03 + math.sin(t * 40) * S * 0.008) for t in np.linspace(0, 1, 60)]
+    _gbh_icing(d, pts, iw * 0.8, S)
+    # 煙囪
+    chx = cx + bw * 0.26
+    chw = bw * 0.1
+    roof_y_at = lambda xx: peak + (by0 - peak) * abs(xx - cx) / (bw / 2 + bw * 0.08)
+    ch_top = peak + (by0 - peak) * 0.08
+    d.rectangle([chx - chw / 2, ch_top, chx + chw / 2, roof_y_at(chx + chw / 2) + S * 0.02], fill=(170, 60, 50, 255))
+    for j in range(5):                                   # 磚縫
+        yy = ch_top + (roof_y_at(chx) - ch_top) * (j + 0.5) / 5
+        d.line([(chx - chw / 2, yy), (chx + chw / 2, yy)], fill=(130, 40, 36, 255), width=max(1, int(S * 0.003)))
+    d.rounded_rectangle([chx - chw * 0.62, ch_top - S * 0.025, chx + chw * 0.62, ch_top + S * 0.008], radius=S * 0.012,
+                        fill=(255, 255, 255, 255))
+    # 屋頂：兩片巧克力餅乾＋厚雪
+    ov = bw * 0.08
+    rl, rr, rb = x0 - ov, x1 + ov, by0 + S * 0.035
+    d.polygon([(cx, peak), (rl, rb), (rr, rb)], fill=(110, 62, 34, 255))
+    for j in range(1, 6):                                # 屋瓦（巧克力格線）
+        f = j / 6
+        yy = peak + (rb - peak) * f
+        hw = (rr - rl) / 2 * f
+        d.line([(cx - hw, yy), (cx + hw, yy)], fill=(86, 46, 24, 255), width=max(1, int(S * 0.004)))
+    sn = S * 0.035
+    d.polygon([(cx, peak - sn * 0.6), (rl - sn * 0.2, rb), (rl + sn * 0.9, rb), (cx, peak + sn * 0.9),
+               (rr - sn * 0.9, rb), (rr + sn * 0.2, rb)], fill=(255, 255, 255, 255))
+    # 屋簷糖霜滴下來
+    drips = []
+    for t in np.linspace(0.03, 0.97, 22):
+        px = rl + (rr - rl) * t
+        r = S * rnd.uniform(0.008, 0.014)
+        dl = S * rnd.uniform(0.01, 0.04)
+        d.rounded_rectangle([px - r, rb - r, px + r, rb + dl], radius=r, fill=(255, 255, 255, 255))
+        drips.append(px)
+    d.rectangle([rl, rb - S * 0.012, rr, rb + S * 0.006], fill=(255, 255, 255, 255))
+    # 屋頂斜邊上的軟糖燈位置
+    gums = []
+    for j in range(1, 10):
+        f = j / 10
+        for side in (-1, 1):
+            gx = cx + side * (rr - rl) / 2 * f
+            gy = peak + (rb - peak) * f - S * 0.01
+            gums.append((gx, gy, len(gums)))
+    # 窗戶：糖霜窗框（窗內之後放照片）
+    wx, wy, ww, wh = g["win"]
+    fr = max(3, int(S * 0.02))
+    d.rounded_rectangle([wx - fr, wy - fr, wx + ww + fr, wy + wh + fr], radius=fr, fill=(255, 255, 255, 255))
+    d.rectangle([wx - fr * 1.6, wy + wh + fr * 0.4, wx + ww + fr * 1.6, wy + wh + fr * 1.6], fill=(250, 250, 255, 255))
+    # 窗台下的軟糖
+    for j in range(7):
+        gx = wx + ww * (j + 0.5) / 7
+        gy = wy + wh + fr * 2.4
+        r = S * 0.014
+        col = _GBH_GUM[j % len(_GBH_GUM)]
+        d.pieslice([gx - r, gy - r, gx + r, gy + r], 180, 360, fill=col + (255,))
+        d.rectangle([gx - r, gy, gx + r, gy + r * 0.25], fill=col + (255,))
+    # 窗戶兩邊拐杖糖、角落薄荷糖
+    cw = max(3, S * 0.016)
+    if wx - fr * 3 - cw > x0:
+        _gbh_cane(d, wx - fr * 2.6, wy + wh * 0.05, ground - S * 0.01, cw, True)
+        _gbh_cane(d, wx + ww + fr * 2.6, wy + wh * 0.05, ground - S * 0.01, cw, False)
+    pr = S * 0.03
+    if wy + wh + fr * 4 + pr * 2 < ground:
+        for px in (x0 + bw * 0.12, x1 - bw * 0.12):
+            _gbh_peppermint(d, px, ground - pr * 1.4, pr)
+    # 地上的雪堆
+    for k in range(9):
+        px = rnd.uniform(0, W)
+        r = S * rnd.uniform(0.03, 0.06)
+        d.ellipse([px - r * 1.6, ground - r * 0.5, px + r * 1.6, ground + r * 0.6], fill=(250, 252, 255, 255))
+    d.rectangle([0, ground + S * 0.01, W, H], fill=(244, 248, 255, 255))
+    return im, tuple(gums), (chx, ch_top - S * 0.025)
+
+
+def _gbh_curtain(w, h, S):
+    """一片紅色窗簾（RGBA），直條皺褶＋綁帶下緣。"""
+    w, h = max(2, int(w)), max(2, int(h))
+    xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    sh = 0.78 + 0.22 * np.cos(xx * math.pi * 2 * max(1, w / max(8, S * 0.05)))
+    col = np.array((196, 34, 46), np.float32)
+    arr = np.zeros((h, w, 4), np.uint8)
+    arr[..., :3] = np.clip(col[None, None, :] * sh[..., None], 0, 255).astype(np.uint8)
+    arr[..., 3] = 255
+    im = Image.fromarray(arr, "RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([0, h - max(2, h * 0.04), w, h], fill=(250, 220, 120, 255))
+    return im
+
+
+@_sc("薑餅屋")
+def _gbh_scene(x: Ctx):
+    """每張照片在薑餅屋的窗戶裡：窗簾拉開 → 看照片（輕輕推近）→ 窗簾拉上換下一張（最後一張不拉上）。
+    屋頂軟糖燈一閃一閃、煙囪冒煙、下雪、一句話。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["薑餅屋"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _gbh_geo(W, H)
+    S = g["S"]
+    bg, gums, chim = _gbh_bg(W, H)
+    im = bg.copy()
+    wx, wy, ww, wh = g["win"]
+    # 窗戶裡：照片（慢慢推近）
+    z = 1.0 + 0.06 * q
+    pw, ph = max(2, int(ww * z)), max(2, int(wh * z))
+    pic = Image.fromarray(x.img(i, pw, ph)).convert("RGBA")
+    pic = pic.crop(((pw - ww) // 2, (ph - wh) // 2, (pw - ww) // 2 + ww, (ph - wh) // 2 + wh))
+    im.alpha_composite(pic, (wx, wy))
+    # 暖色光從窗戶下緣往上淡淡的
+    # 窗簾：開頭拉開、結尾拉上（最後一張不拉上）
+    op = min(0.6, seg * 0.2)
+    cl = min(0.45, seg * 0.15) if i < n - 1 else 0.0
+    if lt < op:
+        o = _out(lt / op)
+    elif cl and lt > seg - cl:
+        o = 1 - _e((lt - (seg - cl)) / cl)
+    else:
+        o = 1.0
+    if i == 0 and lt < op and x.lt < 0.05:
+        o = 0.0
+    half = ww / 2
+    cwid = half * (1 - o) + half * 0.16 * o           # 拉開後兩邊留一點點
+    cur = _gbh_curtain(cwid, wh, S)
+    _ac(im, cur, wx, wy)
+    _ac(im, cur.transpose(Image.FLIP_LEFT_RIGHT), int(wx + ww - cwid), wy)
+    d = _dr(im)
+    vr = max(2, int(S * 0.012))                       # 窗簾桿
+    d.rounded_rectangle([wx - vr, wy - vr * 0.4, wx + ww + vr, wy + vr * 0.8], radius=vr // 2, fill=(240, 200, 90, 255))
+    # 軟糖燈閃
+    for gx, gy, k in gums:
+        on = 0.5 + 0.5 * math.sin(x.lt * 3.4 + k * 1.3)
+        col = _GBH_GUM[k % len(_GBH_GUM)]
+        r = S * 0.016
+        d.ellipse([gx - r * 1.9, gy - r * 1.9, gx + r * 1.9, gy + r * 1.9], fill=col + (int(80 * on),))
+        d.pieslice([gx - r, gy - r * 0.9, gx + r, gy + r * 1.1], 180, 360, fill=tuple(min(255, c + int(50 * on)) for c in col) + (255,))
+        d.ellipse([gx - r * 0.4, gy - r * 0.6, gx - r * 0.05, gy - r * 0.25], fill=(255, 255, 255, int(120 + 100 * on)))
+    # 煙囪的煙（一團一團往上飄、變大變淡）
+    chx, chy = chim
+    for k in range(6):
+        f = (x.lt * 0.35 + k / 6) % 1.0
+        r = S * (0.018 + 0.05 * f)
+        sx = chx + math.sin(f * 5 + k) * S * 0.02 + f * S * 0.06
+        sy = chy - f * S * 0.3
+        if sy + r < 0:
+            continue
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(235, 238, 250, int(150 * (1 - f))))
+    _snowfall(d, W, H, x.lt, 23 + x.seed, n=55, scale=0.9)
+    line = ps[i % len(ps)]
+    ta = _out((lt - op * 0.7) / 0.45) if lt > op * 0.7 else 0.0
+    if cl:
+        ta *= max(0.0, min(1.0, (seg - cl - lt) / 0.25 + 1))
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.14))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 246, 220), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(120, 60, 30), alpha=int(255 * ta))
+    return _np(im)
+
+
+SCENES.update({
+    "雪橇送禮": (5, "禮物從天而降|收到最好的禮物|今年的驚喜|{year} 聖誕快樂",
+             "聖誕夜的大月亮前面，雪橇和麋鹿的剪影飛過天空丟下一個禮物盒，落地「砰」一聲打開變成照片卡，"
+             "上一張被擠走，一句話（聖誕、冬天、孩子、驚喜；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 雪橇送禮
+_SLG_BOX = [((214, 40, 52), (250, 214, 90)), ((40, 140, 90), (250, 240, 240)), ((60, 110, 210), (250, 214, 90)),
+            ((240, 200, 70), (214, 40, 52)), ((170, 60, 170), (250, 250, 255))]
+
+
+def _slg_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ch = H * 0.58
+        cw = min(ch * 4 / 3, W * 0.6)
+        card_c = (W * 0.5, H * 0.47)
+        text, text_w, text_h = (W * 0.5, H * 0.87), W * 0.8, H * 0.11
+        moon = (W * 0.5, H * 0.38, H * 0.3)
+        fly_y = H * 0.2
+    else:
+        cw = W * 0.8
+        ch = min(cw * 1.1, H * 0.5)
+        card_c = (W * 0.5, H * 0.48)
+        text, text_w, text_h = (W * 0.5, card_c[1] + ch / 2 + (H - card_c[1] - ch / 2) * 0.42), W * 0.86, S * 0.13
+        moon = (W * 0.5, H * 0.3, W * 0.4)
+        fly_y = H * 0.2
+    return dict(land=land, S=S, cw=int(cw), ch=int(ch), card=card_c, text=text, text_w=text_w, text_h=text_h,
+                moon=moon, fly_y=fly_y)
+
+
+@lru_cache(maxsize=4)
+def _slg_bg(W, H):
+    """聖誕夜：深藍天、星星、大月亮（光暈）、下面一排小鎮屋頂剪影（屋頂有雪、窗戶亮燈）。"""
+    g = _slg_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (10, 18, 52), (44, 50, 100))).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 13 + H * 7)
+    for k in range(90):
+        sx, sy, r = rnd.uniform(0, W), rnd.uniform(0, H * 0.75), S * rnd.uniform(0.001, 0.003)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 250, 230, rnd.randint(80, 220)))
+    mx, my, mr = g["moon"]
+    gl = _glow_sprite(mr * 1.7, (255, 236, 190))
+    _ac(im, gl, int(mx - gl.width / 2), int(my - gl.height / 2))
+    d = _dr(im)
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 246, 214, 255))
+    for k in range(7):                                   # 月亮上的淡淡坑
+        a, rr = rnd.uniform(0, 6.28), rnd.uniform(0.1, 0.7)
+        cr = mr * rnd.uniform(0.06, 0.16)
+        px, py = mx + math.cos(a) * mr * rr, my + math.sin(a) * mr * rr
+        d.ellipse([px - cr, py - cr, px + cr, py + cr], fill=(236, 222, 186, 120))
+    # 小鎮屋頂剪影
+    base = H * 0.86
+    xx = -S * 0.05
+    while xx < W:
+        bw = S * rnd.uniform(0.12, 0.22)
+        bh = S * rnd.uniform(0.08, 0.2)
+        top = base - bh
+        col = (22, 26, 52, 255)
+        d.rectangle([xx, top, xx + bw, H], fill=col)
+        d.polygon([(xx - bw * 0.06, top), (xx + bw / 2, top - bw * 0.42), (xx + bw * 1.06, top)], fill=col)
+        d.polygon([(xx - bw * 0.06, top), (xx + bw / 2, top - bw * 0.42), (xx + bw * 1.06, top),
+                   (xx + bw * 0.96, top + S * 0.008), (xx + bw / 2, top - bw * 0.42 + S * 0.014), (xx + bw * 0.04, top + S * 0.008)],
+                  fill=(236, 242, 255, 255))
+        for j in range(rnd.randint(1, 3)):
+            wx = xx + bw * rnd.uniform(0.15, 0.7)
+            wy = top + bh * rnd.uniform(0.2, 0.6)
+            ws = S * 0.022
+            d.rectangle([wx, wy, wx + ws, wy + ws * 1.2], fill=(255, 210, 110, 255))
+        xx += bw + S * rnd.uniform(0.0, 0.03)
+    d.rectangle([0, H * 0.95, W, H], fill=(236, 242, 255, 255))
+    return im
+
+
+def _slg_sleigh(d, x, y, s, t):
+    """雪橇＋兩隻麋鹿剪影（往右飛）：x,y 是雪橇中心，s 是大小。"""
+    col = (16, 18, 36, 255)
+    lw = max(1, int(s * 0.06))
+    d.polygon([(x - s * 0.55, y - s * 0.25), (x + s * 0.35, y - s * 0.12), (x + s * 0.45, y + s * 0.15),
+               (x - s * 0.45, y + s * 0.15), (x - s * 0.62, y - s * 0.05)], fill=col)
+    d.line([(x - s * 0.55, y + s * 0.32), (x + s * 0.5, y + s * 0.32)], fill=col, width=lw)
+    d.arc([x + s * 0.35, y + s * 0.1, x + s * 0.65, y + s * 0.34], 270, 90, fill=col, width=lw)
+    for k in (-0.3, 0.25):
+        d.line([(x + s * k, y + s * 0.15), (x + s * k, y + s * 0.32)], fill=col, width=lw)
+    d.ellipse([x - s * 0.62, y - s * 0.55, x - s * 0.28, y - s * 0.15], fill=col)        # 禮物袋
+    d.ellipse([x - s * 0.12, y - s * 0.5, x + s * 0.12, y - s * 0.22], fill=col)          # 人
+    d.ellipse([x - s * 0.09, y - s * 0.68, x + s * 0.09, y - s * 0.5], fill=col)
+    for k in range(2):                                   # 麋鹿
+        rx = x + s * (1.05 + 0.85 * k)
+        ry = y - s * 0.08 + math.sin(t * 9 + k) * s * 0.04
+        d.ellipse([rx - s * 0.32, ry - s * 0.12, rx + s * 0.28, ry + s * 0.12], fill=col)
+        d.line([(rx + s * 0.2, ry - s * 0.05), (rx + s * 0.36, ry - s * 0.3)], fill=col, width=max(1, int(s * 0.1)))
+        d.ellipse([rx + s * 0.3, ry - s * 0.4, rx + s * 0.48, ry - s * 0.26], fill=col)
+        d.line([(rx + s * 0.36, ry - s * 0.38), (rx + s * 0.3, ry - s * 0.56), (rx + s * 0.22, ry - s * 0.6)], fill=col, width=lw)
+        d.line([(rx + s * 0.42, ry - s * 0.38), (rx + s * 0.48, ry - s * 0.58), (rx + s * 0.56, ry - s * 0.62)], fill=col, width=lw)
+        sw = math.sin(t * 12 + k * 2) * s * 0.12
+        for lx in (-0.22, 0.18):
+            d.line([(rx + s * lx, ry + s * 0.08), (rx + s * lx + sw, ry + s * 0.34)], fill=col, width=lw)
+        if k == 0:
+            d.line([(x + s * 0.4, y - s * 0.05), (rx - s * 0.3, ry)], fill=col, width=max(1, lw // 2))
+        else:
+            d.line([(rx - s * 0.32, ry), (rx - s * 0.6, ry)], fill=col, width=max(1, lw // 2))
+
+
+@lru_cache(maxsize=16)
+def _slg_box(sz, ci):
+    """禮物盒（RGBA）：盒身＋十字緞帶＋蝴蝶結。"""
+    sz = max(6, int(sz))
+    box, rib = _SLG_BOX[ci % len(_SLG_BOX)]
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    m = sz * 0.1
+    d.rectangle([m, sz * 0.3, sz - m, sz - 1], fill=box + (255,))
+    d.rectangle([m * 0.6, sz * 0.22, sz - m * 0.6, sz * 0.38], fill=tuple(min(255, c + 25) for c in box) + (255,))
+    rw = sz * 0.09
+    d.rectangle([sz / 2 - rw, sz * 0.22, sz / 2 + rw, sz - 1], fill=rib + (255,))
+    d.rectangle([m, sz * 0.55, sz - m, sz * 0.55 + rw * 1.6], fill=rib + (255,))
+    lw = max(1, int(sz * 0.05))
+    d.ellipse([sz * 0.24, sz * 0.04, sz * 0.5, sz * 0.24], outline=rib + (255,), width=lw)
+    d.ellipse([sz * 0.5, sz * 0.04, sz * 0.76, sz * 0.24], outline=rib + (255,), width=lw)
+    return im
+
+
+@_sc("雪橇送禮")
+def _slg_scene(x: Ctx):
+    """每張：雪橇從左飛到右丟下禮物盒 → 禮物掉下來轉圈 → 落地打開（盒子彈開、閃光）變成照片卡 → 停著看；
+    下一張落地時把上一張擠出畫面。月亮、小鎮、下雪、一句話。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["雪橇送禮"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _slg_geo(W, H)
+    S, cw, ch = g["S"], g["cw"], g["ch"]
+    ccx, ccy = g["card"]
+    im = _slg_bg(W, H).copy()
+    d = _dr(im)
+    fly = min(1.6, seg * 0.42)
+    land = fly * 0.78
+    rel = fly * 0.3
+    pop = min(0.45, seg * 0.15)
+    # 雪橇
+    sl = S * 0.12
+    if lt < fly:
+        f = lt / fly
+        sx = -sl * 3 + (W + sl * 5) * f
+        sy = g["fly_y"] + math.sin(f * math.pi) * -S * 0.04 + S * 0.05 * f
+        for k in range(14):                              # 星星尾巴
+            ff = f - k * 0.012
+            if ff < 0:
+                break
+            tx = -sl * 3 + (W + sl * 5) * ff - sl * 0.6
+            ty = g["fly_y"] + math.sin(ff * math.pi) * -S * 0.04 + S * 0.05 * ff + sl * 0.3
+            r = S * 0.006 * (1 - k / 14)
+            d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=(255, 230, 150, int(230 * (1 - k / 14))))
+        _slg_sleigh(d, sx, sy, sl, x.lt)
+    # 上一張：新禮物落地時被擠走（往下掉、轉）
+    card = None
+    if i > 0 and lt < land + 0.5:
+        pc = _card_img(x.img(i - 1, cw, ch), max(3, int(S * 0.018)))
+        p = max(0.0, (lt - land) / 0.5)
+        _drop(im, pc, ccx + p * W * 0.1, ccy + p * p * H * 1.1, -3 + p * -25, shadow=0.45)
+    # 禮物掉下來
+    if rel <= lt < land:
+        f = (lt - rel) / (land - rel)
+        f0 = rel / fly
+        sx0 = -sl * 3 + (W + sl * 5) * f0
+        sy0 = g["fly_y"] + math.sin(f0 * math.pi) * -S * 0.04 + S * 0.05 * f0
+        bx = sx0 + (ccx - sx0) * f
+        by = sy0 + (ccy - sy0) * f * f
+        bs = S * (0.06 + 0.16 * f)
+        b = _slg_box(int(bs), i).rotate(f * 330, expand=True, resample=Image.BILINEAR)
+        _ac(im, b, int(bx - b.width / 2), int(by - b.height / 2))
+    if lt >= land:
+        p = min(1.0, (lt - land) / pop)
+        sc = 0.25 + 0.75 * _back(p, 1.6)
+        card = _card_img(x.img(i, cw, ch), max(3, int(S * 0.018)))
+        if sc < 0.999:
+            card = card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+        ang = 3 * (1 if i % 2 == 0 else -1) * min(1.0, p)
+        _drop(im, card, ccx, ccy, ang, shadow=0.5)
+        d = _dr(im)
+        if p < 1:                                        # 打開的閃光＋盒子碎片往外飛
+            fl = _glow_sprite(S * (0.15 + 0.35 * p), (255, 240, 200))
+            fl.putalpha(fl.getchannel("A").point(lambda v: int(v * (1 - p))))
+            _ac(im, fl, int(ccx - fl.width / 2), int(ccy - fl.height / 2))
+            d = _dr(im)
+            box, rib = _SLG_BOX[i % len(_SLG_BOX)]
+            for k in range(10):
+                a = k / 10 * 6.283 + 0.3
+                rr = S * (0.06 + 0.4 * p)
+                px, py = ccx + math.cos(a) * rr, ccy + math.sin(a) * rr + p * p * S * 0.2
+                r = S * 0.018 * (1 - p * 0.6)
+                d.rectangle([px - r, py - r, px + r, py + r], fill=(box if k % 2 else rib) + (int(255 * (1 - p)),))
+        # 卡片上方的蝴蝶結
+        if p >= 1:
+            br = S * 0.035
+            tx, ty = ccx, ccy - card.height / 2 + S * 0.005
+            box, rib = _SLG_BOX[i % len(_SLG_BOX)]
+            lw = max(2, int(br * 0.35))
+            d.ellipse([tx - br * 2, ty - br, tx, ty + br * 0.6], outline=box + (255,), width=lw)
+            d.ellipse([tx, ty - br, tx + br * 2, ty + br * 0.6], outline=box + (255,), width=lw)
+            d.ellipse([tx - br * 0.4, ty - br * 0.4, tx + br * 0.4, ty + br * 0.4], fill=box + (255,))
+    d = _dr(im)
+    _snowfall(d, W, H, x.lt, 31 + x.seed, n=50, scale=0.85)
+    line = ps[i % len(ps)]
+    ta = _out((lt - land - pop * 0.6) / 0.4) if lt > land + pop * 0.6 else 0.0
+    if ta > 0:
+        k_ = _k(line, "round")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.12))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 244, 210), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(150, 30, 40), alpha=int(255 * ta))
+    return _np(im)

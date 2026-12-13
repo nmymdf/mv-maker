@@ -1778,6 +1778,41 @@ def _吊飾叮噹():
     x *= np.minimum(1.0, t / 0.003)
     return _stereo(_norm(x, 0.42))
 
+
+@_s("生活")
+def _窗簾拉開():
+    """薑餅屋：窗簾「唰～」拉開（布料摩擦的沙沙聲，先大後小）＋窗簾環碰到桿子的小小叮。"""
+    d = 0.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    env = np.minimum(1.0, t / 0.05) * np.exp(-np.maximum(0.0, t - 0.1) / 0.22)
+    x = _bp_fast(_noise(d, 901)[:n], 1200, 6500) * env * 0.7
+    x += _bp_fast(_noise(d, 902)[:n], 300, 1200) * env * 0.25
+    j = int(0.5 * SR)
+    tt = t[:n - j]
+    x[j:] += np.sin(2 * np.pi * 2600 * tt) * np.exp(-tt / 0.06) * 0.12
+    return _stereo(_norm(x, 0.42))
+
+
+@_s("生活")
+def _禮物打開():
+    """雪橇送禮：禮物盒落地「咚」→ 打開「啵」＋閃亮亮上升的鈴聲。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    x += np.sin(2 * np.pi * 90 * t) * np.exp(-t / 0.07) * 0.7
+    x += _bp_fast(_noise(d, 911)[:n], 150, 1500) * np.exp(-t / 0.03) * 0.5
+    j = int(0.08 * SR)
+    tt = t[:n - j]
+    x[j:] += np.sin(2 * np.pi * (500 + 900 * np.minimum(tt, 0.06) / 0.06) * tt) * np.exp(-tt / 0.05) * 0.4
+    for k, f in enumerate((1568, 1976, 2349, 3136, 3951)):
+        j = int(SR * (0.15 + 0.07 * k))
+        tt = t[:n - j]
+        x[j:] += np.sin(2 * np.pi * f * tt) * np.exp(-tt / 0.25) * 0.16
+    x *= np.minimum(1.0, t / 0.002)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
