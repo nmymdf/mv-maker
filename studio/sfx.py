@@ -2141,6 +2141,28 @@ def _刮刮樂():
     x *= np.minimum(1.0, t / 0.005) * np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _拍立得出片():
+    """拍立得：「喀嚓」快門＋閃光燈充電的高音 → 馬達「滋——」把照片吐出來。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.025 * SR)
+    x[:m] += _bp_fast(_noise(0.03, 1381)[:m], 1500, 8000) * np.exp(-t[:m] / 0.006) * 0.9          # 喀
+    j = int(0.07 * SR)
+    x[j:j + m] += _bp_fast(_noise(0.03, 1382)[:m], 900, 6000) * np.exp(-t[:m] / 0.008) * 0.7      # 嚓
+    L = int(0.35 * SR)
+    t2 = t[:L]
+    x[:L] += np.sin(2 * np.pi * np.cumsum(3000 + 2500 * t2 / 0.35) / SR) * np.exp(-t2 / 0.15) * 0.04   # 閃光燈充電
+    j = int(0.18 * SR)
+    L = int(0.75 * SR)
+    t3 = np.arange(L, dtype=np.float32) / SR
+    mot = (np.sign(np.sin(2 * np.pi * 180 * t3)) * 0.3 + _bp_fast(_noise(0.8, 1383)[:L], 300, 2500) * 0.6)
+    x[j:j + L] += mot * np.sin(np.pi * np.minimum(1.0, t3 / 0.75)) ** 0.5 * 0.35
+    x *= np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

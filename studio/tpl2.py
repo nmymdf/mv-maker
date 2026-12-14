@@ -1309,6 +1309,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + min(0.45, seg_ * 0.13), "刮刮樂"))
+        elif sc == "拍立得顯影":                         # 每張「喀嚓～滋」吐出照片
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "拍立得出片"))
         elif sc == "許願池":                             # 每張丟一枚硬幣「叮～咚」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

@@ -23347,3 +23347,165 @@ def _scr_scene(x: Ctx):
         coin = coin.rotate(25, resample=Image.BILINEAR, expand=True)
         _drop(im, coin, gx + coin.width * 0.15, gy - coin.height * 0.2, 0, shadow=0.4)
     return _np(im)
+
+
+SCENES.update({
+    "拍立得顯影": (5, "喀嚓！|慢慢浮現的回憶|這一刻剛剛好|{year} 留住每個瞬間",
+              "粉嫩的拍立得相機：閃光燈一閃「喀嚓」，照片從相機上面吐出來，飛到旁邊慢慢顯影（從灰藍色慢慢浮出顏色），"
+              "下面手寫一句，洗好的照片一張一張疊起來（生活、朋友、旅行、可愛；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 拍立得顯影
+def _ins_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        cam_w = S * 0.62
+        cam = (W * 0.27, H * 0.6)
+        ch = H * 0.7
+        cw = ch * 0.82
+        main = (W * 0.68, H * 0.47)
+    else:
+        cam_w = W * 0.56
+        cam = (W * 0.5, H * 0.8)
+        cw = W * 0.66
+        ch = cw / 0.82
+        main = (W * 0.5, H * 0.36)
+    cam_h = cam_w * 0.78
+    return dict(land=land, S=S, cam_w=int(cam_w), cam_h=int(cam_h), cam=cam, cw=int(cw), ch=int(ch), main=main)
+
+
+@lru_cache(maxsize=4)
+def _ins_bg(W, H):
+    """粉嫩桌面：上淡粉下奶油色、柔和散景光點。不透明 RGBA。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    a = np.array((250, 222, 226), np.float32) * (1 - yy) + np.array((252, 240, 220), np.float32) * yy
+    a = np.broadcast_to(a, (H, W, 3)).copy()
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 3 + H * 7)
+    for _ in range(18):
+        sp = _gsp(S * rnd.uniform(0.03, 0.08), (255, 255, 255) if rnd.random() < 0.6 else (255, 200, 210))
+        sp.putalpha(sp.getchannel("A").point(lambda v_, f=rnd.uniform(0.3, 0.7): int(v_ * f)))
+        _ac(im, sp, int(rnd.random() * W - sp.width / 2), int(rnd.random() * H - sp.height / 2))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _ins_cam(w, h):
+    """拍立得相機（正面）：粉色圓角機身、大鏡頭、閃光燈、觀景窗、快門鍵；上面有出片口。回傳 (RGBA, 出片口 x0, x1)。"""
+    q = 2
+    W2, H2 = w * q, h * q
+    im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    body = (246, 176, 196)
+    dark = (222, 140, 166)
+    r = int(W2 * 0.12)
+    d.rounded_rectangle([0, int(H2 * 0.06), W2 - 1, H2 - 1], radius=r, fill=body + (255,))
+    d.rounded_rectangle([0, int(H2 * 0.06), W2 - 1, int(H2 * 0.3)], radius=r, fill=(250, 196, 212, 255))
+    d.rectangle([0, int(H2 * 0.24), W2 - 1, int(H2 * 0.3)], fill=(250, 196, 212, 255))
+    d.rectangle([int(W2 * 0.03), int(H2 * 0.29), int(W2 * 0.97), int(H2 * 0.31)], fill=dark + (255,))
+    # 出片口
+    sx0, sx1 = int(W2 * 0.2), int(W2 * 0.8)
+    d.rounded_rectangle([sx0, 0, sx1, int(H2 * 0.1)], radius=int(H2 * 0.03), fill=dark + (255,))
+    d.rectangle([sx0 + q * 3, int(H2 * 0.05), sx1 - q * 3, int(H2 * 0.075)], fill=(60, 40, 50, 255))
+    # 鏡頭
+    cx, cy, R = W2 * 0.5, H2 * 0.6, H2 * 0.3
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(236, 236, 240, 255))
+    d.ellipse([cx - R * 0.82, cy - R * 0.82, cx + R * 0.82, cy + R * 0.82], fill=(70, 72, 80, 255))
+    d.ellipse([cx - R * 0.6, cy - R * 0.6, cx + R * 0.6, cy + R * 0.6], fill=(24, 26, 34, 255))
+    d.ellipse([cx - R * 0.4, cy - R * 0.4, cx + R * 0.4, cy + R * 0.4], fill=(40, 50, 80, 255))
+    d.ellipse([cx - R * 0.32, cy - R * 0.42, cx - R * 0.08, cy - R * 0.18], fill=(255, 255, 255, 150))
+    # 閃光燈、觀景窗、快門
+    d.rounded_rectangle([int(W2 * 0.07), int(H2 * 0.12), int(W2 * 0.3), int(H2 * 0.25)], radius=q * 4, fill=(250, 250, 240, 255),
+                        outline=dark + (255,), width=q * 2)
+    d.rounded_rectangle([int(W2 * 0.74), int(H2 * 0.13), int(W2 * 0.9), int(H2 * 0.24)], radius=q * 4, fill=(40, 40, 50, 255))
+    d.ellipse([int(W2 * 0.84), int(H2 * 0.4), int(W2 * 0.93), int(H2 * 0.4) + int(W2 * 0.09)], fill=(230, 70, 90, 255))
+    im = im.resize((w, h), Image.LANCZOS)
+    return im, sx0 // q, sx1 // q
+
+
+def _ins_dev(arr, k):
+    """顯影：k=0 灰藍色一片 → k=1 原本的照片（藍色先出來、紅色最後）。"""
+    if k >= 0.999:
+        return arr
+    base = np.array((92, 100, 112), np.float32)
+    a = arr.astype(np.float32)
+    ks = np.array([k ** 1.6, k ** 1.2, k ** 0.8], np.float32)          # R、G、B 出來的快慢
+    out = base * (1 - ks) + a * ks
+    gray = out.mean(axis=2, keepdims=True)
+    out = gray + (out - gray) * (0.4 + 0.6 * k)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _ins_card(x, i, w, h, dev):
+    b = max(2, int(w * 0.06))
+    pw, phh = max(4, w - 2 * b), max(4, int(h - b * 5.2))
+    img = _ins_dev(x.img(i, pw, phh), dev)
+    return _card_img(img, b, bottom=int(b * 4.2), color=(252, 252, 248)), b
+
+
+@_sc("拍立得顯影")
+def _ins_scene(x: Ctx):
+    """每張：閃光燈一閃 → 照片從相機上面吐出來 → 飛到旁邊變大、慢慢顯影 → 手寫字 → 下一張疊上去。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["拍立得顯影"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _ins_geo(W, H)
+    S = g["S"]
+    im = _ins_bg(W, H).copy()
+    cw, ch = g["cw"], g["ch"]
+    mx, my = g["main"]
+    # 已經洗好的（前面幾張，疊在下面）
+    for j in range(max(0, i - 3), i):
+        card, _ = _ins_card(x, j, cw, ch, 1.0)
+        off = (i - j)
+        ang = (-7, 5, -3, 6)[j % 4]
+        _drop(im, card, mx + off * S * 0.012 * (1 if j % 2 else -1), my + off * S * 0.008, ang, shadow=0.35)
+    cam, sx0, sx1 = _ins_cam(g["cam_w"], g["cam_h"])
+    cx, cy = g["cam"]
+    camx, camy = int(cx - cam.width / 2), int(cy - cam.height / 2)
+    t_ej = min(0.8, seg * 0.25)
+    t_mv = min(0.5, seg * 0.15)
+    t_dev = max(0.6, seg * 0.45)
+    dev = max(0.0, min(1.0, (lt - t_ej * 0.6) / t_dev))
+    slot_w = sx1 - sx0
+    small_w = int(slot_w * 0.86)
+    small_h = int(small_w * ch / max(1, cw))
+    if lt < t_ej:                                                   # 從出片口吐出來（被相機蓋住下半）
+        p = _out(lt / t_ej)
+        card, _ = _ins_card(x, i, small_w, small_h, dev)
+        top = camy + int(cam.height * 0.04) - int(small_h * p)
+        _ac(im, card, int(cx - small_w / 2), top)
+        _ac(im, cam, camx, camy)
+    else:
+        _ac(im, cam, camx, camy)
+        p = _e((lt - t_ej) / t_mv) if lt < t_ej + t_mv else 1.0
+        w_ = int(small_w + (cw - small_w) * p)
+        h_ = int(small_h + (ch - small_h) * p)
+        sx_, sy_ = cx, camy + int(cam.height * 0.04) - small_h / 2
+        px_, py_ = sx_ + (mx - sx_) * p, sy_ + (my - sy_) * p - math.sin(p * math.pi) * S * 0.06
+        ang = (2.5 if i % 2 == 0 else -2.5) * p
+        card, b = _ins_card(x, i, max(8, w_), max(8, h_), dev)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((dev - 0.65) / 0.35) if p >= 1 else 0.0
+        if ta > 0:
+            k_ = _k(line, "hand")
+            fs = min(_fit(line, k_, card.width * 0.84, b * 4.2 * 0.6), int(S * 0.08))
+            _text(card, (card.width / 2, card.height - b * 4.2 / 2 - b * 0.1), line, fs, fill=(60, 50, 70), kind=k_,
+                  shadow=False, alpha=int(255 * ta))
+        _drop(im, card, px_, py_, ang, shadow=0.4)
+    # 閃光燈
+    if lt < 0.25:
+        f = 1 - lt / 0.25
+        arr = np.asarray(im).astype(np.float32)
+        arr[..., :3] = arr[..., :3] + (255 - arr[..., :3]) * (0.55 * f)
+        im = Image.fromarray(arr.astype(np.uint8), "RGBA")
+        sp = _gsp(S * 0.12, (255, 255, 255))
+        _ac(im, sp, int(camx + g["cam_w"] * 0.185 - sp.width / 2), int(camy + g["cam_h"] * 0.185 - sp.height / 2))
+    return _np(im)
