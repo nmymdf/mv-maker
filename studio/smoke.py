@@ -4824,6 +4824,32 @@ def run_smoke(app, w):
                 w.refresh_all()
         except Exception:
             bad.append("facepush exception " + traceback.format_exc()[-400:])
+        # 轉場：名字不能重複（墨滴暈開改名）、刮開轉場頭尾、直式
+        try:
+            from . import fx as _fx46
+            dup46 = sorted({n_ for n_ in _fx46.TRANSITIONS if _fx46.TRANSITIONS.count(n_) > 1})
+            if dup46:
+                bad.append(f"transition dup {dup46}")
+            for n_ in ("刮開轉場", "墨滴暈開"):
+                if n_ not in _fx46.TRANSITIONS:
+                    bad.append("transition " + n_)
+                    continue
+                for (W_, H_) in ((320, 180), (180, 320), (12, 9)):
+                    A_ = _np46.zeros((H_, W_, 3), _np46.uint8)
+                    B_ = _np46.full((H_, W_, 3), 200, _np46.uint8)
+                    for p_ in (0.0, 0.5, 1.0):
+                        r_ = _fx46.transition(n_, (A_, None), (B_, None), p_, W_, H_)
+                        rgb_ = r_[0]
+                        if rgb_.shape != (H_, W_, 3):
+                            bad.append(f"transition {n_} shape")
+                        elif W_ > 100 and p_ == 0.0 and rgb_.mean() > 30:
+                            bad.append(f"transition {n_} start {rgb_.mean()}")
+                        elif W_ > 100 and p_ == 1.0 and rgb_.mean() < 170:
+                            bad.append(f"transition {n_} end {rgb_.mean()}")
+                        elif W_ > 100 and p_ == 0.5 and not (30 < rgb_.mean() < 190):
+                            bad.append(f"transition {n_} mid {rgb_.mean()}")
+        except Exception:
+            bad.append("transition exception " + traceback.format_exc()[-300:])
         # 配樂「巴薩諾瓦」：產生得出來、有聲音、沒有 NaN、長度對
         try:
             from . import musicgen as _mg46

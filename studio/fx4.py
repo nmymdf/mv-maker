@@ -15,7 +15,8 @@ from .fx2 import _ease, _grid, _mix, _over
 TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", "霓虹掃光", "縮小卡片",
                 "對焦切換", "快門開合", "新聞擦過", "卡片輪播",     # v3.12 +4
                 "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越",     # v3.17 +4
-                "墨水暈開", "漩渦攪拌"]
+                "墨滴暈開", "漩渦攪拌",                               # v3.17 +2（墨滴暈開原本跟 fx2「墨水暈開」撞名，v3.46 改名）
+                "刮開轉場"]                                           # v3.46
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -366,7 +367,7 @@ def _ink_field(W, H):
     return f
 
 
-@_t("墨水暈開")
+@_t("墨滴暈開")
 def _ink_bloom(A, aA, B, aB, p, W, H):
     """像一滴墨滴進水裡：下一段從中間暈開（邊緣不規則、有一圈深色墨邊），慢慢蓋滿畫面。"""
     f = _ink_field(W, H)
@@ -407,3 +408,32 @@ def _swirl_mix(A, aA, B, aB, p, W, H):
     rb, lb = _swirl_img(B, aB, -7.0 * (1 - q), W, H)
     m = np.full((H, W), np.clip((p - 0.35) / 0.3, 0, 1), np.float32)
     return _mix(ra, la, rb, lb, m)
+
+
+@lru_cache(maxsize=4)
+def _scratch_field(W, H):
+    """刮開的順序場（0~1）：一行一行之字形（每行邊緣波浪狀、加細刮痕雜訊）。"""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    rows = 5
+    v = yy / max(1, H) * rows
+    wav = 0.18 * np.sin(xx / max(1, W) * 9.0 + np.floor(v) * 1.7)
+    k = np.clip(np.floor(v + wav), 0, rows - 1)
+    u = xx / max(1, W)
+    u = np.where(k % 2 == 0, u, 1 - u)
+    rng = np.random.default_rng(17)
+    nz = cv2.resize(rng.random((max(2, H // 3), max(2, W // 60))).astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR)
+    f = (k + u * 0.92 + (nz - 0.5) * 0.12) / rows
+    f.setflags(write=False)
+    return f
+
+
+@_t("刮開轉場")
+def _scratch(A, aA, B, aB, p, W, H):
+    """像刮刮樂：前一段被一行一行之字形刮掉，下一段從刮痕裡露出來（刮痕邊緣有一點銀色亮邊）。"""
+    f = _scratch_field(W, H)
+    thr = -0.04 + 1.1 * p
+    m = np.clip((thr - f) / 0.03, 0, 1)
+    edge = np.clip(1 - np.abs(thr - 0.015 - f) / 0.015, 0, 1) * (1 - p) * 0.6
+    rgb, al = _mix(A, aA, B, aB, m)
+    rgb = rgb.astype(np.float32) * (1 - edge[:, :, None]) + np.float32(205) * edge[:, :, None]
+    return np.clip(rgb, 0, 255).astype(np.uint8), al
