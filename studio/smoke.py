@@ -4827,7 +4827,8 @@ def run_smoke(app, w):
         # 轉場：名字不能重複（墨滴暈開改名）、刮開轉場頭尾、直式
         try:
             from . import fx as _fx46
-            dup46 = sorted({n_ for n_ in _fx46.TRANSITIONS if _fx46.TRANSITIONS.count(n_) > 1})
+            dup46 = sorted({n_ for n_ in _fx46.TRANSITIONS if _fx46.TRANSITIONS.count(n_) > 1}) + \
+                sorted({n_ for n_ in _fx46.EFFECTS if _fx46.EFFECTS.count(n_) > 1})
             if dup46:
                 bad.append(f"transition dup {dup46}")
             for n_ in ("刮開轉場", "墨滴暈開"):
