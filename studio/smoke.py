@@ -4376,25 +4376,25 @@ def run_smoke(app, w):
             report.append("FAIL v342")
 
     def s_v343():
-        """v3.43：跳格子、溜冰場場景（各種比例、各個時間點）、兩個範本與自動音效、新音效沒有 NaN、節日範本有列進去。"""
+        """v3.43：跳格子、溜冰場、雪地足跡場景（各種比例、各個時間點）、兩個範本與自動音效、新音效沒有 NaN、節日範本有列進去。"""
         bad = []
         try:
             from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx, autodirector as _ad
             from .tpl2 import build_pro as _bp
             from .engine import Engine as _Eg
             import numpy as _np43
-            for sn_ in ("丟石子", "冰刀滑行"):
+            for sn_ in ("丟石子", "冰刀滑行", "踩雪"):
                 a_ = _sx.SFX[sn_][1]()
                 if _np43.isnan(a_).any() or abs(a_).max() < 0.05:
                     bad.append(f"sfx {sn_}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for scn_ in ("跳格子", "溜冰場"):
+            for scn_ in ("跳格子", "溜冰場", "雪地足跡"):
                 for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200)):
                     for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 2.1, 3.1, 4.4, 7.9):
                         o_ = _scn._FX[scn_](_scn.Ctx(phs_ * 2, W_, H_, lt_, 8, 0.5, _scn.SCENES[scn_][1], 3))
                         if o_.shape[:2] != (H_, W_) or o_.std() < 6:
                             bad.append(f"scene {scn_} {W_}x{H_} {lt_}")
-            for tn_, sfx_, st_ in (("跳房子", "音效：丟石子", "可愛童趣"), ("冰上圓舞曲", "音效：冰刀滑行", "輕快流行")):
+            for tn_, sfx_, st_ in (("跳房子", "音效：丟石子", "可愛童趣"), ("冰上圓舞曲", "音效：冰刀滑行", "輕快流行"), ("雪地腳印", "音效：踩雪", "感人鋼琴")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append(f"hot {tn_}")

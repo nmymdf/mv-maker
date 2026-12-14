@@ -20925,3 +20925,213 @@ def _ice_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(36, 82, 150), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "雪地足跡": (5, "踩著雪來看你|一步一個腳印|冬天的足跡|走過的路都是回憶",
+             "下雪的雪地，一串腳印一步一步走過來，走到的地方雪被撥開露出照片，看完又下雪蓋起來，"
+             "下一串腳印從另一邊走來（冬天、旅行、散步、回憶；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 雪地足跡
+def _snw_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ch = H * 0.56
+        cw = min(ch * 4 / 3, W * 0.52)
+        c = (W * 0.56, H * 0.4)
+        text, tw, th = (W * 0.56, H * 0.86), W * 0.6, H * 0.1
+    else:
+        cw = W * 0.76
+        ch = min(cw * 1.2, H * 0.46)
+        c = (W * 0.5, H * 0.36)
+        text, tw, th = (W * 0.5, c[1] + ch / 2 + S * 0.12), W * 0.86, S * 0.11
+    return dict(land=land, S=S, cw=int(cw), ch=int(ch), c=c, text=text, text_w=tw, text_h=th)
+
+
+@lru_cache(maxsize=4)
+def _snw_bg(W, H):
+    """雪地：白裡帶一點藍的起伏（大塊柔和明暗）、細細的亮晶晶、遠處一排淡淡的樹影。"""
+    S = min(W, H)
+    rng = np.random.default_rng(91)
+    sm = rng.normal(0, 1, (H // 24 + 3, W // 24 + 3)).astype(np.float32)
+    sm = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 1.6), (W, H), interpolation=cv2.INTER_CUBIC)[:H, :W]
+    gy, gx = np.gradient(sm)
+    light = np.clip(0.5 + (-gx - gy) * 6, 0, 1)                   # 左上來的光
+    arr = np.empty((H, W, 3), np.float32)
+    lo, hi = np.array([196, 212, 236], np.float32), np.array([252, 253, 255], np.float32)
+    arr[:] = lo + (hi - lo) * (0.55 + 0.45 * light[..., None])
+    yy = np.arange(H, dtype=np.float32)[:, None, None] / H
+    arr *= (0.94 + 0.06 * yy)
+    spk = rng.random((H, W)) > 0.9975
+    arr[spk] = (255, 255, 255)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 細小亮點（十字光）
+    d = ImageDraw.Draw(im)
+    for _ in range(int(W * H / 9000)):
+        x0, y0 = rng.uniform(0, W), rng.uniform(0, H)
+        r = rng.uniform(1, 2.5) * S / 720
+        d.line([(x0 - r * 2, y0), (x0 + r * 2, y0)], fill=(255, 255, 255, 255), width=1)
+        d.line([(x0, y0 - r * 2), (x0, y0 + r * 2)], fill=(255, 255, 255, 255), width=1)
+    return im
+
+
+@lru_cache(maxsize=64)
+def _snw_print(L, ang10, left):
+    """一個靴子腳印（RGBA）：前掌橢圓＋後跟，裡面淡藍灰、邊緣深一點（被踩下去的雪），轉到走的方向。"""
+    L = max(6, int(L))
+    w = int(L * 0.42)
+    m = Image.new("L", (w * 2, L * 2), 0)
+    d = ImageDraw.Draw(m)
+    ox, oy = w // 2, L // 2
+    d.ellipse([ox, oy, ox + w, oy + int(L * 0.62)], fill=255)
+    d.ellipse([ox + int(w * 0.1), oy + int(L * 0.66), ox + int(w * 0.9), oy + L], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(max(1, L * 0.04)))
+    a = np.asarray(m).astype(np.float32) / 255
+    edge = np.clip(a * (1 - a) * 4, 0, 1)
+    rgb = np.zeros(a.shape + (3,), np.float32)
+    rgb[:] = (150, 170, 204)
+    rgb = rgb * (1 - edge[..., None] * 0.35)
+    out = np.dstack([rgb, np.clip(a * 170 + edge * 60, 0, 255)]).astype(np.uint8)
+    im = Image.fromarray(out, "RGBA")
+    if left:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    return im.rotate(-ang10 * 10 - 90, expand=True, resample=Image.BILINEAR)
+
+
+def _snw_path(g, W, H, i):
+    """第 i 串腳印走的路（起點在畫面邊、終點在照片下面），中間彎一下。回傳 20 個點。"""
+    cx, cy = g["c"]
+    end = (cx + (-1 if i % 2 == 0 else 1) * g["cw"] * 0.12, cy + g["ch"] / 2 + g["S"] * 0.06)
+    if g["land"]:
+        start = (-W * 0.05, H * (0.95 if i % 2 == 0 else 0.25))
+        if i % 2:
+            start = (W * 1.05, H * 0.95)
+    else:
+        start = (W * (0.15 if i % 2 == 0 else 0.85), H * 1.04)
+    pts = []
+    for k in range(20):
+        t = k / 19
+        x = start[0] + (end[0] - start[0]) * t + math.sin(t * math.pi * 1.5 + i) * g["S"] * 0.08 * (1 - t)
+        y = start[1] + (end[1] - start[1]) * (t ** 0.85)
+        pts.append((x, y))
+    return pts
+
+
+def _snw_steps(g, W, H, i):
+    """沿著路每隔一步放一個腳印（左右交錯）：[(x, y, 角度×10, 是不是左腳)]。"""
+    pts = _snw_path(g, W, H, i)
+    a = np.array(pts, np.float32)
+    dd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(a, axis=0).T))])
+    step = g["S"] * 0.09
+    out = []
+    s_ = step * 0.5
+    k = 0
+    while s_ < dd[-1]:
+        x = float(np.interp(s_, dd, a[:, 0]))
+        y = float(np.interp(s_, dd, a[:, 1]))
+        x2 = float(np.interp(min(dd[-1], s_ + 2), dd, a[:, 0]))
+        y2 = float(np.interp(min(dd[-1], s_ + 2), dd, a[:, 1]))
+        ang = math.atan2(y2 - y, x2 - x)
+        side = -1 if k % 2 == 0 else 1
+        off = g["S"] * 0.026 * side
+        out.append((x - math.sin(ang) * off, y + math.cos(ang) * off, int(round(math.degrees(ang) / 10)), side < 0))
+        s_ += step
+        k += 1
+    return out
+
+
+@_sc("雪地足跡")
+def _snw_scene(x: Ctx):
+    """每張：一串腳印一步一步走到照片下面 → 照片上的雪被撥開（雪花往上飛）→ 看照片 → 最後又下雪蓋起來。
+    以前的腳印淡淡留著；整段一直飄小雪。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["雪地足跡"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _snw_geo(W, H)
+    S, cw, ch = g["S"], g["cw"], g["ch"]
+    cx, cy = g["c"]
+    im = _snw_bg(W, H).copy()
+    L = S * 0.075
+    # 以前的腳印（越舊越淡）
+    for k in range(max(0, i - 2), i):
+        fade = 0.25 if k < i - 1 else 0.45
+        for (sx, sy, a10, left) in _snw_steps(g, W, H, k):
+            pr = _snw_print(L, a10, left)
+            if fade < 1:
+                pr = pr.copy()
+                pr.putalpha(pr.getchannel("A").point(lambda v, f=fade: int(v * f)))
+            _ac(im, pr, int(sx - pr.width / 2), int(sy - pr.height / 2))
+    t_walk = min(1.8, seg * 0.45)
+    t_open = min(0.6, seg * 0.16)
+    t_cover = min(0.45, seg * 0.13) if i < n - 1 else 0.0
+    steps = _snw_steps(g, W, H, i)
+    shown = len(steps) if lt >= t_walk else int(len(steps) * lt / t_walk) + (1 if lt > 0 else 0)
+    for (sx, sy, a10, left) in steps[:shown]:
+        pr = _snw_print(L, a10, left)
+        _ac(im, pr, int(sx - pr.width / 2), int(sy - pr.height / 2))
+    # 照片：雪下面若隱若現 → 撥開 → 再蓋起來
+    if lt < t_walk:
+        snow = 1.0 - 0.15 * _e(lt / t_walk)
+    elif t_cover and lt > seg - t_cover:
+        snow = _e((lt - (seg - t_cover)) / t_cover)
+    else:
+        snow = 1 - _e((lt - t_walk) / t_open) * 1.0
+    b = max(3, int(S * 0.014))
+    card = _card_img(x.img(i, cw - 2 * b, ch - 2 * b), b)
+    if snow > 0.001:
+        arr = np.asarray(card).astype(np.float32)
+        hh, ww = arr.shape[:2]
+        rng = np.random.default_rng(i * 31 + 5)
+        nz = rng.random((max(2, hh // 24), max(2, ww // 24))).astype(np.float32)
+        nz = cv2.GaussianBlur(cv2.resize(nz, (ww, hh), interpolation=cv2.INTER_CUBIC), (0, 0), max(1, S * 0.01))
+        # 雪從中間往邊緣撥開：邊緣的雪最後才不見；全蓋住時照片還隱約看得到
+        yy, xx = np.mgrid[0:hh, 0:ww].astype(np.float32)
+        rad = np.maximum(abs(xx / ww - 0.5), abs(yy / hh - 0.5)) * 2
+        cov = np.clip((snow * 1.6 - (1 - rad) * 0.6 - nz * 0.4) * 2.2, 0, 1) * 0.88
+        sm = cv2.resize(arr[..., :3], (max(2, ww // 10), max(2, hh // 10)), interpolation=cv2.INTER_AREA)
+        bl = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 1.5), (ww, hh), interpolation=cv2.INTER_LINEAR)
+        tex = (nz[..., None] - 0.5) * 18
+        snowc = np.array([238, 244, 254], np.float32) * 0.72 + bl * 0.28 + tex
+        arr[..., :3] = arr[..., :3] * (1 - cov[..., None]) + snowc * cov[..., None]
+        card = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    ang = -2.0 if i % 2 == 0 else 2.0
+    _drop(im, card, cx, cy, ang, shadow=0.3 * (1 - snow * 0.8))
+    d = _dr(im)
+    # 撥開的時候雪花往上飛
+    if t_walk <= lt < t_walk + t_open + 0.3:
+        p = (lt - t_walk) / (t_open + 0.3)
+        rng = np.random.default_rng(i * 7 + 1)
+        for _ in range(40):
+            px = cx + rng.uniform(-0.5, 0.5) * cw
+            py = cy + rng.uniform(-0.5, 0.5) * ch - p * rng.uniform(0.1, 0.35) * S
+            px += rng.normal(0, 1) * p * S * 0.05
+            rr = rng.uniform(1.5, 4) * S / 720
+            d.ellipse([int(px - rr), int(py - rr), int(px + rr) + 1, int(py + rr) + 1], fill=(255, 255, 255, int(230 * (1 - p))))
+    # 一直飄的小雪
+    rng = np.random.default_rng(97)
+    for _ in range(int(60 * max(W, H) / 1280)):
+        x0, y0 = rng.uniform(0, W), rng.uniform(0, H)
+        sp = rng.uniform(0.04, 0.1) * H
+        rr = rng.uniform(1.2, 3.2) * S / 720
+        px = (x0 + math.sin(x.lt * 1.3 + x0) * S * 0.02) % W
+        py = (y0 + x.lt * sp) % H
+        d.ellipse([int(px - rr), int(py - rr), int(px + rr) + 1, int(py + rr) + 1], fill=(255, 255, 255, 210))
+    # 字（深藍字白邊）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_walk) / 0.5) if lt > t_walk else 0.0
+    if t_cover and lt > seg - t_cover:
+        ta *= max(0.0, 1 - (lt - (seg - t_cover)) / t_cover)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.11))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(40, 70, 128), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(255, 255, 255), alpha=int(255 * ta))
+    return _np(im)

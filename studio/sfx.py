@@ -1923,6 +1923,33 @@ def _冰刀滑行():
     x *= np.minimum(1.0, (d - t) / 0.05)
     return _stereo(_norm(x, 0.5))
 
+
+@_s("生活")
+def _踩雪():
+    """踩在雪上「嘎吱、嘎吱」走六步：每一步是一團很密的小碎裂聲（壓雪），左右腳輕重不同。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(991)
+    for k in range(6):
+        t0 = 0.08 + k * 0.42 + rnd.uniform(-0.02, 0.02)
+        j = int(t0 * SR)
+        m = int(0.26 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        crack = np.zeros(m, np.float32)
+        for _ in range(90):                                       # 很多很短的小碎裂
+            c0 = int(rnd.beta(1.6, 3.0) * m * 0.9)
+            ln = int(SR * rnd.uniform(0.0008, 0.003))
+            crack[c0:c0 + ln] += rnd.normal(0, 1, len(crack[c0:c0 + ln])) * rnd.uniform(0.3, 1.0)
+        crack = _bp_fast(crack, 700, 7000)
+        body = _lp_fast(_noise(0.26, 992 + k)[:m], 600) * 0.5           # 悶悶的壓雪聲
+        env = np.minimum(1.0, tt / 0.015) * np.exp(-tt / 0.09)
+        seg = (crack + body) * env * (1.0 if k % 2 == 0 else 0.8)
+        x[j:j + m] += seg[:max(0, min(m, n - j))]
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

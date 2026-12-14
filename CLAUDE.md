@@ -264,5 +264,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 甜蜜薑餅屋/雪橇送禮物(200 款,HOLIDAY_TPL 聖誕);sfx 窗簾拉開/禮物打開(122);smoke s_v340。
 - v3.41.0(dev,12/14 已發 2 版,下次發布):scenes 跨年水晶球(_nyb_geo/_nyb_bg/_nyb_ball,球整段慢慢降、看板倒數、落地煙火彩紙)共 159;hot 水晶球倒數(201 款,HOLIDAY_TPL 跨年);sfx 跨年歡呼(123);smoke s_v341。
 - v3.42.0(dev,12/14 已發 2 版,下次發布):scenes 冬至湯圓(_tgy_geo/_tgy_bg/_tgy_ball/_tgy_rim/_tgy_photo,照片湯圓從碗裡冒出、換張掉回碗裡+漣漪、熱氣)、毛線編織(_knt_geo/_knt_tile/_knit_arr/_knt_knit/_knt_bg/_knt_ball,由下往上織出照片再變清楚)共 161;hot 冬至湯圓/暖暖毛線(203 款);sfx 湯圓下鍋/織毛線(125);_style_for 湯圓/冬至/毛線→溫馨木吉他;smoke s_v342。
-- v3.43.0(dev,12/14 已發 2 版,下次跟 v3.41/v3.42 一起發布):scenes 跳格子(_hop_geo/_hop_bg/_hop_stone/_hop_thumb)、溜冰場(_ice_geo/_ice_path/_ice_mask/_ice_bg/_ice_photo/_ice_trail)共 163;
-  hot 跳房子/冰上圓舞曲(205 款);sfx 丟石子/冰刀滑行(127);快速鍵 Ctrl+Alt+J(app_edit.select_blurry 找拍糊照片,blur_ratio 原尺寸÷半尺寸 Laplacian 變異數,跟內容無關);smoke s_v343。
+- v3.43.0(dev,12/14 已發 2 版,下次跟 v3.41/v3.42 一起發布):scenes 跳格子(_hop_geo/_hop_bg/_hop_stone/_hop_thumb)、溜冰場(_ice_geo/_ice_path/_ice_mask/_ice_bg/_ice_photo/_ice_trail)、雪地足跡(_snw_*)共 164;
+  hot 跳房子/冰上圓舞曲/雪地腳印(206 款);sfx 丟石子/冰刀滑行/踩雪(128);快速鍵 Ctrl+Alt+J(app_edit.select_blurry 找拍糊照片,blur_ratio 原尺寸÷半尺寸 Laplacian 變異數,跟內容無關);smoke s_v343。

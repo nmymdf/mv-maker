@@ -1272,6 +1272,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "湯圓下鍋"))
+        elif sc == "雪地足跡":                           # 每張一串腳印「嘎吱嘎吱」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "踩雪"))
         elif sc == "溜冰場":                             # 每張冰刀「唰——」滑一圈
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
