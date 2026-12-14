@@ -517,6 +517,11 @@ class Engine:
                 out_rgb = dir_blur(out_rgb, dx * 1.6 * k, dy * 1.6 * k, 4 if self.preview else None)
                 if out_a is not None:
                     out_a = dir_blur(out_a, dx * 1.6 * k, dy * 1.6 * k, 4)
+        # ---- 模糊背景：直式照片放在橫式畫面（或反過來）時，空白的地方用同一張放大模糊填滿（剪映「背景模糊」）
+        if c.fit == "模糊背景" and c.kind in ("video", "photo") and out_a is not None and c.scene in ("", "無"):
+            bg = self._blur_fill(c, rgb)
+            fx.composite(bg, out_rgb, out_a, "一般", 1.0)
+            out_rgb, out_a = bg, None
         if opacity < 0.999:
             if out_a is None:
                 out_a = np.full((H, W), int(255 * max(0, opacity)), np.uint8)
@@ -524,10 +529,32 @@ class Engine:
                 out_a = (out_a.astype(np.float32) * max(0.0, opacity)).astype(np.uint8)
         return out_rgb, out_a, opacity
 
+    def _blur_fill(self, c: Clip, rgb):
+        """模糊背景用的底圖：放大蓋滿整個畫面、很大的模糊、稍微變暗。照片算一次記住（回傳複本，可直接畫上去）。"""
+        W, H = self.W, self.H
+        cache = self.__dict__.setdefault("_bfill", {})
+        key = (rgb.shape, W, H, id(rgb) if c.kind == "video" else 0)
+        hit = cache.get(c.id)
+        if c.kind == "photo" and hit and hit[0] == key:
+            return hit[1].copy()
+        h, w = rgb.shape[:2]
+        k = max(W / max(1, w), H / max(1, h)) * 1.08
+        sw, sh = max(W, int(w * k + 0.5)), max(H, int(h * k + 0.5))
+        small = _acc.resize(rgb, (max(2, sw // 6), max(2, sh // 6)), interpolation=cv2.INTER_AREA)
+        small = _acc.GaussianBlur(small, (0, 0), max(1.5, min(W, H) / 6 * 0.05))
+        big = _acc.resize(small, (sw, sh), interpolation=cv2.INTER_LINEAR)
+        x0, y0 = (sw - W) // 2, (sh - H) // 2
+        bg = np.ascontiguousarray(big[y0:y0 + H, x0:x0 + W])
+        bg = cv2.convertScaleAbs(bg, alpha=0.72, beta=6)
+        if c.kind == "photo":
+            cache[c.id] = (key, bg)
+            return bg.copy()
+        return bg
+
     def _picture(self, c: Clip, lt: float):
         W, H = self.W, self.H
         vw, vh = media_dims(c)
-        if c.fit == "完整顯示":
+        if c.fit in ("完整顯示", "模糊背景"):
             base_fit = min(W / vw, H / vh)
         elif c.fit == "原尺寸":
             base_fit = self.short / 1080          # 以 1080p 為基準的原始像素大小
@@ -834,7 +861,7 @@ def clip_geometry(eng: "Engine", c: Clip, t: float):
         return (W / 2, H / 2, W, H, 0.0)
     else:
         vw, vh = media_dims(c)
-        if c.fit == "完整顯示":
+        if c.fit in ("完整顯示", "模糊背景"):
             base = min(W / vw, H / vh)
         elif c.fit == "原尺寸":
             base = eng.short / 1080

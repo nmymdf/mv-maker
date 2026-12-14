@@ -1950,6 +1950,32 @@ def _踩雪():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.55))
 
+@_s("自然")
+def _極光閃爍():
+    """極光亮起來：一片空靈的長音慢慢湧上來（五度和聲，有一點點忽高忽低），上面撒一串細細的高音鈴聲，慢慢散掉。"""
+    d = 3.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for f, a in ((220.0, 0.5), (330.0, 0.35), (440.0, 0.25), (659.3, 0.12)):
+        vib = 1 + 0.003 * np.sin(2 * np.pi * 0.35 * t + f)
+        ph = np.cumsum(f * vib) * 2 * np.pi / SR
+        x += np.sin(ph).astype(np.float32) * a
+    air = _bp_fast(_noise(d, 1201)[:n], 3000, 9000) * 0.08
+    env = np.minimum(1.0, t / 0.9) ** 2 * np.where(t < 1.6, 1.0, np.maximum(0.0, 1 - (t - 1.6) / 1.4))
+    x = (x * 0.35 + air) * env
+    rnd = np.random.default_rng(1202)
+    for k in range(14):                                   # 一串細細的高音鈴
+        t0 = 0.35 + k * 0.11 + rnd.uniform(-0.02, 0.02)
+        j = int(t0 * SR)
+        m = int(0.9 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        f = 1760 * 2 ** (rnd.choice([0, 2, 4, 7, 9, 12]) / 12)
+        b = (np.sin(2 * np.pi * f * tt) + 0.3 * np.sin(2 * np.pi * f * 2.76 * tt)) * np.exp(-tt / 0.28) * 0.12 * (1 - k / 18)
+        x[j:j + m] += b[:max(0, min(m, n - j))]
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

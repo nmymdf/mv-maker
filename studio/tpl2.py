@@ -1272,6 +1272,16 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "湯圓下鍋"))
+        elif sc == "聖誕倒數月曆":                       # 每張打開一扇小門「啪～叮」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + min(0.55, seg_ * 0.17) * 0.3, "禮物打開"))
+        elif sc == "極光之夜":                           # 每張照片從極光裡亮起來「叮鈴～」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "極光閃爍"))
         elif sc == "雪地足跡":                           # 每張一串腳印「嘎吱嘎吱」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

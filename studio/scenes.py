@@ -21135,3 +21135,453 @@ def _snw_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(40, 70, 128), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(255, 255, 255), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "極光之夜": (5, "抬頭看見極光|願望都會實現|最美的夜空|和你一起看過的光",
+             "雪山湖邊的夜空，綠色紫色的極光像布簾一樣飄動，照片在極光裡慢慢亮起來，湖面倒映著極光和照片，"
+             "偶爾有流星劃過（冬天、旅行、星空、許願、想念；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 極光之夜
+def _aur_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        hz = int(H * 0.74)
+        ch = H * 0.48
+        cw = min(ch * 4 / 3, W * 0.5)
+        c = (W * 0.5, H * 0.37)
+        text, tw, th = (W * 0.5, H * 0.875), W * 0.62, H * 0.1
+    else:
+        hz = int(H * 0.7)
+        cw = W * 0.66
+        ch = min(cw * 1.1, H * 0.34)
+        c = (W * 0.5, H * 0.4)
+        text, tw, th = (W * 0.5, H * 0.84), W * 0.86, S * 0.11
+    return dict(land=land, S=S, hz=hz, cw=int(cw), ch=int(ch), c=c, text=text, text_w=tw, text_h=th)
+
+
+@lru_cache(maxsize=4)
+def _aur_bg(W, H):
+    """夜空（深藍→地平線藍綠）、星星、兩層雪山剪影（山頂有雪）、湖邊松樹。只畫地平線以上（湖面用倒影）。"""
+    g = _aur_geo(W, H)
+    S, hz = g["S"], g["hz"]
+    rng = np.random.default_rng(611)
+    yy = np.linspace(0, 1, hz, dtype=np.float32)[:, None]
+    top, mid, low = np.array([6, 10, 30], np.float32), np.array([12, 28, 64], np.float32), np.array([28, 70, 96], np.float32)
+    k1 = np.clip(yy / 0.6, 0, 1)[..., None]
+    k2 = np.clip((yy - 0.6) / 0.4, 0, 1)[..., None]
+    sky = top * (1 - k1) + mid * k1
+    sky = sky * (1 - k2) + low * k2
+    arr = np.repeat(sky, W, axis=1)
+    # 星星
+    n = int(W * hz / 1400)
+    sx, sy = rng.integers(0, W, n), (rng.random(n) ** 1.4 * hz * 0.85).astype(int)
+    br = rng.uniform(90, 255, n)
+    arr[sy, sx] = np.maximum(arr[sy, sx], br[:, None])
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    for _ in range(max(4, int(W * hz / 60000))):                     # 幾顆比較亮的星
+        x0, y0 = rng.uniform(0, W), rng.uniform(0, hz * 0.6)
+        r = rng.uniform(1.0, 1.8) * S / 720
+        d.ellipse([int(x0 - r), int(y0 - r), int(x0 + r) + 1, int(y0 + r) + 1], fill=(255, 255, 240, 255))
+    # 遠山（淡）和近山（深），山頂有雪
+    for layer, (amp, base, col, snowc) in enumerate((
+            (0.2, 0.16, (34, 52, 84), (150, 175, 210)), (0.13, 0.07, (14, 24, 44), (110, 135, 175)))):
+        xs = np.arange(W, dtype=np.float32)
+        ph = rng.uniform(0, 6.28, 3)
+        prof = (np.sin(xs / W * 7.0 + ph[0]) * 0.5 + np.sin(xs / W * 13.0 + ph[1]) * 0.3
+                + np.sin(xs / W * 29.0 + ph[2]) * 0.12)
+        prof = np.abs(prof) ** 0.8                                    # 山峰尖一點
+        top_y = hz - (base + amp * prof / max(1e-3, prof.max())) * H
+        m = Image.new("L", (W, hz), 0)
+        md = ImageDraw.Draw(m)
+        md.polygon([(0, hz)] + [(int(i), float(top_y[i])) for i in range(0, W, max(1, W // 200))] + [(W - 1, float(top_y[-1])), (W - 1, hz)], fill=255)
+        mt = np.asarray(m)
+        layer_im = Image.new("RGBA", (W, hz), col + (255,))
+        # 山頂的雪：離山稜線近的地方塗白
+        rows = np.arange(hz, dtype=np.float32)[:, None]
+        depth = (rows - top_y[None, :]) / max(1.0, amp * H)
+        sn = np.clip((0.22 - depth) / 0.08, 0, 1) * (mt > 0) * np.clip(1 - (top_y[None, :] - (hz - (base + amp) * H)) / (amp * H * 0.75), 0, 1)
+        la = np.asarray(layer_im).astype(np.float32)
+        la[..., :3] = la[..., :3] * (1 - sn[..., None] * 0.85) + np.array(snowc, np.float32) * sn[..., None] * 0.85
+        la[..., 3] = mt
+        im.alpha_composite(Image.fromarray(la.astype(np.uint8), "RGBA"))
+    # 湖邊松樹剪影
+    d = ImageDraw.Draw(im)
+    for _ in range(int(W / S * 9)):
+        tx = rng.uniform(0, W)
+        if abs(tx - W / 2) < W * 0.2:
+            continue
+        th = rng.uniform(0.05, 0.11) * H
+        tw = th * 0.34
+        for k in range(4):
+            y1 = hz - th * k / 4.6
+            w_ = tw * (1 - k / 5)
+            d.polygon([(tx - w_ / 2, y1), (tx + w_ / 2, y1), (tx, y1 - th * 0.42)], fill=(6, 12, 22, 255))
+    return im
+
+
+def _aur_layer(W, hz, t, boost):
+    """極光（只畫地平線以上，四分之一解析度算再放大）：三條像布簾的光帶，下緣亮綠、往上變淡帶紫，直條紋一直飄動。"""
+    w, h = max(8, W // 4), max(8, hz // 4)
+    xs = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    ys = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    acc = np.zeros((h, w, 3), np.float32)
+    for k, (yb, amp, fr, sp, ph, gain) in enumerate(((0.42, 0.09, 1.6, 0.18, 0.0, 1.0), (0.3, 0.07, 2.3, -0.13, 2.1, 0.75),
+                                                       (0.55, 0.05, 3.1, 0.22, 4.2, 0.55))):
+        cy = yb + amp * np.sin(xs * fr * 6.283 + t * sp * 6.283 + ph) + 0.03 * np.sin(xs * 17 + t * 1.3 + k)
+        dy = ys - cy                                                   # 正 = 在光帶下面
+        below = np.exp(-np.maximum(dy, 0) ** 2 / (2 * 0.018 ** 2))      # 下緣很利
+        above = np.exp(-np.maximum(-dy, 0) / 0.2)                      # 往上慢慢淡
+        curtain = np.where(dy > 0, below, above)
+        rays = 0.55 + 0.45 * np.sin(xs * 90 + np.sin(xs * 7 + t * 0.6 + k) * 4 + t * 0.9) ** 2
+        side = np.clip(np.sin(xs * 3.14159 * (0.8 + 0.2 * k) + 0.3 * k + t * 0.05), 0, 1) ** 0.6
+        inten = curtain * rays * side * gain
+        up = np.clip(-dy / 0.25, 0, 1)                                 # 越上面越紫
+        green = np.array([60, 255, 150], np.float32)
+        purple = np.array([170, 70, 220], np.float32)
+        col = green * (1 - up[..., None]) + purple * up[..., None]
+        acc += inten[..., None] * col
+    acc *= 0.55 * boost
+    acc = cv2.GaussianBlur(acc, (0, 0), 0.8)
+    return cv2.resize(acc, (W, hz), interpolation=cv2.INTER_LINEAR)
+
+
+@_sc("極光之夜")
+def _aur_scene(x: Ctx):
+    """每張：照片從極光裡慢慢亮起來（帶綠色光暈）→ 停著看 → 淡掉換下一張；換張時極光亮一下。
+    整段極光一直飄、湖面倒影輕輕晃；每張中段一顆流星劃過。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["極光之夜"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _aur_geo(W, H)
+    S, hz, cw, ch = g["S"], g["hz"], g["cw"], g["ch"]
+    cx, cy = g["c"]
+    t_in = min(0.9, seg * 0.25)
+    t_out = min(0.45, seg * 0.13) if i < n - 1 else 0.0
+    a_in = _e(lt / t_in)
+    a_out = 1.0 - (_e((lt - (seg - t_out)) / t_out) if t_out and lt > seg - t_out else 0.0)
+    vis = a_in * a_out
+    boost = 1.0 + 0.45 * math.exp(-((lt - t_in * 0.5) / 0.5) ** 2)
+    sky = _aur_bg(W, H).copy()
+    aur = _aur_layer(W, hz, x.lt, boost)
+    arr = np.asarray(sky).astype(np.float32)
+    arr[..., :3] = 255 - (255 - arr[..., :3]) * (1 - np.clip(aur, 0, 255) / 255)    # 濾色（screen）
+    sky = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    # 流星
+    if 0.35 < q < 0.75:
+        p = (q - 0.35) / 0.4
+        rng = np.random.default_rng(i * 13 + 3)
+        x0, y0 = rng.uniform(0.15, 0.85) * W, rng.uniform(0.05, 0.2) * hz
+        dx, dy = (-1 if i % 2 else 1) * S * 0.45, S * 0.18
+        hx, hy = x0 + dx * p, y0 + dy * p
+        d = _dr(sky)
+        for k in range(12):
+            f = k / 12
+            a_ = int(220 * (1 - f) * math.sin(p * math.pi))
+            d.line([(hx - dx * 0.05 * f * 3, hy - dy * 0.05 * f * 3), (hx - dx * 0.05 * (f + 1 / 12) * 3, hy - dy * 0.05 * (f + 1 / 12) * 3)],
+                   fill=(255, 255, 255, a_), width=max(1, int(S * 0.004 * (1 - f))))
+    # 照片：細白框＋綠色光暈，慢慢浮起來
+    if vis > 0.01:
+        b = max(2, int(S * 0.008))
+        card = _card_img(x.img(i, cw - 2 * b, ch - 2 * b), b, color=(235, 250, 245))
+        sc_ = 0.94 + 0.06 * a_in
+        if abs(sc_ - 1) > 1e-3:
+            card = card.resize((max(4, int(card.width * sc_)), max(4, int(card.height * sc_))), Image.BILINEAR)
+        fy = cy + (1 - a_in) * S * 0.03 + math.sin(x.lt * 1.1) * S * 0.004
+        gl = _aur_glow(card.width, card.height, max(4, int(S * 0.04)))
+        ga = gl.copy()
+        ga.putalpha(gl.getchannel("A").point(lambda v, f=vis: int(v * f)))
+        _ac(sky, ga, int(cx - ga.width / 2), int(fy - ga.height / 2))
+        if vis < 0.999:
+            card = card.copy()
+            card.putalpha(card.getchannel("A").point(lambda v, f=vis: int(v * f)))
+        _ac(sky, card, int(cx - card.width / 2), int(fy - card.height / 2))
+    # 湖面：上半部倒過來、變暗偏藍、橫向輕輕晃
+    top = np.asarray(sky.convert("RGB"))[:hz]
+    lake_h = H - hz
+    ref = top[::-1][:lake_h].astype(np.float32)
+    if ref.shape[0] < lake_h:
+        ref = np.concatenate([ref, np.repeat(ref[-1:], lake_h - ref.shape[0], axis=0)], axis=0)
+    rows = np.arange(lake_h, dtype=np.float32)
+    shift = np.sin(rows / max(1, S * 0.012) + x.lt * 2.2) * (1 + rows / max(1, lake_h) * 2.5) * S * 0.002
+    mx = (np.arange(W, dtype=np.float32)[None, :] + shift[:, None]).astype(np.float32)
+    my = np.repeat(rows[:, None], W, axis=1).astype(np.float32)
+    ref = cv2.remap(ref, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    kb = max(1, int(S * 0.012))
+    ref = cv2.blur(ref, (max(1, kb // 2), kb * 2 + 1))                   # 水面倒影比較糊
+    dark = (0.58 - 0.4 * np.sqrt(rows / max(1, lake_h)))[:, None, None]
+    ref = ref * dark + np.array([4, 10, 20], np.float32) * (1 - dark)
+    out = np.empty((H, W, 3), np.uint8)
+    out[:hz] = top
+    out[hz:] = np.clip(ref, 0, 255).astype(np.uint8)
+    # 湖岸一條細細的亮線
+    out[hz:hz + max(1, S // 360)] = np.clip(out[hz:hz + max(1, S // 360)].astype(np.int16) + 26, 0, 255).astype(np.uint8)
+    im = Image.fromarray(out).convert("RGBA")
+    # 字（白字＋藍綠光邊）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_in * 0.7) / 0.5) * a_out if lt > t_in * 0.7 else 0.0
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(240, 255, 250), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(8, 46, 52), alpha=int(255 * ta))
+    return _np(im)
+
+
+@lru_cache(maxsize=16)
+def _aur_glow(w, h, r):
+    """照片後面的綠色柔光（RGBA，比照片大一圈）。"""
+    m = Image.new("L", (w + r * 4, h + r * 4), 0)
+    ImageDraw.Draw(m).rectangle([r * 2, r * 2, r * 2 + w - 1, r * 2 + h - 1], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(r))
+    g = Image.new("RGBA", m.size, (90, 255, 180, 0))
+    g.putalpha(m.point(lambda v: int(v * 0.75)))
+    return g
+
+
+SCENES.update({
+    "聖誕倒數月曆": (5, "每天打開一個驚喜|倒數聖誕|今天的小禮物|聖誕快樂",
+               "聖誕倒數月曆（24 個小門）：每張照片打開一扇門，金粉噴出來，照片從門裡跳出來變大，看完縮回門裡，"
+               "打開的門越來越多，最後一張是 24 號（聖誕節、冬天、孩子、家人；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 聖誕倒數月曆
+_ADV_ORDER = [7, 19, 2, 14, 22, 9, 16, 4, 11, 24, 1, 18, 13, 6, 21, 10, 3, 15, 23, 8, 17, 12, 20, 5]   # 門上的號碼（打亂排）
+_ADV_THUMB: dict = {}
+
+
+def _adv_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        cols, rows = 6, 4
+        bx0, by0, bx1, by1 = W * 0.06, H * 0.06, W * 0.94, H * 0.79
+        ch = H * 0.56
+        cw = min(ch * 4 / 3, W * 0.5)
+        card_c = (W * 0.5, H * 0.42)
+        text, tw, th = (W * 0.5, H * 0.895), W * 0.7, H * 0.1
+    else:
+        cols, rows = 4, 6
+        bx0, by0, bx1, by1 = W * 0.05, H * 0.07, W * 0.95, H * 0.75
+        cw = W * 0.8
+        ch = min(cw * 1.1, H * 0.42)
+        card_c = (W * 0.5, H * 0.4)
+        text, tw, th = (W * 0.5, H * 0.85), W * 0.88, S * 0.11
+    gap = S * 0.018
+    cs = min((bx1 - bx0 - gap * (cols + 1)) / cols, (by1 - by0 - gap * (rows + 1)) / rows)
+    gw, gh = cols * cs + (cols - 1) * gap, rows * cs + (rows - 1) * gap
+    ox, oy = (bx0 + bx1) / 2 - gw / 2, (by0 + by1) / 2 - gh / 2
+    cells = {}
+    for k in range(cols * rows):
+        r_, c_ = divmod(k, cols)
+        x0 = ox + c_ * (cs + gap)
+        y0 = oy + r_ * (cs + gap)
+        cells[_ADV_ORDER[k]] = (int(round(x0)), int(round(y0)), int(round(cs)))
+    pad = gap * 1.6                                            # 板子貼著門排的大小（不留一大塊空的）
+    bx0, by0, bx1, by1 = ox - pad, oy - pad, ox + gw + pad, oy + gh + pad
+    return dict(land=land, S=S, cells=cells, board=(int(bx0), int(by0), int(bx1), int(by1)), cw=int(cw), ch=int(ch),
+                card_c=card_c, text=text, text_w=tw, text_h=th, cs=int(round(cs)))
+
+
+def _adv_doors(n):
+    """n 張照片各開哪一號門：平均分在 1~24，最後一張一定是 24 號。"""
+    if n <= 1:
+        return [24]
+    return [int(round(1 + k * 23 / (n - 1))) for k in range(n)]
+
+
+@lru_cache(maxsize=64)
+def _adv_door_img(cs, num):
+    """一扇關著的小門（RGBA）：奶油色紙門、金色細框、紅色或綠色號碼、角落一點雪花。"""
+    cs = max(6, int(cs))
+    im = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    alt = num % 3
+    base = [(250, 240, 220), (236, 246, 236), (252, 232, 228)][alt]
+    d.rounded_rectangle([0, 0, cs - 1, cs - 1], radius=max(1, cs // 12), fill=base + (255,), outline=(205, 160, 70, 255),
+                        width=max(1, cs // 28))
+    d.rounded_rectangle([cs * 0.08, cs * 0.08, cs * 0.92 - 1, cs * 0.92 - 1], radius=max(1, cs // 16),
+                        outline=(220, 185, 110, 255), width=max(1, cs // 40))
+    col = [(186, 30, 40), (30, 110, 60), (186, 30, 40)][alt]
+    fs = max(6, int(cs * 0.46))
+    _text(im, (cs / 2, cs * 0.52), str(num), fs, fill=col, kind="latin", shadow=False)
+    # 小把手
+    r = max(1, cs // 22)
+    d.ellipse([int(cs * 0.84 - r), int(cs * 0.5 - r), int(cs * 0.84 + r), int(cs * 0.5 + r)], fill=(200, 150, 60, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _adv_bg(W, H):
+    """紅色牆（淡淡雪花圖案）＋深綠絨布板、金框、四角冬青；所有門關著。"""
+    g = _adv_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    arr = np.array([150, 22, 34], np.float32) * (1 - yy * 0.35) + np.array([60, 6, 14], np.float32) * yy * 0.35
+    arr = np.repeat(arr, W, axis=1)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rng = np.random.default_rng(1224)
+    for _ in range(int(W * H / 26000)):                       # 淡淡的雪花圖案
+        x0, y0 = rng.uniform(0, W), rng.uniform(0, H)
+        r = rng.uniform(0.008, 0.018) * S
+        for a in range(3):
+            an = math.pi / 3 * a
+            dx, dy = math.cos(an) * r, math.sin(an) * r
+            d.line([(x0 - dx, y0 - dy), (x0 + dx, y0 + dy)], fill=(255, 220, 220, 40), width=max(1, int(S / 500)))
+    bx0, by0, bx1, by1 = g["board"]
+    fw = max(3, int(S * 0.014))
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([bx0 + fw, by0 + fw * 2, bx1 + fw, by1 + fw * 2], radius=fw * 2, fill=(0, 0, 0, 120))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(fw * 1.5)))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([bx0, by0, bx1, by1], radius=fw * 2, fill=(204, 160, 64, 255))
+    d.rounded_rectangle([bx0 + fw, by0 + fw, bx1 - fw, by1 - fw], radius=fw, fill=(20, 70, 44, 255))
+    # 絨布質感
+    a = np.asarray(im).astype(np.float32)
+    nz = rng.normal(0, 1, (H, W)).astype(np.float32)
+    ins = np.zeros((H, W), np.float32)
+    ins[by0 + fw:by1 - fw, bx0 + fw:bx1 - fw] = 1
+    a[..., :3] += (nz * 5 * ins)[..., None]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    # 四角冬青（兩片葉子＋三顆紅果）
+    for (cx, cy) in ((bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)):
+        L = S * 0.035
+        for sgn in (-1, 1):
+            pts = [(cx, cy), (cx + sgn * L * 0.9, cy - L * 0.35), (cx + sgn * L * 1.5, cy), (cx + sgn * L * 0.9, cy + L * 0.35)]
+            d.polygon(pts, fill=(34, 120, 60, 255), outline=(16, 70, 34, 255))
+        for k, (ox, oy) in enumerate(((0, -0.25), (-0.22, 0.12), (0.22, 0.12))):
+            r = L * 0.22
+            d.ellipse([cx + ox * L - r, cy + oy * L - r, cx + ox * L + r, cy + oy * L + r], fill=(214, 30, 40, 255))
+    for num, (x0, y0, cs) in g["cells"].items():
+        _ac(im, _adv_door_img(cs, num), x0, y0)
+    return im
+
+
+def _adv_thumb(x, i, cs):
+    key = (x.m(i), int(cs))
+    hit = _ADV_THUMB.get(key)
+    if hit is None or _is_video(x.m(i)):
+        hit = Image.fromarray(x.img(i, int(cs), int(cs))).convert("RGBA")
+        if len(_ADV_THUMB) > 40:
+            _ADV_THUMB.clear()
+        _ADV_THUMB[key] = hit
+    return hit
+
+
+def _adv_open(im, x0, y0, cs, num, ang, thumb):
+    """畫一扇打開到 ang 度（0=關、110=全開）的門：門洞（裡面放小照片＋內陰影）＋門片（左邊是鉸鍊）。"""
+    d = _dr(im)
+    d.rectangle([x0, y0, x0 + cs - 1, y0 + cs - 1], fill=(40, 20, 12, 255))
+    if thumb is not None:
+        _ac(im, thumb, x0, y0)
+    d = _dr(im)
+    sw = max(2, cs // 10)
+    d.rectangle([x0, y0, x0 + cs - 1, y0 + sw], fill=(0, 0, 0, 70))
+    d.rectangle([x0, y0, x0 + sw, y0 + cs - 1], fill=(0, 0, 0, 50))
+    c = math.cos(math.radians(ang))
+    s_ = math.sin(math.radians(ang))
+    w = cs * abs(c)
+    lift = cs * 0.07 * s_                                     # 外側邊比較近，看起來高一點
+    if c >= 0.02:
+        door = _adv_door_img(cs, num).resize((max(1, int(w)), cs), Image.BILINEAR)
+        # 越打開越暗
+        if ang > 1:
+            door = Image.fromarray((np.asarray(door).astype(np.float32) * [1 - 0.3 * s_, 1 - 0.3 * s_, 1 - 0.3 * s_, 1]).astype(np.uint8), "RGBA")
+        _ac(im, door, x0, y0)
+    elif c <= -0.02:
+        pts = [(x0, y0), (x0 - w, y0 - lift), (x0 - w, y0 + cs + lift), (x0, y0 + cs)]
+        d.polygon(pts, fill=(226, 212, 186, 255), outline=(190, 150, 70, 255))
+        d.line([(x0, y0), (x0, y0 + cs)], fill=(150, 110, 50, 255), width=max(1, cs // 30))
+
+
+@_sc("聖誕倒數月曆")
+def _adv_scene(x: Ctx):
+    """每張：一扇門打開（金粉噴出）→ 照片從門裡跳出來變大 → 看照片 → 縮回門裡。開過的門保持打開、裡面看得到小照片。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["聖誕倒數月曆"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _adv_geo(W, H)
+    S, cs = g["S"], g["cs"]
+    doors = _adv_doors(n)
+    im = _adv_bg(W, H).copy()
+    for k in range(i):
+        x0, y0, _ = g["cells"][doors[k]]
+        _adv_open(im, x0, y0, cs, doors[k], 115, _adv_thumb(x, k, cs))
+    t_open = min(0.55, seg * 0.17)
+    t_pop = min(0.45, seg * 0.14)
+    t_back = min(0.4, seg * 0.12) if i < n - 1 else 0.0
+    x0, y0, _ = g["cells"][doors[i]]
+    dcx, dcy = x0 + cs / 2, y0 + cs / 2
+    ang = 115 * _out(lt / t_open) if lt < t_open else 115
+    # 門一開始先抖兩下
+    if lt < t_open * 0.35:
+        ang = 6 * abs(math.sin(lt * 40))
+    else:
+        ang = 115 * _out((lt - t_open * 0.35) / (t_open * 0.65))
+    _adv_open(im, x0, y0, cs, doors[i], ang, None)            # 照片跳出來了，門洞先空著（縮回去後下一段才貼小照片）
+    # 金粉
+    if t_open * 0.35 < lt < t_open + 0.9:
+        p = (lt - t_open * 0.35) / (t_open * 0.65 + 0.9)
+        rng = np.random.default_rng(i * 17 + 5)
+        d = _dr(im)
+        for _ in range(36):
+            an = rng.uniform(0, 2 * math.pi)
+            sp = rng.uniform(0.08, 0.22) * S
+            px = dcx + math.cos(an) * sp * p
+            py = dcy + math.sin(an) * sp * p + p * p * S * 0.08
+            rr = rng.uniform(1.2, 3.2) * S / 720 * (1 - p * 0.5)
+            col = (255, 214, 90) if rng.random() < 0.7 else (255, 255, 230)
+            d.ellipse([int(px - rr), int(py - rr), int(px + rr) + 1, int(py + rr) + 1], fill=col + (int(255 * (1 - p)),))
+    # 字（金字深紅邊，放在下面）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_open - t_pop) / 0.5) if lt > t_open + t_pop else 0.0
+    if t_back and lt > seg - t_back:
+        ta *= max(0.0, 1 - (lt - (seg - t_back)) / t_back)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 226, 140), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(90, 8, 16), alpha=int(255 * ta))
+    # 照片：從門裡跳出來 → 中間 → 最後縮回門裡
+    if lt >= t_open * 0.7:
+        ccx, ccy = g["card_c"]
+        cw, ch = g["cw"], g["ch"]
+        t0 = t_open * 0.7
+        if lt < t0 + t_pop:
+            k = _back((lt - t0) / t_pop, 1.4)
+        elif t_back and lt > seg - t_back:
+            k = 1 - _e((lt - (seg - t_back)) / t_back)
+        else:
+            k = 1.0
+        small = cs / max(cw, ch)
+        s = small + (1 - small) * max(0.0, k)
+        px = dcx + (ccx - dcx) * min(1.0, k)
+        py = dcy + (ccy - dcy) * min(1.0, k)
+        b = max(3, int(S * 0.016))
+        tilt = -2.0 if i % 2 == 0 else 2.0
+        if k >= 0.999:
+            card = _card_img(x.img(i, cw - 2 * b, ch - 2 * b), b, color=(255, 250, 238))
+            _drop(im, card, px, py + math.sin(x.lt * 1.6) * S * 0.004, tilt, shadow=0.6)
+        else:
+            w_, h_ = max(8, int(cw * s)), max(8, int(ch * s))
+            bb = max(2, int(b * s))
+            card = _card_img(x.img(i, max(4, w_ - 2 * bb), max(4, h_ - 2 * bb)), bb, color=(255, 250, 238))
+            _drop(im, card, px, py, tilt * min(1.0, max(0.0, k)), shadow=0.5 * min(1.0, max(0.0, k)))
+    return _np(im)

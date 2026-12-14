@@ -4453,6 +4453,107 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v343")
 
+    def s_v344():
+        """v3.44：極光之夜場景（各種比例、各個時間點）、範本＋自動音效、新音效沒有 NaN；
+        畫面填法「模糊背景」（直式照片放橫式：兩邊是模糊的同一張，不是黑的）＋ Ctrl+Alt+Q 只改比例不合的照片。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            import numpy as _np44
+            a_ = _sx.SFX["極光閃爍"][1]()
+            if _np44.isnan(a_).any() or abs(a_).max() < 0.05:
+                bad.append("sfx 極光閃爍")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for scn_ in ("極光之夜", "聖誕倒數月曆"):
+                for nm_ in (1, 3, 7):
+                    for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
+                        for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 4.4, 7.9):
+                            o_ = _scn._FX[scn_](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES[scn_][1], 3))
+                            if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                                bad.append(f"scene {scn_} {nm_} {W_}x{H_} {lt_}")
+            from .autodirector import HOLIDAY_TPL as _HT44
+            if "聖誕倒數月曆" not in _HT44["聖誕"]:
+                bad.append("holiday 聖誕倒數月曆")
+            for tn_, sfx_, st_ in (("極光許願", "音效：極光閃爍", "電影史詩"), ("聖誕倒數月曆", "音效：禮物打開", "聖誕鈴聲")):
+                t_ = _hot.HOT.get(tn_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                    bad.append(f"hot {tn_}")
+                    continue
+                from .app_more import _style_for as _sf44
+                if _sf44(t_) != st_:
+                    bad.append(f"style {tn_}")
+                pz_ = Project.new("16:9")
+                _bp(pz_, tn_, phs_ * 3, None, "測試")
+                if sfx_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append(f"sfx in tpl {tn_}")
+                _dm.MY_MEDIA[tn_ + "|t"] = phs_[:5]
+                p_, t0_, t1_ = _dm.build("hotmy", tn_ + "|t")
+                sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+                if not sc_:
+                    bad.append(f"hotmy {tn_}")
+                    continue
+                for (W_, H_) in ((180, 320), (10, 18)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {tn_} {W_}")
+                    finally:
+                        e_.close()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # 模糊背景：做一張直式照片，放進 16:9 → 左右兩邊不是黑的；Ctrl+Alt+Q 只改直式那張，再按改回填滿
+        try:
+            from .model import History as _Hi44
+            from .engine import Engine as _Eg44
+            from PIL import Image as _Im44
+            import numpy as _np44b
+            src_ = next((m for m in w.p.media if m.lower().endswith(".jpg")), None)
+            if src_:
+                im_ = _Im44.open(src_).convert("RGB")
+                pw_, ph_ = im_.size
+                tall_ = os.path.join(out, "tall_test.jpg")
+                im_.crop((pw_ // 2 - ph_ // 3, 0, pw_ // 2 + ph_ // 3, ph_)).save(tall_)
+                pp_ = Project.new("16:9")
+                mt_ = pp_.main_track().id
+                ca_ = Clip("photo", mt_, 0.0, 2.0, tall_, fit="模糊背景")
+                pp_.clips.append(ca_)
+                e_ = _Eg44(pp_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(1.0)
+                finally:
+                    e_.close()
+                side_ = fr_[:, :40].astype(_np44b.float32)
+                if side_.mean() < 12 or fr_.shape != (180, 320, 3):
+                    bad.append(f"blur fill side {side_.mean():.1f}")
+                ca_.fit = "填滿"
+                cb_ = Clip("photo", mt_, 2.0, 2.0, src_ if _Im44.open(src_).size[0] > _Im44.open(src_).size[1] * 1.5 else tall_)
+                pp_.clips.append(cb_)
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pp_, _Hi44()
+                try:
+                    w.sel = []
+                    w.blur_fill_toggle()
+                    exp_ = "模糊背景"
+                    if ca_.fit != exp_:
+                        bad.append(f"blur_fill_toggle {ca_.fit}")
+                    if cb_.path == src_ and cb_.fit != "填滿":
+                        bad.append("blur_fill_toggle 橫的也改了")
+                    w.blur_fill_toggle()
+                    if ca_.fit != "填滿":
+                        bad.append(f"blur_fill_toggle off {ca_.fit}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                    w.refresh_all()
+        except Exception:
+            bad.append("blurfill exception " + traceback.format_exc()[-400:])
+        report.append(f"v344 bad={bad}")
+        if bad:
+            report.append("FAIL v344")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -4467,7 +4568,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

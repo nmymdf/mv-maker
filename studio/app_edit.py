@@ -857,6 +857,40 @@ class EditActions:
         self.select(bad)
         self.say(f"找到 {len(bad)} 個拍糊（失焦或手震）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
 
+    def blur_fill_toggle(self):
+        """Ctrl+Alt+Q：直式照片放在橫式影片（或橫的放直式）兩邊會黑黑的 → 改成「模糊背景」：
+        照片完整顯示，旁邊用同一張放大模糊填滿（剪映的背景模糊）。有選片段就只改選取的，沒選就找全部比例不合的照片／影片。
+        全部都已經是模糊背景 → 再按一次改回「填滿」。一次復原。"""
+        from .engine import media_dims
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind in ("photo", "video") and c.track not in locked
+                and c.scene in ("", "無")]
+        if not sel:
+            W, H = p.size(360)
+            ar = W / max(1, H)
+            keep = []
+            for c in cand:
+                try:
+                    vw, vh = media_dims(c)
+                except Exception:
+                    continue
+                r = (vw / max(1, vh)) / ar
+                if r < 0.85 or r > 1.18:      # 比例差很多才算（4:3 放 16:9 也算）
+                    keep.append(c)
+            cand = keep
+        if not cand:
+            self.say("沒有比例不合的照片／影片（選取片段再按 Ctrl+Alt+Q 也可以）", "warn")
+            return
+        on = all(c.fit == "模糊背景" for c in cand)
+        self.checkpoint()
+        for c in cand:
+            c.fit = "填滿" if on else "模糊背景"
+        self.after_edit()
+        self.say(f"{len(cand)} 個片段改回填滿" if on else
+                 f"{len(cand)} 個片段改成模糊背景：照片完整顯示，旁邊用同一張模糊填滿（再按一次改回填滿）", "ok")
+
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
         已經有轉場的不動；連按一次就好，一次復原。"""
