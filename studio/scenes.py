@@ -22977,8 +22977,24 @@ def _gdl_frame(ww, wh, pad, col):
 _GDL_COLS = [(214, 52, 48), (240, 176, 40), (40, 120, 200), (70, 160, 90), (230, 110, 150), (150, 90, 190)]
 
 
+_GDL_CACHE: dict = {}
+
+
 def _gdl_cabin(x, i, g):
-    """一台纜車（含吊臂、照片在窗戶裡、玻璃反光）：回傳 RGBA，吊臂頂端在 (寬/2, 0)。"""
+    """一台纜車（含吊臂、照片在窗戶裡、玻璃反光）：回傳 RGBA，吊臂頂端在 (寬/2, 0)。照片的車廂有快取（影片每格重畫）。"""
+    m = x.m(i)
+    key = None if _is_video(m) else (m, i % len(_GDL_COLS), g["ww"], g["wh"], g["arm"], g["S"])
+    if key is not None and key in _GDL_CACHE:
+        return _GDL_CACHE[key]
+    out = _gdl_cabin_draw(x, i, g)
+    if key is not None:
+        if len(_GDL_CACHE) > 12:
+            _GDL_CACHE.clear()
+        _GDL_CACHE[key] = out
+    return out
+
+
+def _gdl_cabin_draw(x, i, g):
     ww, wh, pad, arm = g["ww"], g["wh"], g["pad"], g["arm"]
     fr, (wx, wy) = _gdl_frame(ww, wh, pad, _GDL_COLS[i % len(_GDL_COLS)])
     cw, chh = fr.size
@@ -23051,10 +23067,12 @@ def _gdl_scene(x: Ctx):
         ang += -3.0 * math.sin(min(1.0, p * 2) * math.pi / 2)
     cy = _gdl_y(g, W, cx)
     if abs(ang) > 0.05:
-        big = Image.new("RGBA", (cw * 2, cab.height * 2), (0, 0, 0, 0))
-        big.paste(cab, (cw // 2, cab.height))
-        big = big.rotate(ang, resample=Image.BICUBIC, center=(cw, cab.height))
-        _ac(im, big, int(cx - cw), int(cy - cab.height))
+        # 以吊臂頂端為支點轉：先轉（expand），再算支點轉完後的位置
+        rot = cab.rotate(ang, resample=Image.BILINEAR, expand=True)
+        a_ = math.radians(ang)
+        vx, vy = 0.0, -cab.height / 2                                # 支點相對車廂中心
+        rx, ry = vx * math.cos(a_) + vy * math.sin(a_), -vx * math.sin(a_) + vy * math.cos(a_)
+        _ac(im, rot, int(cx - rx - rot.width / 2), int(cy - ry - rot.height / 2))
     else:
         _ac(im, cab, int(cx - cw / 2), int(cy))
     # 字
