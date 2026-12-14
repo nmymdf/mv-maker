@@ -35,6 +35,8 @@ STYLES = {
              "弦樂四重奏：撥弦分解和弦、小提琴拉主旋律（揉弦）、大提琴長音，畫展、藝術、優雅的回憶"),
     "嘻哈節奏": (90, 9, ["vi", "IV", "vi", "V"], "boombap", "epiano",
              "Boom-bap 嘻哈鼓（重大鼓、乾脆小鼓、搖擺的 hi-hat）＋電鋼琴，街舞、滑板、球場、朋友、潮流"),
+    "巴薩諾瓦": (122, 2, ["ii", "V", "I", "vi"], "bossa", "guitar",
+             "Bossa Nova：尼龍吉他七和弦、鼓邊敲擊的節奏、沙鈴、低音一拍半，野餐、咖啡、午後、度假"),
 }
 NAMES = list(STYLES)
 
@@ -263,7 +265,7 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         deg = prog[b % len(prog)]
         off, q = _DEG[deg]
         ch = _chord(root + off, q)
-        if drums == "jazz":
+        if drums in ("jazz", "bossa"):
             ch = ch + [root + off + (10 if q == "min" or deg == "V" else 11)]      # 七和弦
         sec = "intro" if b < intro else ("outro" if b >= n_bars - outro else ("chorus" if b >= chorus_from else "verse"))
         energy = {"intro": 0.5, "verse": 0.75, "chorus": 1.0, "outro": 0.45}[sec]
@@ -318,6 +320,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 tb = np.arange(int(beat * 0.95 * SR), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(wm - 12) * tb) * np.exp(-tb * 4) * 0.5 * energy).astype(np.float32)
                 _add(L, bn, t0 + i_ * beat)
+        elif drums == "bossa" and sec != "intro":             # 巴薩低音：1 拍根音、2 拍半五音、3 拍根音、4 拍半五音
+            for pos, iv in ((0, 0), (1.5, 7), (2, 0), (3.5, 7)):
+                tb = np.arange(int(beat * 1.2 * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12 + iv - (12 if iv else 0)) * tb) * np.exp(-tb * 3.2)
+                      * 0.45 * energy).astype(np.float32)
+                _add(L, bn, t0 + pos * beat)
         elif drums == "waltz":                                # 第 1 拍低音「蹦」（根音、五音輪流）
             bm = root + off - 12 + (7 if b % 2 else 0)
             tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
@@ -467,6 +475,15 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 _add(L, _hat(rng, 0.03) * 0.35, bt + sw)
                 if i_ == 3 and b % 2 == 1:
                     _add(L, _hat(rng, open_=True) * 0.5, bt + sw)
+            elif drums == "bossa":                              # 巴薩：鼓邊打兩小節一組的節奏、沙鈴每半拍、大鼓輕輕跟著低音
+                clave = (0, 1.5, 3) if b % 2 == 0 else (1, 2.5)
+                for cp in clave:
+                    if i_ <= cp < i_ + 1:
+                        _add(L, _snare(rng, 0.05, soft=True) * 0.38, t0 + cp * beat)
+                _add(L, _hat(rng, 0.03) * 0.32, bt)
+                _add(L, _hat(rng, 0.03) * 0.22, bt + beat / 2)
+                if i_ in (0, 2):
+                    _add(L, _kick(0.2, 0.4 * energy), bt)
             elif drums == "soft":
                 if i_ == 0:
                     _add(L, _kick(0.25, 0.55), bt)

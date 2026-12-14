@@ -4709,7 +4709,7 @@ def run_smoke(app, w):
                             o_ = _scn._FX[scn_](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES[scn_][1], 3))
                             if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
                                 bad.append(f"scene {scn_} {nm_} {W_}x{H_} {lt_}")
-            for tn_, sfx_, st_ in (("寄一張明信片", "音效：郵戳蓋章", "溫馨木吉他"), ("野餐時光", "音效：照片輕放", "輕快流行"),
+            for tn_, sfx_, st_ in (("寄一張明信片", "音效：郵戳蓋章", "溫馨木吉他"), ("野餐時光", "音效：照片輕放", "巴薩諾瓦"),
                                    ("空中纜車", "音效：纜車進站", "輕快流行")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
@@ -4824,6 +4824,14 @@ def run_smoke(app, w):
                 w.refresh_all()
         except Exception:
             bad.append("facepush exception " + traceback.format_exc()[-400:])
+        # 配樂「巴薩諾瓦」：產生得出來、有聲音、沒有 NaN、長度對
+        try:
+            from . import musicgen as _mg46
+            st46 = _mg46.generate("巴薩諾瓦", 12, 3)
+            if _np46.isnan(st46).any() or abs(st46).max() < 0.1 or st46.shape[0] < 12 * 44100 * 0.9 or len(_mg46.NAMES) < 19:
+                bad.append(f"musicgen 巴薩諾瓦 {st46.shape} {len(_mg46.NAMES)}")
+        except Exception:
+            bad.append("musicgen exception " + traceback.format_exc()[-300:])
         report.append(f"v346 bad={bad}")
         if bad:
             report.append("FAIL v346")
