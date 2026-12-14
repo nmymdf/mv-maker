@@ -1299,6 +1299,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 tm_ = min(0.55, seg_ * 0.16) if k else 0.0
                 ev.append((c.start + seg_ * k + max(0.0, tm_ * 0.5 + min(0.6, seg_ * 0.18) - 0.45), "照片輕放"))
+        elif sc == "空中纜車":                           # 每台纜車滑進來「喀噠喀噠～喀」停下
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + max(0.0, min(1.0, seg_ * 0.28) - 1.0), "纜車進站"))
         elif sc == "許願池":                             # 每張丟一枚硬幣「叮～咚」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

@@ -273,5 +273,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   超市結帳(_chk_geo/_chk_bg/_chk_belt/_chk_card)共 169;hot 聖誕襪驚喜(HOLIDAY_TPL 聖誕)/許願池/結帳嗶一下(211 款);sfx 硬幣許願/襪子驚喜/條碼嗶(132);smoke s_v345。
 - v3.46.0(dev,12/15 跟 v3.41~v3.45 一起發布):Ctrl+Shift+K app_edit.highlight_trim_toggle(超過 HL_MIN 9 秒的影片 analyze_video → _best_part 找平均分數最高、不跨換場景的 HL_KEEP 6 秒,
   apply_highlights 改 src_in+_set_dur_ripple,linked 聲音跟著,Clip._hl 記原本、再按改回);scenes 郵筒寄信(_mbx_geo/_mbx_bg 磚牆/_mbx_box 台灣綠紅郵筒/_mbx_stamp 齒孔郵票/_mbx_mark 郵戳/_mbx_card)、
-  野餐時光(_pcn_geo/_pcn_bg 草地+格子墊+野餐籃水果/_pcn_leaf+_pcn_light 樹葉光影/_pcn_card 拍立得)共 171;hot 寄一張明信片(旅行回憶)/野餐時光(生活 Vlog)(213 款);
-  sfx 郵戳蓋章/照片輕放(134);_style_for 郵筒→溫馨木吉他、野餐→輕快流行;smoke s_v346。
+  野餐時光(_pcn_geo/_pcn_bg 草地+格子墊+野餐籃水果/_pcn_leaf+_pcn_light 樹葉光影/_pcn_card 拍立得)、空中纜車(_gdl_geo/_gdl_y 鋼索/_gdl_bg 山+霧+鐵塔/_gdl_frame 車廂挖窗/_gdl_cabin/_gdl_mini,吊臂為支點晃)共 172;
+  hot 寄一張明信片(旅行回憶)/野餐時光(生活 Vlog)/空中纜車(旅行回憶)(214 款);sfx 郵戳蓋章/照片輕放/纜車進站(135);_style_for 郵筒→溫馨木吉他、野餐→輕快流行(纜車描述有「登山」→輕快流行);
+  Ctrl+Shift+P app_edit.face_push_toggle(_face_push_keys:照片填滿時依人臉位置算推近關鍵影格,放大 1.12~1.35、位移限制不露黑邊,臉被切掉的回 None 改一般慢推,Clip._facepush 再按拿掉);smoke s_v346。

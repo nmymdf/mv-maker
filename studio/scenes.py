@@ -22850,3 +22850,222 @@ def _pcn_scene(x: Ctx):
         tx, ty = cx - math.sin(ang) * dy, cy + math.cos(ang) * dy
         _text(im, (tx, ty), line, fs, fill=(70, 50, 40), kind=k_, shadow=False, alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "空中纜車": (5, "一起搭纜車|山上的風好涼|看得好遠好遠|{year} 一起看風景",
+             "藍天綠山之間的纜車：每張照片坐在一台纜車的大窗戶裡，沿著鋼索滑進來、停下來輕輕晃，看完再滑走，"
+             "遠方還有小纜車慢慢移動，山谷有雲霧（旅行、貓空、登山、家人出遊；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 空中纜車
+def _gdl_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        y0, y1 = H * 0.1, H * 0.17
+        ww = H * 0.42 * 1.3
+        wh = H * 0.42
+        arm = H * 0.05
+        text, tw, th = (W * 0.5, H * 0.9), W * 0.7, H * 0.1
+        far = (H * 0.42, H * 0.36)
+    else:
+        y0, y1 = H * 0.1, H * 0.135
+        ww = W * 0.7
+        wh = ww * 0.95
+        arm = H * 0.05
+        text, tw, th = (W * 0.5, H * 0.8), W * 0.88, S * 0.12
+        far = (H * 0.5, H * 0.46)
+    pad = max(3, int(ww * 0.05))
+    return dict(land=land, S=S, cab=(y0, y1), ww=int(ww), wh=int(wh), pad=pad, arm=int(arm), text=text, text_w=tw, text_h=th,
+                far=far)
+
+
+def _gdl_y(g, W, x):
+    """鋼索在 x 的高度（直線＋一點點下垂）。"""
+    y0, y1 = g["cab"]
+    u = x / max(1, W)
+    return y0 + (y1 - y0) * u + g["S"] * 0.015 * math.sin(math.pi * max(0.0, min(1.0, u)))
+
+
+@lru_cache(maxsize=4)
+def _gdl_bg(W, H):
+    """藍天白雲、三層山（遠的淡藍、近的深綠）、山谷雲霧、鐵塔、鋼索。不透明 RGBA。"""
+    g = _gdl_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    a = np.array((74, 146, 226), np.float32) * (1 - yy) + np.array((196, 226, 246), np.float32) * yy
+    a = np.broadcast_to(a, (H, W, 3)).copy()
+    xs = np.arange(W, dtype=np.float32)
+    rng = np.random.default_rng(12)
+    layers = [(0.5, (150, 180, 206), 0.1), (0.62, (92, 140, 120), 0.12), (0.78, (46, 102, 70), 0.14)]
+    if not g["land"]:
+        layers = [(0.55, (150, 180, 206), 0.06), (0.66, (92, 140, 120), 0.07), (0.8, (46, 102, 70), 0.08)]
+    for k, (base, col, amp) in enumerate(layers):
+        ph = rng.uniform(0, 6, 4)
+        ridge = base * H - amp * H * (0.55 * np.sin(xs / W * 3.1 + ph[0]) + 0.3 * np.sin(xs / W * 7.3 + ph[1])
+                                      + 0.15 * np.sin(xs / W * 17 + ph[2]))
+        yv = np.arange(H, dtype=np.float32)[:, None]
+        m = yv >= ridge[None, :]
+        shade = np.clip((yv - ridge[None, :]) / (H * 0.25), 0, 1)[..., None]
+        colv = np.array(col, np.float32) * (1 - 0.25 * shade)
+        a = np.where(m[..., None], colv, a)
+        # 每層山腳的霧
+        fog = np.clip(1 - np.abs(yv - (ridge[None, :] + H * 0.09)) / (H * 0.07), 0, 1)[..., None] * (0.55 - 0.12 * k)
+        a = a * (1 - fog) + np.array((236, 242, 248), np.float32) * fog
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    for j in range(4):                                            # 白雲
+        cw = int(S * rng.uniform(0.25, 0.4))
+        cl = _cloud_img(max(8, cw), 300 + j)
+        _ac(im, cl, int(W * (0.1 + 0.27 * j) - cw / 2), int(H * rng.uniform(0.2, 0.36)))
+    d = _dr(im)
+    # 遠方的第二條鋼索
+    fy0, fy1 = g["far"]
+    d.line([(0, fy0), (W, fy1)], fill=(60, 70, 80, 160), width=max(1, int(S * 0.002)))
+    # 鐵塔（左邊）
+    tx = W * (0.1 if g["land"] else 0.12)
+    top = _gdl_y(g, W, tx)
+    bw = S * 0.06
+    lw = max(1, int(S * 0.006))
+    col = (70, 76, 86, 255)
+    base_y = H * 1.02
+    pts_l = [(tx - bw * 0.15, top), (tx - bw, base_y)]
+    pts_r = [(tx + bw * 0.15, top), (tx + bw, base_y)]
+    d.line(pts_l, fill=col, width=lw * 2)
+    d.line(pts_r, fill=col, width=lw * 2)
+    nseg = 8
+    for k in range(nseg):
+        u0, u1 = k / nseg, (k + 1) / nseg
+        xl0, yl0 = tx - bw * (0.15 + 0.85 * u0), top + (base_y - top) * u0
+        xr0 = tx + bw * (0.15 + 0.85 * u0)
+        xl1, yl1 = tx - bw * (0.15 + 0.85 * u1), top + (base_y - top) * u1
+        xr1 = tx + bw * (0.15 + 0.85 * u1)
+        d.line([(xl0, yl0), (xr1, yl1)], fill=col, width=lw)
+        d.line([(xr0, yl0), (xl1, yl1)], fill=col, width=lw)
+        d.line([(xl1, yl1), (xr1, yl1)], fill=col, width=lw)
+    d.rectangle([int(tx - bw * 0.45), int(top - S * 0.012), int(tx + bw * 0.45), int(top + S * 0.006)], fill=col)
+    # 鋼索
+    pts = [(x_, _gdl_y(g, W, x_)) for x_ in np.linspace(0, W, 40)]
+    d.line(pts, fill=(40, 44, 50, 255), width=max(2, int(S * 0.005)))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _gdl_frame(ww, wh, pad, col):
+    """纜車車廂（窗戶挖空）：圓角車身、上面車頂、下面車身條紋。回傳 (RGBA, 窗戶左上角)。"""
+    q = 2
+    W2, H2 = (ww + pad * 2) * q, int((wh + pad * 2) * 1.22) * q
+    roof = int(H2 * 0.1)
+    im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = int(W2 * 0.08)
+    d.rounded_rectangle([0, roof, W2 - 1, H2 - 1], radius=r, fill=col + (255,))
+    dark = tuple(int(v * 0.7) for v in col)
+    d.rounded_rectangle([int(W2 * 0.06), 0, int(W2 * 0.94), roof + r], radius=r, fill=dark + (255,))
+    d.rectangle([0, int(H2 * 0.88), W2 - 1, int(H2 * 0.915)], fill=(250, 250, 250, 255))
+    wx, wy = pad * q, roof + pad * q
+    d.rounded_rectangle([wx - q * 2, wy - q * 2, wx + ww * q + q * 2, wy + wh * q + q * 2], radius=int(r * 0.6), fill=(30, 34, 40, 255))
+    a = im.getchannel("A")
+    ImageDraw.Draw(a).rounded_rectangle([wx, wy, wx + ww * q, wy + wh * q], radius=int(r * 0.5), fill=0)
+    im.putalpha(a)
+    im = im.resize((W2 // q, H2 // q), Image.LANCZOS)
+    return im, (pad, roof // q + pad)
+
+
+_GDL_COLS = [(214, 52, 48), (240, 176, 40), (40, 120, 200), (70, 160, 90), (230, 110, 150), (150, 90, 190)]
+
+
+def _gdl_cabin(x, i, g):
+    """一台纜車（含吊臂、照片在窗戶裡、玻璃反光）：回傳 RGBA，吊臂頂端在 (寬/2, 0)。"""
+    ww, wh, pad, arm = g["ww"], g["wh"], g["pad"], g["arm"]
+    fr, (wx, wy) = _gdl_frame(ww, wh, pad, _GDL_COLS[i % len(_GDL_COLS)])
+    cw, chh = fr.size
+    out = Image.new("RGBA", (cw, chh + arm), (0, 0, 0, 0))
+    ph = Image.fromarray(x.img(i, ww, wh)).convert("RGBA")
+    out.paste(ph, (wx, wy + arm))
+    # 玻璃反光（斜的白色淡條）
+    gl = Image.new("L", (ww, wh), 0)
+    ImageDraw.Draw(gl).polygon([(ww * 0.05, 0), (ww * 0.22, 0), (ww * 0.02, wh * 0.6), (0, wh * 0.6), (0, wh * 0.2)], fill=46)
+    wl = Image.new("RGBA", (ww, wh), (255, 255, 255, 0))
+    wl.putalpha(gl)
+    out.alpha_composite(wl, (wx, wy + arm))
+    out.alpha_composite(fr, (0, arm))
+    d = ImageDraw.Draw(out)
+    lw = max(2, int(g["S"] * 0.008))
+    d.line([(cw / 2, 0), (cw / 2, arm + chh * 0.06)], fill=(60, 64, 72, 255), width=lw)        # 吊臂
+    gw = max(4, int(g["S"] * 0.03))
+    d.rounded_rectangle([int(cw / 2 - gw), 0, int(cw / 2 + gw), max(2, int(gw * 0.7))], radius=max(1, gw // 3), fill=(50, 54, 60, 255))
+    return out
+
+
+def _gdl_mini(S, col):
+    w, h = max(6, int(S * 0.035)), max(6, int(S * 0.04))
+    im = Image.new("RGBA", (w, h + h // 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.line([(w / 2, 0), (w / 2, h // 2)], fill=(60, 64, 72, 200), width=1)
+    d.rounded_rectangle([0, h // 2, w - 1, h + h // 2 - 1], radius=max(1, w // 5), fill=col + (220,))
+    d.rectangle([w * 0.15, h // 2 + h * 0.2, w * 0.85, h // 2 + h * 0.55], fill=(200, 220, 236, 220))
+    return im
+
+
+@_sc("空中纜車")
+def _gdl_scene(x: Ctx):
+    """每張：纜車沿著鋼索從右邊滑進來 → 停下來前後輕輕晃 → 看照片、字 → 往左滑出去（最後一張留著）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["空中纜車"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _gdl_geo(W, H)
+    S = g["S"]
+    im = _gdl_bg(W, H).copy()
+    # 遠方的小纜車（一直慢慢移動）
+    fy0, fy1 = g["far"]
+    for k in range(3):
+        u = ((x.lt * 0.025 + k / 3) % 1.0)
+        fx_ = u * (W + S * 0.1) - S * 0.05
+        mini = _gdl_mini(S, _GDL_COLS[(k + 2) % len(_GDL_COLS)])
+        _ac(im, mini, int(fx_ - mini.width / 2), int(fy0 + (fy1 - fy0) * fx_ / W))
+    t_in = min(1.0, seg * 0.28)
+    t_out = min(0.8, seg * 0.22) if i < n - 1 else 0.0
+    cab = _gdl_cabin(x, i, g)
+    cw = cab.width
+    if lt < t_in:
+        p = _out(lt / t_in)
+        cx = W + cw * 0.6 + (W / 2 - W - cw * 0.6) * p
+    elif t_out and lt > seg - t_out:
+        p = (lt - (seg - t_out)) / t_out
+        cx = W / 2 - (W / 2 + cw * 0.6) * p * p
+    else:
+        cx = W / 2
+    # 晃：進來停下後往前盪、慢慢停；要出發時往後一點
+    ang = 0.0
+    if lt >= t_in * 0.7:
+        ts = lt - t_in * 0.7
+        ang = 5.0 * math.sin(ts * 3.2) * math.exp(-ts / 1.1)
+    if t_out and lt > seg - t_out:
+        p = (lt - (seg - t_out)) / t_out
+        ang += -3.0 * math.sin(min(1.0, p * 2) * math.pi / 2)
+    cy = _gdl_y(g, W, cx)
+    if abs(ang) > 0.05:
+        big = Image.new("RGBA", (cw * 2, cab.height * 2), (0, 0, 0, 0))
+        big.paste(cab, (cw // 2, cab.height))
+        big = big.rotate(ang, resample=Image.BICUBIC, center=(cw, cab.height))
+        _ac(im, big, int(cx - cw), int(cy - cab.height))
+    else:
+        _ac(im, cab, int(cx - cw / 2), int(cy))
+    # 字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_in) / 0.5) if lt > t_in else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= max(0.0, 1 - (lt - (seg - t_out)) / (t_out * 0.5))
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(30, 70, 50), alpha=int(255 * ta))
+    return _np(im)

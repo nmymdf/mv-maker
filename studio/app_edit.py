@@ -997,6 +997,78 @@ class EditActions:
         self.after_edit()
         self.say(f"{len(todo)} 張照片對準人臉：填滿畫面時不會再切到頭（再按一次改回置中）", "ok")
 
+    # ---------------------------------------------------------------- v3.46：照片慢慢推向人臉
+    @staticmethod
+    def _face_push_keys(box, vw, vh, crop, W, H, dur):
+        """照片「填滿」畫面時，慢慢推近到人臉的關鍵影格（只回傳 t / scale / x / y 的變化量）；推不了 → None。
+        box = 人臉 0~1 範圍（照片座標）、crop = (左, 上, 右, 下)。放大後不會露出黑邊。"""
+        cl, ct, cr, cb = crop
+        cw_, ch_ = max(1e-3, 1 - cl - cr), max(1e-3, 1 - ct - cb)
+        base = max(W / vw, H / vh)
+        Pw, Ph = vw * cw_ * base / W, vh * ch_ * base / H           # 照片在畫面上的大小（畫面寬高的幾倍）
+        if Pw < 0.999 or Ph < 0.999:
+            return None
+        fx, fy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        X = 0.5 + ((fx - cl) / cw_ - 0.5) * Pw
+        Y = 0.5 + ((fy - ct) / ch_ - 0.5) * Ph
+        if not (0.0 <= X <= 1.0 and 0.0 <= Y <= 1.0):
+            return None
+        fh = (box[3] - box[1]) / ch_ * Ph
+        s1 = max(1.12, min(1.35, 0.55 / max(0.05, fh)))
+        mx, my = max(0.0, (s1 * Pw - 1) / 2), max(0.0, (s1 * Ph - 1) / 2)
+        x1 = max(-mx, min(mx, (X - 0.5) * (0.25 - s1)))
+        y1 = max(-my, min(my, (Y - 0.5) * (0.25 - s1) - 0.04))
+        return [dict(t=0.0, ease="慢進慢出", scale=1.02, x=0.0, y=0.0),
+                dict(t=round(max(0.1, dur), 3), ease="慢進慢出", scale=round(s1, 4), x=round(x1, 4), y=round(y1, 4))]
+
+    def face_push_toggle(self):
+        """Ctrl+Shift+P：照片慢慢推近到人臉（找不到人臉的照片就一般慢推）。有選片段就只做選取的，沒選就看全部照片；
+        已經有關鍵影格的不動。全部都做過了 → 再按一次拿掉。一次復原。"""
+        from .engine import media_dims
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind == "photo" and c.track not in locked and c.scene in ("", "無")
+                and (c.fit or "填滿") == "填滿"]
+        done = [c for c in cand if getattr(c, "_facepush", None) and c.keyframes]
+        todo = [c for c in cand if not c.keyframes]
+        if done and not todo:
+            self.checkpoint()
+            for c in done:
+                c.keyframes = []
+                c._facepush = None
+            self.after_edit(audio=False)
+            self.say(f"{len(done)} 張照片拿掉推近人臉的運鏡", "ok")
+            return
+        if not todo:
+            self.say("沒有可以加運鏡的照片（已經有關鍵影格的不動；「完整顯示」的照片不做）", "warn")
+            return
+        W, H = p.size(360)
+        plan, nf = [], 0
+        for c in todo:
+            ks = None
+            box = self._face_box(c.path)
+            if box is not None:
+                try:
+                    vw, vh = media_dims(c)
+                    ks = self._face_push_keys(box, vw, vh, (c.crop_l, c.crop_t, c.crop_r, c.crop_b), W, H, c.dur)
+                except Exception:
+                    ks = None
+            if ks:
+                nf += 1
+            else:
+                ks = [dict(t=0.0, ease="線性", scale=1.02, x=0.0, y=0.0), dict(t=round(c.dur, 3), ease="線性", scale=1.1, x=0.0, y=0.0)]
+            plan.append((c, ks))
+        self.checkpoint()
+        for c, ks in plan:
+            base = {k: getattr(c, k) for k in ("x", "y", "scale", "rotation", "opacity")}
+            c.keyframes = [dict(base, t=k["t"], ease=k["ease"], scale=round(base["scale"] * k["scale"], 4),
+                                x=round(base["x"] + k["x"], 4), y=round(base["y"] + k["y"], 4)) for k in ks]
+            c._facepush = True
+        self.after_edit(audio=False)
+        self.say(f"{len(plan)} 張照片加了運鏡：{nf} 張慢慢推近人臉" + (f"，{len(plan) - nf} 張沒有人臉就一般慢推" if len(plan) > nf else "")
+                 + "（再按一次 Ctrl+Shift+P 拿掉；人臉被切掉的照片先按 Ctrl+Shift+F 對準人臉）", "ok")
+
     # ---------------------------------------------------------------- v3.46：長影片只留精華
     HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）
     HL_MIN = 9.0           # 時間軸上超過幾秒才處理

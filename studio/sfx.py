@@ -2093,6 +2093,34 @@ def _照片輕放():
     x *= np.minimum(1.0, t / 0.01) * np.minimum(1.0, (d - t) / 0.08)
     return _stereo(_norm(x, 0.45))
 
+@_s("生活")
+def _纜車進站():
+    """空中纜車：鋼索滑輪轉動的嗡嗡＋喀噠喀噠（越來越慢）→ 停下來「喀」一聲，車廂輕輕晃（吱）。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    env = np.clip(1 - t / 1.0, 0, 1)
+    x = _lp_fast(_noise(d, 1351)[:n], 260) * 0.35 * env * np.minimum(1.0, t / 0.08)
+    x += np.sin(2 * np.pi * (70 + 30 * env) * t) * 0.06 * env
+    tk = 0.0
+    k = 0
+    while tk < 0.95:                                                 # 喀噠聲越來越慢
+        j = int(tk * SR)
+        m = int(0.02 * SR)
+        x[j:j + m] += _bp_fast(_noise(0.03, 1360 + k)[:m], 1200, 5000) * np.exp(-np.arange(m) / SR / 0.004) * 0.35
+        tk += 0.09 + 0.18 * tk
+        k += 1
+    j = int(1.0 * SR)
+    t2 = t[:n - j]
+    x[j:] += np.sin(2 * np.pi * 180 * t2) * np.exp(-t2 / 0.05) * 0.45
+    x[j:j + int(0.02 * SR)] += _bp_fast(_noise(0.03, 1352)[:int(0.02 * SR)], 800, 6000) * 0.5
+    jj = int(1.15 * SR)
+    L = int(0.3 * SR)
+    t3 = np.arange(L, dtype=np.float32) / SR
+    x[jj:jj + L] += np.sin(2 * np.pi * np.cumsum(900 + 300 * np.sin(t3 * 20)) / SR) * np.sin(np.pi * t3 / 0.3) * 0.05
+    x *= np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

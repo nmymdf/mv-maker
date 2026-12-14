@@ -4697,19 +4697,20 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for as _sf46
             import numpy as _np46
-            for nm_ in ("郵戳蓋章", "照片輕放"):
+            for nm_ in ("郵戳蓋章", "照片輕放", "纜車進站"):
                 a_ = _sx.SFX[nm_][1]()
                 if _np46.isnan(a_).any() or abs(a_).max() < 0.05:
                     bad.append(f"sfx {nm_}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for scn_ in ("郵筒寄信", "野餐時光"):
+            for scn_ in ("郵筒寄信", "野餐時光", "空中纜車"):
                 for nm_ in (1, 3, 7):
                     for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
                         for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 4.4, 7.9):
                             o_ = _scn._FX[scn_](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES[scn_][1], 3))
                             if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
                                 bad.append(f"scene {scn_} {nm_} {W_}x{H_} {lt_}")
-            for tn_, sfx_, st_ in (("寄一張明信片", "音效：郵戳蓋章", "溫馨木吉他"), ("野餐時光", "音效：照片輕放", "輕快流行")):
+            for tn_, sfx_, st_ in (("寄一張明信片", "音效：郵戳蓋章", "溫馨木吉他"), ("野餐時光", "音效：照片輕放", "輕快流行"),
+                                   ("空中纜車", "音效：纜車進站", "輕快流行")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append(f"hot {tn_}")
@@ -4780,6 +4781,49 @@ def run_smoke(app, w):
                     w.refresh_all()
         except Exception:
             bad.append("highlight exception " + traceback.format_exc()[-400:])
+        # Ctrl+Shift+P：推近人臉（放大後人臉往中間、不露黑邊；再按拿掉）
+        try:
+            from .app_edit import EditActions as _EA46p
+            from .model import History as _Hi46p
+            k46 = _EA46p._face_push_keys((0.6, 0.2, 0.8, 0.45), 1600, 900, (0, 0, 0, 0), 640, 360, 4.0)
+            if not k46 or not (k46[1]["scale"] > 1.1 and k46[1]["x"] < 0 and abs(k46[1]["x"]) <= (k46[1]["scale"] - 1) / 2 + 1e-6):
+                bad.append(f"face_push_keys {k46}")
+            if _EA46p._face_push_keys((0.4, -0.5, 0.6, -0.1), 900, 1600, (0, 0, 0, 0), 640, 360, 4.0) is not None:
+                bad.append("face_push out of frame")
+            pp_ = Project.new("9:16")
+            mt_ = pp_.main_track().id
+            fz_ = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos", n_)
+                   for n_ in ("p_fashion_4.jpg", "p_bride_1.jpg")]
+            c1_ = Clip("photo", mt_, 0.0, 3.0, fz_[0] if os.path.exists(fz_[0]) else phs_[0])
+            c2_ = Clip("photo", mt_, 3.0, 3.0, phs_[0])
+            c3_ = Clip("photo", mt_, 6.0, 3.0, phs_[0], keyframes=[dict(t=0, scale=2.0)])     # 有關鍵影格的不動
+            pp_.clips += [c1_, c2_, c3_]
+            saved_, hist_ = w.p, w.hist
+            w.p, w.hist = pp_, _Hi46p()
+            try:
+                w.sel = []
+                w.face_push_toggle()
+                if len(c1_.keyframes) != 2 or len(c2_.keyframes) != 2 or c3_.keyframes != [dict(t=0, scale=2.0)]:
+                    bad.append(f"face_push apply {c1_.keyframes} {c3_.keyframes}")
+                if os.path.exists(fz_[0]) and abs(c1_.keyframes[1]["x"]) + abs(c1_.keyframes[1]["y"]) < 0.01:
+                    bad.append(f"face_push no pan {c1_.keyframes}")
+                from .engine import Engine as _Eg46p
+                e_ = _Eg46p(pp_, 180, 320, 30, False)
+                try:
+                    fr_ = e_.frame(2.9)
+                    if fr_[:, :2].mean() < 3 or fr_[:, -2:].mean() < 3:
+                        bad.append("face_push black edge")
+                finally:
+                    e_.close()
+                w.face_push_toggle()
+                if c1_.keyframes or c2_.keyframes or not c3_.keyframes:
+                    bad.append("face_push off")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("facepush exception " + traceback.format_exc()[-400:])
         report.append(f"v346 bad={bad}")
         if bad:
             report.append("FAIL v346")
