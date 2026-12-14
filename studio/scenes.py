@@ -23967,3 +23967,226 @@ def _skw_scene(x: Ctx):
             pl = pl.transpose(Image.FLIP_TOP_BOTTOM)
         _drop(im, pl, px, py, ang, shadow=0.0)
     return _np(im)
+
+
+SCENES.update({
+    "圍爐火鍋": (4, "圍爐吃火鍋|一家人團團圓圓|熱呼呼的幸福|{year} 年年有餘",
+             "從上面看的圓桌上，一鍋紅白鴛鴦火鍋咕嘟咕嘟冒泡冒煙，旁邊一盤一盤送上來，每個盤子是一張照片，"
+             "再從熱氣裡浮到中間變大、下面紅色布條寫一句（過年、圍爐、家庭聚餐、冬天；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 圍爐火鍋
+def _hpt_geo(W, H):
+    land = W >= H * 1.05
+    S = min(W, H)
+    if land:
+        R = H * 0.25
+        pot = (W * 0.5, H * 0.6)
+        pr = H * 0.17
+        plates = [(W * 0.17, H * 0.28), (W * 0.83, H * 0.28), (W * 0.17, H * 0.74), (W * 0.83, H * 0.74)]
+        ch = int(H * 0.46)
+        cw = int(min(W * 0.44, ch * 4 / 3))
+        card = (W * 0.5, H * 0.36)
+    else:
+        R = W * 0.3
+        pot = (W * 0.5, H * 0.56)
+        pr = W * 0.17
+        plates = [(W * 0.25, H * 0.15), (W * 0.75, H * 0.15), (W * 0.25, H * 0.85), (W * 0.75, H * 0.85)]
+        cw = int(W * 0.72)
+        ch = int(min(H * 0.38, cw * 1.0))
+        card = (W * 0.5, H * 0.4)
+    return dict(land=land, S=S, R=R, pot=pot, pr=pr, plates=plates, cw=cw, ch=ch, card=card)
+
+
+@lru_cache(maxsize=4)
+def _hpt_bg(W, H):
+    """深色木圓桌＋暖光、鍋子（不鏽鋼邊、鴛鴦湯：紅湯辣椒花椒、白湯蔥段枸杞）、空盤子、筷子、小醬料碟。不透明 RGBA。"""
+    g = _hpt_geo(W, H)
+    S = g["S"]
+    a = _wood(W, H, 21).astype(np.float32) * 0.62
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dd = np.sqrt((xx - W / 2) ** 2 + (yy - H / 2) ** 2) / max(W, H)
+    a *= (1.25 - dd * 1.1)[..., None] * np.array((1.08, 0.98, 0.86), np.float32)
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    cx, cy = g["pot"]
+    R = g["R"]
+    # 鍋（外圈陰影＋不鏽鋼邊＋兩個把手）
+    q = 2
+    D = int(R * 2.5)
+    pot = Image.new("RGBA", (D * q, D * q), (0, 0, 0, 0))
+    dp = ImageDraw.Draw(pot)
+    o = D * q / 2
+    for k, (rr, col) in enumerate(((1.18, (150, 152, 158)), (1.12, (214, 216, 222)), (1.04, (120, 122, 128)))):
+        r_ = R * rr * q
+        dp.ellipse([o - r_, o - r_, o + r_, o + r_], fill=col + (255,))
+    hw = R * 0.22 * q
+    for sgn in (-1, 1):
+        hx = o + sgn * R * 1.22 * q
+        dp.rounded_rectangle([hx - hw, o - hw * 0.45, hx + hw, o + hw * 0.45], radius=int(hw * 0.4), fill=(40, 40, 46, 255))
+    r_ = R * q
+    soup = Image.new("RGBA", (int(r_ * 2), int(r_ * 2)), (0, 0, 0, 0))
+    ds = ImageDraw.Draw(soup)
+    ds.ellipse([0, 0, soup.width - 1, soup.height - 1], fill=(236, 220, 190, 255))       # 白湯
+    ds.pieslice([0, 0, soup.width - 1, soup.height - 1], 90, 270, fill=(196, 48, 26, 255))  # 紅湯（左半）
+    ds.rectangle([int(r_) - max(1, q * 2), 0, int(r_) + max(1, q * 2), soup.height - 1], fill=(200, 202, 208, 255))  # 中間隔板
+    rnd = random.Random(5)
+    for _ in range(26):                                                # 辣椒、花椒
+        px, py = rnd.uniform(0.15, 0.48) * r_ * 2, rnd.uniform(0.15, 0.85) * r_ * 2
+        if math.hypot(px - r_, py - r_) > r_ * 0.86:
+            continue
+        s_ = r_ * rnd.uniform(0.04, 0.07)
+        if rnd.random() < 0.6:
+            ds.ellipse([px - s_, py - s_ * 0.45, px + s_, py + s_ * 0.45], fill=(150, 20, 12, 255))
+        else:
+            ds.ellipse([px - s_ * 0.4, py - s_ * 0.4, px + s_ * 0.4, py + s_ * 0.4], fill=(70, 30, 16, 255))
+    for _ in range(20):                                                # 蔥段、枸杞
+        px, py = rnd.uniform(0.54, 0.85) * r_ * 2, rnd.uniform(0.15, 0.85) * r_ * 2
+        if math.hypot(px - r_, py - r_) > r_ * 0.86:
+            continue
+        s_ = r_ * rnd.uniform(0.03, 0.05)
+        if rnd.random() < 0.6:
+            ds.ellipse([px - s_, py - s_, px + s_, py + s_], fill=(110, 170, 70, 255), outline=(220, 240, 200, 255), width=q)
+        else:
+            ds.ellipse([px - s_ * 0.6, py - s_ * 0.6, px + s_ * 0.6, py + s_ * 0.6], fill=(214, 60, 40, 255))
+    pot.alpha_composite(soup, (int(o - r_), int(o - r_)))
+    pot = pot.resize((D, D), Image.LANCZOS)
+    _drop(im, pot, cx, cy, 0, shadow=0.6)
+    # 小醬料碟
+    sr = int(S * 0.055)
+    dish = Image.new("RGBA", (sr * 2, sr * 2), (0, 0, 0, 0))
+    dd_ = ImageDraw.Draw(dish)
+    dd_.ellipse([0, 0, sr * 2 - 1, sr * 2 - 1], fill=(244, 242, 236, 255))
+    dd_.ellipse([sr * 0.3, sr * 0.3, sr * 1.7, sr * 1.7], fill=(110, 60, 30, 255))
+    dd_.ellipse([sr * 0.6, sr * 0.55, sr * 0.9, sr * 0.8], fill=(110, 180, 70, 255))
+    if g["land"]:
+        for x_ in (W * 0.32, W * 0.68):
+            _drop(im, dish, x_, H * 0.9, 0, shadow=0.35)
+    else:
+        for y_ in (H * 0.3, H * 0.7):
+            _drop(im, dish, W * 0.1, y_, 0, shadow=0.35)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _hpt_plate(r):
+    """白瓷盤（藍色邊線）。"""
+    q = 2
+    D = r * 2 * q
+    im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, D - 1, D - 1], fill=(246, 246, 242, 255))
+    w = max(1, int(D * 0.012))
+    d.ellipse([D * 0.05, D * 0.05, D * 0.95, D * 0.95], outline=(60, 100, 170, 255), width=w)
+    d.ellipse([D * 0.1, D * 0.1, D * 0.9, D * 0.9], fill=(236, 236, 232, 255))
+    return im.resize((r * 2, r * 2), Image.LANCZOS)
+
+
+def _hpt_steam(im, g, lt, amount=1.0):
+    """鍋子上的熱氣：一團一團白霧往上飄、變大、變淡。"""
+    cx, cy = g["pot"]
+    R, S = g["R"], g["S"]
+    for k in range(9):
+        ph = (lt * 0.35 + k / 9) % 1.0
+        r = S * (0.1 + 0.14 * ph)
+        x_ = cx + math.sin(k * 2.1 + lt * 0.8) * R * 0.55
+        y_ = cy + R * 0.3 - ph * R * 1.8
+        a = math.sin(ph * math.pi) * 0.6 * amount
+        if a <= 0.01:
+            continue
+        sp = _gsp(r, (255, 255, 255))
+        sp = sp.copy()
+        sp.putalpha(sp.getchannel("A").point(lambda v_, f=a: int(v_ * f)))
+        _ac(im, sp, int(x_ - sp.width / 2), int(y_ - sp.height / 2))
+
+
+@_sc("圍爐火鍋")
+def _hpt_scene(x: Ctx):
+    """每張：盤子從桌邊滑進來（盤上是照片）→ 照片從熱氣裡浮到中間變大、紅布條寫一句 → 回到盤子上。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["圍爐火鍋"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _hpt_geo(W, H)
+    S = g["S"]
+    im = _hpt_bg(W, H).copy()
+    cx, cy = g["pot"]
+    R = g["R"]
+    # 湯在滾：小泡泡
+    d = ImageDraw.Draw(im, "RGBA")
+    for k in range(14):
+        ph = (x.lt * 1.3 + k * 0.37) % 1.0
+        ang = k * 2.39
+        rr = R * (0.15 + 0.7 * ((k * 0.618) % 1.0))
+        bx, by = cx + math.cos(ang) * rr, cy + math.sin(ang) * rr
+        br = S * 0.012 * (0.4 + ph)
+        a_ = int(150 * math.sin(ph * math.pi))
+        d.ellipse([bx - br, by - br, bx + br, by + br], outline=(255, 250, 235, a_), width=max(1, int(S * 0.003)))
+    t_in = min(0.5, seg * 0.16)
+    t_up = min(0.55, seg * 0.16)
+    t_dn = min(0.5, seg * 0.14)
+    pr = int(g["pr"] * 0.8)
+    show = {}
+    for j in range(i + 1):
+        show[j % 4] = j
+    for k, j in show.items():
+        px, py = g["plates"][k]
+        if j == i:
+            if lt < t_in:                                           # 盤子滑進來（從最近的邊）
+                p = _out(lt / t_in)
+                if g["land"]:
+                    ex = -g["pr"] * 1.2 if px < W / 2 else W + g["pr"] * 1.2
+                    px = ex + (px - ex) * p
+                else:
+                    ey = -g["pr"] * 1.2 if py < H / 2 else H + g["pr"] * 1.2
+                    py = ey + (py - ey) * p
+            elif lt < seg - 0.02 and seg > 0.6:
+                _drop(im, _hpt_plate(int(g["pr"])), px, py, 0, shadow=0.45)      # 照片浮起來了，盤子空著
+                continue
+        _drop(im, _hpt_plate(int(g["pr"])), px, py, 0, shadow=0.45)
+        pic = _circle_img(x.img(j, pr * 2, pr * 2))
+        _ac(im, pic, int(px - pr), int(py - pr))
+    _hpt_steam(im, g, x.lt)
+    # 浮起來的照片
+    if lt >= t_in and lt < seg - 0.02 and seg > 0.6:
+        p_up = _out((lt - t_in) / t_up)
+        p_dn = _e((lt - (seg - t_dn)) / t_dn) if lt > seg - t_dn else 0.0
+        p = p_up * (1 - p_dn)
+        sx, sy = g["plates"][i % 4]
+        mx, my = g["card"]
+        cw, ch = g["cw"], g["ch"]
+        w_ = int(pr * 2 + (cw - pr * 2) * p)
+        h_ = int(pr * 2 + (ch - pr * 2) * p)
+        rad = int(min(w_, h_) * (0.5 - 0.44 * p))
+        pic = _round_img(x.img(i, max(4, w_), max(4, h_)), rad)
+        bd = Image.new("RGBA", (pic.width + 8, pic.height + 8), (0, 0, 0, 0))
+        ImageDraw.Draw(bd).rounded_rectangle([0, 0, bd.width - 1, bd.height - 1], radius=rad + 4, fill=(250, 236, 200, 255))
+        bd.alpha_composite(pic, (4, 4))
+        px_ = sx + (mx - sx) * p
+        py_ = sy + (my - sy) * p
+        _drop(im, bd, px_, py_, 0, shadow=0.45 * p + 0.1)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - t_in - t_up * 0.7) / 0.4) * (1 - p_dn)
+        if ta > 0:
+            k_ = _k(line, "title")
+            fs = min(_fit(line, k_, W * 0.7, S * 0.075), int(S * 0.07))
+            ban_w = int(min(W * 0.92, max(cw * 0.7, fs * (len(line) + 2.2) * (0.6 if k_ == "latin" else 1.0))))
+            ban_h = int(fs * 1.6)
+            by_ = py_ + h_ / 2 + ban_h * 0.35
+            if by_ + ban_h / 2 > H - 2:
+                by_ = H - 2 - ban_h / 2
+            ban = Image.new("RGBA", (ban_w, ban_h), (0, 0, 0, 0))
+            db = ImageDraw.Draw(ban)
+            db.polygon([(0, 0), (ban_w, 0), (ban_w - ban_h * 0.3, ban_h / 2), (ban_w, ban_h), (0, ban_h), (ban_h * 0.3, ban_h / 2)],
+                       fill=(196, 30, 36, int(255 * ta)))
+            db.line([(ban_h * 0.35, ban_h * 0.14), (ban_w - ban_h * 0.35, ban_h * 0.14)], fill=(240, 200, 110, int(220 * ta)),
+                    width=max(1, ban_h // 22))
+            db.line([(ban_h * 0.35, ban_h * 0.86), (ban_w - ban_h * 0.35, ban_h * 0.86)], fill=(240, 200, 110, int(220 * ta)),
+                    width=max(1, ban_h // 22))
+            _ac(im, ban, int(W / 2 - ban_w / 2), int(by_ - ban_h / 2))
+            _text(im, (W / 2, by_), line, fs, fill=(255, 226, 140), kind=k_, shadow=False, alpha=int(255 * ta))
+        _hpt_steam(im, g, x.lt + 0.7, 0.35 * p)                     # 照片前面也飄一點熱氣
+    return _np(im)

@@ -279,3 +279,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.47.0(12/15 第 2 版):Ctrl+Shift+T app_edit.rhythm_durations(照片跟著音樂快慢:_rhythm_beats 副歌/能量高 2 拍、一般 4 拍、前奏尾奏/輕 8 拍,_rhythm_plan 結束對齊拍子,Clip._rhythm 再按還原);
   scenes 愛心便當(_bto_geo/_bto_bg/_bto_baran/_bto_lid)、飛機畫愛心(_skw_geo/_skw_pt/_skw_bg/_skw_plane/_skw_heart_mask/_skw_trail)共 176;hot 愛心便當(生活 Vlog)/飛機畫愛心(節日祝福,HOLIDAY_TPL 情人節)(218 款);
   sfx 便當開蓋/螺旋槳飛機(139);fx4 雲朵穿越(_cloud_field/_zoom,轉場 94);smoke s_v347。本機環境要先 pip install pyside6 pillow-heif opencc-python-reimplemented。
+- v3.48.0(dev,12/15 已發 2 版,下次發布):scenes 圍爐火鍋(_hpt_geo/_hpt_bg/_hpt_plate/_hpt_steam)共 177;hot 圍爐火鍋(節日祝福,HOLIDAY_TPL 新春)(219 款);sfx 火鍋滾滾(140);smoke s_v348。

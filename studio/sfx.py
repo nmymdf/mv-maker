@@ -2206,6 +2206,29 @@ def _螺旋槳飛機():
     m = np.abs(out).max()
     return (out / max(1e-6, m) * 0.5).astype(np.float32)
 
+@_s("生活")
+def _火鍋滾滾():
+    """火鍋：湯滾「咕嘟咕嘟」冒泡＋盤子放上桌「叩」。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = _lp_fast(_noise(d, 1411)[:n], 500) * 0.12 * np.minimum(1.0, t / 0.2)       # 底下小火的沙沙
+    rnd = np.random.default_rng(1412)
+    tk = 0.05
+    while tk < d - 0.15:                                               # 一顆一顆泡泡破掉
+        j = int(tk * SR)
+        L = int(0.05 * SR)
+        tt = np.arange(L, dtype=np.float32) / SR
+        f0 = rnd.uniform(380, 900)
+        x[j:j + L] += np.sin(2 * np.pi * np.cumsum(f0 * (1 + tt * 14)) / SR) * np.exp(-tt / 0.012) * rnd.uniform(0.25, 0.5)
+        tk += rnd.uniform(0.05, 0.16)
+    j = int(0.1 * SR)
+    m = int(0.05 * SR)
+    t2 = t[:m]
+    x[j:j + m] += (np.sin(2 * np.pi * 520 * t2) * 0.6 + _bp_fast(_noise(0.1, 1413)[:m], 800, 5000) * 0.4) * np.exp(-t2 / 0.012) * 0.8
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
