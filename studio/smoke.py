@@ -4611,12 +4611,12 @@ def run_smoke(app, w):
             from .app_more import _style_for as _sf45
             from .autodirector import HOLIDAY_TPL as _HT45
             import numpy as _np45
-            for nm_ in ("硬幣許願", "襪子驚喜"):
+            for nm_ in ("硬幣許願", "襪子驚喜", "條碼嗶"):
                 a_ = _sx.SFX[nm_][1]()
                 if _np45.isnan(a_).any() or abs(a_).max() < 0.05:
                     bad.append(f"sfx {nm_}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for scn_ in ("聖誕襪", "許願池"):
+            for scn_ in ("聖誕襪", "許願池", "超市結帳"):
                 for nm_ in (1, 3, 7):
                     for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
                         for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 4.4, 7.9):
@@ -4625,7 +4625,8 @@ def run_smoke(app, w):
                                 bad.append(f"scene {scn_} {nm_} {W_}x{H_} {lt_}")
             if "聖誕襪驚喜" not in _HT45["聖誕"]:
                 bad.append("holiday 聖誕襪驚喜")
-            for tn_, sfx_, st_ in (("聖誕襪驚喜", "音效：襪子驚喜", "聖誕鈴聲"), ("許願池", "音效：硬幣許願", "感人鋼琴")):
+            for tn_, sfx_, st_ in (("聖誕襪驚喜", "音效：襪子驚喜", "聖誕鈴聲"), ("許願池", "音效：硬幣許願", "感人鋼琴"),
+                                   ("結帳嗶一下", "音效：條碼嗶", "輕快流行")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append(f"hot {tn_}")

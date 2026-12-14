@@ -2028,6 +2028,29 @@ def _襪子驚喜():
     x *= np.minimum(1.0, t / 0.002) * np.minimum(1.0, (d - t) / 0.08)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _條碼嗶():
+    """超市結帳：輸送帶轉動的低低嗡嗡聲 →「嗶」一聲掃到（方波、一點點迴響）→ 輕輕「咻」照片跳起來。"""
+    d = 1.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = _lp_fast(_noise(d, 1321)[:n], 300) * 0.25 * np.minimum(1.0, t / 0.05) * np.maximum(0.0, 1 - t / 0.6)
+    x += np.sin(2 * np.pi * 110 * t) * 0.05 * np.maximum(0.0, 1 - t / 0.6)
+    j = int(0.62 * SR)
+    m = int(0.16 * SR)
+    tt = np.arange(m, dtype=np.float32) / SR
+    sq = np.sign(np.sin(2 * np.pi * 2700 * tt)).astype(np.float32) * 0.6 + np.sin(2 * np.pi * 2700 * tt) * 0.4
+    beep = sq * np.minimum(1.0, tt / 0.004) * np.minimum(1.0, (0.16 - tt) / 0.01) * 0.35
+    x[j:j + m] += beep
+    for k, g_ in ((0.09, 0.25), (0.18, 0.1)):                          # 迴響
+        jj = j + int(k * SR)
+        x[jj:jj + m] += beep[:max(0, min(m, n - jj))] * g_
+    j = int(0.85 * SR)
+    tt = t[:n - j]
+    x[j:] += _bp_fast(_noise(d, 1322)[:n - j], 1200, 5000) * np.sin(np.pi * np.minimum(tt, 0.25) / 0.25) * 0.25
+    x *= np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

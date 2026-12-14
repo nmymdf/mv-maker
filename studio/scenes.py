@@ -22151,3 +22151,229 @@ def _wsh_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(14, 60, 84), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "超市結帳": (5, "今天的收穫|生活的小確幸|每一刻都值得|謝謝光臨",
+             "超市收銀台：每張照片像商品一樣在輸送帶上滑過來，掃描器紅光一掃「嗶」一聲亮綠燈，照片跳起來變大給你看，"
+             "看完滑進購物袋，價格螢幕跳號（購物、生活 Vlog、美食、日常；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 超市結帳
+def _chk_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        top = H * 0.7
+        belt = H * 0.08
+        ch = H * 0.5
+        cw = min(ch * 4 / 3, W * 0.48)
+        c = (W * 0.45, H * 0.37)
+        pch = H * 0.22
+        scan_x = W * 0.6
+        text, tw, th = (W * 0.5, H * 0.905), W * 0.7, H * 0.1
+        led = (W * 0.79, H * 0.1, W * 0.96, H * 0.24)
+    else:
+        top = H * 0.64
+        belt = H * 0.055
+        cw = W * 0.78
+        ch = min(cw * 1.1, H * 0.38)
+        c = (W * 0.5, H * 0.36)
+        pch = H * 0.14
+        scan_x = W * 0.66
+        text, tw, th = (W * 0.5, H * 0.84), W * 0.88, S * 0.11
+        led = (W * 0.56, H * 0.035, W * 0.95, H * 0.11)
+    pcw = pch * 4 / 3
+    return dict(land=land, S=S, top=int(top), belt=max(4, int(belt)), cw=int(cw), ch=int(ch), c=c, pcw=int(pcw), pch=int(pch),
+                scan_x=scan_x, text=text, text_w=tw, text_h=th, led=tuple(int(v) for v in led))
+
+
+def _chk_rect(d, box, fill):
+    """畫矩形（座標先轉整數、確定右下 ≥ 左上：很小的畫面也不會出錯）。"""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    d.rectangle([min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)], fill=fill)
+
+
+@lru_cache(maxsize=4)
+def _chk_bg(W, H):
+    """超市背景：模糊的貨架（一排排彩色商品）、天花板燈、收銀台（不鏽鋼檯面、輸送帶槽、深色前板、掃描玻璃、價格螢幕的桿子）。不透明 RGBA。"""
+    g = _chk_geo(W, H)
+    S, top, belt = g["S"], g["top"], g["belt"]
+    w4, h4 = max(8, W // 4), max(8, top // 4)
+    rng = np.random.default_rng(901)
+    a = np.empty((h4, w4, 3), np.float32)
+    a[:] = (236, 232, 222)
+    rows = 5
+    for r in range(rows):                                         # 貨架上的商品
+        y0 = int(h4 * (0.18 + r * 0.16))
+        y1 = int(y0 + h4 * 0.11)
+        x = 0
+        while x < w4:
+            bw = int(rng.uniform(0.012, 0.03) * w4) + 1
+            col = rng.choice(np.array([[220, 60, 50], [60, 140, 220], [250, 200, 60], [80, 170, 90], [240, 140, 50],
+                                       [200, 200, 210], [150, 80, 160]], np.float32))
+            hh = int((y1 - y0) * rng.uniform(0.6, 1.0))
+            a[y1 - hh:y1, x:x + bw] = col * rng.uniform(0.8, 1.05)
+            x += bw + 1
+        a[y1:y1 + max(1, h4 // 60)] = (160, 160, 165)              # 層板
+    a[: int(h4 * 0.1)] = (250, 250, 248)                          # 天花板
+    a = cv2.GaussianBlur(a, (0, 0), max(1.0, S / 4 * 0.02))
+    gray = a.mean(axis=2, keepdims=True)
+    a = a * 0.65 + gray * 0.35                                      # 遠處貨架淡一點，不要搶照片
+    a = cv2.resize(a, (W, top), interpolation=cv2.INTER_LINEAR)
+    yy = np.linspace(0, 1, top, dtype=np.float32)[:, None, None]
+    a = a * (0.78 + 0.22 * (1 - yy)) * 0.95
+    full = np.empty((H, W, 3), np.float32)
+    full[:top] = a
+    full[top:] = (52, 56, 62)                                      # 前板
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    full[top:] *= (0.85 + 0.15 * np.cos((xx / W - 0.5) * 2))[..., None]
+    im = Image.fromarray(np.clip(full, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    for k in range(4):                                             # 天花板燈（柔光）
+        cx = (k + 0.5) / 4 * W
+        sp = _gsp(S * 0.06, (255, 250, 235))
+        _ac(im, sp, int(cx - sp.width / 2), int(top * 0.05 - sp.height / 2))
+    d = _dr(im)
+    lip = max(2, int(S * 0.012))
+    _chk_rect(d, [0, top - lip, W - 1, top], fill=(200, 204, 210, 255))             # 不鏽鋼檯面邊
+    _chk_rect(d, [0, top - lip, W - 1, top - lip + max(1, lip // 3)], fill=(240, 242, 246, 255))
+    _chk_rect(d, [0, top, W - 1, top + belt], fill=(28, 28, 30, 255))                # 輸送帶
+    _chk_rect(d, [0, top + belt, W - 1, top + belt + max(2, lip)], fill=(170, 174, 180, 255))
+    st = top + belt + max(2, lip) + max(2, int(S * 0.025))           # 前板上的紅色裝飾條
+    _chk_rect(d, [0, st, W - 1, st + max(2, int(S * 0.012))], fill=(196, 36, 44, 255))
+    _chk_rect(d, [0, st + max(2, int(S * 0.012)) + max(1, int(S * 0.005)), W - 1,
+                 st + max(2, int(S * 0.012)) + max(1, int(S * 0.005)) + max(1, int(S * 0.004))], fill=(230, 200, 80, 255))
+    # 掃描玻璃（在輸送帶右邊）
+    sx = int(g["scan_x"])
+    gw = int(g["pcw"] * 0.7)
+    _chk_rect(d, [sx - gw // 2, top + 1, sx + gw // 2, top + belt - 1], fill=(40, 30, 34, 255))
+    _chk_rect(d, [sx - gw // 2 + 2, top + 3, sx + gw // 2 - 2, top + belt - 3], fill=(90, 20, 26, 255))
+    # 價格螢幕的桿子＋外框
+    x0, y0, x1, y1 = g["led"]
+    pole = max(3, int(S * 0.012))
+    px = (x0 + x1) // 2
+    _chk_rect(d, [px - pole // 2, y1, px + pole // 2, top - lip], fill=(70, 72, 78, 255))
+    d.rounded_rectangle([x0 - pole, y0 - pole, x1 + pole, y1 + pole], radius=pole * 2, fill=(60, 62, 68, 255))
+    _chk_rect(d, [x0, y0, x1, y1], fill=(8, 14, 10, 255))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _chk_belt(W, bh, ph):
+    """輸送帶的橫紋（ph = 0~1 的相位，量化成 24 格快取）。"""
+    xs = np.arange(W, dtype=np.float32)
+    per = max(6.0, bh * 0.9)
+    v = ((xs / per + ph) % 1.0 < 0.1).astype(np.float32)
+    row = 28 + v * 26
+    arr = np.repeat(np.repeat(row[None, :, None], bh, 0), 3, 2)
+    yy = np.linspace(0, 1, bh, dtype=np.float32)[:, None, None]
+    arr = arr * (0.75 + 0.5 * np.sin(yy * math.pi))
+    return np.clip(arr, 0, 255).astype(np.uint8)
+
+
+def _chk_card(x, i, w, h, S):
+    """商品卡：白邊照片＋右下角條碼貼紙。"""
+    b = max(2, int(min(w, h) * 0.04))
+    card = _card_img(x.img(i, max(4, w - 2 * b), max(4, h - 2 * b)), b)
+    d = ImageDraw.Draw(card)
+    lw, lh = max(10, int(w * 0.26)), max(6, int(h * 0.14))
+    x0, y0 = card.width - b - lw - max(1, b // 2), card.height - b - lh - max(1, b // 2)
+    _chk_rect(d, [x0, y0, x0 + lw, y0 + lh], fill=(255, 255, 255, 255))
+    rng = random.Random(i * 7 + 3)
+    xx = x0 + max(1, lw // 12)
+    while xx < x0 + lw - max(1, lw // 12):
+        bw = max(1, int(round(rng.choice((1, 1, 2, 3)) * lw / 70)))
+        if rng.random() < 0.6:
+            _chk_rect(d, [int(xx), y0 + max(1, lh // 8), int(xx) + bw - 1, y0 + lh - max(2, lh // 4)], fill=(20, 20, 20, 255))
+        xx += bw + max(1, int(round(lw / 70)))
+    return card
+
+
+@_sc("超市結帳")
+def _chk_scene(x: Ctx):
+    """每張：照片（商品卡）在輸送帶上滑到掃描器 → 紅光一掃「嗶」亮綠燈、螢幕跳號 → 照片跳起來變大 → 看完縮小滑到右邊（進購物袋）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["超市結帳"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _chk_geo(W, H)
+    S, top, belt = g["S"], g["top"], g["belt"]
+    im = _chk_bg(W, H).copy()
+    t_in = min(0.8, seg * 0.24)
+    t_scan = min(0.35, seg * 0.1)
+    t_up = min(0.45, seg * 0.13)
+    t_out = min(0.45, seg * 0.13) if i < n - 1 else 0.0
+    moving = lt < t_in or (t_out and lt > seg - t_out)
+    # 輸送帶（在動的時候紋路往右跑）
+    ph = round(((x.lt * 1.2) % 1.0) * 24) / 24 if moving else round(((min(lt, t_in) + i * seg) * 1.2 % 1.0) * 24) / 24
+    gw = int(g["pcw"] * 0.7)
+    sx = int(g["scan_x"])
+    arr = np.asarray(im).copy()
+    bl = _chk_belt(W, max(2, belt - 2), ph)
+    rgb = arr[top + 1:top + 1 + bl.shape[0], :, :3]
+    keep = rgb[:, max(0, sx - gw // 2):sx + gw // 2 + 1].copy()
+    rgb[:] = bl[:rgb.shape[0]]
+    rgb[:, max(0, sx - gw // 2):sx + gw // 2 + 1] = keep
+    im = Image.fromarray(arr, "RGBA")
+    d = _dr(im)
+    # 價格螢幕：第幾件（掃到以後跳號）
+    scanned = i + (1 if lt >= t_in + t_scan * 0.5 else 0)
+    x0, y0, x1, y1 = g["led"]
+    led = f"{scanned:02d} 件" if g["land"] or (x1 - x0) > S * 0.2 else f"{scanned:02d}"
+    fs = max(8, int((y1 - y0) * 0.62))
+    fs = min(fs, _fit(led, "title", (x1 - x0) * 0.86, (y1 - y0) * 0.7))
+    _text(im, ((x0 + x1) / 2, (y0 + y1) / 2), led, fs, fill=(90, 255, 120), kind="title")
+    # 商品卡的位置
+    pcw, pch = g["pcw"], g["pch"]
+    by = top - pch * 0.5 + max(1, belt * 0.15)
+    ccx, ccy = g["c"]
+    if lt < t_in:
+        k_up, bx = 0.0, -pcw * 0.7 + (sx + pcw * 0.7) * _out(lt / t_in)
+    elif lt < t_in + t_scan:
+        k_up, bx = 0.0, sx
+    else:
+        k_up = _back((lt - t_in - t_scan) / t_up, 1.3) if lt < t_in + t_scan + t_up else 1.0
+        bx = sx
+    if t_out and lt > seg - t_out:
+        p = _e((lt - (seg - t_out)) / t_out)
+        k_up = 1 - p
+        bx = sx + (W + pcw - sx) * p
+    # 掃描紅光（從掃描器往上扇形掃）＋嗶的綠光
+    if t_in * 0.8 < lt < t_in + t_scan:
+        p = (lt - t_in * 0.8) / (t_in * 0.2 + t_scan)
+        ly = top - pch * (0.15 + 0.85 * abs(math.sin(p * math.pi * 2)))
+        for k in range(3):
+            d.line([(sx - gw * 0.4, top + belt * 0.4), (sx - pcw * 0.55 + k * pcw * 0.55, ly)], fill=(255, 30, 30, 150), width=max(1, int(S * 0.003)))
+    if t_in + t_scan * 0.4 < lt < t_in + t_scan + 0.5:
+        p = (lt - t_in - t_scan * 0.4) / (t_scan * 0.6 + 0.5)
+        sp = _gsp(S * 0.05, (80, 255, 120))
+        sp2 = sp.copy()
+        sp2.putalpha(sp.getchannel("A").point(lambda v_, f=1 - p: int(v_ * f)))
+        _ac(im, sp2, int(x1 - sp.width / 2), int(y0 - sp.height / 2))
+        _ac(im, sp2, int(sx - sp.width / 2), int(top + belt / 2 - sp.height / 2))
+    # 商品卡：輸送帶上（小）→ 跳起來（大）
+    ku = max(0.0, k_up)
+    cwk = int(pcw + (g["cw"] - pcw) * ku)
+    chk = int(pch + (g["ch"] - pch) * ku)
+    px = bx + (ccx - bx) * min(1.0, ku) if not (t_out and lt > seg - t_out) else bx + (ccx - sx) * min(1.0, ku)
+    py = by + (ccy - by) * min(1.0, ku)
+    card = _chk_card(x, i, max(8, cwk), max(8, chk), S)
+    tilt = (-2.0 if i % 2 == 0 else 2.0) * min(1.0, ku)
+    _drop(im, card, px, py, tilt, shadow=0.35 + 0.25 * min(1.0, ku))
+    # 字（白字，在深色前板上）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_in - t_scan - t_up * 0.6) / 0.5) if lt > t_in + t_scan + t_up * 0.6 else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= max(0.0, 1 - (lt - (seg - t_out)) / t_out)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(200, 30, 40), alpha=int(255 * ta))
+    return _np(im)
