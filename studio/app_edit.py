@@ -892,6 +892,112 @@ class EditActions:
                  f"{len(cand)} 個片段改成模糊背景：照片完整顯示，旁邊用同一張模糊填滿（再按一次改回填滿）", "ok")
 
     @staticmethod
+    def _face_box(path):
+        """照片裡人臉（大的幾張合起來）的範圍，0~1 的 (左, 上, 右, 下)；找不到人臉 → None。有快取。"""
+        cache = EditActions.__dict__.get("_FACE_BOX_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_FACE_BOX_CACHE", cache)
+        try:
+            key = (path, os.path.getmtime(path))
+        except Exception:
+            return None
+        if key in cache:
+            return cache[key]
+        box = None
+        try:
+            from PIL import Image as _I, ImageOps as _IO
+            import numpy as _n
+            from mvmaker.autopick import detect_faces
+            with _I.open(path) as im:
+                im = _IO.exif_transpose(im).convert("RGB")
+                im.thumbnail((640, 640))
+                arr = _n.asarray(im)
+            fs = detect_faces(arr)
+            if fs:
+                big = fs[0][2] * fs[0][3]
+                fs = [f for f in fs[:4] if f[2] * f[3] >= big * 0.25]
+                h, w = arr.shape[:2]
+                x0 = min(f[0] for f in fs) / w
+                y0 = min(f[1] for f in fs) / h
+                x1 = max(f[0] + f[2] for f in fs) / w
+                y1 = max(f[1] + f[3] for f in fs) / h
+                fh = y1 - y0
+                box = (max(0.0, x0), max(0.0, y0 - fh * 0.35), min(1.0, x1), min(1.0, y1 + fh * 0.15))   # 頭髮、下巴也算進去
+        except Exception:
+            box = None
+        cache[key] = box
+        return box
+
+    @staticmethod
+    def _face_crop_for(box, ar_photo, ar_frame):
+        """照片填滿畫面時，讓人臉在畫面裡：回傳 (crop_l, crop_t, crop_r, crop_b)。
+        只裁掉離人臉遠的那一邊（留下的部分以人臉為中心），縮放不變；不用裁 → None。"""
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        if ar_photo < ar_frame * 0.98:                 # 照片比較高：上下有一段看不到
+            v = ar_photo / ar_frame                    # 看得到的高度（照片高度的幾成）
+            half = max(v / 2, min(cy, 1 - cy))
+            t, b = max(0.0, cy - half), max(0.0, 1 - (cy + half))
+            if t < 0.02 and b < 0.02:
+                return None
+            return (0.0, round(t, 4), 0.0, round(b, 4))
+        if ar_photo > ar_frame * 1.02:                 # 照片比較寬：左右有一段看不到
+            v = ar_frame / ar_photo
+            half = max(v / 2, min(cx, 1 - cx))
+            l_, r_ = max(0.0, cx - half), max(0.0, 1 - (cx + half))
+            if l_ < 0.02 and r_ < 0.02:
+                return None
+            return (round(l_, 4), 0.0, round(r_, 4), 0.0)
+        return None
+
+    def face_crop_toggle(self):
+        """Ctrl+Shift+F：照片「填滿」畫面時上下（或左右）會被切掉，常常切到頭 → 自動找人臉，讓人臉留在畫面中間附近。
+        有選片段就只改選取的，沒選就看全部照片；已經手動裁切過的不動。全部都已經對準過 → 再按一次拿掉（改回原本置中）。一次復原。"""
+        from .engine import media_dims
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind == "photo" and c.track not in locked and c.scene in ("", "無")
+                and (c.fit or "填滿") == "填滿"]
+        done = [c for c in cand if getattr(c, "_facecrop", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                if (c.crop_l, c.crop_t, c.crop_r, c.crop_b) == c._facecrop:
+                    c.crop_l = c.crop_t = c.crop_r = c.crop_b = 0.0
+                c._facecrop = None
+            self.after_edit()
+            self.say(f"{len(done)} 張照片改回原本置中", "ok")
+            return
+        W, H = p.size(360)
+        ar = W / max(1, H)
+        todo = []
+        nf = 0
+        for c in cand:
+            if c.crop_l or c.crop_t or c.crop_r or c.crop_b:
+                continue
+            try:
+                vw, vh = media_dims(c)
+            except Exception:
+                continue
+            box = self._face_box(c.path)
+            if box is None:
+                continue
+            nf += 1
+            cr = self._face_crop_for(box, vw / max(1, vh), ar)
+            if cr:
+                todo.append((c, cr))
+        if not todo:
+            self.say("沒有需要調的照片：" + ("人臉本來就在畫面裡" if nf else "找不到有人臉、而且會被切掉的照片"), "warn")
+            return
+        self.checkpoint()
+        for c, cr in todo:
+            c.crop_l, c.crop_t, c.crop_r, c.crop_b = cr
+            c._facecrop = cr
+        self.after_edit()
+        self.say(f"{len(todo)} 張照片對準人臉：填滿畫面時不會再切到頭（再按一次改回置中）", "ok")
+
+    @staticmethod
     def _date_place_label(path, with_year=True):
         """照片的「日期 · 地點」：EXIF 拍攝時間（沒有就不寫日期，檔案時間不準）＋ GPS 最近的城市。都沒有 → 空字串。"""
         from .tpl2 import exif_time

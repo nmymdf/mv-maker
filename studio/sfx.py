@@ -1976,6 +1976,58 @@ def _極光閃爍():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _硬幣許願():
+    """許願池：硬幣拋起來「叮～」（金屬泛音、轉圈的顫音）→「咚」掉進水裡＋水花＋幾個小氣泡。"""
+    d = 1.9
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.9 * SR)
+    tt = t[:m]
+    wob = 1 + 0.4 * np.sin(2 * np.pi * 14 * tt)                      # 硬幣轉圈的顫動
+    for f, a in ((2637.0, 0.5), (3951.0, 0.3), (6272.0, 0.18), (8370.0, 0.08)):
+        x[:m] += np.sin(2 * np.pi * f * tt) * a * np.exp(-tt / 0.35) * wob
+    j = int(0.62 * SR)                                              # 落水
+    tt = t[:n - j]
+    pf = 380 + 900 * np.exp(-tt / 0.03)
+    plop = np.sin(np.cumsum(pf) * 2 * np.pi / SR) * np.exp(-tt / 0.06) * 0.9
+    spl = _bp_fast(_noise(d, 1301)[:n - j], 800, 6000) * np.exp(-tt / 0.08) * 0.5
+    x[j:] += plop + spl
+    rnd = np.random.default_rng(1302)
+    for k in range(5):                                              # 小氣泡往上冒
+        jj = j + int(SR * (0.12 + k * 0.1 + rnd.uniform(0, 0.04)))
+        mm = int(0.06 * SR)
+        t2 = np.arange(mm, dtype=np.float32) / SR
+        f0 = rnd.uniform(900, 1500)
+        b = np.sin(2 * np.pi * np.cumsum(f0 * (1 + t2 * 8)) / SR) * np.exp(-t2 / 0.02) * 0.22 * (1 - k / 7)
+        x[jj:jj + mm] += b[:max(0, min(mm, n - jj))]
+    x *= np.minimum(1.0, t / 0.002) * np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
+
+@_s("生活")
+def _襪子驚喜():
+    """聖誕襪：襪子抖一抖（布料沙沙兩下）→ 照片跳出來「啵～」＋一小串鈴鐺。"""
+    d = 1.5
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for k in range(3):                                               # 沙沙
+        j = int(SR * k * 0.09)
+        m = int(0.08 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        x[j:j + m] += _bp_fast(_noise(0.1, 1311 + k)[:m], 1500, 6000) * np.sin(np.pi * tt / 0.08) * 0.35
+    j = int(0.3 * SR)
+    tt = t[:n - j]
+    x[j:] += np.sin(2 * np.pi * np.cumsum(300 + 1100 * np.minimum(tt, 0.07) / 0.07) / SR) * np.exp(-tt / 0.06) * 0.6
+    for k, f in enumerate((2093, 2637, 3136, 2637, 3520)):            # 鈴鐺
+        jj = int(SR * (0.36 + 0.06 * k))
+        t2 = t[:n - jj]
+        x[jj:] += (np.sin(2 * np.pi * f * t2) + 0.4 * np.sin(2 * np.pi * f * 2.4 * t2)) * np.exp(-t2 / 0.22) * 0.13
+    x *= np.minimum(1.0, t / 0.002) * np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

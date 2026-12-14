@@ -268,3 +268,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 跳房子/冰上圓舞曲/雪地腳印(206 款);sfx 丟石子/冰刀滑行/踩雪(128);快速鍵 Ctrl+Alt+J(app_edit.select_blurry 找拍糊照片,blur_ratio 原尺寸÷半尺寸 Laplacian 變異數,跟內容無關);smoke s_v343。
 - v3.44.0(dev,12/14 已發 2 版,下次發布,含 v3.41~v3.43):畫面填法「模糊背景」(engine._blur_fill,props.FITS;Ctrl+Alt+Q app_edit.blur_fill_toggle 沒選就找比例不合的);Ctrl+Alt+Z date_place_toggle(EXIF 日期+GPS 城市小字,「日期地點」軌);
   scenes 極光之夜(_aur_geo/_aur_bg/_aur_layer/_aur_glow,湖面倒影)、聖誕倒數月曆(_adv_*,24 門 _ADV_ORDER)共 166;hot 極光許願/聖誕倒數月曆(208 款,_style_for 極光→電影史詩,HOLIDAY_TPL 聖誕);sfx 極光閃爍(129);smoke s_v344。
+- v3.45.0(dev,12/14 已發 2 版,下次跟 v3.41~v3.44 一起發布):Ctrl+Shift+F app_edit.face_crop_toggle(_face_box YuNet 快取、_face_crop_for 填滿時只裁離人臉遠的一邊,_facecrop 再按還原);
+  scenes 聖誕襪(_stk_geo/_stk_slots/_stk_sock/_stk_bg/_stk_thumb)、許願池(_wsh_geo/_wsh_stones Voronoi/_wsh_bg/_wsh_coin/_wsh_rest,漣漪 remap)共 168;
+  hot 聖誕襪驚喜(HOLIDAY_TPL 聖誕)/許願池(210 款);sfx 硬幣許願/襪子驚喜(131);smoke s_v345。

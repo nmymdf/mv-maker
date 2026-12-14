@@ -21585,3 +21585,569 @@ def _adv_scene(x: Ctx):
             card = _card_img(x.img(i, max(4, w_ - 2 * bb), max(4, h_ - 2 * bb)), bb, color=(255, 250, 238))
             _drop(im, card, px, py, tilt * min(1.0, max(0.0, k)), shadow=0.5 * min(1.0, max(0.0, k)))
     return _np(im)
+
+
+SCENES.update({
+    "聖誕襪": (5, "聖誕老公公來過了|襪子裡的驚喜|最棒的禮物是你|聖誕快樂",
+             "壁爐架上掛著一排聖誕襪：每張照片時一隻襪子抖一抖，照片從襪子裡跳出來變大，看完縮回襪口，"
+             "打開過的襪子口露出小照片（聖誕節、孩子、家人、禮物；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 聖誕襪
+_STK_COLS = [((192, 30, 42), (250, 250, 246)), ((30, 112, 64), (214, 38, 48)),
+             ((240, 234, 222), (196, 32, 44)), ((200, 44, 52), (34, 116, 68))]
+
+
+def _stk_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        mant, mh = H * 0.11, H * 0.05
+        smax = H * 0.33
+        ch = H * 0.47
+        cw = min(ch * 4 / 3, W * 0.5)
+        c = (W * 0.5, H * 0.555)
+        text, tw, th = (W * 0.5, H * 0.9), W * 0.7, H * 0.1
+        x0, x1 = W * 0.1, W * 0.9
+        floor = H * 0.8
+    else:
+        mant, mh = H * 0.07, H * 0.028
+        smax = H * 0.2
+        cw = W * 0.8
+        ch = min(cw * 1.1, H * 0.42)
+        c = (W * 0.5, H * 0.52)
+        text, tw, th = (W * 0.5, H * 0.855), W * 0.88, S * 0.11
+        x0, x1 = W * 0.06, W * 0.94
+        floor = H * 0.78
+    return dict(land=land, S=S, mant=mant, mh=mh, smax=smax, cw=int(cw), ch=int(ch), c=c, text=text, text_w=tw,
+                text_h=th, x0=x0, x1=x1, floor=floor)
+
+
+def _stk_slots(g, n):
+    """幾隻襪子（至少 3、最多 6）、每隻的中心 x、襪子寬高、照片 k 掛在第幾隻。"""
+    m = max(3, min(6, n))
+    span = g["x1"] - g["x0"]
+    sw = int(min(g["smax"] * 0.6, span / m * (0.9 if g["land"] else 1.0)))
+    sh = int(sw / 0.6)
+    xs = [g["x0"] + (k + 0.5) * span / m for k in range(m)]
+    off = (m - min(n, m)) // 2
+    return m, xs, max(8, sw), max(12, sh), off
+
+
+@lru_cache(maxsize=48)
+def _stk_sock(sw, sh, ci, flip):
+    """一隻聖誕襪（RGBA，兩倍大畫再縮小）：毛毛白襪口、襪身花樣（雪點／條紋／愛心點）、腳跟腳尖換色、左右立體明暗。"""
+    q = 2
+    w, h = sw * q, sh * q
+    col, acc = _STK_COLS[ci % len(_STK_COLS)]
+    m = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(m)
+    d.rectangle([int(0.07 * w), int(0.12 * h), int(0.63 * w), int(0.74 * h)], fill=255)
+    d.rounded_rectangle([int(0.07 * w), int(0.56 * h), w - 1, h - 1], radius=max(2, int(0.2 * h)), fill=255)
+    d.ellipse([int(0.03 * w), int(0.5 * h), int(0.5 * w), h - 1], fill=255)
+    body = np.empty((h, w, 3), np.float32)
+    body[:] = col
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    kind = ci % 4
+    if kind == 0:                                               # 雪花點點
+        rng = np.random.default_rng(71)
+        pd = ImageDraw.Draw(pat := Image.new("L", (w, h), 0))
+        for _ in range(26):
+            px, py = rng.uniform(0.1, 0.95) * w, rng.uniform(0.25, 0.95) * h
+            r = rng.uniform(0.018, 0.034) * w
+            pd.ellipse([int(px - r), int(py - r), int(px + r), int(py + r)], fill=255)
+        a = np.asarray(pat, np.float32)[..., None] / 255
+        body = body * (1 - a) + np.array(acc, np.float32) * a
+    elif kind == 1:                                             # 橫條紋
+        band = ((yy / h * 9.0) % 1.0 < 0.42) & (yy > 0.24 * h)
+        body[band] = acc
+    elif kind == 2:                                             # 米白底、紅色鋸齒帶
+        zz = np.abs(((xx / w * 8) % 2) - 1) * 0.05 * h
+        band = (np.abs(yy - 0.42 * h - zz) < 0.035 * h) | (np.abs(yy - 0.32 * h + zz) < 0.02 * h)
+        body[band] = acc
+    else:                                                       # 紅底、綠色愛心點
+        pat = Image.new("L", (w, h), 0)
+        pd = ImageDraw.Draw(pat)
+        for r_ in range(4):
+            for c_ in range(4):
+                px, py = (0.15 + c_ * 0.2 + (r_ % 2) * 0.1) * w, (0.3 + r_ * 0.16) * h
+                r = 0.03 * w
+                pd.ellipse([int(px - r * 2), int(py - r), int(px), int(py + r)], fill=255)
+                pd.ellipse([int(px), int(py - r), int(px + r * 2), int(py + r)], fill=255)
+                pd.polygon([(int(px - r * 2), int(py + r * 0.2)), (int(px + r * 2), int(py + r * 0.2)), (int(px), int(py + r * 2.4))], fill=255)
+        a = np.asarray(pat, np.float32)[..., None] / 255
+        body = body * (1 - a) + np.array(acc, np.float32) * a
+    # 腳跟、腳尖換色
+    pm = Image.new("L", (w, h), 0)
+    pd = ImageDraw.Draw(pm)
+    pd.ellipse([int(0.72 * w), int(0.55 * h), int(1.08 * w), int(1.04 * h)], fill=255)
+    pd.ellipse([int(-0.02 * w), int(0.66 * h), int(0.3 * w), int(1.05 * h)], fill=255)
+    a = np.asarray(pm, np.float32)[..., None] / 255
+    patch = acc if kind != 2 else (34, 116, 68)
+    body = body * (1 - a) + np.array(patch, np.float32) * a
+    # 明暗：左邊亮、右邊和下面暗，有一點毛線紋
+    shade = 0.8 + 0.28 * np.cos((xx / w - 0.3) * 2.4) - 0.12 * (yy / h) ** 2
+    knit = 1 + 0.05 * np.sin(xx / max(1, w) * 90) * np.sin(yy / max(1, h) * 60)
+    body *= (shade * knit)[..., None]
+    alpha = np.asarray(m, np.float32)
+    # 毛毛襪口
+    cm = Image.new("L", (w, h), 0)
+    cd = ImageDraw.Draw(cm)
+    cd.rounded_rectangle([0, 0, int(0.7 * w), int(0.21 * h)], radius=max(2, int(0.06 * h)), fill=255)
+    rng = np.random.default_rng(72)
+    for _ in range(40):                                         # 毛毛邊
+        px = rng.uniform(0, 0.7) * w
+        py = rng.choice([0.0, 0.21]) * h + rng.normal(0, 0.006 * h)
+        r = rng.uniform(0.02, 0.035) * w
+        cd.ellipse([int(px - r), int(py - r), int(px + r), int(py + r)], fill=255)
+    ca = np.asarray(cm, np.float32) / 255
+    fur = np.empty((h, w, 3), np.float32)
+    fur[:] = (247, 246, 240)
+    fur += rng.normal(0, 7, (h, w, 1)).astype(np.float32)
+    fur *= (0.86 + 0.16 * np.cos((xx / w - 0.3) * 3.0) - 0.1 * (yy / (0.21 * h + 1)).clip(0, 1) ** 2)[..., None]
+    rgb = body * (1 - ca[..., None]) + fur * ca[..., None]
+    alpha = np.maximum(alpha, ca * 255)
+    # 細細的深色外框
+    a8 = alpha.astype(np.uint8)
+    edge = cv2.dilate(a8, np.ones((3, 3), np.uint8)).astype(np.float32) - alpha
+    out = np.dstack([np.clip(rgb, 0, 255), np.clip(alpha + edge * 0.5, 0, 255)]).astype(np.uint8)
+    out[..., :3][edge > 40] = (60, 20, 20)
+    im = Image.fromarray(out, "RGBA").resize((sw, sh), Image.LANCZOS)
+    if flip:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _stk_bg(W, H):
+    """暖色客廳：酒紅直條紋壁紙＋暗角、遠處暖色散景燈、木頭壁爐架（上面松枝花圈＋掛勾）、木地板、下面一點爐火暖光（不透明 RGBA，快取）。"""
+    g = _stk_geo(W, H)
+    S = min(W, H)
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    stripe = (np.sin(xx / max(1, S * 0.045) * math.pi) > 0.55).astype(np.float32)
+    wall = np.empty((H, W, 3), np.float32)
+    wall[:] = (112, 26, 34)
+    wall += stripe[..., None] * np.array([12, 4, 4], np.float32)
+    v = 1 - 0.45 * (((xx / W - 0.5) ** 2) * 1.6 + ((yy / H - 0.45) ** 2) * 1.8)
+    wall *= v[..., None]
+    fl = int(g["floor"])
+    wd = _wood(W, max(1, H - fl), seed=17).astype(np.float32) * 0.78
+    wall[fl:] = wd
+    wall[fl:fl + max(1, S // 200)] *= 0.5
+    # 下面一點爐火暖光
+    glow = np.exp(-(((xx / W - 0.5) / 0.45) ** 2 + ((yy / H - 1.05) / 0.35) ** 2))
+    wall += glow[..., None] * np.array([90, 46, 10], np.float32)
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 散景燈
+    rnd = random.Random(W * 7 + H)
+    for _ in range(14):
+        bx, by = rnd.uniform(0, W), rnd.uniform(g["mant"] + g["mh"] * 2, g["floor"] * 0.95)
+        r = S * rnd.uniform(0.02, 0.05)
+        col = rnd.choice([(255, 200, 110), (255, 170, 90), (255, 230, 170)])
+        sp = _gsp(r, col)
+        sp2 = sp.copy()
+        sp2.putalpha(sp.getchannel("A").point(lambda v_: int(v_ * 0.35)))
+        _ac(im, sp2, int(bx - sp.width / 2), int(by - sp.height / 2))
+    d = _dr(im)
+    mt, mh = int(g["mant"]), max(4, int(g["mh"]))
+    # 壁爐架陰影＋木板
+    d.rectangle([0, mt + mh, W - 1, mt + mh + max(2, mh // 2)], fill=(0, 0, 0, 70))
+    plank = _wood(W, mh, seed=29).astype(np.float32) * 1.05
+    plank[: max(1, mh // 5)] += 30
+    plank[-max(1, mh // 6):] *= 0.6
+    im.alpha_composite(Image.fromarray(np.clip(plank, 0, 255).astype(np.uint8)).convert("RGBA"), (0, mt))
+    # 松枝花圈（壁爐架上）
+    d = _dr(im)
+    rng = np.random.default_rng(73)
+    for _ in range(int(W / S * 260)):
+        px = rng.uniform(-0.02, 1.02) * W
+        py = mt - rng.uniform(-0.3, 1.0) * mh * 0.8 + math.sin(px / W * math.pi * 4) * mh * 0.25
+        ln = rng.uniform(0.6, 1.4) * mh * 0.45
+        an = rng.uniform(0, math.pi)
+        cg = int(rng.uniform(60, 120))
+        d.line([(px, py), (px + math.cos(an) * ln, py - math.sin(an) * ln)], fill=(18, cg, 40, 255), width=max(1, int(S * 0.004)))
+    for k in range(int(W / S * 6)):                                  # 松果、紅果子
+        px = (k + 0.5) / int(W / S * 6) * W + rng.uniform(-1, 1) * S * 0.02
+        py = mt - mh * 0.2
+        r = S * 0.009
+        d.ellipse([int(px - r), int(py - r), int(px + r), int(py + r)], fill=(200, 24, 36, 255))
+        d.ellipse([int(px + r * 0.6), int(py - r * 1.6), int(px + r * 2.4), int(py + r * 0.2)], fill=(190, 20, 30, 255))
+    return im
+
+
+def _stk_thumb(x, k, sw):
+    """打開過的襪子口露出來的小照片（白邊小卡片）。"""
+    tw = max(6, int(sw * 0.62))
+    th = max(6, int(tw * 0.8))
+    b = max(1, tw // 14)
+    return _card_img(x.img(k, max(2, tw - 2 * b), max(2, th - 2 * b)), b)
+
+
+@_sc("聖誕襪")
+def _stk_scene(x: Ctx):
+    """每張：一隻襪子抖一抖 → 照片從襪口跳出來變大（金粉）→ 看照片 → 縮回襪口；打開過的襪子口露出小照片。花圈小燈一直閃。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["聖誕襪"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _stk_geo(W, H)
+    S = g["S"]
+    m, xs, sw, sh, off = _stk_slots(g, n)
+    im = _stk_bg(W, H).copy()
+    hook_y = g["mant"] + g["mh"] * 0.6
+    top_y = g["mant"] + g["mh"] + S * 0.03
+    t_shake = min(0.5, seg * 0.15)
+    t_pop = min(0.45, seg * 0.14)
+    t_back = min(0.4, seg * 0.12) if i < n - 1 else 0.0
+    cur = off + i
+    d = _dr(im)
+    for s in range(m):
+        flip = s % 2 == 1
+        cuff_cx = xs[s] - sw / 2 + sw * (0.66 if flip else 0.34)
+        # 掛繩
+        d.line([(xs[s] - sw / 2 + sw * (0.66 if flip else 0.34), hook_y), (cuff_cx, top_y + sh * 0.02)], fill=(200, 170, 90, 255),
+               width=max(1, int(S * 0.003)))
+        d.ellipse([int(cuff_cx - S * 0.006), int(hook_y - S * 0.006), int(cuff_cx + S * 0.006), int(hook_y + S * 0.006)],
+                  fill=(214, 176, 80, 255))
+    for s in range(m):
+        flip = s % 2 == 1
+        cuff_cx = xs[s] - sw / 2 + sw * (0.66 if flip else 0.34)
+        k = s - off
+        if 0 <= k < i:                                            # 打開過的：襪口露出小照片
+            th_ = _stk_thumb(x, k, sw).rotate(-6 if flip else 6, expand=True, resample=Image.BILINEAR)
+            _ac(im, th_, int(cuff_cx - th_.width / 2), int(top_y - th_.height * 0.62))
+        sock = _stk_sock(sw, sh, s, flip)
+        ang = 0.0
+        if s == cur and lt < t_shake + t_pop * 0.5:
+            ang = 9 * math.sin(lt * 34) * max(0.0, 1 - lt / (t_shake + t_pop * 0.5))
+        if abs(ang) > 0.05:
+            pad = Image.new("RGBA", (sw * 2, sh * 2), (0, 0, 0, 0))
+            hx = int(sw - (sw * (0.66 if flip else 0.34)))
+            pad.paste(sock, (hx, 0))
+            pad = pad.rotate(ang, center=(sw, 0), resample=Image.BILINEAR)
+            _ac(im, pad, int(cuff_cx - sw), int(top_y))
+        else:
+            _ac(im, sock, int(xs[s] - sw / 2), int(top_y))
+    # 花圈上的小燈一直閃
+    d = _dr(im)
+    nb = int(W / S * 9)
+    for k in range(nb):
+        px = (k + 0.25) / nb * W
+        py = g["mant"] - g["mh"] * 0.1 + math.sin(px / W * math.pi * 4) * g["mh"] * 0.25
+        on = 0.5 + 0.5 * math.sin(x.lt * 3.2 + k * 1.7)
+        col = [(255, 210, 90), (255, 90, 90), (120, 200, 255), (140, 255, 140)][k % 4]
+        r = S * 0.007
+        sp = _gsp(r * 4, col)
+        sp2 = sp.copy()
+        sp2.putalpha(sp.getchannel("A").point(lambda v_, f=0.25 + 0.6 * on: int(v_ * f)))
+        _ac(im, sp2, int(px - sp.width / 2), int(py - sp.height / 2))
+        d = _dr(im)
+        d.ellipse([int(px - r), int(py - r), int(px + r), int(py + r)], fill=tuple(int(c_ * (0.6 + 0.4 * on)) for c_ in col) + (255,))
+    flip = cur % 2 == 1
+    ccx0 = xs[cur] - sw / 2 + sw * (0.66 if flip else 0.34)
+    ccy0 = top_y + sh * 0.08
+    # 金粉
+    t0 = t_shake * 0.8
+    if t0 < lt < t0 + t_pop + 0.9:
+        p = (lt - t0) / (t_pop + 0.9)
+        rng = np.random.default_rng(i * 19 + 7)
+        d = _dr(im)
+        for _ in range(34):
+            an = rng.uniform(math.pi * 1.05, math.pi * 1.95)
+            sp_ = rng.uniform(0.08, 0.22) * S
+            px = ccx0 + math.cos(an) * sp_ * p
+            py = ccy0 + math.sin(an) * sp_ * p + p * p * S * 0.12
+            rr = rng.uniform(1.2, 3.2) * S / 720 * (1 - p * 0.5)
+            col = (255, 214, 90) if rng.random() < 0.7 else (255, 255, 230)
+            d.ellipse([int(px - rr), int(py - rr), int(px + rr) + 1, int(py + rr) + 1], fill=col + (int(255 * (1 - p)),))
+    # 字（金字深紅邊）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t0 - t_pop) / 0.5) if lt > t0 + t_pop else 0.0
+    if t_back and lt > seg - t_back:
+        ta *= max(0.0, 1 - (lt - (seg - t_back)) / t_back)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 226, 140), kind=k_, stroke=max(2, fs // 10),
+              stroke_fill=(80, 6, 14), alpha=int(255 * ta))
+    # 照片：從襪口跳出來 → 中間 → 縮回襪口
+    if lt >= t0:
+        ccx, ccy = g["c"]
+        cw, ch = g["cw"], g["ch"]
+        if lt < t0 + t_pop:
+            kk = _back((lt - t0) / t_pop, 1.4)
+        elif t_back and lt > seg - t_back:
+            kk = 1 - _e((lt - (seg - t_back)) / t_back)
+        else:
+            kk = 1.0
+        small = sw * 0.6 / max(cw, ch)
+        s_ = small + (1 - small) * max(0.0, kk)
+        px = ccx0 + (ccx - ccx0) * min(1.0, kk)
+        py = ccy0 + (ccy - ccy0) * min(1.0, kk)
+        b = max(3, int(S * 0.016))
+        tilt = -2.5 if i % 2 == 0 else 2.5
+        if kk >= 0.999:
+            card = _card_img(x.img(i, cw - 2 * b, ch - 2 * b), b, color=(255, 250, 238))
+            _drop(im, card, px, py + math.sin(x.lt * 1.6) * S * 0.004, tilt, shadow=0.6)
+        else:
+            w_, h_ = max(8, int(cw * s_)), max(8, int(ch * s_))
+            bb = max(2, int(b * s_))
+            card = _card_img(x.img(i, max(4, w_ - 2 * bb), max(4, h_ - 2 * bb)), bb, color=(255, 250, 238))
+            _drop(im, card, px, py, tilt * min(1.0, max(0.0, kk)), shadow=0.5 * min(1.0, max(0.0, kk)))
+    return _np(im)
+
+
+SCENES.update({
+    "許願池": (5, "投一枚硬幣許個願|願你一直快樂|心想事成|願望都會實現",
+            "從上面看的石砌許願池：每張丟一枚硬幣進水裡，「咚」一聲漣漪一圈圈散開，照片在水裡慢慢浮現、水光粼粼，"
+            "池底的硬幣越來越多（許願、旅行、生日、祝福；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 許願池
+def _wsh_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        pool = (W * 0.07, H * 0.06, W * 0.93, H * 0.79)
+        ch = H * 0.5
+        cw = min(ch * 4 / 3, W * 0.48)
+        c = (W * 0.5, H * 0.425)
+        text, tw, th = (W * 0.5, H * 0.9), W * 0.7, H * 0.1
+    else:
+        pool = (W * 0.07, H * 0.07, W * 0.93, H * 0.72)
+        cw = W * 0.74
+        ch = min(cw * 1.1, H * 0.4)
+        c = (W * 0.5, H * 0.395)
+        text, tw, th = (W * 0.5, H * 0.845), W * 0.88, S * 0.11
+    rim = S * 0.065
+    pool = tuple(int(round(v)) for v in pool)
+    rad = int(min(pool[2] - pool[0], pool[3] - pool[1]) * 0.3)
+    return dict(land=land, S=S, pool=pool, rim=int(rim), rad=rad, cw=int(cw), ch=int(ch), c=c, text=text, text_w=tw, text_h=th)
+
+
+def _wsh_stones(W, H, cell, seed, lo, hi, warm):
+    """石頭鋪面（Voronoi）：每塊顏色不同、縫隙深色、中間微微凸起的明暗。回傳 float32 RGB。"""
+    rng = np.random.default_rng(seed)
+    n = max(8, int(W * H / (cell * cell)))
+    seeds = np.full((H, W), 255, np.uint8)
+    px = rng.integers(0, W, n)
+    py = rng.integers(0, H, n)
+    seeds[py, px] = 0
+    dist, lab = cv2.distanceTransformWithLabels(seeds, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    base = rng.uniform(lo, hi, lab.max() + 1).astype(np.float32)
+    v = base[lab]
+    lab_f = lab.astype(np.float32)
+    edge = (cv2.morphologyEx(lab_f, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0).astype(np.float32)
+    edge = cv2.GaussianBlur(edge, (0, 0), max(0.8, cell * 0.04))
+    bump = np.clip(1 - dist / max(1.0, cell * 0.55), 0, 1) ** 0.5
+    v = v * (0.82 + 0.18 * (1 - bump)) * (1 - edge * 0.55)
+    v += rng.normal(0, 5, (H, W)).astype(np.float32)
+    out = np.dstack([v * warm[0], v * warm[1], v * warm[2]])
+    return out
+
+
+@lru_cache(maxsize=4)
+def _wsh_bg(W, H):
+    """(石頭地面＋池邊石塊（池子挖空的 RGBA）, 池水底圖 RGB（只有池子範圍）, 池子遮罩 L)。快取。"""
+    g = _wsh_geo(W, H)
+    S, (x0, y0, x1, y1), rim, rad = g["S"], g["pool"], g["rim"], g["rad"]
+    ground = _wsh_stones(W, H, S * 0.11, 801, 150, 196, (1.0, 0.96, 0.88))
+    # 池邊：比較深的大石塊
+    edge = _wsh_stones(W, H, S * 0.07, 802, 110, 160, (0.95, 0.96, 1.0))
+    outer = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(outer).rounded_rectangle([x0 - rim, y0 - rim, x1 + rim, y1 + rim], radius=rad + rim, fill=255)
+    pm = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(pm).rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=255)
+    oa = np.asarray(outer, np.float32)[..., None] / 255
+    # 池邊石頭的陰影投在地上
+    sh = cv2.GaussianBlur(np.asarray(outer, np.float32), (0, 0), S * 0.02) / 255
+    sh = np.roll(np.roll(sh, int(S * 0.012), 0), int(S * 0.008), 1)
+    ground *= (1 - 0.35 * sh)[..., None]
+    # 池邊頂面亮一點、往外暗一點
+    dm = cv2.distanceTransform(np.asarray(outer), cv2.DIST_L2, 5)
+    lip = np.clip(dm / max(1, rim), 0, 1)
+    edge *= (0.8 + 0.3 * np.sin(lip * math.pi))[..., None]
+    rgb = ground * (1 - oa) + edge * oa
+    a = 255 - np.asarray(pm)
+    top = Image.fromarray(np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), a]), "RGBA")
+    # 池水：中間深、邊緣淺；池底馬賽克磚；靠邊有池邊投下的影子
+    pw, ph = x1 - x0, y1 - y0
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    pa = np.asarray(pm)[y0:y1, x0:x1]
+    din = cv2.distanceTransform(pa, cv2.DIST_L2, 5)
+    deep = np.clip(din / (S * 0.22), 0, 1)
+    shallow, deepc = np.array([70, 170, 175], np.float32), np.array([18, 92, 118], np.float32)
+    water = shallow * (1 - deep[..., None]) + deepc * deep[..., None]
+    tile = S * 0.035
+    grid = ((np.abs(((xx / tile) % 1) - 0.5) > 0.45) | (np.abs(((yy / tile) % 1) - 0.5) > 0.45)).astype(np.float32)
+    rng = np.random.default_rng(803)
+    tv = rng.uniform(-10, 10, (int(ph / tile) + 2, int(pw / tile) + 2)).astype(np.float32)
+    tvar = tv[(yy / tile).astype(int), (xx / tile).astype(int)]
+    water += (tvar[..., None] - grid[..., None] * 14) * np.array([0.6, 0.9, 1.0], np.float32)
+    rimsh = np.exp(-din / max(1.0, S * 0.03))
+    water *= (1 - 0.45 * rimsh)[..., None]
+    return top, np.clip(water, 0, 255).astype(np.uint8), pa.copy()
+
+
+def _wsh_coin(r, spin, seed):
+    """一枚金幣（RGBA）：spin 0~1 = 翻面（橢圓扁度），有亮邊和反光。"""
+    r = max(2, int(r))
+    hh = max(1, int(r * max(0.12, abs(math.cos(spin * math.pi * 2)))))
+    im = Image.new("RGBA", (r * 2 + 2, r * 2 + 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx, cy = r + 1, r + 1
+    d.ellipse([cx - r, cy - hh, cx + r, cy + hh], fill=(186, 140, 40, 255))
+    d.ellipse([cx - int(r * 0.82), cy - int(hh * 0.82), cx + int(r * 0.82), cy + int(hh * 0.82)], fill=(236, 192, 72, 255))
+    d.ellipse([cx - int(r * 0.5), cy - int(hh * 0.6), cx + int(r * 0.1), cy - int(hh * 0.1)], fill=(255, 238, 160, 255))
+    return im
+
+
+def _wsh_rest(g, k):
+    """第 k 枚硬幣：落水的地方（照片附近）和最後躺在池底的地方（照片外圍）。"""
+    rng = np.random.default_rng(k * 41 + 9)
+    cx, cy = g["c"]
+    hit = (cx + rng.uniform(-0.28, 0.28) * g["cw"], cy + rng.uniform(-0.25, 0.25) * g["ch"])
+    an = rng.uniform(0, 2 * math.pi)
+    x0, y0, x1, y1 = g["pool"]
+    rx = min(g["cw"] * 0.5 + g["S"] * 0.05, (x1 - x0) * 0.46)
+    ry = min(g["ch"] * 0.5 + g["S"] * 0.05, (y1 - y0) * 0.46)
+    rest = (cx + math.cos(an) * rx * rng.uniform(1.0, 1.15), cy + math.sin(an) * ry * rng.uniform(1.0, 1.15))
+    rest = (min(x1 - g["S"] * 0.04, max(x0 + g["S"] * 0.04, rest[0])), min(y1 - g["S"] * 0.04, max(y0 + g["S"] * 0.04, rest[1])))
+    return hit, rest, float(rng.uniform(0, 1))
+
+
+@_sc("許願池")
+def _wsh_scene(x: Ctx):
+    """每張：一枚硬幣從下面拋進池子（翻轉、先變大再變小）→「咚」水花＋一圈圈漣漪 → 照片在漣漪裡浮現、水光粼粼 →
+    看照片 → 慢慢沉下去變暗。池底的硬幣越來越多。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["許願池"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _wsh_geo(W, H)
+    S, (x0, y0, x1, y1) = g["S"], g["pool"]
+    top, water, pa = _wsh_bg(W, H)
+    pw, ph = x1 - x0, y1 - y0
+    t_toss = min(0.7, seg * 0.2)
+    t_out = min(0.45, seg * 0.13) if i < n - 1 else 0.0
+    hit, rest, sd = _wsh_rest(g, i)
+    tau = lt - t_toss                                              # 落水後幾秒
+    reg = Image.fromarray(water).convert("RGBA")
+    # 池底的硬幣：以前的 ＋ 很早就在的幾枚
+    rng = np.random.default_rng(805)
+    cr = S * 0.018
+    old = [(rng.uniform(0.08, 0.92) * pw + x0, rng.uniform(0.08, 0.92) * ph + y0, rng.uniform(0, 1)) for _ in range(5)]
+    for k in range(i + (1 if tau > 0.6 else 0)):
+        _, r_, s_ = _wsh_rest(g, k)
+        old.append((r_[0], r_[1], s_))
+    for (cx_, cy_, s_) in old:
+        cn = _wsh_coin(cr, 0.08 + s_ * 0.08, 0)
+        _ac(reg, cn, int(cx_ - x0 - cn.width / 2), int(cy_ - y0 - cn.height / 2))
+    # 照片：落水後在水裡浮現（有點偏水色），最後沉下去變暗
+    vis = _e((tau - 0.05) / 0.6) if tau > 0.05 else 0.0
+    if t_out and lt > seg - t_out:
+        sink = _e((lt - (seg - t_out)) / t_out)
+    else:
+        sink = 0.0
+    if vis > 0.01:
+        cw, ch = g["cw"], g["ch"]
+        sc_ = 0.95 + 0.05 * vis - 0.06 * sink
+        w_, h_ = max(8, int(cw * sc_)), max(8, int(ch * sc_))
+        ph_ = x.img(i, w_, h_).astype(np.float32)
+        tint = np.array([40, 140, 160], np.float32)
+        ph_ = ph_ * 0.84 + tint * 0.16
+        ph_ *= (1 - 0.45 * sink)
+        card = Image.fromarray(np.clip(ph_, 0, 255).astype(np.uint8)).convert("RGBA")
+        cm = Image.new("L", card.size, 0)
+        ImageDraw.Draw(cm).rounded_rectangle([0, 0, w_ - 1, h_ - 1], radius=max(2, int(S * 0.02)), fill=int(255 * vis * (1 - sink * 0.7)))
+        card.putalpha(cm)
+        cx, cy = g["c"]
+        _ac(reg, card, int(cx - w_ / 2 - x0), int(cy - h_ / 2 - y0))
+    arr = np.asarray(reg.convert("RGB"))
+    # 水波：落水的漣漪（一圈一圈往外）＋一直有的輕輕晃動；位移在半解析度算再放大
+    hw, hh = max(4, pw // 2), max(4, ph // 2)
+    ys = np.linspace(0, ph, hh, dtype=np.float32)[:, None]
+    xs = np.linspace(0, pw, hw, dtype=np.float32)[None, :]
+    a0 = S * 0.0022
+    dx = a0 * np.sin(ys / (S * 0.05) + x.lt * 1.7) + 0 * xs
+    dy = a0 * np.sin(xs / (S * 0.06) + x.lt * 1.3) + 0 * ys
+    bright = np.zeros((hh, hw), np.float32)
+    if tau > 0:
+        lam = S * 0.035
+        v = S * 0.22
+        hx, hy = hit[0] - x0, hit[1] - y0
+        rr = np.sqrt((xs - hx) ** 2 + (ys - hy) ** 2) + 1e-3
+        dd = rr - v * tau
+        amp = S * 0.012 * math.exp(-tau / 1.1)
+        wv = np.sin(dd / lam * 2 * math.pi) * np.exp(-(dd / (lam * 1.3)) ** 2) * (dd < lam * 1.5)
+        dx += amp * wv * (xs - hx) / rr
+        dy += amp * wv * (ys - hy) / rr
+        bright = wv * min(1.0, amp / (S * 0.004)) * 16
+    mx = cv2.resize(dx, (pw, ph), interpolation=cv2.INTER_LINEAR) + np.arange(pw, dtype=np.float32)[None, :]
+    my = cv2.resize(dy, (pw, ph), interpolation=cv2.INTER_LINEAR) + np.arange(ph, dtype=np.float32)[:, None]
+    arr = cv2.remap(arr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    # 水光粼粼（四分之一解析度）＋漣漪亮邊
+    qw, qh = max(4, pw // 4), max(4, ph // 4)
+    qy = np.linspace(0, ph, qh, dtype=np.float32)[:, None] / S
+    qx = np.linspace(0, pw, qw, dtype=np.float32)[None, :] / S
+    ca = (np.sin(qx * 29 + x.lt * 1.1 + np.sin(qy * 21 + x.lt * 0.7) * 1.8) + np.sin(qy * 33 - x.lt * 0.9 + np.sin(qx * 17 - x.lt * 0.8) * 1.6))
+    ca = np.clip(1 - np.abs(ca) / 0.28, 0, 1) ** 2 * 26
+    ca = cv2.resize(ca.astype(np.float32), (pw, ph), interpolation=cv2.INTER_LINEAR)
+    br = cv2.resize(bright.astype(np.float32), (pw, ph), interpolation=cv2.INTER_LINEAR)
+    arr = np.clip(arr.astype(np.float32) + (ca + br)[..., None] * np.array([0.9, 1.0, 1.0], np.float32), 0, 255).astype(np.uint8)
+    out = np.empty((H, W, 3), np.uint8)
+    out[:] = 0
+    out[y0:y1, x0:x1] = arr
+    im = Image.fromarray(out).convert("RGBA")
+    im.alpha_composite(top)
+    d = _dr(im)
+    # 落水的水花
+    if 0 <= tau < 0.55:
+        p = tau / 0.55
+        rng = np.random.default_rng(i * 23 + 1)
+        for _ in range(22):
+            an = rng.uniform(0, 2 * math.pi)
+            sp = rng.uniform(0.03, 0.09) * S
+            px = hit[0] + math.cos(an) * sp * p
+            py = hit[1] + math.sin(an) * sp * p * 0.8 - math.sin(p * math.pi) * S * 0.03
+            rr_ = rng.uniform(1.5, 3.5) * S / 720 * (1 - p * 0.6)
+            d.ellipse([int(px - rr_), int(py - rr_), int(px + rr_) + 1, int(py + rr_) + 1], fill=(235, 250, 255, int(230 * (1 - p))))
+        rw = S * (0.01 + 0.05 * p)
+        d.ellipse([int(hit[0] - rw), int(hit[1] - rw * 0.8), int(hit[0] + rw), int(hit[1] + rw * 0.8)],
+                  outline=(240, 252, 255, int(200 * (1 - p))), width=max(1, int(S * 0.004)))
+    # 拋過來的硬幣（從畫面下面，先變大再變小，一直翻）
+    if lt < t_toss:
+        p = lt / t_toss
+        sx_, sy_ = W * (0.5 + (0.12 if i % 2 else -0.12)), H * 1.06
+        px = sx_ + (hit[0] - sx_) * p
+        py = sy_ + (hit[1] - sy_) * (1 - (1 - p) ** 1.6)
+        sc_ = 1.6 + 1.6 * math.sin(p * math.pi) * 0.8 - 0.8 * p
+        cn = _wsh_coin(cr * sc_, p * 3.2 + sd, 0)
+        _ac(im, cn, int(px - cn.width / 2), int(py - cn.height / 2))
+        if p > 0.15:
+            sp = _gsp(cr * sc_ * 1.6, (255, 230, 150))
+            sp2 = sp.copy()
+            sp2.putalpha(sp.getchannel("A").point(lambda v_: int(v_ * 0.35)))
+            _ac(im, sp2, int(px - sp.width / 2), int(py - sp.height / 2))
+    # 字（白字深藍邊）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((tau - 0.5) / 0.5) if tau > 0.5 else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= max(0.0, 1 - (lt - (seg - t_out)) / t_out)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(14, 60, 84), alpha=int(255 * ta))
+    return _np(im)
