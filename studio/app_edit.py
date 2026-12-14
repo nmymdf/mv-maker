@@ -1604,6 +1604,96 @@ class EditActions:
         self.say(f"{len(sel)} 張照片依內容調長短（{lo:.1f}~{hi:.1f} 秒，人多、細節多的久一點；總長度不變。"
                  "再按 Ctrl+Alt+P 回原本長度）", "ok")
 
+    @staticmethod
+    def _rhythm_beats(energy, section):
+        """這段音樂一張照片放幾拍：副歌或很強 2 拍、一般 4 拍、前奏尾奏或很輕 8 拍。"""
+        if section == "副歌" or energy >= 0.72:
+            return 2
+        if section in ("前奏", "尾奏") or energy < 0.35:
+            return 8
+        return 4
+
+    @staticmethod
+    def _rhythm_plan(m, starts_fn, n, mus_off, speed=1.0):
+        """算每張照片的長度。m = music.Music；starts_fn() 回傳現在這張的開始（時間軸秒）；
+        mus_off = 時間軸秒 → 音樂秒 的差（音樂秒 = (時間軸秒 - 開始) * 速度 + 原始起點）。回傳 list[秒]。"""
+        import bisect
+        beats = list(m.beats or [])
+        per = 60.0 / m.bpm if m.bpm and m.bpm > 20 else 0.5
+        out = []
+        t = starts_fn(0)
+        for k in range(n):
+            tm = mus_off(t)
+            nb = EditActions._rhythm_beats(m.energy_at(tm), m.section_at(tm))
+            if beats and beats[0] - per <= tm <= beats[-1]:
+                i = bisect.bisect_left(beats, tm - per * 0.3)
+                j = i + nb
+                end_m = beats[j] if j < len(beats) else beats[-1] + (j - len(beats) + 1) * per
+            else:
+                end_m = tm + nb * per
+            d = max(0.5, (end_m - tm) / max(0.05, speed))
+            out.append(round(d, 3))
+            t += d
+        return out
+
+    def rhythm_durations(self):
+        """Ctrl+Shift+T：照片跟著音樂快慢 —— 副歌（音樂強）每張 2 拍、主歌 4 拍、前奏尾奏 8 拍，結束都剛好落在拍子上，
+        後面的片段跟著移。只動照片／字卡（影片不動）；選取的照片（只選一個 = 同一軌全部）。再按一次 = 回原本長度。一次復原。"""
+        sel = [c for c in self.selected_clips() if c.kind == "photo"]
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.kind == "photo"]
+        if not sel:
+            mt = self.p.main_track()
+            sel = [c for c in self.p.track_clips(mt.id) if c.kind == "photo"] if mt else []
+        sel = [c for c in sel if not c.group and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("先選照片片段（只選一個 = 同一軌全部照片）", "warn")
+            return
+        sel.sort(key=lambda c: c.start)
+        ids = {c.id for c in sel}
+        done = [c for c in sel if getattr(c, "_rhythm", None)]
+        if done and len(done) == len(sel):
+            self.checkpoint()
+            for c in sorted(done, key=lambda c: -c.start):
+                self._set_dur_ripple(c, c._rhythm, ids)
+                c._rhythm = None
+            self.after_edit()
+            self.say(f"{len(done)} 張照片回到原本的長度（Ctrl+Z 復原）", "ok")
+            return
+        mus = [x for x in self.p.clips if x.kind == "audio" and x.dur >= 8.0 and x.path and os.path.exists(x.path)
+               and not x.mute and x.id not in ids]
+        mus = [x for x in mus if not any(k in (self.p.track(x.track).name if self.p.track(x.track) else "")
+                                         for k in ("旁白", "音效", "配音"))]
+        if not mus:
+            self.say("時間軸上沒有音樂（8 秒以上的聲音片段），先把歌放到音樂軌", "warn")
+            return
+        mc = max(mus, key=lambda x: x.dur)
+        try:
+            from .music import analyze
+            m = analyze(mc.path)
+        except Exception as e:
+            self.say(f"音樂分析失敗：{e}", "err")
+            return
+        if not m.beats:
+            self.say("這首音樂找不到拍子，沒辦法跟著快慢", "warn")
+            return
+        sp = mc.speed or 1.0
+
+        def off(t):
+            return (t - mc.start) * sp + mc.src_in
+
+        self.checkpoint()
+        olds = {c.id: c.dur for c in sel}
+        # 一張一張往後算（前面改長短，後面的開始會跟著移）
+        for c in sel:
+            d = self._rhythm_plan(m, lambda k, c=c: c.start, 1, off, sp)[0]
+            self._set_dur_ripple(c, d, ids)
+            c._rhythm = olds[c.id]
+        self.after_edit()
+        fast = sum(1 for c in sel if c.dur < 60.0 / max(20, m.bpm) * 3 / sp)
+        self.say(f"{len(sel)} 張照片跟著音樂快慢排好了（副歌快、前奏慢，{fast} 張快切；剪接點都在拍子上。"
+                 "再按 Ctrl+Shift+T 回原本長度）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

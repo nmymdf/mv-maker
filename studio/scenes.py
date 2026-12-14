@@ -23509,3 +23509,461 @@ def _ins_scene(x: Ctx):
         sp = _gsp(S * 0.12, (255, 255, 255))
         _ac(im, sp, int(camx + g["cam_w"] * 0.185 - sp.width / 2), int(camy + g["cam_h"] * 0.185 - sp.height / 2))
     return _np(im)
+
+
+SCENES.update({
+    "愛心便當": (4, "今天的愛心便當|每一格都是滿滿的愛|吃飽飽才有力氣|{year} 謝謝你的用心",
+             "從上面看的木桌上，紅白格子餐巾墊著漆器便當盒：蓋子掀開，每格放一張照片，綠色葉片隔開，"
+             "一張一張從格子裡拿起來變大、下面寫一句，再放回去，便當越裝越滿（家庭、媽媽、孩子、美食；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 愛心便當
+def _bto_geo(W, H):
+    """便當盒位置與格子（畫面座標，整數）。橫式：左大格＋右邊三格；直式：上大格＋下面三格。"""
+    land = W >= H * 1.05
+    S = min(W, H)
+    if land:
+        bh = H * 0.66
+        bw = min(W * 0.5, bh * 1.45)
+        bh = bw / 1.45
+        cx, cy = W * 0.29, H * 0.47
+        cells = [(0, 0, 0.56, 1), (0.585, 0, 1, 0.31), (0.585, 0.345, 1, 0.655), (0.585, 0.69, 1, 1)]
+        chop = dict(x=cx, y=min(H * 0.95, cy + bh / 2 + H * 0.1), vert=False)
+    else:
+        bw = W * 0.8
+        bh = min(H * 0.42, bw * 1.1)
+        cx, cy = W * 0.5, H * 0.26
+        cells = [(0, 0, 1, 0.56), (0, 0.585, 0.31, 1), (0.345, 0.585, 0.655, 1), (0.69, 0.585, 1, 1)]
+        chop = dict(x=W * 0.5, y=H * 0.965, vert=False)
+    bw, bh = int(bw), int(bh)
+    x0, y0 = int(cx - bw / 2), int(cy - bh / 2)
+    rim = max(3, int(S * 0.028))
+    iw, ih = bw - rim * 2, bh - rim * 2
+    rects = []
+    for a, b, c, d in cells:
+        rx0, ry0 = x0 + rim + int(a * iw), y0 + rim + int(b * ih)
+        rx1, ry1 = x0 + rim + int(c * iw), y0 + rim + int(d * ih)
+        rects.append((rx0, ry0, max(rx0 + 2, rx1), max(ry0 + 2, ry1)))
+    if land:
+        cw = int(min(W * 0.36, H * 0.8 * 1.18))
+        ch = int(cw / 1.18)
+        card_c = (W * 0.76, H * 0.48)
+    else:
+        cw = int(min(W * 0.72, H * 0.4 / 1.12))
+        ch = int(cw * 1.12)
+        card_c = (W * 0.5, H * 0.7)
+    return dict(land=land, S=S, box=(x0, y0, x0 + bw, y0 + bh), rim=rim, cells=rects, chop=chop,
+                cw=cw, ch=ch, card_c=card_c)
+
+
+@lru_cache(maxsize=4)
+def _bto_bg(W, H):
+    """木桌＋紅白格子餐巾＋筷子筷架＋小茶杯；便當格子裡是深紅漆色（照片之後貼上去）。不透明 RGBA。"""
+    g = _bto_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_wood(W, H, 11)).convert("RGBA")
+    # 桌面暖光
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    v = 1.05 - 0.35 * (((xx / W - 0.45) ** 2 + (yy / H - 0.45) ** 2) * 2.2)
+    a = np.asarray(im).astype(np.float32)
+    a[..., :3] = np.clip(a[..., :3] * v[:, :, None] * np.array((1.06, 1.0, 0.92), np.float32), 0, 255)
+    im = Image.fromarray(a.astype(np.uint8), "RGBA")
+    # 格子餐巾（斜放在便當下面）
+    x0, y0, x1, y1 = g["box"]
+    pad = int(S * 0.07)
+    nw, nh = (x1 - x0) + pad * 2, (y1 - y0) + pad * 2
+    cell = max(4, int(S * 0.05))
+    ny, nx = np.mgrid[0:nh, 0:nw]
+    on_x = (nx // cell) % 2 == 0
+    on_y = (ny // cell) % 2 == 0
+    nap = np.empty((nh, nw, 4), np.uint8)
+    nap[:] = (250, 246, 240, 255)
+    nap[on_x ^ on_y] = (232, 150, 150, 255)
+    nap[on_x & on_y] = (214, 70, 74, 255)
+    napi = Image.fromarray(nap, "RGBA")
+    dn = ImageDraw.Draw(napi)
+    for k in range(0, nw, max(2, cell // 3)):                      # 布邊流蘇
+        dn.line([k, 0, k, max(1, int(cell * 0.25))], fill=(250, 246, 240, 255), width=1)
+        dn.line([k, nh - 1, k, nh - 1 - max(1, int(cell * 0.25))], fill=(250, 246, 240, 255), width=1)
+    _drop(im, napi, (x0 + x1) / 2, (y0 + y1) / 2, -6 if g["land"] else 4, shadow=0.3)
+    # 便當盒：外框黑漆、裡面朱紅
+    box = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+    db = ImageDraw.Draw(box)
+    r = int(g["rim"] * 1.6)
+    db.rounded_rectangle([0, 0, box.width - 1, box.height - 1], radius=r, fill=(30, 22, 22, 255))
+    db.rounded_rectangle([g["rim"] // 3, g["rim"] // 3, box.width - 1 - g["rim"] // 3, box.height - 1 - g["rim"] // 3],
+                         radius=r, outline=(196, 160, 90, 255), width=max(1, g["rim"] // 6))
+    db.rounded_rectangle([g["rim"], g["rim"], box.width - 1 - g["rim"], box.height - 1 - g["rim"]],
+                         radius=max(1, r // 2), fill=(150, 28, 30, 255))
+    _drop(im, box, (x0 + x1) / 2, (y0 + y1) / 2, 0, shadow=0.55)
+    # 格子凹進去（深一點）
+    d = ImageDraw.Draw(im)
+    for (a_, b_, c_, e_) in g["cells"]:
+        d.rounded_rectangle([a_, b_, c_, e_], radius=max(1, g["rim"] // 2), fill=(96, 14, 18, 255))
+    # 筷子＋筷架
+    ch = g["chop"]
+    L = S * 0.62
+    thick = max(2, int(S * 0.014))
+    st = Image.new("RGBA", (int(L) + 4, thick * 5), (0, 0, 0, 0))
+    ds = ImageDraw.Draw(st)
+    for k, off in enumerate((0, thick * 2)):
+        ds.polygon([(0, off + thick * 0.2), (L * 0.75, off), (L, off + thick * 0.35), (L, off + thick * 0.65),
+                    (L * 0.75, off + thick), (0, off + thick * 0.8)], fill=(150, 96, 52, 255))
+        ds.rectangle([int(L * 0.62), off, int(L * 0.75), off + thick], fill=(196, 50, 50, 255))
+    rest = Image.new("RGBA", (thick * 6, thick * 4), (0, 0, 0, 0))
+    ImageDraw.Draw(rest).ellipse([0, 0, rest.width - 1, rest.height - 1], fill=(236, 232, 224, 255))
+    ImageDraw.Draw(rest).ellipse([thick, thick, rest.width - 1 - thick, rest.height - 1 - thick], fill=(120, 170, 190, 255))
+    if ch["vert"]:
+        st = st.rotate(90, expand=True)
+        _drop(im, st, ch["x"], ch["y"], 3, shadow=0.4)
+        _drop(im, rest, ch["x"], ch["y"] - L * 0.28, 0, shadow=0.3)
+    else:
+        _drop(im, st, ch["x"], ch["y"], -3, shadow=0.4)
+        _drop(im, rest, ch["x"] - L * 0.28, ch["y"], 90, shadow=0.3)
+    # 小茶杯
+    tr = int(S * 0.085)
+    cup = Image.new("RGBA", (tr * 2, tr * 2), (0, 0, 0, 0))
+    dc = ImageDraw.Draw(cup)
+    dc.ellipse([0, 0, tr * 2 - 1, tr * 2 - 1], fill=(240, 236, 228, 255))
+    dc.ellipse([int(tr * 0.18), int(tr * 0.18), int(tr * 1.82), int(tr * 1.82)], fill=(150, 160, 70, 255))
+    dc.ellipse([int(tr * 0.5), int(tr * 0.4), int(tr * 0.9), int(tr * 0.7)], fill=(200, 205, 130, 160))
+    if g["land"]:
+        _drop(im, cup, W * 0.93, H * 0.87, 0, shadow=0.35)
+    else:
+        _drop(im, cup, W * 0.1, H * 0.925, 0, shadow=0.35)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _bto_baran(W, H):
+    """格子之間的綠色葉片隔板（鋸齒）。透明 RGBA，整張畫面大小。"""
+    g = _bto_geo(W, H)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    c = g["cells"]
+    tooth = max(3, int(g["S"] * 0.018))
+    if g["land"]:
+        segs = [("v", (c[0][2] + c[1][0]) / 2, c[0][1], c[0][3]),
+                ("h", (c[1][3] + c[2][1]) / 2, c[1][0], c[1][2]), ("h", (c[2][3] + c[3][1]) / 2, c[1][0], c[1][2])]
+    else:
+        segs = [("h", (c[0][3] + c[1][1]) / 2, c[0][0], c[0][2]),
+                ("v", (c[1][2] + c[2][0]) / 2, c[1][1], c[1][3]), ("v", (c[2][2] + c[3][0]) / 2, c[1][1], c[1][3])]
+    for o, m, a, b in segs:
+        pts = []
+        k = 0
+        p = a
+        while p <= b:
+            w_ = tooth * (1.0 if k % 2 else -1.0)
+            pts.append((m + w_, p) if o == "v" else (p, m + w_))
+            p += tooth
+            k += 1
+        back = [(m + tooth * 0.3, b), (m + tooth * 0.3, a)] if o == "v" else [(b, m + tooth * 0.3), (a, m + tooth * 0.3)]
+        if len(pts) >= 2:
+            d.polygon(pts + back, fill=(54, 150, 70, 255))
+            d.line([(m, a), (m, b)] if o == "v" else [(a, m), (b, m)], fill=(120, 200, 110, 255), width=max(1, tooth // 3))
+    return lay
+
+
+@lru_cache(maxsize=4)
+def _bto_lid(w, h, S):
+    """便當蓋：黑漆、金邊、中間金色「愛心便當」與愛心。"""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(2, int(S * 0.045))
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=(36, 24, 24, 255))
+    m = max(2, int(S * 0.02))
+    d.rounded_rectangle([m, m, w - 1 - m, h - 1 - m], radius=max(1, r - m), outline=(214, 178, 100, 255), width=max(1, m // 3))
+    # 光澤
+    gl = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(gl).polygon([(w * 0.08, 0), (w * 0.3, 0), (w * 0.12, h), (0, h)], fill=46)
+    sh = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    sh.putalpha(gl.filter(ImageFilter.GaussianBlur(max(1, S * 0.02))))
+    mask = im.getchannel("A")
+    im.alpha_composite(sh)
+    im.putalpha(mask)
+    fs = _fit("愛心便當", "title", w * 0.5, h * 0.2)
+    _text(im, (w / 2, h * 0.58), "愛心便當", fs, fill=(226, 190, 110), kind="title", shadow=False)
+    hr = int(min(w, h) * 0.08)
+    _text(im, (w / 2, h * 0.36), "♥", hr * 2, fill=(222, 60, 70), kind="title", shadow=False)
+    return im
+
+
+@_sc("愛心便當")
+def _bto_scene(x: Ctx):
+    """第一張前蓋子往上掀開；每張：照片落進一格 → 拿起來變大（拍立得卡＋一句）→ 放回格子；便當越裝越滿。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["愛心便當"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _bto_geo(W, H)
+    S = g["S"]
+    im = _bto_bg(W, H).copy()
+    cells = g["cells"]
+    t_lid = min(0.9, seg * 0.3) if i == 0 else 0.0
+    t_in = min(0.45, seg * 0.14)
+    t_up = min(0.55, seg * 0.16)
+    t_dn = min(0.5, seg * 0.14)
+    # 每格放最新的那一張（還沒落下的不放）
+    show = {}
+    for j in range(0, i + 1):
+        show[j % 4] = j
+    rr = max(1, g["rim"] // 2)
+    lift = lt >= t_lid + t_in and lt < seg - 0.02 and seg > 0.6
+    for k, j in show.items():
+        a_, b_, c_, e_ = cells[k]
+        if j == i:
+            pin = (lt - t_lid) / max(1e-3, t_in)
+            if pin <= 0:
+                j = i - 4
+                if j < 0:
+                    continue
+            elif pin < 1:                                           # 從上面落下來、輕輕彈
+                s = 1.25 - 0.25 * _back(pin, 2.2)
+                w_, h_ = max(4, int((c_ - a_) * s)), max(4, int((e_ - b_) * s))
+                pic = _round_img(x.img(j, w_, h_), rr)
+                pic.putalpha(pic.getchannel("A").point(lambda v_, f=min(1.0, pin * 2.5): int(v_ * f)))
+                _ac(im, pic, int((a_ + c_) / 2 - w_ / 2), int((e_ + b_) / 2 - h_ / 2))
+                continue
+            elif lift:
+                continue                                            # 拿起來了，格子空著
+        pic = _round_img(x.img(j, c_ - a_, e_ - b_), rr)
+        _ac(im, pic, a_, b_)
+    # 格子內緣陰影＋葉片隔板
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ds = ImageDraw.Draw(sh)
+    for (a_, b_, c_, e_) in cells:
+        ds.rounded_rectangle([a_, b_, c_, e_], radius=rr, outline=(40, 6, 8, 150), width=max(1, g["rim"] // 3))
+    im.alpha_composite(sh)
+    im.alpha_composite(_bto_baran(W, H))
+    # 拿起來的那一張：拍立得卡＋手寫字
+    if lift:
+        lu = lt - t_lid - t_in
+        p_up = _out(lu / t_up)
+        p_dn = _e((lt - (seg - t_dn)) / t_dn) if lt > seg - t_dn else 0.0
+        p = p_up * (1 - p_dn)
+        a_, b_, c_, e_ = cells[i % 4]
+        cx0, cy0 = (a_ + c_) / 2, (b_ + e_) / 2
+        mx, my = g["card_c"]
+        cw, ch = g["cw"], g["ch"]
+        sw, sh_ = c_ - a_, e_ - b_
+        w_ = int(sw + (cw - sw) * p)
+        h_ = int(sh_ + (ch - sh_) * p)
+        bd = max(2, int(w_ * 0.045))
+        bot = int(bd * 3.6 * p) + bd
+        pw, phh = max(4, w_ - bd * 2), max(4, h_ - bd - bot)
+        card = _card_img(x.img(i, pw, phh), bd, bottom=bot, color=(255, 252, 246))
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lu - t_up * 0.6) / 0.4) * (1 - p_dn)
+        if ta > 0 and p > 0.6:
+            k_ = _k(line, "hand")
+            fs = min(_fit(line, k_, card.width * 0.86, bot * 0.62), int(S * 0.075))
+            _text(card, (card.width / 2, card.height - bot / 2), line, fs, fill=(170, 40, 50), kind=k_,
+                  shadow=False, alpha=int(255 * ta))
+        ang = (-3 if i % 2 else 3) * p
+        px_ = cx0 + (mx - cx0) * p
+        py_ = cy0 + (my - cy0) * p - math.sin(p * math.pi) * S * 0.04
+        _drop(im, card, px_, py_, ang, shadow=0.25 + 0.25 * p)
+        if p_up < 1 and p_dn == 0:                                   # 小愛心冒出來
+            for k in range(5):
+                ang_ = k * 1.26 + 0.4
+                rad = S * (0.08 + 0.22 * p_up)
+                hx, hy = px_ + math.cos(ang_) * rad, py_ + math.sin(ang_) * rad * 0.8 - S * 0.05 * p_up
+                _text(im, (hx, hy), "♥", int(S * 0.05), fill=(236, 80, 96), kind="title", shadow=False,
+                      alpha=int(255 * (1 - p_up)))
+    # 蓋子
+    if i == 0 and lt < t_lid:
+        p = _e(lt / max(1e-3, t_lid))
+        x0, y0, x1, y1 = g["box"]
+        lid = _bto_lid(x1 - x0 + 2, y1 - y0 + 2, S)
+        dy = -(y1 + lid.height) * (p ** 1.4)
+        _drop(im, lid, (x0 + x1) / 2 + S * 0.08 * p, (y0 + y1) / 2 + dy, -10 * p, shadow=0.5)
+    return _np(im)
+
+
+SCENES.update({
+    "飛機畫愛心": (4, "把愛寫在天上|有你的天空最藍|飛得再遠也想你|{year} 愛你到天邊",
+              "晴朗的藍天，一架小飛機拉著白煙畫出一顆大愛心，畫好後照片在愛心裡浮現、下面寫一句白色的字，"
+              "風一吹愛心飄走，飛機再來畫下一顆（情人節、告白、旅行、想念；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 飛機畫愛心
+def _skw_geo(W, H):
+    land = W >= H * 1.05
+    S = min(W, H)
+    if land:
+        R = H * 0.33
+        c = (W * 0.5, H * 0.43)
+    else:
+        R = W * 0.4
+        c = (W * 0.5, H * 0.42)
+    return dict(land=land, S=S, R=R, c=c, text_y=c[1] + R * 1.18)
+
+
+def _skw_pt(u, R, c):
+    """愛心曲線上的點（u 0~1，從下面尖端開始逆時針繞一圈）。回傳 (x, y, 切線角度 度)。"""
+    t = math.pi + u * 2 * math.pi
+
+    def f(t_):
+        x_ = 16 * math.sin(t_) ** 3
+        y_ = 13 * math.cos(t_) - 5 * math.cos(2 * t_) - 2 * math.cos(3 * t_) - math.cos(4 * t_)
+        return c[0] + x_ / 17 * R, c[1] - (y_ + 2.5) / 17 * R
+
+    x0, y0 = f(t)
+    x1, y1 = f(t + 0.01)
+    return x0, y0, math.degrees(math.atan2(-(y1 - y0), x1 - x0))
+
+
+@lru_cache(maxsize=4)
+def _skw_bg(W, H):
+    """藍天：上深下淺、太陽光暈、幾朵淡淡的雲、最下面遠方海平線。不透明 RGBA。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    k = (yy / H)[..., None]
+    img = np.array((42, 116, 214), np.float32) * (1 - k) + np.array((176, 214, 246), np.float32) * k
+    sx, sy = W * 0.12, H * 0.1
+    dd = np.sqrt((xx - sx) ** 2 + (yy - sy) ** 2) / S
+    img += (np.exp(-dd * 4) * 110)[..., None] * np.array((1, 0.95, 0.8), np.float32)
+    hz = H * 0.9
+    sea = yy >= hz
+    t_ = np.clip((yy - hz) / max(1.0, H - hz), 0, 1)[..., None]
+    img = np.where(sea[..., None], np.array((60, 130, 190), np.float32) * (1 - t_) + np.array((30, 86, 150), np.float32) * t_, img)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    d.line([(0, int(hz)), (W, int(hz))], fill=(230, 240, 250, 120), width=max(1, int(S * 0.003)))
+    rnd = random.Random(W + H * 5)
+    for kk in range(5):
+        cw = int(S * rnd.uniform(0.25, 0.42))
+        cl = _cloud_img(cw, 50 + kk)
+        cl = Image.fromarray(np.dstack([np.full((cl.height, cl.width, 3), 255, np.uint8), np.asarray(cl)[..., 3]]), "RGBA")
+        cx = W * (kk + 0.5) / 5 + rnd.uniform(-0.08, 0.08) * W
+        cy = hz - cl.height * rnd.uniform(0.5, 1.1) if kk % 2 == 0 else H * rnd.uniform(0.06, 0.2)
+        _ac(im, cl, int(cx - cl.width / 2), int(cy))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _skw_plane(L):
+    """小螺旋槳飛機（側面朝右，紅白），寬 L。"""
+    q = 3
+    w, h = L * q, int(L * 0.45) * q
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cy = h * 0.55
+    d.polygon([(w * 0.02, cy - h * 0.38), (w * 0.14, cy - h * 0.38), (w * 0.24, cy - h * 0.06), (w * 0.08, cy - h * 0.02)],
+              fill=(214, 50, 56, 255))                                            # 尾翼
+    d.rounded_rectangle([w * 0.04, cy - h * 0.11, w * 0.86, cy + h * 0.13], radius=int(h * 0.12), fill=(246, 246, 248, 255))
+    d.ellipse([w * 0.72, cy - h * 0.12, w * 0.94, cy + h * 0.14], fill=(246, 246, 248, 255))
+    d.rectangle([w * 0.12, cy - h * 0.01, w * 0.8, cy + h * 0.04], fill=(214, 50, 56, 255))      # 紅線
+    d.polygon([(w * 0.42, cy + h * 0.02), (w * 0.6, cy + h * 0.02), (w * 0.5, cy + h * 0.42), (w * 0.38, cy + h * 0.42)],
+              fill=(214, 50, 56, 255))                                            # 機翼
+    d.ellipse([w * 0.56, cy - h * 0.3, w * 0.74, cy - h * 0.02], fill=(120, 190, 240, 255))     # 駕駛艙
+    d.rectangle([w * 0.93, cy - h * 0.34, w * 0.96, cy + h * 0.36], fill=(60, 60, 70, 170))     # 螺旋槳
+    return im.resize((L, int(L * 0.45)), Image.LANCZOS)
+
+
+@lru_cache(maxsize=6)
+def _skw_heart_mask(w, h):
+    """愛心形狀遮罩（L，邊緣柔和）。"""
+    q = 2
+    m = Image.new("L", (w * q, h * q), 0)
+    pts = []
+    for k in range(120):
+        t = k / 120 * 2 * math.pi
+        x_ = 16 * math.sin(t) ** 3
+        y_ = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((w * q / 2 + x_ / 17 * w * q / 2, h * q / 2 - (y_ + 2.5) / 17 * h * q / 2))
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    m = m.resize((w, h), Image.LANCZOS)
+    return m.filter(ImageFilter.GaussianBlur(max(1, min(w, h) * 0.012)))
+
+
+def _skw_trail(W, H, g, u, drift, fade, seed):
+    """白煙（畫到 u 為止）：半解析度畫圓點再模糊；舊的煙比較大、比較淡。回傳 RGBA 整張畫面。"""
+    q = 2
+    w2, h2 = max(4, W // q), max(4, H // q)
+    m = Image.new("L", (w2, h2), 0)
+    d = ImageDraw.Draw(m)
+    N = 140
+    R, c = g["R"], g["c"]
+    rnd = random.Random(seed)
+    top = int(N * u)
+    for k in range(top + 1):
+        uu = min(u, k / N)
+        x_, y_, _a = _skw_pt(uu, R, c)
+        age = (u - uu)
+        r = g["S"] * (0.016 + 0.02 * min(1.0, age * 3)) * (0.85 + 0.3 * rnd.random())
+        a = int(235 - 70 * min(1.0, age * 2))
+        jx, jy = rnd.uniform(-1, 1) * r * 0.25, rnd.uniform(-1, 1) * r * 0.25
+        cx, cy = (x_ + jx + drift[0]) / q, (y_ + jy + drift[1]) / q
+        rr = r / q
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=a)
+    m = m.filter(ImageFilter.GaussianBlur(max(1, g["S"] * 0.006 / q)))
+    if fade < 1:
+        m = m.point(lambda v_: int(v_ * fade))
+    m = m.resize((W, H), Image.BILINEAR)
+    lay = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    lay.putalpha(m)
+    return lay
+
+
+@_sc("飛機畫愛心")
+def _skw_scene(x: Ctx):
+    """每張：飛機繞一圈拉白煙畫愛心 → 照片在愛心裡浮現、寫一句 → 風把愛心吹走（往右上飄、變淡）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["飛機畫愛心"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _skw_geo(W, H)
+    S, R, c = g["S"], g["R"], g["c"]
+    im = _skw_bg(W, H).copy()
+    t_draw = max(0.5, seg * 0.42)
+    t_out = min(0.7, seg * 0.2)
+    u = min(1.0, lt / t_draw)
+    uo = _e((lt - (seg - t_out)) / t_out) if lt > seg - t_out else 0.0
+    drift = (S * 0.5 * uo, -S * 0.25 * uo)
+    fade = 1 - uo
+    # 愛心裡的照片
+    pa = _out((lt - t_draw * 0.92) / max(0.2, seg * 0.12)) * fade
+    if pa > 0:
+        hw, hh = int(R * 1.78), int(R * 1.72)
+        pic = Image.fromarray(x.img(i, hw, hh)).convert("RGBA")
+        mk = _skw_heart_mask(hw, hh)
+        pic.putalpha(mk.point(lambda v_, f=pa: int(v_ * f)))
+        sc_ = 0.94 + 0.06 * pa
+        if sc_ < 0.999:
+            pic = pic.resize((max(2, int(hw * sc_)), max(2, int(hh * sc_))), Image.BILINEAR)
+        _ac(im, pic, int(c[0] - pic.width / 2 + drift[0]), int(c[1] - pic.height / 2 + R * 0.02 + drift[1]))
+    im.alpha_composite(_skw_trail(W, H, g, u, drift, fade, 7 + i))
+    # 字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_draw) / 0.45) * fade
+    if ta > 0:
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, W * 0.84, S * 0.1), int(S * 0.085))
+        ty = min(H * 0.86 - fs * 0.6, g["text_y"]) if g["land"] else g["text_y"] + S * 0.04
+        _text(im, (W / 2 + drift[0] * 0.3, ty), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(1, fs // 22),
+              stroke_fill=(60, 110, 180), alpha=int(255 * ta))
+    # 飛機：畫愛心時沿著曲線，畫完沿切線飛出畫面
+    L = int(S * 0.2)
+    if u < 1:
+        px, py, ang = _skw_pt(u, R, c)
+    else:
+        ex, ey, _a0 = _skw_pt(1.0, R, c)
+        go = (lt - t_draw) * S * 1.3
+        ang = 18.0                                                   # 畫完往右上飛走
+        px, py = ex + math.cos(math.radians(ang)) * go, ey - math.sin(math.radians(ang)) * go
+    if -L < px < W + L and -L < py < H + L:
+        pl = _skw_plane(L)
+        flip = math.cos(math.radians(ang)) < 0
+        if flip:
+            pl = pl.transpose(Image.FLIP_TOP_BOTTOM)
+        _drop(im, pl, px, py, ang, shadow=0.0)
+    return _np(im)

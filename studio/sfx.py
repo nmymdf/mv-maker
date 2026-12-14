@@ -2163,6 +2163,49 @@ def _拍立得出片():
     x *= np.minimum(1.0, (d - t) / 0.08)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _便當開蓋():
+    """便當開蓋：蓋子吸住「啵」一聲拔開 → 放到桌上「叩」→ 香噴噴「叮～」。"""
+    d = 1.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    L = int(0.08 * SR)
+    t1 = t[:L]
+    x[:L] += np.sin(2 * np.pi * np.cumsum(220 + 900 * t1 / 0.08) / SR) * np.exp(-t1 / 0.03) * 0.8      # 啵
+    x[:L] += _bp_fast(_noise(0.1, 1391)[:L], 400, 3000) * np.exp(-t1 / 0.012) * 0.3
+    j = int(0.42 * SR)
+    m = int(0.06 * SR)
+    t2 = t[:m]
+    x[j:j + m] += (np.sin(2 * np.pi * 320 * t2) * 0.5 + _bp_fast(_noise(0.1, 1392)[:m], 600, 4000) * 0.5) * np.exp(-t2 / 0.015) * 0.7
+    for k, f in enumerate((1318.5, 1975.5)):                                                        # 叮～
+        jj = int(SR * (0.62 + 0.09 * k))
+        t3 = t[:n - jj]
+        x[jj:] += (np.sin(2 * np.pi * f * t3) + 0.3 * np.sin(2 * np.pi * f * 2.0 * t3)) * np.exp(-t3 / 0.35) * 0.2
+    x *= np.minimum(1.0, t / 0.003) * np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
+@_s("生活")
+def _螺旋槳飛機():
+    """小飛機：螺旋槳「嗡——」由遠而近再遠去（音高下降、左到右）。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    u = t / d
+    f = 92 * (1.12 - 0.24 * np.clip((u - 0.3) / 0.4, 0, 1))                 # 都卜勒：經過時音高往下
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    eng = np.sign(np.sin(ph)) * 0.35 + np.sin(ph * 2) * 0.3 + np.sin(ph * 3) * 0.15
+    eng = _lp_fast(eng.astype(np.float32), 1400)
+    eng += _bp_fast(_noise(d, 1401)[:n], 300, 2400) * 0.25 * (0.6 + 0.4 * np.sin(ph * 0.5) ** 2)
+    env = np.exp(-((u - 0.45) / 0.22) ** 2)
+    x = eng * env
+    pan = np.clip(u * 1.4 - 0.2, 0, 1)
+    l, r = x * (1 - pan * 0.7), x * (0.3 + pan * 0.7)
+    out = np.stack([l, r], 1)
+    out *= np.minimum(1.0, (d - t) / 0.2)[:, None] * np.minimum(1.0, t / 0.05)[:, None]
+    m = np.abs(out).max()
+    return (out / max(1e-6, m) * 0.5).astype(np.float32)
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
