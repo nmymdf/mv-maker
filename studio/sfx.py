@@ -2051,6 +2051,48 @@ def _條碼嗶():
     x *= np.minimum(1.0, (d - t) / 0.08)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _郵戳蓋章():
+    """郵筒寄信：明信片「咻」飛進來 →「咚」蓋郵戳（低沉木頭聲＋紙張啪）。"""
+    d = 1.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    m = int(0.32 * SR)
+    tt = t[:m]
+    x = np.zeros(n, np.float32)
+    x[:m] += _bp_fast(_noise(0.35, 1331)[:m], 700, 4200) * np.sin(np.pi * tt / 0.32) ** 2 * 0.35
+    j = int(0.5 * SR)
+    t2 = t[:n - j]
+    x[j:] += np.sin(2 * np.pi * (95 + 60 * np.exp(-t2 / 0.02)) * t2) * np.exp(-t2 / 0.07) * 0.8
+    x[j:] += np.sin(2 * np.pi * 420 * t2) * np.exp(-t2 / 0.025) * 0.25
+    k = int(0.03 * SR)
+    x[j:j + k] += _bp_fast(_noise(0.04, 1332)[:k], 1500, 7000) * np.exp(-t2[:k] / 0.008) * 0.6
+    x *= np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.5))
+
+@_s("生活")
+def _照片輕放():
+    """野餐時光：照片從上面飄下來（輕輕的紙張風聲）→ 落在布上「噗」一聲＋遠遠兩聲鳥叫。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    m = int(0.45 * SR)
+    tt = t[:m]
+    x = np.zeros(n, np.float32)
+    x[:m] += _bp_fast(_noise(0.5, 1341)[:m], 400, 2500) * np.sin(np.pi * tt / 0.45) * (0.7 + 0.3 * np.sin(2 * np.pi * 9 * tt)) * 0.3
+    j = int(0.45 * SR)
+    t2 = t[:n - j]
+    x[j:] += _lp_fast(_noise(d, 1342)[:n - j], 500) * np.exp(-t2 / 0.04) * 0.7
+    x[j:] += np.sin(2 * np.pi * 140 * t2) * np.exp(-t2 / 0.05) * 0.25
+    for k, st in enumerate((0.7, 0.9)):                               # 鳥叫（往上滑的短音）
+        jj = int(st * SR)
+        L = int(0.09 * SR)
+        t3 = np.arange(L, dtype=np.float32) / SR
+        f = 3200 + 1600 * t3 / 0.09 + k * 300
+        x[jj:jj + L] += np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * t3 / 0.09) * 0.12
+    x *= np.minimum(1.0, t / 0.01) * np.minimum(1.0, (d - t) / 0.08)
+    return _stereo(_norm(x, 0.45))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

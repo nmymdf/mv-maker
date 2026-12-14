@@ -1287,6 +1287,18 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "襪子驚喜"))
+        elif sc == "郵筒寄信":                           # 每張明信片飛進來「咻～咚」蓋郵戳
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                t_in_ = min(0.6, seg_ * 0.18)
+                ev.append((c.start + seg_ * k + max(0.0, t_in_ + min(0.35, seg_ * 0.1) * 0.5 - 0.5), "郵戳蓋章"))
+        elif sc == "野餐時光":                           # 每張照片輕輕放下「噗」＋鳥叫
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                tm_ = min(0.55, seg_ * 0.16) if k else 0.0
+                ev.append((c.start + seg_ * k + max(0.0, tm_ * 0.5 + min(0.6, seg_ * 0.18) - 0.45), "照片輕放"))
         elif sc == "許願池":                             # 每張丟一枚硬幣「叮～咚」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

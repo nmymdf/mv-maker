@@ -997,6 +997,106 @@ class EditActions:
         self.after_edit()
         self.say(f"{len(todo)} 張照片對準人臉：填滿畫面時不會再切到頭（再按一次改回置中）", "ok")
 
+    # ---------------------------------------------------------------- v3.46：長影片只留精華
+    HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）
+    HL_MIN = 9.0           # 時間軸上超過幾秒才處理
+
+    @staticmethod
+    def _best_part(scored, cuts, a, b, need):
+        """scored = [(來源秒, 分數)]：在 a~b 之間找平均分數最高、不跨換場景的 need 秒 → 開始秒數（找不到 None）。"""
+        if b - a <= need + 0.05:
+            return None
+        pts = [(t, s) for t, s in scored if a - 1e-6 <= t < b]
+        if not pts:
+            return None
+        best = None
+        starts = sorted({max(a, min(b - need, t)) for t, _ in pts} | {a, b - need})
+        for t0 in starts:
+            t1 = t0 + need
+            if any(t0 + 0.3 < c < t1 - 0.3 for c in cuts):
+                continue
+            vs = [s for t, s in pts if t0 - 1e-6 <= t < t1]
+            if not vs:
+                continue
+            v = sum(vs) / len(vs) - 0.02 * abs((t0 - a) / max(1e-6, b - a - need) - 0.5)   # 一樣好就挑中間的
+            if best is None or v > best[0] + 1e-9:
+                best = (v, t0)
+        return None if best is None else round(best[1], 3)
+
+    def highlight_trim_toggle(self):
+        """Ctrl+Shift+K：很長的影片（超過 9 秒）只留下最精彩、最清楚、不晃的 6 秒（後面的片段跟著往前接）。
+        有選片段就只做選取的，沒選就做主軌全部影片；已經做過的再按一次改回原本長度。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        pool = sel or [c for c in p.clips if c.track == p.main_track().id]
+        cand = [c for c in pool if c.kind == "video" and c.track not in locked and not c.reverse
+                and not c.speed_curve and c.scene in ("", "無")]
+        done = [c for c in cand if getattr(c, "_hl", None)]
+        if done:
+            self.checkpoint()
+            for c in sorted(done, key=lambda c: -c.start):
+                old_in, old_dur = c._hl
+                ids = {c.id}
+                for x in p.clips:
+                    if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
+                            and abs(x.dur - c.dur) < 1e-3 and abs(x.src_in - c.src_in) < 1e-3:
+                        x.src_in = old_in
+                c.src_in = old_in
+                self._set_dur_ripple(c, old_dur, ids)
+                c._hl = None
+            self.after_edit()
+            self.say(f"{len(done)} 段影片改回原本長度", "ok")
+            return
+        todo = [c for c in cand if c.dur > self.HL_MIN + 1e-6]
+        if not todo:
+            self.say(f"沒有超過 {self.HL_MIN:.0f} 秒的影片（先選要只留精華的影片）", "warn")
+            return
+        items = [copy.deepcopy(c) for c in todo]
+
+        def job(progress, cancelled, log):
+            from mvmaker.autopick import analyze_video
+            out = {}
+            for i, c in enumerate(items):
+                if cancelled():
+                    break
+                log(f"找最精彩的一段：{os.path.basename(c.path)}")
+                scored, cuts, _dur = analyze_video(c.path, cancelled,
+                                                   lambda f, i=i: progress((i + f) / len(items)))
+                need = self.HL_KEEP * (c.speed or 1.0)
+                out[c.id] = self._best_part(scored, cuts, c.src_in, c.src_in + c.src_span(), need)
+                progress((i + 1) / len(items))
+            return out
+
+        def done_(res):
+            n = self.apply_highlights(res)
+            if not n:
+                self.say("找不到可以縮短的影片", "warn")
+                return
+            self.say(f"{n} 段影片只留下最精彩的 {self.HL_KEEP:.0f} 秒（再按一次 Ctrl+Shift+K 改回原本長度）", "ok")
+
+        self.jobs.run("長影片只留精華", job, on_done=done_)
+
+    def apply_highlights(self, res: dict) -> int:
+        """res = {片段 id: 新的來源開始秒數}：改成只留 HL_KEEP 秒，記住原本的（再按改回）。"""
+        self.checkpoint()
+        n = 0
+        for cid, t0 in sorted(res.items(), key=lambda kv: -(self.p.clip(kv[0]).start if self.p.clip(kv[0]) else 0)):
+            c = self.p.clip(cid)
+            if c is None or t0 is None or c.dur <= self.HL_MIN:
+                continue
+            old = (c.src_in, c.dur)
+            for x in self.p.clips:
+                if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
+                        and abs(x.dur - c.dur) < 1e-3 and abs(x.src_in - c.src_in) < 1e-3:
+                    x.src_in = t0
+            c.src_in = t0
+            if self._set_dur_ripple(c, self.HL_KEEP, {c.id}):
+                c._hl = old
+                n += 1
+        self.after_edit()
+        return n
+
     @staticmethod
     def _date_place_label(path, with_year=True):
         """照片的「日期 · 地點」：EXIF 拍攝時間（沒有就不寫日期，檔案時間不準）＋ GPS 最近的城市。都沒有 → 空字串。"""

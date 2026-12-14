@@ -22377,3 +22377,476 @@ def _chk_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(200, 30, 40), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "郵筒寄信": (5, "寄一張想念給你|這裡的風景很美|收到要開心喔|{year} 平安快樂",
+             "街角的紅綠郵筒：每張照片變成一張明信片飛進來，貼著郵票，「咚」蓋上郵戳，看完縮小投進郵筒，"
+             "郵筒口晃一下（旅行、想念、寄給家人、祝福；字：一張一句，手寫字）"),
+    "野餐時光": (5, "今天天氣真好|一起去野餐|陽光、草地和你|{year} 最美的午後",
+             "從上面看的紅白格子野餐墊：每張照片像拍立得一樣輕輕放下來，樹葉的光影在上面晃，"
+             "看完縮到旁邊，野餐墊上的照片越來越多，旁邊有野餐籃和水果（郊遊、家庭、朋友、春天；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 郵筒寄信
+def _mbx_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        bw, bh = S * 0.2, S * 0.4
+        boxes = [(W * 0.775, H * 0.93), (W * 0.775 + bw * 1.12, H * 0.93)]      # 綠（平信）、紅（限時）的底部中心
+        ch = H * 0.58
+        cw = min(ch * 1.42, W * 0.56)
+        ch = cw / 1.42
+        c = (W * 0.36, H * 0.43)
+        text, tw, th = (W * 0.36, H * 0.86), W * 0.6, H * 0.1
+        ground = H * 0.82
+    else:
+        bw, bh = S * 0.3, S * 0.6
+        gap = bw * 1.12
+        boxes = [(W * 0.5 - gap / 2, H * 0.965), (W * 0.5 + gap / 2, H * 0.965)]
+        cw = W * 0.86
+        ch = cw / 1.42
+        c = (W * 0.5, H * 0.3)
+        text, tw, th = (W * 0.5, H * 0.56), W * 0.88, S * 0.12
+        ground = H * 0.86
+    return dict(land=land, S=S, bw=int(bw), bh=int(bh), boxes=boxes, cw=int(cw), ch=int(ch), c=c,
+                text=text, text_w=tw, text_h=th, ground=int(ground))
+
+
+def _mbx_rect(d, box, fill):
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    d.rectangle([min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)], fill=fill)
+
+
+@lru_cache(maxsize=4)
+def _mbx_bg(W, H):
+    """街角：暖色磚牆（磚縫、陽光由左上斜照）、騎樓地磚人行道、牆角陰影。不透明 RGBA。"""
+    g = _mbx_geo(W, H)
+    S, gy = g["S"], g["ground"]
+    a = np.empty((H, W, 3), np.float32)
+    a[:] = (214, 168, 132)
+    bh_ = max(4, int(S * 0.045))
+    bw_ = bh_ * 2.6
+    rng = np.random.default_rng(77)
+    xs = np.arange(W, dtype=np.float32)
+    for r in range(int(gy // bh_) + 1):
+        y0, y1 = r * bh_, min(gy, (r + 1) * bh_)
+        if y0 >= gy:
+            break
+        off = (bw_ / 2) * (r % 2)
+        k = ((xs + off) // bw_).astype(np.int32)
+        tone = rng.uniform(0.86, 1.08, size=int(k.max()) + 2).astype(np.float32)
+        a[y0:y1] *= tone[k][None, :, None]
+        mortar = ((xs + off) % bw_) < max(1, bh_ * 0.12)
+        a[y0:y1][:, mortar] = (226, 214, 196)
+        a[y0:y0 + max(1, int(bh_ * 0.12))] = (226, 214, 196)
+    a[gy:] = (176, 172, 164)                                           # 人行道地磚
+    tl = max(6, int(S * 0.09))
+    gyy = np.arange(gy, H)
+    a[gy:][((gyy - gy) % tl < max(1, tl // 14))] = (140, 136, 130)
+    xx = ((xs[None, :] - W / 2) * (1 + (gyy[:, None] - gy) / max(1, H - gy)) + W / 2) % tl < max(1, tl // 14)
+    a[gy:][xx] = (140, 136, 130)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    xn = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    a *= 0.8 + 0.32 * np.clip(1.1 - (xn * 0.6 + yy * 0.7), 0, 1)           # 左上的陽光
+    a[max(0, gy - max(2, int(S * 0.03))):gy] *= 0.8                          # 牆角陰影
+    a[gy:gy + max(2, int(S * 0.02))] *= 0.78
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    return im
+
+
+@lru_cache(maxsize=8)
+def _mbx_box(w, h, red):
+    """台灣郵筒（圓頂）：綠色「平信」、紅色「限時」，投信口、白色標牌、深色底座。RGBA。"""
+    q = 2
+    W2, H2 = w * q, h * q
+    im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = (204, 40, 38) if red else (34, 128, 72)
+    dark = tuple(int(v * 0.62) for v in col)
+    lite = tuple(min(255, int(v * 1.25 + 30)) for v in col)
+    base = int(H2 * 0.1)
+    body_b = H2 - base
+    r = W2 // 2
+    d.rectangle([int(W2 * 0.2), body_b, int(W2 * 0.8), H2 - 1], fill=(52, 54, 58, 255))            # 底座
+    d.rectangle([int(W2 * 0.12), body_b - int(H2 * 0.02), int(W2 * 0.88), body_b + int(H2 * 0.02)], fill=(70, 72, 76, 255))
+    d.rectangle([0, r, W2 - 1, body_b - int(H2 * 0.02)], fill=col + (255,))
+    d.pieslice([0, 0, W2 - 1, 2 * r], 180, 360, fill=col + (255,))
+    # 立體：右邊暗、左邊亮的長條
+    d.rectangle([int(W2 * 0.8), r, W2 - 1, body_b - int(H2 * 0.02)], fill=dark + (255,))
+    d.pieslice([int(W2 * 0.6) - (W2 - int(W2 * 0.6)), 0, W2 - 1, 2 * r], 300, 360, fill=dark + (255,))
+    d.rectangle([int(W2 * 0.1), int(r * 1.1), int(W2 * 0.18), body_b - int(H2 * 0.06)], fill=lite + (255,))
+    # 頂上的帽沿
+    d.rectangle([int(W2 * 0.02), r - int(H2 * 0.012), int(W2 * 0.98), r + int(H2 * 0.012)], fill=dark + (255,))
+    # 投信口
+    sy = int(r + H2 * 0.08)
+    d.rounded_rectangle([int(W2 * 0.2), sy, int(W2 * 0.8), sy + int(H2 * 0.05)], radius=int(H2 * 0.012), fill=(28, 20, 20, 255))
+    d.rectangle([int(W2 * 0.18), sy - int(H2 * 0.018), int(W2 * 0.82), sy], fill=dark + (255,))
+    # 標牌
+    py0 = int(sy + H2 * 0.12)
+    py1 = int(py0 + H2 * 0.2)
+    d.rounded_rectangle([int(W2 * 0.2), py0, int(W2 * 0.8), py1], radius=int(H2 * 0.015), fill=(248, 246, 238, 255))
+    label = "限時" if red else "平信"
+    fs = max(6, int(min(W2 * 0.6 * 0.42, (py1 - py0) * 0.62)))
+    f = _font("title", fs)
+    d.text((W2 // 2, (py0 + py1) // 2), label, font=f, fill=col + (255,), anchor="mm")
+    # 下面的取信門
+    dy0 = int(py1 + H2 * 0.08)
+    d.rectangle([int(W2 * 0.16), dy0, int(W2 * 0.78), body_b - int(H2 * 0.07)], outline=dark + (255,), width=max(1, q * 2))
+    d.ellipse([int(W2 * 0.66), dy0 + int(H2 * 0.08), int(W2 * 0.72), dy0 + int(H2 * 0.08) + int(W2 * 0.06)], fill=(230, 210, 120, 255))
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@lru_cache(maxsize=12)
+def _mbx_stamp(sz, i):
+    """郵票：齒孔白邊＋小風景（天空、太陽、山、海），每張顏色不同。RGBA。"""
+    q = 3
+    w, h = int(sz * q), int(sz * 1.2 * q)
+    im = Image.new("RGBA", (w, h), (252, 250, 244, 255))
+    d = ImageDraw.Draw(im)
+    pal = [((250, 196, 120), (236, 110, 80), (60, 120, 90)), ((150, 200, 240), (250, 220, 90), (70, 110, 170)),
+           ((240, 180, 200), (250, 250, 230), (150, 80, 130)), ((180, 230, 200), (250, 190, 80), (40, 130, 120))][i % 4]
+    m = int(w * 0.12)
+    ih = h - 2 * m
+    sky = np.linspace(np.array(pal[0], np.float32), np.array(pal[0], np.float32) * 0.8 + 50, ih)
+    arr = np.repeat(sky[:, None, :], w - 2 * m, 1)
+    im.paste(Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)), (m, m))
+    d.ellipse([int(w * 0.55), int(m + ih * 0.15), int(w * 0.78), int(m + ih * 0.15 + w * 0.23)], fill=pal[1] + (255,))
+    d.polygon([(m, m + ih * 0.8), (w * 0.35, m + ih * 0.42), (w * 0.6, m + ih * 0.8)], fill=pal[2] + (255,))
+    d.polygon([(w * 0.4, m + ih * 0.8), (w * 0.7, m + ih * 0.5), (w - m, m + ih * 0.8)],
+              fill=tuple(min(255, v + 40) for v in pal[2]) + (255,))
+    d.rectangle([m, int(m + ih * 0.8), w - m - 1, m + ih - 1], fill=(70, 130, 190, 255))
+    f = _font("latin", max(6, int(ih * 0.16)))
+    d.text((m + w * 0.06, m + ih * 0.06), "5", font=f, fill=(255, 255, 255, 230), anchor="lt")
+    # 齒孔：邊上挖半圓
+    a = im.getchannel("A")
+    da = ImageDraw.Draw(a)
+    r = max(2, int(w * 0.05))
+    step = r * 2.6
+    x = step / 2
+    while x < w:
+        da.ellipse([x - r, -r, x + r, r], fill=0)
+        da.ellipse([x - r, h - r, x + r, h + r], fill=0)
+        x += step
+    y = step / 2
+    while y < h:
+        da.ellipse([-r, y - r, r, y + r], fill=0)
+        da.ellipse([w - r, y - r, w + r, y + r], fill=0)
+        y += step
+    im.putalpha(a)
+    return im.resize((max(4, int(sz)), max(4, int(sz * 1.2))), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _mbx_mark(sz):
+    """郵戳：兩圈圓＋中間橫線＋右邊波浪線（深色墨水、半透明）。RGBA。"""
+    q = 3
+    w, h = int(sz * 2.2 * q), int(sz * q)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ink = (36, 30, 58, 215)
+    lw = max(2, int(sz * q * 0.035))
+    R = h * 0.46
+    cx, cy = h * 0.5, h * 0.5
+    d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=ink, width=lw)
+    d.ellipse([cx - R * 0.72, cy - R * 0.72, cx + R * 0.72, cy + R * 0.72], outline=ink, width=max(1, lw // 2))
+    d.line([(cx - R * 0.72, cy), (cx + R * 0.72, cy)], fill=ink, width=max(1, lw // 2))
+    for k in range(4):
+        y0 = h * (0.2 + k * 0.2)
+        pts = [(cx + R * 1.15 + t, y0 + math.sin(t / (h * 0.12)) * h * 0.04) for t in np.linspace(0, w - cx - R * 1.2, 40)]
+        d.line(pts, fill=ink, width=lw)
+    return im.resize((max(4, int(sz * 2.2)), max(4, int(sz))), Image.LANCZOS)
+
+
+def _mbx_card(x, i, w, h, marked):
+    """明信片：白邊照片、右上角郵票（蓋了郵戳就疊上郵戳）。"""
+    b = max(2, int(min(w, h) * 0.035))
+    card = _card_img(x.img(i, max(4, w - 2 * b), max(4, h - 2 * b)), b, color=(252, 250, 244))
+    ss = max(6, int(min(w, h) * 0.2))
+    st = _mbx_stamp(ss, i)
+    sx, sy = card.width - b * 2 - st.width, b * 2
+    card.alpha_composite(st, (max(0, sx), sy))
+    if marked > 0:
+        mk = _mbx_mark(int(ss * 1.05))
+        if marked < 1:
+            mk = mk.copy()
+            mk.putalpha(mk.getchannel("A").point(lambda v_, f=marked: int(v_ * f)))
+        _ac(card, mk, int(sx - mk.width * 0.42), int(sy + st.height * 0.5 - mk.height / 2))
+    return card
+
+
+@_sc("郵筒寄信")
+def _mbx_scene(x: Ctx):
+    """每張：明信片從左下轉著飛進來 → 「咚」蓋郵戳 → 看照片、手寫字 → 縮小投進紅色郵筒，郵筒晃一下（最後一張留著）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["郵筒寄信"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _mbx_geo(W, H)
+    S = g["S"]
+    im = _mbx_bg(W, H).copy()
+    t_in = min(0.6, seg * 0.18)
+    t_mark = t_in + min(0.35, seg * 0.1)
+    t_out = min(0.7, seg * 0.2) if i < n - 1 else 0.0
+    # 郵筒（紅色那個在投信時晃一下）
+    bw, bh = g["bw"], g["bh"]
+    shake = 0.0
+    if i > 0 and lt < 0.35:                                          # 上一張剛投進去
+        shake = math.sin(lt / 0.35 * math.pi * 3) * (1 - lt / 0.35) * 2.0
+    for k, (bx, by) in enumerate(g["boxes"]):
+        box = _mbx_box(bw, bh, k == 1)
+        if k == 1 and abs(shake) > 0.05:
+            box = box.rotate(shake, resample=Image.BICUBIC, center=(bw / 2, bh))
+        sh = _gsp(bw * 0.7, (0, 0, 0))
+        sh2 = sh.resize((int(bw * 1.5), max(2, int(bw * 0.3))))
+        sh2.putalpha(sh2.getchannel("A").point(lambda v_: int(v_ * 0.5)))
+        _ac(im, sh2, int(bx - sh2.width / 2), int(by - sh2.height / 2))
+        _ac(im, box, int(bx - bw / 2), int(by - bh))
+    # 明信片的位置、大小、角度
+    cw, ch = g["cw"], g["ch"]
+    cx, cy = g["c"]
+    ang = -3.0 if i % 2 == 0 else 2.5
+    k, px, py, a_ = 1.0, cx, cy, ang
+    alpha = 1.0
+    if lt < t_in:
+        p = _out(lt / t_in)
+        px = -cw * 0.6 + (cx + cw * 0.6) * p
+        py = H * 0.95 + (cy - H * 0.95) * p
+        a_ = ang - 25 * (1 - p)
+        k = 0.7 + 0.3 * p
+    if t_out and lt > seg - t_out:
+        p = _e((lt - (seg - t_out)) / t_out)
+        sxp, syp = g["boxes"][1]
+        slot_y = syp - bh + bw / 2 + bh * 0.08 + bh * 0.025
+        k2 = bw * 0.55 / cw
+        k = 1 + (k2 - 1) * p
+        px = cx + (sxp - cx) * p
+        py = cy + (slot_y - k * ch * 0.3 - cy) * p + (k * ch * 0.5) * max(0.0, p - 0.75) / 0.25
+        a_ = ang * (1 - p)
+        alpha = 1.0 if p < 0.8 else max(0.0, 1 - (p - 0.8) / 0.2)
+    # 蓋郵戳（「咚」一下整張震一下）
+    marked = 0.0 if lt < t_in + (t_mark - t_in) * 0.5 else 1.0
+    if t_in + (t_mark - t_in) * 0.5 <= lt < t_mark:
+        jolt = 1 - (lt - (t_in + (t_mark - t_in) * 0.5)) / ((t_mark - t_in) * 0.5)
+        py += S * 0.008 * jolt
+        k *= 1 - 0.015 * jolt
+    if alpha > 0.01:
+        w_, h_ = max(8, int(cw * k)), max(8, int(ch * k))
+        card = _mbx_card(x, i, w_, h_, marked)
+        if alpha < 1:
+            card.putalpha(card.getchannel("A").point(lambda v_, f=alpha: int(v_ * f)))
+        _drop(im, card, px, py, a_, shadow=0.45)
+        if t_out and lt > seg - t_out and _e((lt - (seg - t_out)) / t_out) > 0.6:
+            # 投信口的上緣蓋在明信片上（看起來真的塞進去）
+            sxp, syp = g["boxes"][1]
+            box = _mbx_box(bw, bh, True)
+            cut = box.crop((0, 0, bw, int(bh * 0.06 + bw / 2 + bh * 0.08)))
+            _ac(im, cut, int(sxp - bw / 2), int(syp - bh))
+    # 手寫字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_mark) / 0.5) if lt > t_mark else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= max(0.0, 1 - (lt - (seg - t_out)) / (t_out * 0.5))
+    if ta > 0:
+        k_ = _k(line, "hand")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.1))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(52, 40, 80), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(252, 246, 232), alpha=int(255 * ta))
+    return _np(im)
+
+
+# -------- 野餐時光
+def _pcn_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ch = H * 0.62
+        cw = ch * 0.86
+        c = (W * 0.5, H * 0.44)
+        slots = [(0.17, 0.3, -9), (0.83, 0.62, 8), (0.2, 0.74, 6), (0.73, 0.2, -5), (0.31, 0.8, -4)]
+        sk = 0.36
+        basket = (W * 0.87, H * 0.2, S * 0.3)
+        fruit = [(W * 0.08, H * 0.9), (W * 0.93, H * 0.88), (W * 0.64, H * 0.9)]
+        text, tw, th = (W * 0.5, H * 0.89), W * 0.42, H * 0.075
+    else:
+        cw = W * 0.7
+        ch = cw / 0.86
+        c = (W * 0.5, H * 0.42)
+        slots = [(0.22, 0.1, -8), (0.8, 0.76, 7), (0.24, 0.76, 5), (0.78, 0.1, -6), (0.5, 0.9, 3)]
+        sk = 0.36
+        basket = (W * 0.83, H * 0.93, S * 0.36)
+        fruit = [(W * 0.1, H * 0.95), (W * 0.06, H * 0.6), (W * 0.95, H * 0.55)]
+        text, tw, th = (W * 0.5, H * 0.73), W * 0.8, S * 0.11
+    return dict(land=land, S=S, cw=int(cw), ch=int(ch), c=c, slots=slots, sk=sk, basket=basket, fruit=fruit,
+                text=text, text_w=tw, text_h=th)
+
+
+@lru_cache(maxsize=4)
+def _pcn_bg(W, H):
+    """草地＋紅白格子野餐墊（稍微斜放、布紋、邊緣流蘇）＋野餐籃、蘋果橘子。不透明 RGBA。"""
+    g = _pcn_geo(W, H)
+    S = g["S"]
+    rng = np.random.default_rng(31)
+    w4, h4 = max(8, W // 3), max(8, H // 3)
+    n = rng.normal(0, 1, (h4, w4)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), 1.2) * 0.6 + cv2.GaussianBlur(n, (0, 0), 6) * 2.5
+    grass = np.stack([70 + n * 10, 132 + n * 18, 58 + n * 8], -1)
+    a = cv2.resize(grass, (W, H), interpolation=cv2.INTER_LINEAR)
+    a += rng.normal(0, 7, (H, W, 1)).astype(np.float32)
+    # 野餐墊：旋轉的座標
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    th_ = math.radians(-4)
+    u = (xx - W / 2) * math.cos(th_) - (yy - H / 2) * math.sin(th_)
+    v = (xx - W / 2) * math.sin(th_) + (yy - H / 2) * math.cos(th_)
+    hw, hh = W * (0.47 if g["land"] else 0.52), H * (0.47 if g["land"] else 0.44)
+    inside = (np.abs(u) < hw) & (np.abs(v) < hh)
+    per = S * 0.085
+    sh = ((u + 1000 * per) % per) < per / 2
+    sv = ((v + 1000 * per) % per) < per / 2
+    red = np.array([196, 46, 52], np.float32)
+    white = np.array([246, 240, 232], np.float32)
+    k = sh.astype(np.float32) * 0.5 + sv.astype(np.float32) * 0.5
+    cloth = white[None, None] * (1 - k[..., None]) + red[None, None] * k[..., None]
+    cloth *= 1 + rng.normal(0, 0.025, (H, W, 1)).astype(np.float32)
+    weave = (np.sin(u * 2.2) * np.sin(v * 2.2)) * 0.03
+    cloth *= (1 + weave)[..., None]
+    a = np.where(inside[..., None], cloth, a)
+    edge = inside & ((hw - np.abs(u) < S * 0.012) | (hh - np.abs(v) < S * 0.012))
+    a[edge] *= 0.88
+    out = ((np.abs(u) < hw + S * 0.02) & (np.abs(v) < hh + S * 0.02)) & ~inside
+    fr = out & (((u + v) // max(2, S * 0.008)) % 2 == 0)
+    a[fr] = (236, 228, 214)
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 野餐籃（從上面看：橢圓藤編＋兩片蓋子＋把手）
+    bx, by, bs = g["basket"]
+    bw_, bh_ = int(bs), int(bs * 0.72)
+    bk = Image.new("RGBA", (bw_ * 2, bh_ * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(bk)
+    d.rounded_rectangle([0, 0, bw_ * 2 - 1, bh_ * 2 - 1], radius=int(bh_ * 0.3), fill=(176, 120, 64, 255))
+    for j in range(0, bw_ * 2, max(2, bw_ // 7)):
+        d.line([(j, 0), (j, bh_ * 2)], fill=(150, 98, 50, 255), width=max(1, bw_ // 40))
+    for j in range(0, bh_ * 2, max(2, bh_ // 6)):
+        d.line([(0, j), (bw_ * 2, j)], fill=(196, 140, 80, 255), width=max(1, bw_ // 60))
+    d.rounded_rectangle([int(bw_ * 0.12), int(bh_ * 0.14), int(bw_ * 0.98), int(bh_ * 1.86)], radius=int(bh_ * 0.18),
+                        fill=(200, 150, 90, 255), outline=(130, 84, 40, 255), width=max(1, bw_ // 30))
+    d.rounded_rectangle([int(bw_ * 1.02), int(bh_ * 0.14), int(bw_ * 1.88), int(bh_ * 1.86)], radius=int(bh_ * 0.18),
+                        fill=(200, 150, 90, 255), outline=(130, 84, 40, 255), width=max(1, bw_ // 30))
+    d.arc([int(bw_ * 0.5), int(bh_ * 0.55), int(bw_ * 1.5), int(bh_ * 1.45)], 200, 340, fill=(110, 70, 34, 255), width=max(2, bw_ // 14))
+    d.rectangle([int(bw_ * 0.3), int(bh_ * 0.9), int(bw_ * 1.7), int(bh_ * 1.1)], fill=(196, 46, 52, 255))      # 紅布條
+    bk = bk.resize((bw_, bh_), Image.LANCZOS).rotate(12, expand=True, resample=Image.BICUBIC)
+    _drop(im, bk, bx, by, 0, shadow=0.45)
+    # 水果（蘋果、橘子）
+    for j, (fx_, fy_) in enumerate(g["fruit"]):
+        r = int(S * (0.045 if j != 1 else 0.04))
+        fruit = Image.new("RGBA", (r * 4, r * 4), (0, 0, 0, 0))
+        d = ImageDraw.Draw(fruit)
+        col = (206, 34, 40) if j % 2 == 0 else (246, 150, 30)
+        d.ellipse([r * 0.2, r * 0.2, r * 3.8, r * 3.8], fill=col + (255,))
+        d.ellipse([r * 0.9, r * 0.8, r * 1.8, r * 1.6], fill=(255, 255, 255, 110))
+        if j % 2 == 0:
+            d.line([(r * 2, r * 2), (r * 2.3, r * 1.0)], fill=(90, 60, 30, 255), width=max(1, r // 4))
+            d.ellipse([r * 2.3, r * 0.7, r * 3.2, r * 1.2], fill=(70, 150, 60, 255))
+        else:
+            d.ellipse([r * 1.8, r * 1.8, r * 2.2, r * 2.2], fill=(120, 140, 40, 255))
+        fruit = fruit.resize((r * 2, r * 2), Image.LANCZOS)
+        _drop(im, fruit, fx_, fy_, 0, shadow=0.4)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _pcn_leaf(W, H):
+    """樹葉光影的大圖（1/8 解析度、可以捲動）：亮斑跟暗影。"""
+    w8, h8 = max(8, W // 8), max(8, H // 8)
+    rng = np.random.default_rng(5)
+    n = rng.normal(0, 1, (h8 * 2, w8 * 2)).astype(np.float32)
+    n = cv2.GaussianBlur(n, (0, 0), max(1.0, w8 * 0.035))
+    n = (n - n.mean()) / (n.std() + 1e-6)
+    return np.clip(n * 0.9, -1.5, 1.5)
+
+
+def _pcn_light(W, H, t):
+    """t 秒的光影倍率（H×W×1，約 0.82~1.12）。"""
+    big = _pcn_leaf(W, H)
+    h2, w2 = big.shape
+    h8, w8 = h2 // 2, w2 // 2
+    ox = int((math.sin(t * 0.35) * 0.5 + 0.5) * (w2 - w8 - 1))
+    oy = int((math.cos(t * 0.27) * 0.5 + 0.5) * (h2 - h8 - 1))
+    f = big[oy:oy + h8, ox:ox + w8]
+    f = cv2.resize(f, (W, H), interpolation=cv2.INTER_LINEAR)
+    return (0.97 + 0.1 * f)[..., None]
+
+
+def _pcn_card(x, i, w, h):
+    b = max(2, int(w * 0.05))
+    ih = max(4, int(h - b * 4.2))
+    return _card_img(x.img(i, max(4, w - 2 * b), ih), b, bottom=int(b * 3.2))
+
+
+@_sc("野餐時光")
+def _pcn_scene(x: Ctx):
+    """每張：照片（拍立得）從上面輕輕放下來（變小、影子變近）→ 字寫在下面的紙條 → 換下一張時縮到旁邊，墊子上越放越多。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["野餐時光"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _pcn_geo(W, H)
+    S = g["S"]
+    im = _pcn_bg(W, H).copy()
+    cw, ch = g["cw"], g["ch"]
+    cx, cy = g["c"]
+    t_move = min(0.55, seg * 0.16) if i > 0 else 0.0
+    t_drop = min(0.6, seg * 0.18)
+    # 旁邊已經放好的（前面幾張；最多 5 張）
+    sk = g["sk"]
+    sw, sh_ = max(8, int(cw * sk)), max(8, int(ch * sk))
+    for j in range(max(0, i - 5), i):
+        sx_, sy_, sa = g["slots"][j % 5]
+        tx_, ty_ = sx_ * W, sy_ * H
+        if j == i - 1 and lt < t_move:                               # 上一張正在縮過去
+            p = _e(lt / t_move)
+            kk = 1 + (sk - 1) * p
+            card = _pcn_card(x, j, max(8, int(cw * kk)), max(8, int(ch * kk)))
+            a0 = -2.0 if j % 2 == 0 else 2.0
+            _drop(im, card, cx + (tx_ - cx) * p, cy + (ty_ - cy) * p, a0 + (sa - a0) * p, shadow=0.4)
+        else:
+            _drop(im, _pcn_card(x, j, sw, sh_), tx_, ty_, sa, shadow=0.35)
+    # 這一張：從上面放下來
+    a0 = -2.0 if i % 2 == 0 else 2.0
+    if lt >= t_move * 0.5:
+        p = _out((lt - t_move * 0.5) / t_drop)
+        kk = 1.25 - 0.25 * p
+        off = int(S * (0.05 - 0.04 * p))
+        alpha = min(1.0, p * 7)
+        card = _pcn_card(x, i, max(8, int(cw * kk)), max(8, int(ch * kk)))
+        if alpha < 1:
+            card.putalpha(card.getchannel("A").point(lambda v_, f=alpha: int(v_ * f)))
+        _drop(im, card, cx, cy - off * 0.3, a0 + 4 * (1 - p), shadow=0.25 + 0.25 * p, sh_off=(off, int(off * 1.4)))
+    # 樹葉光影（整張一起，照片也在樹下）
+    arr = np.asarray(im.convert("RGB")).astype(np.float32)
+    arr *= _pcn_light(W, H, x.lt)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    # 字：寫在拍立得下面的白邊上
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    t0 = t_move * 0.5 + t_drop
+    ta = _out((lt - t0) / 0.5) if lt > t0 else 0.0
+    if i < n - 1 and lt > seg - 0.35:
+        ta *= max(0.0, (seg - lt) / 0.35)
+    if ta > 0:
+        k_ = _k(line, "hand")
+        b = max(2, int(cw * 0.05))
+        bot = b * 3.2
+        mw, mh = cw * 0.86, bot * 0.72
+        fs = min(_fit(line, k_, mw, mh), int(S * 0.08))
+        ang = math.radians(a0)
+        dy = ch / 2 - bot / 2 - b * 0.2
+        tx, ty = cx - math.sin(ang) * dy, cy + math.cos(ang) * dy
+        _text(im, (tx, ty), line, fs, fill=(70, 50, 40), kind=k_, shadow=False, alpha=int(255 * ta))
+    return _np(im)
