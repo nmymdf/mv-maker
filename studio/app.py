@@ -744,6 +744,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+W", self.select_duplicates)             # 找出重複（幾乎一樣）的照片並選起來
         sc("Ctrl+Alt+J", self.select_blurry)                 # 找出拍糊（失焦、手震）的照片並選起來
         sc("Ctrl+Alt+Q", self.blur_fill_toggle)              # 比例不合的照片改模糊背景（再按改回填滿）
+        sc("Ctrl+Alt+Z", self.date_place_toggle)             # 照片上方加「拍攝日期 · 城市」小字（再按拿掉）
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）
         sc("Ctrl+Alt+Y", self.transition_mix)                # 每個接點換不同的柔和轉場（再按換一組）

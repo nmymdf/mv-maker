@@ -4550,6 +4550,53 @@ def run_smoke(app, w):
                     w.refresh_all()
         except Exception:
             bad.append("blurfill exception " + traceback.format_exc()[-400:])
+        # Ctrl+Alt+Z：兩張同一天東京＋一張台北＋一張沒 EXIF → 2 個小字（同一天同地點只寫一次），再按拿掉
+        try:
+            from .model import History as _Hi44z
+            from PIL import Image as _Im44z
+            from PIL.TiffImagePlugin import IFDRational as _R44
+            fs_ = []
+            for k_, (dt_, lat_, lon_) in enumerate((("2024:07:15 10:00:00", 35.68, 139.69), ("2024:07:15 12:00:00", 35.68, 139.69),
+                                                    ("2024:08:02 09:00:00", 25.04, 121.56), (None, None, None))):
+                im_ = _Im44z.new("RGB", (320, 240), (60 + k_ * 40, 90, 140))
+                ex_ = _Im44z.Exif()
+                if dt_:
+                    ex_[306] = dt_
+                    ex_[0x8825] = {1: "N", 2: (_R44(int(lat_)), _R44(int(round(lat_ % 1 * 60))), _R44(0)),
+                                   3: "E", 4: (_R44(int(lon_)), _R44(int(round(lon_ % 1 * 60))), _R44(0))}
+                f_ = os.path.join(out, f"gps_{k_}.jpg")
+                im_.save(f_, exif=ex_)
+                fs_.append(f_)
+            pp_ = Project.new("16:9")
+            mt_ = pp_.main_track().id
+            pp_.clips += [Clip("photo", mt_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate(fs_)]
+            saved_, hist_ = w.p, w.hist
+            w.p, w.hist = pp_, _Hi44z()
+            try:
+                w.sel = []
+                w.date_place_toggle()
+                tx_ = sorted([c_ for c_ in pp_.clips if getattr(c_, "auto", "") == "日期地點"], key=lambda c_: c_.start)
+                if [c_.text for c_ in tx_] != ["7 月 15 日  ·  東京", "8 月 2 日  ·  台北"]:
+                    bad.append(f"date_place {[c_.text for c_ in tx_]}")
+                if tx_ and not (tx_[0].start < 0.5 and tx_[1].start > 3.9):
+                    bad.append(f"date_place time {tx_[0].start} {tx_[1].start}")
+                from .engine import Engine as _Eg44z
+                e_ = _Eg44z(pp_, 320, 180, 30, False)
+                try:
+                    fr_ = e_.frame(1.5)
+                    if fr_[:40].std() < 3:
+                        bad.append("date_place not drawn")
+                finally:
+                    e_.close()
+                w.date_place_toggle()
+                if any(getattr(c_, "auto", "") == "日期地點" for c_ in pp_.clips) or any(t_.name == "日期地點" for t_ in pp_.tracks):
+                    bad.append("date_place off")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("date_place exception " + traceback.format_exc()[-400:])
         report.append(f"v344 bad={bad}")
         if bad:
             report.append("FAIL v344")

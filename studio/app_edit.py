@@ -891,6 +891,91 @@ class EditActions:
         self.say(f"{len(cand)} 個片段改回填滿" if on else
                  f"{len(cand)} 個片段改成模糊背景：照片完整顯示，旁邊用同一張模糊填滿（再按一次改回填滿）", "ok")
 
+    @staticmethod
+    def _date_place_label(path, with_year=True):
+        """照片的「日期 · 地點」：EXIF 拍攝時間（沒有就不寫日期，檔案時間不準）＋ GPS 最近的城市。都沒有 → 空字串。"""
+        from .tpl2 import exif_time
+        parts = []
+        try:
+            d = exif_time(path)
+        except Exception:
+            d = None
+        if d is not None:
+            parts.append(f"{d.year} 年 {d.month} 月 {d.day} 日" if with_year else f"{d.month} 月 {d.day} 日")
+        try:
+            from .places import place_of
+            city = place_of(path)
+        except Exception:
+            city = None
+        if city:
+            parts.append(city)
+        return "  ·  ".join(parts)
+
+    def date_place_toggle(self):
+        """Ctrl+Alt+Z：照片上方自動加「拍攝日期 · 城市」小字（讀照片 EXIF 時間與 GPS，不連網）。
+        同一天同一個地方連續好幾張只在第一張出現一次（最多 3.5 秒）；放在獨立的「日期地點」文字軌，再按一次拿掉。
+        有選片段就只做選取的（只選一個 = 同一軌全部），沒選 = 主軌全部。一次復原。"""
+        from .model import Clip
+        p = self.p
+        mine = [c for c in p.clips if getattr(c, "auto", "") == "日期地點"]
+        if mine:
+            self.checkpoint()
+            ids = {c.id for c in mine}
+            tids = {c.track for c in mine}
+            p.clips = [c for c in p.clips if c.id not in ids]
+            for tid in tids:
+                tr = p.track(tid)
+                if tr is not None and tr.name == "日期地點" and not p.track_clips(tid):
+                    p.tracks = [t for t in p.tracks if t.id != tid]
+            self.after_edit()
+            self.say(f"拿掉 {len(mine)} 個日期地點小字（再按 Ctrl+Alt+Z 重新加）", "ok")
+            return
+        sel = sorted([c for c in self.selected_clips() if c.kind in ("photo", "video")], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in p.track_clips(sel[0].track) if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in p.track_clips(p.main_track().id) if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and c.scene in ("", "無")]
+        from .tpl2 import exif_time
+        years = set()
+        for c in sel:
+            try:
+                d = exif_time(c.path)
+            except Exception:
+                d = None
+            if d is not None:
+                years.add(d.year)
+        labs = [(c, self._date_place_label(c.path, with_year=len(years) != 1)) for c in sel]
+        runs = []                                   # [(開始, 結束, 字)]
+        for c, lab in labs:
+            if not lab:
+                continue
+            if runs and runs[-1][2] == lab and c.start - runs[-1][1] < 0.05:
+                runs[-1][1] = c.end
+            else:
+                runs.append([c.start, c.end, lab])
+        if not runs:
+            self.say("照片裡沒有拍攝日期或 GPS（手機原始照片才有；從 LINE、臉書存下來的通常被拿掉了）", "warn")
+            return
+        self.checkpoint()
+        tr = p.add_track("text")
+        tr.name = "日期地點"
+        tall = p.ratio in ("9:16", "3:4")
+        for a, b, lab in runs:
+            c = Clip("text", tr.id, round(a + 0.15, 3), round(max(1.0, min(3.5, b - a - 0.2)), 3), text=lab, name="日期地點")
+            c.font_size = 58
+            c.color = "#FFFFFF"
+            c.stroke_color = "#000000"
+            c.stroke_w = 0.08
+            c.shadow = True
+            c.y = -0.34 if tall else -0.4
+            c.text_in = "淡入"
+            c.text_out = "淡出"
+            c.auto = "日期地點"
+            p.clips.append(c)
+        self.after_edit()
+        self.say(f"加了 {len(runs)} 個「日期 · 地點」小字（在「日期地點」軌，點一下可以改字；再按 Ctrl+Alt+Z 拿掉）", "ok")
+
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
         已經有轉場的不動；連按一次就好，一次復原。"""

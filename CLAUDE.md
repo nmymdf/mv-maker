@@ -266,5 +266,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.42.0(dev,12/14 已發 2 版,下次發布):scenes 冬至湯圓(_tgy_geo/_tgy_bg/_tgy_ball/_tgy_rim/_tgy_photo,照片湯圓從碗裡冒出、換張掉回碗裡+漣漪、熱氣)、毛線編織(_knt_geo/_knt_tile/_knit_arr/_knt_knit/_knt_bg/_knt_ball,由下往上織出照片再變清楚)共 161;hot 冬至湯圓/暖暖毛線(203 款);sfx 湯圓下鍋/織毛線(125);_style_for 湯圓/冬至/毛線→溫馨木吉他;smoke s_v342。
 - v3.43.0(dev,12/14 已發 2 版,下次跟 v3.41/v3.42 一起發布):scenes 跳格子(_hop_geo/_hop_bg/_hop_stone/_hop_thumb)、溜冰場(_ice_geo/_ice_path/_ice_mask/_ice_bg/_ice_photo/_ice_trail)、雪地足跡(_snw_*)共 164;
   hot 跳房子/冰上圓舞曲/雪地腳印(206 款);sfx 丟石子/冰刀滑行/踩雪(128);快速鍵 Ctrl+Alt+J(app_edit.select_blurry 找拍糊照片,blur_ratio 原尺寸÷半尺寸 Laplacian 變異數,跟內容無關);smoke s_v343。
-- v3.44.0(dev,12/14 已發 2 版,下次發布,含 v3.41~v3.43):畫面填法「模糊背景」(engine._blur_fill,props.FITS;Ctrl+Alt+Q app_edit.blur_fill_toggle 沒選就找比例不合的);
+- v3.44.0(dev,12/14 已發 2 版,下次發布,含 v3.41~v3.43):畫面填法「模糊背景」(engine._blur_fill,props.FITS;Ctrl+Alt+Q app_edit.blur_fill_toggle 沒選就找比例不合的);Ctrl+Alt+Z date_place_toggle(EXIF 日期+GPS 城市小字,「日期地點」軌);
   scenes 極光之夜(_aur_geo/_aur_bg/_aur_layer/_aur_glow,湖面倒影)、聖誕倒數月曆(_adv_*,24 門 _ADV_ORDER)共 166;hot 極光許願/聖誕倒數月曆(208 款,_style_for 極光→電影史詩,HOLIDAY_TPL 聖誕);sfx 極光閃爍(129);smoke s_v344。
