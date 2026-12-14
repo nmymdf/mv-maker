@@ -24190,3 +24190,241 @@ def _hpt_scene(x: Ctx):
             _text(im, (W / 2, by_), line, fs, fill=(255, 226, 140), kind=k_, shadow=False, alpha=int(255 * ta))
         _hpt_steam(im, g, x.lt + 0.7, 0.35 * p)                     # 照片前面也飄一點熱氣
     return _np(im)
+
+
+SCENES.update({
+    "音樂盒": (4, "打開音樂盒|叮叮咚咚的回憶|轉呀轉的幸福|{year} 永遠的旋律",
+             "昏黃燈光的梳妝台上一個木頭音樂盒，盒蓋慢慢打開，蓋子裡的金框鏡子是一張照片，小芭蕾舞者在盒子裡轉圈，"
+             "音符一顆顆飄出來，下面金色字寫一句；蓋上再打開換下一張（回憶、生日、女兒、送禮、溫馨；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 音樂盒
+def _mbx2_geo(W, H):
+    """音樂盒版面：盒子寬 bw、正面高 bh、上蓋深 bd、打開的盒蓋高 lh；整組加字在畫面置中。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    bw = min(W * 0.8, H * (0.62 if land else 0.5))
+    lh, bd, bh = bw * 0.7, bw * 0.17, bw * 0.3
+    fs = int(max(8, min(S * 0.068, bw * 0.1)))
+    tot = lh + bd + bh + fs * 1.9
+    top = (H - tot) / 2
+    cx = W / 2
+    hinge = top + lh                                   # 盒蓋轉軸（盒子後緣）
+    front = hinge + bd                                 # 正面上緣
+    return dict(S=S, land=land, bw=bw, lh=lh, bd=bd, bh=bh, fs=fs, cx=cx, top=top, hinge=hinge, front=front,
+                cap=front + bh + fs * 1.05)
+
+
+@lru_cache(maxsize=4)
+def _mbx2_bg(W, H):
+    """梳妝台：暖色木頭桌面＋後面深紫紅牆、柔和散景燈光、暗角（不透明 RGBA，快取）。"""
+    g = _mbx2_geo(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    wall = np.array((58, 30, 44), np.float32) + (np.array((110, 64, 70), np.float32) - (58, 30, 44)) * (yy / H)[..., None]
+    desk_y = g["front"] + g["bh"] * 0.55
+    a = wall
+    wood = _wood(W, H, 33).astype(np.float32) * np.array((1.05, 0.86, 0.7), np.float32) * 0.8
+    m = (yy >= desk_y)[..., None]
+    a = np.where(m, wood, a)
+    d_ = np.sqrt((xx - W / 2) ** 2 + (yy - H * 0.5) ** 2) / max(W, H)
+    a *= np.clip(1.22 - d_ * 1.3, 0.35, 1.2)[..., None]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    yd = int(desk_y)
+    d.rectangle([0, yd, W - 1, yd + max(1, int(g["S"] * 0.006))], fill=(255, 220, 170, 30))      # 桌邊反光
+    rnd = random.Random(W * 7 + H)
+    S = g["S"]
+    for k in range(22):                                              # 牆上散景
+        r = S * rnd.uniform(0.03, 0.09)
+        x_ = rnd.uniform(0, W)
+        y_ = rnd.uniform(0, max(1.0, desk_y - r))
+        col = rnd.choice(((255, 200, 120), (255, 170, 150), (250, 220, 170)))
+        sp = _gsp(r, col).copy()
+        sp.putalpha(sp.getchannel("A").point(lambda v_, f=rnd.uniform(0.25, 0.55): int(v_ * f)))
+        _ac(im, sp, int(x_ - sp.width / 2), int(y_ - sp.height / 2))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _mbx2_box(bw, bd, bh):
+    """盒身（RGBA）：上面一圈內部（深紅絨布）、正面木頭＋金邊＋鑰匙孔；回傳圖與內部範圍。"""
+    q = 2
+    W_, H_ = int(bw * q), int((bd + bh) * q)
+    im = Image.new("RGBA", (max(2, W_), max(2, H_)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ins = bw * 0.06 * q
+    top = [(ins, 0), (W_ - ins, 0), (W_, bd * q), (0, bd * q)]       # 上面（透視梯形）
+    d.polygon(top, fill=(122, 70, 40, 255))
+    e = max(2, int(bw * 0.035 * q))
+    d.polygon([(ins + e, e * 0.7), (W_ - ins - e, e * 0.7), (W_ - e * 1.4, bd * q - e * 0.7), (e * 1.4, bd * q - e * 0.7)],
+              fill=(120, 18, 36, 255))                               # 紅絨布
+    fy0 = int(bd * q)
+    a = _wood(max(2, W_), max(2, H_ - fy0), 41).astype(np.float32) * np.array((0.95, 0.62, 0.42), np.float32) * 0.85
+    yy = np.linspace(1.12, 0.78, a.shape[0], dtype=np.float32)[:, None, None]
+    front = Image.fromarray(np.clip(a * yy, 0, 255).astype(np.uint8)).convert("RGBA")
+    im.paste(front, (0, fy0))
+    lw = max(1, int(bw * 0.012 * q))
+    for k, col in enumerate(((236, 200, 120), (170, 120, 50))):     # 金邊
+        o = lw * (1 + k * 2)
+        d.rectangle([o, fy0 + o, W_ - 1 - o, H_ - 1 - o], outline=col + (255,), width=lw)
+    d.line([(ins, 0), (W_ - ins, 0)], fill=(236, 200, 120, 255), width=lw)
+    kx, ky = W_ / 2, fy0 + (H_ - fy0) * 0.52                        # 鑰匙孔（金色圓片）
+    kr = (H_ - fy0) * 0.17
+    d.ellipse([kx - kr, ky - kr, kx + kr, ky + kr], fill=(226, 186, 100, 255), outline=(150, 104, 40, 255), width=lw)
+    d.ellipse([kx - kr * 0.22, ky - kr * 0.5, kx + kr * 0.22, ky - kr * 0.06], fill=(40, 24, 14, 255))
+    d.polygon([(kx - kr * 0.14, ky - kr * 0.2), (kx + kr * 0.14, ky - kr * 0.2), (kx + kr * 0.24, ky + kr * 0.5),
+               (kx - kr * 0.24, ky + kr * 0.5)], fill=(40, 24, 14, 255))
+    return im.resize((max(1, int(bw)), max(1, int(bd + bh))), Image.LANCZOS)
+
+
+@lru_cache(maxsize=8)
+def _mbx2_lid(lw_, lh_):
+    """打開的盒蓋（正面看到裡面）：木框＋金色內框，中間挖空放照片；回傳 (圖, 照片框)。"""
+    lw_, lh_ = max(8, int(lw_)), max(8, int(lh_))
+    a = _wood(lw_, lh_, 47).astype(np.float32) * np.array((0.95, 0.62, 0.42), np.float32) * 0.78
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    b = max(3, int(lw_ * 0.07))
+    lw = max(1, int(lw_ * 0.012))
+    d.rectangle([lw, lw, lw_ - 1 - lw, lh_ - 1 - lw], outline=(236, 200, 120, 255), width=lw)
+    for k, col in enumerate(((150, 104, 40), (238, 206, 128), (196, 150, 64))):
+        o = b - k * max(1, lw)
+        d.rounded_rectangle([o, o, lw_ - 1 - o, lh_ - 1 - o], radius=int(b * 0.6), outline=col + (255,), width=max(1, lw))
+    hole = (b + lw, b + lw, lw_ - 2 * (b + lw), lh_ - 2 * (b + lw))
+    m = Image.new("L", (lw_, lh_), 255)
+    ImageDraw.Draw(m).rounded_rectangle([hole[0], hole[1], hole[0] + hole[2] - 1, hole[1] + hole[3] - 1],
+                                        radius=int(b * 0.45), fill=0)
+    im.putalpha(m)
+    return im, hole
+
+
+@lru_cache(maxsize=16)
+def _mbx2_dancer(h):
+    """小芭蕾舞者剪影（粉紅紗裙、金色底座），高 h。"""
+    h = max(8, int(h))
+    q = 3
+    w = int(h * 0.7)
+    im = Image.new("RGBA", (w * q, h * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    W_, H_ = w * q, h * q
+    cx = W_ / 2
+    skin = (250, 222, 206, 255)
+    d.ellipse([cx - H_ * 0.06, H_ * 0.08, cx + H_ * 0.06, H_ * 0.2], fill=skin)                        # 頭
+    d.ellipse([cx - H_ * 0.04, H_ * 0.04, cx + H_ * 0.04, H_ * 0.1], fill=(90, 50, 30, 255))          # 髮髻
+    d.line([(cx - H_ * 0.03, H_ * 0.26), (cx - W_ * 0.42, H_ * 0.08)], fill=skin, width=max(1, int(H_ * 0.025)))  # 舉起的手
+    d.line([(cx + H_ * 0.03, H_ * 0.26), (cx + W_ * 0.42, H_ * 0.08)], fill=skin, width=max(1, int(H_ * 0.025)))
+    d.polygon([(cx - H_ * 0.05, H_ * 0.2), (cx + H_ * 0.05, H_ * 0.2), (cx + H_ * 0.045, H_ * 0.42),
+               (cx - H_ * 0.045, H_ * 0.42)], fill=(236, 120, 160, 255))                                 # 上衣
+    d.ellipse([cx - W_ * 0.46, H_ * 0.38, cx + W_ * 0.46, H_ * 0.5], fill=(255, 182, 206, 235))        # 紗裙
+    d.ellipse([cx - W_ * 0.34, H_ * 0.36, cx + W_ * 0.34, H_ * 0.46], fill=(255, 206, 222, 255))
+    d.line([(cx, H_ * 0.48), (cx, H_ * 0.86)], fill=skin, width=max(1, int(H_ * 0.035)))               # 腳尖站
+    d.line([(cx, H_ * 0.6), (cx + W_ * 0.22, H_ * 0.72)], fill=skin, width=max(1, int(H_ * 0.03)))
+    d.ellipse([cx - W_ * 0.3, H_ * 0.84, cx + W_ * 0.3, H_ * 0.98], fill=(226, 186, 100, 255), outline=(160, 112, 44, 255),
+              width=max(1, q))
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@lru_cache(maxsize=8)
+def _mbx2_note(s, kind):
+    """金色音符（♪ 或 ♫），高 s。"""
+    s = max(6, int(s))
+    q = 3
+    im = Image.new("RGBA", (s * q, s * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    S_ = s * q
+    col = (255, 226, 150, 255)
+    lw = max(2, int(S_ * 0.08))
+    heads = [(S_ * 0.3, S_ * 0.8)] if kind == 0 else [(S_ * 0.22, S_ * 0.82), (S_ * 0.72, S_ * 0.72)]
+    for hx, hy in heads:
+        d.ellipse([hx - S_ * 0.16, hy - S_ * 0.11, hx + S_ * 0.16, hy + S_ * 0.11], fill=col)
+        d.line([(hx + S_ * 0.14, hy), (hx + S_ * 0.14, hy - S_ * 0.62)], fill=col, width=lw)
+    if kind == 0:
+        x0 = heads[0][0] + S_ * 0.14
+        d.line([(x0, S_ * 0.18), (x0 + S_ * 0.26, S_ * 0.36)], fill=col, width=lw)
+    else:
+        d.polygon([(heads[0][0] + S_ * 0.14, S_ * 0.2), (heads[1][0] + S_ * 0.14, S_ * 0.1),
+                   (heads[1][0] + S_ * 0.14, S_ * 0.1 + lw * 1.6), (heads[0][0] + S_ * 0.14, S_ * 0.2 + lw * 1.6)], fill=col)
+    return im.resize((s, s), Image.LANCZOS)
+
+
+@_sc("音樂盒")
+def _mbx2_scene(x: Ctx):
+    """每張：盒蓋慢慢打開（裡面的金框是照片）→ 舞者轉圈、音符飄出、金色字 → 最後蓋上，再打開換下一張。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["音樂盒"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _mbx2_geo(W, H)
+    S, bw, bd, bh, lh = g["S"], g["bw"], g["bd"], g["bh"], g["lh"]
+    im = _mbx2_bg(W, H).copy()
+    cx = g["cx"]
+    t_op = min(0.9, seg * 0.22)
+    t_cl = min(0.5, seg * 0.12) if i < n - 1 else 0.0
+    p_op = _out(lt / t_op) if t_op > 0 else 1.0
+    p_cl = _e((lt - (seg - t_cl)) / t_cl) if t_cl > 0 and lt > seg - t_cl else 0.0
+    p = p_op * (1 - p_cl)                                            # 每張（第一張也是）從蓋著打開
+    # 盒蓋：打開時從扁的慢慢立起來（只看得到高度變化），蓋子內面是照片
+    lw_ = bw * 0.92
+    if p > 0.02:
+        lid, hole = _mbx2_lid(int(lw_), int(lh))
+        lid_h = max(2, int(lh * p))
+        pic = x.img(i, max(4, hole[2]), max(4, hole[3]))
+        full = Image.new("RGBA", lid.size, (0, 0, 0, 0))
+        full.paste(Image.fromarray(pic).convert("RGBA"), (hole[0], hole[1]))
+        full.alpha_composite(lid)
+        # 鏡面反光一道斜光
+        gl = Image.new("RGBA", full.size, (0, 0, 0, 0))
+        dg = ImageDraw.Draw(gl)
+        sx = (x.lt * 0.25 % 1.6 - 0.3) * full.width
+        dg.polygon([(sx, 0), (sx + full.width * 0.12, 0), (sx - full.width * 0.18, full.height), (sx - full.width * 0.3, full.height)],
+                   fill=(255, 255, 255, 34))
+        full.alpha_composite(gl)
+        if lid_h != full.height:
+            full = full.resize((full.width, lid_h), Image.BILINEAR)
+            dk = Image.new("RGBA", full.size, (20, 10, 6, int(150 * (1 - p))))   # 還沒打開時比較暗
+            full.alpha_composite(dk)
+        _ac(im, full, int(cx - full.width / 2), int(g["hinge"] - lid_h))
+    # 盒身
+    box = _mbx2_box(int(bw), int(bd), int(bh))
+    sh = _gsp(bw * 0.4, (0, 0, 0)).copy()
+    sh = sh.resize((int(bw * 1.25), max(2, int(bh * 0.5))))
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.55)))
+    _ac(im, sh, int(cx - sh.width / 2), int(g["front"] + bh - sh.height * 0.45))
+    _ac(im, box, int(cx - box.width / 2), int(g["hinge"]))
+    # 舞者（在紅絨布上轉圈，用寬度 cos 假裝 3D 轉）
+    if p > 0.05:
+        dh = int(min(lh * 0.42, bd * 3.0) * min(1.0, p * 1.2))
+        if dh >= 8:
+            dn = _mbx2_dancer(dh)
+            ang = x.lt * 3.2
+            sw = max(2, int(dn.width * max(0.3, abs(math.cos(ang)))))
+            dn2 = dn.resize((sw, dn.height), Image.BILINEAR)
+            if math.cos(ang) < 0:
+                dn2 = dn2.transpose(Image.FLIP_LEFT_RIGHT)
+            _ac(im, dn2, int(cx - sw / 2), int(g["hinge"] + bd * 0.62 - dn.height))
+    # 音符飄出來
+    if p > 0.3:
+        for k in range(7):
+            ph = (x.lt * 0.32 + k / 7) % 1.0
+            ns = int(S * (0.04 + 0.012 * (k % 3)))
+            side = -1 if k % 2 else 1
+            nx = cx + side * bw * (0.28 + 0.4 * ph) + math.sin(ph * 6 + k) * S * 0.03
+            ny = g["hinge"] + bd * 0.4 - ph * lh * 0.95
+            a = math.sin(ph * math.pi) * min(1.0, (p - 0.3) / 0.4)
+            if a < 0.03 or ns < 6:
+                continue
+            nt = _mbx2_note(ns, k % 2).copy()
+            nt.putalpha(nt.getchannel("A").point(lambda v_, f=a: int(v_ * f)))
+            _ac(im, nt, int(nx - ns / 2), int(ny - ns / 2))
+    # 金色字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_op * 0.6) / 0.5) * (1 - p_cl)
+    if ta > 0:
+        k_ = _k(line, "serif")
+        fs = min(_fit(line, k_, W * 0.86, g["fs"] * 1.2), g["fs"])
+        _text(im, (cx, g["cap"]), line, fs, fill=(255, 222, 150), kind=k_, alpha=int(255 * ta))
+    return _np(im)

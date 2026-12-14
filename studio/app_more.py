@@ -75,6 +75,8 @@ def _style_for(t: dict) -> str:
         return "聖誕鈴聲"
     if any(k in name_desc for k in ("新春", "過年", "拜年", "紅包", "恭喜發財")):
         return "新春喜氣"
+    if "音樂盒" in desc:
+        return "懷舊華爾茲"
     if any(k in desc for k in ("母親節", "父親節", "教師節")):
         return "溫馨木吉他"
     if any(k in desc for k in ("湯圓", "冬至", "毛線")):

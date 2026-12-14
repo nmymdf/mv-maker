@@ -2229,6 +2229,31 @@ def _火鍋滾滾():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _音樂盒旋律():
+    """音樂盒旋律：發條「喀喀」轉兩下＋金屬簧片「叮叮咚咚」一小段旋律（高音、有點走音的可愛感）。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(1421)
+    for k in range(4):                                                 # 發條喀喀
+        j = int((0.02 + k * 0.07) * SR)
+        m = int(0.012 * SR)
+        x[j:j + m] += rnd.standard_normal(m).astype(np.float32) * np.exp(-np.arange(m, dtype=np.float32) / SR / 0.003) * 0.35
+    mel = [(0.35, 79), (0.55, 84), (0.75, 88), (0.95, 86), (1.15, 84), (1.35, 79), (1.55, 81), (1.75, 84), (2.0, 76)]
+    for tk, mi in mel:
+        f = 440.0 * 2 ** ((mi - 69) / 12) * (1 + rnd.uniform(-0.003, 0.003))
+        j = int(tk * SR)
+        L = min(n - j, int(1.1 * SR))
+        tt = np.arange(L, dtype=np.float32) / SR
+        env = np.exp(-tt / 0.32)
+        tone = (np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * f * 2.76 * tt) * np.exp(-tt / 0.05)
+                + 0.15 * np.sin(2 * np.pi * f * 5.4 * tt) * np.exp(-tt / 0.02))
+        x[j:j + L] += (tone * env * 0.5).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
