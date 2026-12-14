@@ -4886,6 +4886,19 @@ def run_smoke(app, w):
                     bad.append(f"sfx {nm_}")
             if "飛機畫愛心" not in _HT47["情人節"]:
                 bad.append("holiday")
+            from . import fx as _fx47
+            if "雲朵穿越" not in _fx47.TRANSITIONS:
+                bad.append("trans list")
+            for (W_, H_) in ((320, 180), (180, 320), (17, 9)):
+                A_ = _np47.full((H_, W_, 3), 40, _np47.uint8)
+                B_ = _np47.full((H_, W_, 3), 200, _np47.uint8)
+                al_ = _np47.full((H_, W_), 255, _np47.uint8)
+                for p_ in (0.0, 0.3, 0.5, 1.0):
+                    rgb_ = _fx47.transition("雲朵穿越", (A_, al_), (B_, al_), p_, W_, H_)[0]
+                    if rgb_.shape[:2] != (H_, W_):
+                        bad.append(f"trans {W_} {p_}")
+                    if W_ > 100 and p_ == 1.0 and abs(float(rgb_.mean()) - 200) > 3:
+                        bad.append(f"trans end {rgb_.mean()}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
             for scn_ in ("愛心便當", "飛機畫愛心"):
                 for nm_ in (1, 3, 7):
@@ -4972,7 +4985,7 @@ def run_smoke(app, w):
                     if min(c_.dur for c_ in phc_) < 0.5 - 1e-6 or not (per_ * 1.5 < min(c_.dur for c_ in phc_)):
                         bad.append(f"rhythm min {min(c_.dur for c_ in phc_)}")
                     w.rhythm_durations()                                   # 再按 → 改回
-                    if any(abs(c_.dur - 3.0) > 1e-3 for c_ in phc_) or abs(cs_[-1].start - 27.0) > 1e-3:
+                    if any(abs(c_.dur - 3.0) > 1e-3 for c_ in phc_) or abs(cs_[-1].start - (26.0 if vid_ else 27.0)) > 1e-3:
                         bad.append(f"rhythm restore {[round(c_.dur, 2) for c_ in phc_]}")
                 finally:
                     w.p, w.hist = saved_, hist_

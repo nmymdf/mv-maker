@@ -16,7 +16,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "對焦切換", "快門開合", "新聞擦過", "卡片輪播",     # v3.12 +4
                 "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越",     # v3.17 +4
                 "墨滴暈開", "漩渦攪拌",                               # v3.17 +2（墨滴暈開原本跟 fx2「墨水暈開」撞名，v3.46 改名）
-                "刮開轉場"]                                           # v3.46
+                "刮開轉場",                                           # v3.46
+                "雲朵穿越"]                                           # v3.47
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -437,3 +438,46 @@ def _scratch(A, aA, B, aB, p, W, H):
     rgb, al = _mix(A, aA, B, aB, m)
     rgb = rgb.astype(np.float32) * (1 - edge[:, :, None]) + np.float32(205) * edge[:, :, None]
     return np.clip(rgb, 0, 255).astype(np.uint8), al
+
+
+@lru_cache(maxsize=4)
+def _cloud_field(W, H):
+    """柔和的雲（0~1）：幾層不同大小的雜訊疊起來，中間稍微多一點（從中間先起霧）。"""
+    rng = np.random.default_rng(23)
+    f = np.zeros((H, W), np.float32)
+    amp = 1.0
+    for cell in (6, 12, 24, 48):
+        g = rng.random((cell * H // max(1, max(W, H)) + 2, cell * W // max(1, max(W, H)) + 2)).astype(np.float32)
+        f += cv2.resize(g, (W, H), interpolation=cv2.INTER_CUBIC) * amp
+        amp *= 0.5
+    f = (f - f.min()) / max(1e-6, f.max() - f.min())
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.sqrt(((xx / max(1, W) - 0.5) * 1.4) ** 2 + (yy / max(1, H) - 0.5) ** 2)
+    f = np.clip(f * 0.8 + (0.5 - r) * 0.4 + 0.1, 0, 1)
+    f.setflags(write=False)
+    return f
+
+
+def _zoom(img, a, k, W, H):
+    if abs(k - 1) < 1e-3:
+        return img, a
+    M = np.float32([[k, 0, W / 2 * (1 - k)], [0, k, H / 2 * (1 - k)]])
+    return _affine(img, a, M, W, H)
+
+
+@_t("雲朵穿越")
+def _cloud_through(A, aA, B, aB, p, W, H):
+    """像飛機穿過雲層：前一段往前推、白雲從中間湧上來蓋滿，再散開露出下一段（下一段從稍微放大慢慢回正）。"""
+    f = _cloud_field(W, H)
+    d = np.sin(np.pi * p) ** 3 * 1.25                                  # 雲有多厚（中間最厚）
+    cov = np.clip((d - (1 - f)) / 0.3, 0, 1) ** 0.8
+    ra, la = _zoom(A, aA, 1 + 0.12 * _ease(p), W, H)
+    rb, lb = _zoom(B, aB, 1.12 - 0.12 * _ease(p), W, H)
+    m = np.full((H, W), _ease((p - 0.42) / 0.16), np.float32)
+    rgb, al = _mix(ra, la, rb, lb, m)
+    shade = (0.8 + 0.2 * np.clip(f * 1.3 - 0.15, 0, 1))[:, :, None]
+    cloud = np.float32((248, 250, 255)) * shade
+    c3 = cov[:, :, None]
+    out = rgb.astype(np.float32) * (1 - c3) + cloud * c3
+    al = np.maximum(al.astype(np.float32), cov * 255)
+    return np.clip(out, 0, 255).astype(np.uint8), al.astype(np.uint8)

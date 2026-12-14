@@ -276,3 +276,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   野餐時光(_pcn_geo/_pcn_bg 草地+格子墊+野餐籃水果/_pcn_leaf+_pcn_light 樹葉光影/_pcn_card 拍立得)、空中纜車(_gdl_geo/_gdl_y 鋼索/_gdl_bg 山+霧+鐵塔/_gdl_frame 車廂挖窗/_gdl_cabin/_gdl_mini,吊臂為支點晃)、刮刮樂(_scr_geo/_scr_bg/_scr_card/_scr_path 之字路線/_scr_mask 刮開遮罩 40 格快取/_scr_silver/_scr_coin/_scr_stamp)、拍立得顯影(_ins_geo/_ins_bg/_ins_cam 出片口/_ins_dev RGB 不同速度顯影/_ins_card)共 174;
   hot 寄一張明信片(旅行回憶)/野餐時光(生活 Vlog)/空中纜車(旅行回憶)/幸運刮刮樂(節日祝福,HOLIDAY_TPL 新春)/拍立得顯影(生活 Vlog)(216 款);sfx 郵戳蓋章/照片輕放/纜車進站/刮刮樂/拍立得出片(137);fx4 刮開轉場(_scratch_field 之字順序場)、fx4 墨水暈開改名墨滴暈開(跟 fx2 撞名、以前用不到;smoke 檢查轉場/特效不重名;fx.EFFECTS 的節拍縮放只列一次)共 93;musicgen 巴薩諾瓦(drums="bossa":鼓邊兩小節節奏、低音 1/2.5/3/4.5 拍、七和弦,共 19);_style_for 郵筒→溫馨木吉他、野餐→巴薩諾瓦(纜車描述有「登山」→輕快流行);
   Ctrl+Shift+P app_edit.face_push_toggle(_face_push_keys:照片填滿時依人臉位置算推近關鍵影格,放大 1.12~1.35、位移限制不露黑邊,臉被切掉的回 None 改一般慢推,Clip._facepush 再按拿掉);smoke s_v346。
+- v3.47.0(12/15 第 2 版):Ctrl+Shift+T app_edit.rhythm_durations(照片跟著音樂快慢:_rhythm_beats 副歌/能量高 2 拍、一般 4 拍、前奏尾奏/輕 8 拍,_rhythm_plan 結束對齊拍子,Clip._rhythm 再按還原);
+  scenes 愛心便當(_bto_geo/_bto_bg/_bto_baran/_bto_lid)、飛機畫愛心(_skw_geo/_skw_pt/_skw_bg/_skw_plane/_skw_heart_mask/_skw_trail)共 176;hot 愛心便當(生活 Vlog)/飛機畫愛心(節日祝福,HOLIDAY_TPL 情人節)(218 款);
+  sfx 便當開蓋/螺旋槳飛機(139);fx4 雲朵穿越(_cloud_field/_zoom,轉場 94);smoke s_v347。本機環境要先 pip install pyside6 pillow-heif opencc-python-reimplemented。
