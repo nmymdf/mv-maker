@@ -4697,12 +4697,12 @@ def run_smoke(app, w):
             from .engine import Engine as _Eg
             from .app_more import _style_for as _sf46
             import numpy as _np46
-            for nm_ in ("郵戳蓋章", "照片輕放", "纜車進站"):
+            for nm_ in ("郵戳蓋章", "照片輕放", "纜車進站", "刮刮樂"):
                 a_ = _sx.SFX[nm_][1]()
                 if _np46.isnan(a_).any() or abs(a_).max() < 0.05:
                     bad.append(f"sfx {nm_}")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
-            for scn_ in ("郵筒寄信", "野餐時光", "空中纜車"):
+            for scn_ in ("郵筒寄信", "野餐時光", "空中纜車", "刮刮樂"):
                 for nm_ in (1, 3, 7):
                     for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
                         for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 4.4, 7.9):
@@ -4710,7 +4710,7 @@ def run_smoke(app, w):
                             if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
                                 bad.append(f"scene {scn_} {nm_} {W_}x{H_} {lt_}")
             for tn_, sfx_, st_ in (("寄一張明信片", "音效：郵戳蓋章", "溫馨木吉他"), ("野餐時光", "音效：照片輕放", "巴薩諾瓦"),
-                                   ("空中纜車", "音效：纜車進站", "輕快流行")):
+                                   ("空中纜車", "音效：纜車進站", "輕快流行"), ("幸運刮刮樂", "音效：刮刮樂", "新春喜氣")):
                 t_ = _hot.HOT.get(tn_)
                 if not t_ or t_["cat"] not in _hot.HOT_CATS:
                     bad.append(f"hot {tn_}")
@@ -4832,6 +4832,12 @@ def run_smoke(app, w):
                 bad.append(f"musicgen 巴薩諾瓦 {st46.shape} {len(_mg46.NAMES)}")
         except Exception:
             bad.append("musicgen exception " + traceback.format_exc()[-300:])
+        try:
+            from .autodirector import HOLIDAY_TPL as _HT46
+            if "幸運刮刮樂" not in _HT46["新春"]:
+                bad.append("holiday 幸運刮刮樂")
+        except Exception:
+            bad.append("holiday exception")
         report.append(f"v346 bad={bad}")
         if bad:
             report.append("FAIL v346")

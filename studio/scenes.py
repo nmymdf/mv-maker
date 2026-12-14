@@ -15,7 +15,7 @@ from functools import lru_cache
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from . import accel as _acc
 
@@ -23086,4 +23086,264 @@ def _gdl_scene(x: Ctx):
         tx, ty = g["text"]
         _text(im, (tx, ty + (1 - ta) * S * 0.02), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
               stroke_fill=(30, 70, 50), alpha=int(255 * ta))
+    return _np(im)
+
+
+SCENES.update({
+    "刮刮樂": (5, "好運旺旺來|中大獎啦|最幸運的就是你|{year} 好運一整年",
+            "幸運刮刮樂：每張照片藏在一張刮刮卡的銀色塗層下面，金幣一刮一刮把照片刮出來，刮完「中獎」印章蓋下去、"
+            "下面寫獎項（一張一句），背景紅色喜氣散景（過年、好運、驚喜、抽獎；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 刮刮樂
+def _scr_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ph = H * 0.5
+        pw = ph * 4 / 3
+    else:
+        pw = W * 0.86
+        ph = pw * 0.9
+    m = pw * 0.06
+    top = ph * 0.26
+    bot = ph * 0.3
+    cw, ch = pw + m * 2, ph + top + bot + m
+    c = (W * 0.5, H * (0.5 if land else 0.47))
+    x0, y0 = c[0] - cw / 2, c[1] - ch / 2
+    return dict(land=land, S=S, pw=int(pw), ph=int(ph), cw=int(cw), ch=int(ch), c=c,
+                card=(int(x0), int(y0)), photo=(int(m), int(top)), top=top, bot=bot, m=m)
+
+
+@lru_cache(maxsize=4)
+def _scr_bg(W, H):
+    """紅色喜氣背景：中間亮、四周暗、金色散景光點、細細的金色雲紋。不透明 RGBA。"""
+    S = min(W, H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.sqrt(((xx - W / 2) / (W * 0.7)) ** 2 + ((yy - H * 0.45) / (H * 0.7)) ** 2)
+    a = np.array((196, 30, 36), np.float32) * (1 - np.clip(r, 0, 1) * 0.55)[..., None]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 7 + H)
+    for _ in range(26):
+        rr = S * rnd.uniform(0.02, 0.07)
+        sp = _gsp(rr, (255, 210, 120) if rnd.random() < 0.7 else (255, 150, 120))
+        sp.putalpha(sp.getchannel("A").point(lambda v_, f=rnd.uniform(0.25, 0.6): int(v_ * f)))
+        _ac(im, sp, int(rnd.random() * W - sp.width / 2), int(rnd.random() * H - sp.height / 2))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _scr_card(cw, ch, S):
+    """刮刮卡（沒有照片的部分）：金邊紅底、淡淡的斜條紋。RGBA。"""
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(4, int(min(cw, ch) * 0.05))
+    d.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=r, fill=(236, 186, 70, 255))
+    b = max(2, int(min(cw, ch) * 0.02))
+    d.rounded_rectangle([b, b, cw - 1 - b, ch - 1 - b], radius=max(2, r - b), fill=(220, 40, 46, 255))
+    # 斜條紋（淡）
+    st = Image.new("L", (cw, ch), 0)
+    ds = ImageDraw.Draw(st)
+    step = max(6, int(cw * 0.05))
+    for k in range(-ch, cw, step):
+        ds.line([(k, 0), (k + ch, ch)], fill=26, width=max(1, step // 3))
+    lay = Image.new("RGBA", (cw, ch), (255, 220, 150, 0))
+    lay.putalpha(ImageChops.multiply(st, im.getchannel("A")))
+    im.alpha_composite(lay)
+    return im
+
+
+def _scr_path(pw, ph, i):
+    """金幣刮的路線（之字形，一行一行），回傳 [(x, y)]（照片座標）與筆刷寬度。"""
+    rows = 5
+    bw = ph / rows * 1.55
+    pts = []
+    rnd = random.Random(i * 13 + 5)
+    for k in range(rows):
+        y = ph * (k + 0.5) / rows
+        xs = (-pw * 0.05, pw * 1.05) if k % 2 == 0 else (pw * 1.05, -pw * 0.05)
+        for j in range(7):
+            u = j / 6
+            pts.append((xs[0] + (xs[1] - xs[0]) * u, y + (rnd.random() - 0.5) * ph / rows * 0.6))
+    return pts, bw
+
+
+def _scr_mask(pw, ph, i, p):
+    """刮開的部分（0~255，L）：路線走到 p（0~1）；p 量化成 40 格快取。"""
+    pq = round(max(0.0, min(1.0, p)) * 40) / 40
+    return _scr_mask_q(pw, ph, i, pq)
+
+
+@lru_cache(maxsize=48)
+def _scr_mask_q(pw, ph, i, pq):
+    sc = 0.5
+    w, h = max(4, int(pw * sc)), max(4, int(ph * sc))
+    m = np.zeros((h, w), np.uint8)
+    pts, bw = _scr_path(pw, ph, i)
+    seglen = [math.dist(pts[k], pts[k + 1]) for k in range(len(pts) - 1)]
+    total = sum(seglen) * pq
+    th = max(1, int(bw * sc))
+    for k, L in enumerate(seglen):
+        if total <= 0:
+            break
+        a, b = pts[k], pts[k + 1]
+        f = min(1.0, total / max(1e-6, L))
+        e = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
+        cv2.line(m, (int(a[0] * sc), int(a[1] * sc)), (int(e[0] * sc), int(e[1] * sc)), 255, th, cv2.LINE_AA)
+        total -= L
+    # 刮痕邊緣毛毛的
+    rng = np.random.default_rng(i + 3)
+    nz = rng.random((h, w)).astype(np.float32)
+    mf = cv2.GaussianBlur(m.astype(np.float32), (0, 0), max(0.6, th * 0.08)) / 255.0
+    mf = np.clip((mf - 0.35 + (nz - 0.5) * 0.5) * 3.0, 0, 1)
+    mf = cv2.resize(mf, (pw, ph), interpolation=cv2.INTER_LINEAR)
+    return Image.fromarray((mf * 255).astype(np.uint8))
+
+
+@lru_cache(maxsize=4)
+def _scr_silver(pw, ph):
+    """銀色塗層：金屬漸層＋細顆粒＋「刮刮看」字。RGBA。"""
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    v = 168 + 40 * np.sin((xx / max(1, pw) * 1.3 + yy / max(1, ph) * 0.8) * math.pi) \
+        + np.random.default_rng(9).normal(0, 9, (ph, pw)).astype(np.float32)
+    a = np.stack([v, v + 2, v + 8], -1)
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    t = "刮刮看"
+    fs = _fit(t, "title", pw * 0.5, ph * 0.3)
+    _text(im, (pw / 2, ph / 2), t, fs, fill=(120, 122, 130), kind="title", shadow=False)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _scr_coin(r):
+    q = 3
+    R = r * q
+    im = Image.new("RGBA", (R * 2 + 4, R * 2 + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([2, 2, R * 2 + 1, R * 2 + 1], fill=(196, 140, 30, 255))
+    d.ellipse([2 + R * 0.12, 2 + R * 0.12, R * 2 + 1 - R * 0.12, R * 2 + 1 - R * 0.12], fill=(246, 200, 70, 255))
+    d.ellipse([2 + R * 0.3, 2 + R * 0.25, 2 + R * 0.9, 2 + R * 0.7], fill=(255, 240, 170, 200))
+    f = _font("latin", int(R * 0.9))
+    d.text((R + 2, R + 2), "1", font=f, fill=(176, 120, 20, 255), anchor="mm")
+    return im.resize((r * 2 + 1, r * 2 + 1), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _scr_stamp(sz):
+    """紅色圓形「中獎」印章（有點斑駁）。RGBA。"""
+    q = 2
+    R = sz * q
+    im = Image.new("RGBA", (R, R), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = (230, 30, 40, 235)
+    lw = max(2, int(R * 0.06))
+    d.ellipse([lw, lw, R - lw, R - lw], fill=(255, 250, 240, 150), outline=col, width=lw)
+    d.ellipse([lw * 2.4, lw * 2.4, R - lw * 2.4, R - lw * 2.4], outline=col, width=max(1, lw // 2))
+    f = _font("title", int(R * 0.34))
+    d.text((R / 2, R / 2), "中獎", font=f, fill=col, anchor="mm")
+    a = np.asarray(im.getchannel("A")).astype(np.float32)
+    nz = np.random.default_rng(4).random(a.shape).astype(np.float32)
+    a *= (nz > 0.06)
+    im.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return im.resize((sz, sz), Image.LANCZOS)
+
+
+@_sc("刮刮樂")
+def _scr_scene(x: Ctx):
+    """每張：刮刮卡彈進來 → 金幣一行一行刮開銀色塗層 → 塗層屑淡掉、照片全露出 →「中獎」印章蓋下去、獎項字 → 卡片往上飛走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["刮刮樂"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _scr_geo(W, H)
+    S = g["S"]
+    im = _scr_bg(W, H).copy()
+    cw, ch, pw, ph = g["cw"], g["ch"], g["pw"], g["ph"]
+    t_in = min(0.45, seg * 0.13)
+    t_scr = min(1.8, seg * 0.45)
+    t1 = t_in + t_scr
+    t_clean = min(0.3, seg * 0.08)
+    t_out = min(0.4, seg * 0.12) if i < n - 1 else 0.0
+    card = _scr_card(cw, ch, S).copy()
+    # 照片＋還沒刮掉的銀色
+    pxy = (int(g["m"]), int(g["top"]))
+    photo = Image.fromarray(x.img(i, pw, ph)).convert("RGBA")
+    p = 0.0 if lt < t_in else min(1.0, (lt - t_in) / t_scr)
+    if lt < t1 + t_clean:
+        mask = _scr_mask(pw, ph, i, p)
+        if lt > t1:                                                  # 剩下的銀屑淡掉
+            f = (lt - t1) / t_clean
+            mask = mask.point(lambda v_, f=f: int(v_ + (255 - v_) * f))
+        sil = _scr_silver(pw, ph).copy()
+        sil.putalpha(ImageChops.invert(mask))
+        photo.alpha_composite(sil)
+    card.paste(photo, pxy)
+    dc = ImageDraw.Draw(card)
+    dc.rectangle([pxy[0] - 1, pxy[1] - 1, pxy[0] + pw, pxy[1] + ph], outline=(250, 220, 120, 255), width=max(1, int(S * 0.004)))
+    t = "幸運刮刮樂"
+    fs = _fit(t, "title", cw * 0.7, g["top"] * 0.62)
+    _text(card, (cw / 2, g["top"] * 0.52), t, fs, fill=(255, 226, 120), kind="title", stroke=max(1, fs // 12),
+          stroke_fill=(150, 20, 20))
+    # 獎項（刮完以後）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t1 - t_clean - 0.15) / 0.4) if lt > t1 + t_clean + 0.15 else 0.0
+    if t_out and lt > seg - t_out:
+        ta *= max(0.0, 1 - (lt - (seg - t_out)) / (t_out * 0.6))
+    if ta > 0:
+        k_ = _k(line, "title")
+        by = g["top"] + ph + (ch - g["top"] - ph) / 2
+        fs2 = min(_fit(line, k_, cw * 0.86, g["bot"] * 0.62), int(S * 0.09))
+        _text(card, (cw / 2, by + (1 - ta) * S * 0.01), line, fs2, fill=(255, 245, 220), kind=k_, stroke=max(1, fs2 // 10),
+              stroke_fill=(120, 10, 16), alpha=int(255 * ta))
+    # 中獎印章
+    t_st = t1 + t_clean
+    if lt > t_st:
+        sp = min(1.0, (lt - t_st) / 0.25)
+        ssz = int(ph * 0.5 * (1.6 - 0.6 * _out(sp)))
+        st = _scr_stamp(max(8, int(ph * 0.5)))
+        if ssz != st.width:
+            st = st.resize((max(4, ssz), max(4, ssz)), Image.BILINEAR)
+        st = st.rotate(-14, expand=True, resample=Image.BILINEAR)
+        if sp < 1:
+            st.putalpha(st.getchannel("A").point(lambda v_, f=sp: int(v_ * f)))
+        _ac(card, st, int(pxy[0] + pw * 0.78 - st.width / 2), int(pxy[1] + ph * 0.68 - st.height / 2))
+    # 卡片位置：彈進來、飛走
+    cx, cy = g["c"]
+    k = 1.0
+    ang = -2.0 if i % 2 == 0 else 2.0
+    if lt < t_in:
+        e = _back(lt / t_in, 1.4)
+        k = 0.5 + 0.5 * e
+        ang *= e
+    if t_out and lt > seg - t_out:
+        e = _e((lt - (seg - t_out)) / t_out)
+        cy -= (H * 0.5 + ch) * e
+        ang += 8 * e
+    cimg = card if abs(k - 1) < 1e-3 else card.resize((max(4, int(cw * k)), max(4, int(ch * k))), Image.BILINEAR)
+    _drop(im, cimg, cx, cy, ang, shadow=0.5)
+    # 金幣（刮的時候在路線上）
+    if t_in <= lt < t1 + 0.05:
+        pts, bw = _scr_path(pw, ph, i)
+        seglen = [math.dist(pts[j], pts[j + 1]) for j in range(len(pts) - 1)]
+        tot = sum(seglen) * min(1.0, p)
+        px_, py_ = pts[-1]
+        for j, L in enumerate(seglen):
+            if tot <= L:
+                a_, b_ = pts[j], pts[j + 1]
+                f = tot / max(1e-6, L)
+                px_, py_ = a_[0] + (b_[0] - a_[0]) * f, a_[1] + (b_[1] - a_[1]) * f
+                break
+            tot -= L
+        px_ = max(0.0, min(pw, px_))
+        rad = math.radians(ang)
+        lx, ly = pxy[0] + px_ - cw / 2, pxy[1] + py_ - ch / 2
+        gx = cx + lx * math.cos(rad) + ly * math.sin(rad)
+        gy = cy - lx * math.sin(rad) + ly * math.cos(rad)
+        coin = _scr_coin(max(4, int(ph * 0.11)))
+        coin = coin.rotate(25, resample=Image.BILINEAR, expand=True)
+        _drop(im, coin, gx + coin.width * 0.15, gy - coin.height * 0.2, 0, shadow=0.4)
     return _np(im)

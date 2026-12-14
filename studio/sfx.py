@@ -2121,6 +2121,26 @@ def _纜車進站():
     x *= np.minimum(1.0, (d - t) / 0.08)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _刮刮樂():
+    """刮刮樂：金幣刮銀漆「沙沙沙」一行一行 →「叮叮叮～」中獎。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for k in range(5):                                                # 五行刮痕
+        j = int((0.05 + k * 0.3) * SR)
+        m = int(0.26 * SR)
+        tt = np.arange(m, dtype=np.float32) / SR
+        g = np.sin(np.pi * tt / 0.26) * (0.6 + 0.4 * np.sin(2 * np.pi * 23 * tt) ** 2)
+        x[j:j + m] += _bp_fast(_noise(0.3, 1371 + k)[:m], 2500, 9000) * g * 0.4
+    for k, f in enumerate((1568, 1976, 2349, 3136)):                  # 中獎叮叮叮
+        jj = int(SR * (1.65 + 0.08 * k))
+        t2 = t[:n - jj]
+        x[jj:] += (np.sin(2 * np.pi * f * t2) + 0.35 * np.sin(2 * np.pi * f * 2.76 * t2)) * np.exp(-t2 / 0.3) * 0.18
+    x *= np.minimum(1.0, t / 0.005) * np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
