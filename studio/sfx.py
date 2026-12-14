@@ -1874,6 +1874,55 @@ def _織毛線():
     x *= np.minimum(1.0, t / 0.01) * np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+
+@_s("生活")
+def _丟石子():
+    """小石頭拋出去「咻」一聲，落在水泥地上「喀、喀、喀」彈三下（一下比一下小、越來越快）。"""
+    d = 1.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    w = _bp_fast(_noise(0.35, 971)[:int(SR * 0.35)], 900, 4200)
+    tw = np.arange(len(w), dtype=np.float32) / SR
+    w *= np.sin(np.pi * tw / 0.35) ** 2 * 0.18
+    x[:len(w)] += w
+    tc, amp = 0.36, 0.9
+    rnd = np.random.default_rng(972)
+    for k in range(4):
+        j = int(tc * SR)
+        m = int(0.06 * SR)
+        tt = t[:m]
+        f0 = rnd.uniform(2600, 3400)
+        click = (np.sin(2 * np.pi * f0 * tt) * 0.6 + np.sin(2 * np.pi * f0 * 1.9 * tt) * 0.3) * np.exp(-tt / 0.009)
+        click += _bp_fast(_noise(0.06, 973 + k)[:m], 1500, 7000) * np.exp(-tt / 0.006) * 0.8
+        thud = np.sin(2 * np.pi * 180 * tt) * np.exp(-tt / 0.02) * 0.4
+        seg = (click + thud) * amp
+        x[j:j + m] += seg[:max(0, min(m, n - j))]
+        tc += 0.16 * (0.62 ** k)
+        amp *= 0.5
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.6))
+
+
+@_s("生活")
+def _冰刀滑行():
+    """冰刀在冰上滑一大圈：「唰——」的刮冰聲（高頻沙沙、忽大忽小跟著推一步一步），最後一下急停噴冰屑。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    base = _bp_fast(_noise(d, 981)[:n], 2500, 9000)
+    push = 0.35 + 0.65 * np.sin(np.pi * ((t * 2.2) % 1.0)) ** 2          # 一步一步推
+    env = np.minimum(1.0, t / 0.08) * np.where(t < 1.35, 1.0, np.maximum(0.0, 1 - (t - 1.35) / 0.12))
+    x = base * push * env * 0.35
+    ring = np.sin(2 * np.pi * 5200 * t) * 0.03 * env                    # 刀片一點金屬聲
+    x += ring
+    j = int(1.36 * SR)                                                   # 急停：一團比較大的刮冰聲
+    m = int(0.4 * SR)
+    st = _bp_fast(_noise(0.4, 982)[:m], 1200, 8000) * np.exp(-np.arange(m) / SR / 0.12) * 0.9
+    x[j:j + m] += st[:max(0, min(m, n - j))]
+    x *= np.minimum(1.0, (d - t) / 0.05)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

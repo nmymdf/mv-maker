@@ -20394,3 +20394,534 @@ def _knit_scene(x: Ctx):
         _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(150, 34, 44), kind=k_, stroke=max(2, fs // 10),
               stroke_fill=(255, 246, 230), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "跳格子": (5, "跳過來|一格一格長大|單腳站穩囉|跳到天堂格",
+            "水泥地上的粉筆跳房子：小石頭丟進格子裡「咚」，照片從那一格跳出來變大，看完縮回去貼在格子上，"
+            "格子越貼越多張（孩子、童年、成長、公園；字：一張一句，粉筆字）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 跳格子
+def _hop_geo(W, H):
+    """跳房子格子的位置。橫式：由左往右；直式／方形：由下往上。
+    回傳每一格 (中心 x, 中心 y, 寬, 高, 字) 與天堂格（半圓）的位置、照片卡、字的位置。"""
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        u = min(W * 0.88 / 6.8, H * 0.21)
+        a0 = (W - u * 6.8) / 2
+        mid = H * 0.5
+    else:
+        u = min(H * 0.86 / 6.8, W * 0.36)
+        a0 = (H - u * 6.8) / 2
+        mid = W * 0.5
+    # 一欄一欄：(第幾欄, 上下/左右哪一邊 -1 0 1)
+    order = [(0, 0), (1, 0), (2, 0), (3, -1), (3, 1), (4, 0), (5, -1), (5, 1)]
+    cells = []
+    for k, (col, side) in enumerate(order):
+        a = a0 + u * (col + 0.5)
+        b = side * u * 0.5
+        if land:
+            cells.append((a, mid + b, u, u, str(k + 1)))
+        else:
+            cells.append((mid + b, H - a, u, u, str(k + 1)))
+    ea = a0 + u * 6.0
+    if land:
+        heaven = (ea, mid, u)                         # 半圓的直徑邊在 x = ea，往右凸
+        card_c = (W * 0.5, H * 0.45)
+        chh = H * 0.6
+        cw = min(chh * 4 / 3, W * 0.56)
+        text, tw, th = (W * 0.5, H * 0.9), W * 0.7, H * 0.1
+    else:
+        heaven = (mid, H - ea, u)                     # 往上凸
+        cw = W * 0.74
+        chh = min(cw * 4 / 3, H * 0.5)
+        card_c = (W * 0.5, H * 0.42)
+        text, tw, th = (W * 0.5, card_c[1] + chh / 2 + S * 0.13), W * 0.86, S * 0.12
+    return dict(land=land, S=S, u=u, cells=cells, heaven=heaven, card_c=card_c, cw=int(cw), ch=int(chh),
+                text=text, text_w=tw, text_h=th)
+
+
+def _hop_chalk_layer(W, H, lines, width, col, seed):
+    """粉筆線（RGBA）：每條線畫兩三次稍微偏一點，再用雜訊挖掉一些點，看起來粗粗的。"""
+    rng = np.random.default_rng(seed)
+    lay = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(lay)
+    for pts in lines:
+        for _ in range(2):
+            j = [(float(px + rng.normal(0, width * 0.25)), float(py + rng.normal(0, width * 0.25))) for px, py in pts]
+            d.line(j, fill=200, width=max(1, int(width)), joint="curve")
+    a = np.asarray(lay).astype(np.float32)
+    a *= 0.55 + 0.45 * (rng.random((H, W)) > 0.35)
+    out = Image.new("RGBA", (W, H), col + (0,))
+    out.putalpha(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)))
+    return out
+
+
+@lru_cache(maxsize=4)
+def _hop_bg(W, H):
+    """水泥地（灰色顆粒＋裂縫＋四周稍暗）＋白色粉筆格子、數字、天堂格；旁邊粉筆畫的太陽、星星、小花。"""
+    g = _hop_geo(W, H)
+    S, u = g["S"], g["u"]
+    rng = np.random.default_rng(71)
+    arr = np.empty((H, W, 3), np.float32)
+    arr[:] = (122, 122, 126)
+    sm = rng.normal(0, 1, (H // 6 + 2, W // 6 + 2)).astype(np.float32)
+    sm = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 2), (W, H))[:H, :W]
+    arr += sm[..., None] * 7
+    arr += rng.normal(0, 9, (H, W, 1)).astype(np.float32)
+    spk = rng.random((H, W)) > 0.995
+    arr[spk] = (190, 190, 192)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    vig = 1 - 0.32 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2
+    arr = np.clip(arr * vig[..., None], 0, 255).astype(np.uint8)
+    im = Image.fromarray(arr).convert("RGBA")
+    # 一條地磚縫
+    d = ImageDraw.Draw(im)
+    lw = max(1, int(S * 0.004))
+    if g["land"]:
+        d.line([(int(W * 0.03), int(H * 0.14)), (int(W * 0.97), int(H * 0.16))], fill=(92, 92, 96, 255), width=lw)
+    else:
+        d.line([(int(W * 0.12), int(H * 0.04)), (int(W * 0.14), int(H * 0.97))], fill=(92, 92, 96, 255), width=lw)
+    # 格子
+    lines = []
+    for (cx, cy, cw_, ch_, _) in g["cells"]:
+        x0, y0, x1, y1 = cx - cw_ / 2, cy - ch_ / 2, cx + cw_ / 2, cy + ch_ / 2
+        lines.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+    hx, hy, hu = g["heaven"]
+    arc = []
+    for t in np.linspace(-math.pi / 2, math.pi / 2, 40):
+        if g["land"]:
+            arc.append((hx + math.cos(t) * hu * 0.95, hy + math.sin(t) * hu))
+        else:
+            arc.append((hx + math.sin(t) * hu, hy - math.cos(t) * hu * 0.95))
+    lines.append(arc)
+    # 太陽、星星（角落）
+    sr = S * 0.06
+    sx, sy = (W * 0.08, H * 0.13) if g["land"] else (W * 0.84, H * 0.06)
+    sun = [(sx + math.cos(t) * sr, sy + math.sin(t) * sr) for t in np.linspace(0, 2 * math.pi, 30)]
+    lines.append(sun)
+    for k in range(8):
+        a = k * math.pi / 4
+        lines.append([(sx + math.cos(a) * sr * 1.3, sy + math.sin(a) * sr * 1.3),
+                      (sx + math.cos(a) * sr * 1.75, sy + math.sin(a) * sr * 1.75)])
+    stx, sty = (W * 0.92, H * 0.85) if g["land"] else (W * 0.14, H * 0.95)
+    star = []
+    for k in range(11):
+        r = sr * (0.9 if k % 2 == 0 else 0.4)
+        a = -math.pi / 2 + k * math.pi / 5
+        star.append((stx + math.cos(a) * r, sty + math.sin(a) * r))
+    im.alpha_composite(_hop_chalk_layer(W, H, lines, max(2, S * 0.008), (246, 246, 240), 72))
+    col_sun = _hop_chalk_layer(W, H, [star], max(2, S * 0.008), (255, 214, 92), 73)
+    im.alpha_composite(col_sun)
+    # 數字（粉筆字）
+    for (cx, cy, cw_, ch_, lab) in g["cells"]:
+        fs = int(u * 0.42)
+        _chalk_text(im, (cx - fs * 0.16, cy), lab, fs, (250, 250, 244), alpha=190)
+    fs = int(u * 0.34)
+    tx_ = hx + (hu * 0.45 if g["land"] else 0)
+    ty_ = hy - (0 if g["land"] else hu * 0.45)
+    _chalk_text(im, (tx_ - fs * 0.5, ty_), "天", fs, (255, 226, 120), alpha=210)
+    return im
+
+
+@lru_cache(maxsize=8)
+def _hop_stone(r):
+    """小石頭（RGBA，扁扁的灰色鵝卵石，有一點亮面）。"""
+    r = max(3, int(r))
+    w, h = int(r * 2.4), int(r * 1.8)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx, dy = (xx - w / 2) / (w / 2 - 1), (yy - h / 2) / (h / 2 - 1)
+    rr = dx * dx + dy * dy
+    a = np.clip((1 - rr) * 6, 0, 1)
+    sh = np.clip(1.15 - 0.45 * (dx * 0.6 + dy) - 0.2 * rr, 0.45, 1.35)
+    base = np.array([150, 140, 128], np.float32)
+    rgb = np.clip(base[None, None] * sh[..., None], 0, 255)
+    out = np.dstack([rgb, a * 255]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+_HOP_THUMB: dict = {}
+
+
+def _hop_thumb(x, i, s, ang):
+    """貼在格子裡的小照片（白邊、斜一點）。"""
+    key = (x.m(i), int(s), round(ang, 1))
+    hit = _HOP_THUMB.get(key)
+    if hit is None or _is_video(x.m(i)):
+        b = max(2, int(s * 0.06))
+        card = _card_img(x.img(i, int(s) - 2 * b, int(s) - 2 * b), b)
+        hit = card.rotate(ang, expand=True, resample=Image.BILINEAR)
+        if len(_HOP_THUMB) > 40:
+            _HOP_THUMB.clear()
+        _HOP_THUMB[key] = hit
+    return hit
+
+
+def _hop_targets(n):
+    if n <= 1:
+        return [0]
+    return [int(round(k * 7 / (n - 1))) for k in range(n)]
+
+
+@_sc("跳格子")
+def _hop_scene(x: Ctx):
+    """每張：小石頭拋過來落在第幾格（彈一下），照片從那一格跳出來變大（白邊相片），看一陣子，
+    最後縮回那一格貼好；格子裡越貼越多張。字是粉筆字。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["跳格子"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _hop_geo(W, H)
+    S, u = g["S"], g["u"]
+    tg = _hop_targets(n)
+    im = _hop_bg(W, H).copy()
+    # 已經跳過的格子：貼小照片
+    for k in range(i):
+        cx, cy, _, _, _ = g["cells"][tg[k]]
+        ang = ((zlib.crc32(f"{k}".encode()) % 13) - 6) * 1.0
+        th = _hop_thumb(x, k, u * 0.8, ang)
+        _ac(im, th, int(cx - th.width / 2), int(cy - th.height / 2))
+    cx, cy, _, _, _ = g["cells"][tg[i]]
+    t_fly, t_pop = min(0.6, seg * 0.18), min(0.45, seg * 0.14)
+    t_back = min(0.4, seg * 0.12) if i < n - 1 else 0.0
+    # 小石頭：從畫面外拋過來（拋物線，越高越大），落地彈一下，之後留在格子角落
+    sr = S * 0.022
+    stone = _hop_stone(sr)
+    if g["land"]:
+        sx0, sy0 = W * 0.5, H * 1.08
+    else:
+        sx0, sy0 = W * 1.08, H * 0.75
+    ex, ey = cx + u * 0.28, cy + u * 0.3
+    if lt < t_fly:
+        p = lt / t_fly
+        px = sx0 + (ex - sx0) * p
+        py = sy0 + (ey - sy0) * p - math.sin(math.pi * p) * S * 0.35
+        sc_ = 1 + 0.8 * math.sin(math.pi * p)
+        st = stone.resize((max(2, int(stone.width * sc_)), max(2, int(stone.height * sc_))), Image.BILINEAR)
+        # 影子在地上（直線）
+        shx, shy = sx0 + (ex - sx0) * p, sy0 + (ey - sy0) * p
+        d = _dr(im)
+        rr = sr * (1.1 - 0.4 * math.sin(math.pi * p))
+        d.ellipse([int(shx - rr), int(shy - rr * 0.5 + sr * 0.6), int(shx + rr), int(shy + rr * 0.5 + sr * 0.6)],
+                  fill=(40, 40, 44, 90))
+        _ac(im, st, int(px - st.width / 2), int(py - st.height / 2))
+    else:
+        bounce = abs(math.sin((lt - t_fly) * 14)) * max(0.0, 1 - (lt - t_fly) / 0.35) * S * 0.02
+        d = _dr(im)
+        d.ellipse([int(ex - sr * 1.1), int(ey + sr * 0.3), int(ex + sr * 1.1), int(ey + sr * 0.95)], fill=(40, 40, 44, 90))
+        _ac(im, stone, int(ex - stone.width / 2), int(ey - stone.height / 2 - bounce))
+    # 粉筆字（先畫，照片縮回去的時候會蓋在字上面）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_fly - t_pop) / 0.5) if lt > t_fly + t_pop else 0.0
+    if t_back and lt > seg - t_back:
+        ta *= max(0.0, 1 - (lt - (seg - t_back)) / t_back)
+    if ta > 0:
+        k_ = "hand"
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.11))
+        tx, ty = g["text"]
+        f = _font(k_, fs)
+        l_, t_, r_, b_ = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), line, font=f, anchor="lm")
+        # 字底下一塊深色，粉筆字才看得清楚
+        pad = fs * 0.35
+        bw, bh = (r_ - l_) + pad * 2, (b_ - t_) + pad
+        d = _dr(im)
+        d.rounded_rectangle([int(tx - bw / 2), int(ty - bh / 2), int(tx + bw / 2), int(ty + bh / 2)],
+                            radius=int(bh * 0.3), fill=(40, 40, 46, int(150 * ta)))
+        _chalk_text(im, (tx - (r_ - l_) / 2 - l_, ty), line, fs, (255, 252, 236), alpha=int(255 * ta))
+    # 照片：從格子跳出來 → 中間 → 最後縮回格子
+    if lt >= t_fly:
+        ccx, ccy = g["card_c"]
+        cw, ch = g["cw"], g["ch"]
+        ang = -3.0 if i % 2 == 0 else 3.0
+        if lt < t_fly + t_pop:
+            p = (lt - t_fly) / t_pop
+            k = _back(p, 1.4)
+        elif t_back and lt > seg - t_back:
+            p = (lt - (seg - t_back)) / t_back
+            k = 1 - _e(p)
+        else:
+            k = 1.0
+        small = u * 0.8 / max(cw, ch)
+        s = small + (1 - small) * max(0.0, k)
+        px = cx + (ccx - cx) * min(1.0, k)
+        py = cy + (ccy - cy) * min(1.0, k)
+        b = max(3, int(S * 0.016))
+        if k >= 0.999:
+            card = _card_img(x.img(i, cw - 2 * b, ch - 2 * b), b)
+            _drop(im, card, px, py + math.sin(x.lt * 1.6) * S * 0.004, ang, shadow=0.55)
+        else:
+            w_, h_ = max(8, int(cw * s)), max(8, int(ch * s))
+            bb = max(2, int(b * s))
+            card = _card_img(x.img(i, max(2, w_ - 2 * bb), max(2, h_ - 2 * bb)), bb)
+            rc = card.rotate(ang * min(1.0, k), expand=True, resample=Image.BILINEAR)
+            shd = Image.new("RGBA", rc.size, (0, 0, 0, 0))
+            shd.putalpha(rc.getchannel("A").point(lambda v: v * 0.35))
+            off = int(S * 0.025 * max(0.0, k))
+            _ac(im, shd, int(px - rc.width / 2 + off * 0.4), int(py - rc.height / 2 + off))
+            _ac(im, rc, int(px - rc.width / 2), int(py - rc.height / 2))
+    return _np(im)
+
+
+SCENES.update({
+    "溜冰場": (5, "滑進冬天|一圈又一圈|冰上的笑聲|寒冷也很溫暖",
+            "俯看溜冰場：冰刀在冰上畫出一圈圓、愛心、圓角框，冰屑跟著噴，畫完框裡結霜的照片慢慢變清楚，"
+            "看完又結霜換下一張；冰上留下一道道刻痕（冬天、旅行、孩子、約會；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 溜冰場
+def _ice_geo(W, H):
+    land = W >= H * 1.15
+    S = min(W, H)
+    if land:
+        ph = H * 0.6
+        pw = min(ph * 4 / 3, W * 0.6)
+        c = (W * 0.5, H * 0.44)
+        text, tw, th = (W * 0.5, H * 0.875), W * 0.7, H * 0.1
+    else:
+        pw = W * 0.8
+        ph = min(pw * 1.1, H * 0.5)
+        c = (W * 0.5, H * 0.42)
+        text, tw, th = (W * 0.5, c[1] + ph / 2 + S * 0.15), W * 0.86, S * 0.12
+    return dict(land=land, S=S, pw=int(pw), ph=int(ph), c=c, text=text, text_w=tw, text_h=th)
+
+
+def _ice_path(kind, pw, ph, n=180):
+    """冰刀走的路（以照片框中心為 0,0）：0 圓角框、1 愛心、2 橢圓。從下面中間開始順時針。"""
+    pts = []
+    if kind == 1:
+        s = min(pw / 2.2, ph * 0.5)                  # 愛心寬 ≈ 2.16s、高 ≈ 1.87s
+        for k in range(n + 1):
+            u = math.pi + k / n * 2 * math.pi
+            hx = 16 * math.sin(u) ** 3
+            hy = -(13 * math.cos(u) - 5 * math.cos(2 * u) - 2 * math.cos(3 * u) - math.cos(4 * u))
+            pts.append((hx * s / 16 * 1.08, (hy - 2.5) * s / 15.5))
+    elif kind == 2:
+        for k in range(n + 1):
+            u = math.pi / 2 + k / n * 2 * math.pi
+            pts.append((math.cos(u) * pw * 0.5, math.sin(u) * ph * 0.5))
+    else:
+        r = min(pw, ph) * 0.16
+        hw, hh = pw / 2 - r, ph / 2 - r
+        # 圓角矩形：分 4 邊 4 角，依長度平均取點
+        segs = []
+        for (ax, ay, bx, by, cx_, cy_, a0) in ((0, hh + r, -hw, hh + r, -hw, hh, math.pi / 2),
+                                              (-hw - r, hh, -hw - r, -hh, -hw, -hh, math.pi),
+                                              (-hw, -hh - r, hw, -hh - r, hw, -hh, 1.5 * math.pi),
+                                              (hw + r, -hh, hw + r, hh, hw, hh, 0.0),
+                                              (hw, hh + r, 0, hh + r, None, None, None)):
+            segs.append(("l", ax, ay, bx, by))
+            if cx_ is not None:
+                segs.append(("a", cx_, cy_, a0))
+        raw = []
+        for sg in segs:
+            if sg[0] == "l":
+                _, ax, ay, bx, by = sg
+                for t in np.linspace(0, 1, 30, endpoint=False):
+                    raw.append((ax + (bx - ax) * t, ay + (by - ay) * t))
+            else:
+                _, cx_, cy_, a0 = sg
+                for t in np.linspace(0, math.pi / 2, 12, endpoint=False):
+                    raw.append((cx_ + math.cos(a0 + t) * r, cy_ + math.sin(a0 + t) * r))
+        raw.append(raw[0])
+        a = np.array(raw, np.float32)
+        d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(a, axis=0).T))])
+        tt = np.linspace(0, d[-1], n + 1)
+        pts = list(zip(np.interp(tt, d, a[:, 0]), np.interp(tt, d, a[:, 1])))
+    return pts
+
+
+@lru_cache(maxsize=12)
+def _ice_mask(kind, pw, ph):
+    """照片框形狀的遮罩（L，pw×ph），邊緣稍微柔一點。"""
+    m = Image.new("L", (pw, ph), 0)
+    pts = [(x + pw / 2, y + ph / 2) for x, y in _ice_path(kind, pw, ph, 120)]
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    return m.filter(ImageFilter.GaussianBlur(max(1, min(pw, ph) * 0.004)))
+
+
+@lru_cache(maxsize=4)
+def _ice_bg(W, H):
+    """冰面：淡藍白、很多細細的冰刀刮痕、中線紅色和兩個圓（淡淡的在冰下）、四周深藍色的圍板。"""
+    g = _ice_geo(W, H)
+    S = g["S"]
+    rng = np.random.default_rng(81)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    arr = np.empty((H, W, 3), np.float32)
+    arr[:] = (226, 238, 246)
+    sm = rng.normal(0, 1, (H // 8 + 2, W // 8 + 2)).astype(np.float32)
+    sm = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 2.5), (W, H))[:H, :W]
+    arr += sm[..., None] * np.array([6, 4, 2], np.float32)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    # 冰下的線（紅中線＋藍線＋中圈），很淡
+    lw = max(2, int(S * 0.012))
+    if g["land"]:
+        d.line([(W // 2, 0), (W // 2, H)], fill=(214, 70, 76, 70), width=lw)
+        for xb in (int(W * 0.2), int(W * 0.8)):
+            d.line([(xb, 0), (xb, H)], fill=(60, 110, 200, 55), width=lw)
+    else:
+        d.line([(0, H // 2), (W, H // 2)], fill=(214, 70, 76, 70), width=lw)
+        for yb in (int(H * 0.2), int(H * 0.8)):
+            d.line([(0, yb), (W, yb)], fill=(60, 110, 200, 55), width=lw)
+    cr = int(S * 0.36)
+    d.ellipse([W // 2 - cr, H // 2 - cr, W // 2 + cr, H // 2 + cr], outline=(60, 110, 200, 50), width=max(1, lw // 2))
+    lay = lay.filter(ImageFilter.GaussianBlur(max(1, S * 0.003)))
+    im.alpha_composite(lay)
+    # 刮痕：很多淡淡的弧線
+    sc = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(sc)
+    for _ in range(140):
+        cx_, cy_ = rng.uniform(-0.2, 1.2) * W, rng.uniform(-0.2, 1.2) * H
+        rr = rng.uniform(0.2, 0.9) * S
+        a0 = rng.uniform(0, 360)
+        box = [int(cx_ - rr), int(cy_ - rr), int(cx_ + rr), int(cy_ + rr)]
+        col = (255, 255, 255, int(rng.uniform(40, 110))) if rng.random() < 0.6 else (150, 170, 190, int(rng.uniform(25, 60)))
+        d.arc(box, a0, a0 + rng.uniform(15, 70), fill=col, width=1)
+    im.alpha_composite(sc)
+    # 圍板（四周深藍色，裡面一條白線＋一點陰影）
+    bd = max(6, int(S * 0.035))
+    rr = int(S * 0.12)
+    frame = Image.new("L", (W, H), 255)
+    ImageDraw.Draw(frame).rounded_rectangle([bd, bd, W - 1 - bd, H - 1 - bd], radius=rr, fill=0)
+    sh = frame.filter(ImageFilter.GaussianBlur(max(2, S * 0.02))).point(lambda v: int(v * 0.35))
+    shl = Image.new("RGBA", (W, H), (30, 50, 80, 0))
+    shl.putalpha(sh)
+    im.alpha_composite(shl)
+    board = Image.new("RGBA", (W, H), (28, 62, 128, 0))
+    board.putalpha(frame)
+    im.alpha_composite(board)
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([bd, bd, W - 1 - bd, H - 1 - bd], radius=rr, outline=(250, 214, 80, 255), width=max(2, int(S * 0.006)))
+    return im
+
+
+_ICE_CACHE: dict = {}
+
+
+def _ice_photo(x, i, pw, ph):
+    """(清楚的照片, 結霜的照片)。結霜 = 模糊＋偏藍白。"""
+    key = (x.m(i), pw, ph)
+    hit = _ICE_CACHE.get(key)
+    if hit is None or _is_video(x.m(i)):
+        a = x.img(i, pw, ph)
+        sm = cv2.resize(a, (max(2, pw // 8), max(2, ph // 8)), interpolation=cv2.INTER_AREA)
+        bl = cv2.resize(cv2.GaussianBlur(sm, (0, 0), 1.6), (pw, ph), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+        fr = np.clip(bl * 0.45 + np.array([222, 236, 246], np.float32) * 0.55, 0, 255).astype(np.uint8)
+        hit = (a, fr)
+        if len(_ICE_CACHE) > 24:
+            _ICE_CACHE.clear()
+        _ICE_CACHE[key] = hit
+    return hit
+
+
+def _ice_trail(d, pts, w, alpha=1.0):
+    """冰刀刻痕：外面一條白、中間一條細的藍灰（刻下去的溝）。"""
+    if len(pts) < 2:
+        return
+    o = max(1, int(w * 0.35))
+    d.line([(px + o * 0.5, py + o) for px, py in pts], fill=(70, 100, 140, int(110 * alpha)), width=max(2, int(w * 1.2)), joint="curve")
+    d.line(pts, fill=(255, 255, 255, int(245 * alpha)), width=max(2, int(w)), joint="curve")
+    d.line(pts, fill=(104, 136, 176, int(235 * alpha)), width=max(1, int(w * 0.4)), joint="curve")
+
+
+@_sc("溜冰場")
+def _ice_scene(x: Ctx):
+    """每張：冰刀從框的下面中間出發繞一圈（圓角框／愛心／橢圓輪流）畫出刻痕、冰屑噴出來，
+    框裡結霜的照片在畫完時慢慢變清楚；最後 0.4 秒又結霜。之前畫過的刻痕淡淡留在冰上。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["溜冰場"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _ice_geo(W, H)
+    S, pw, ph = g["S"], g["pw"], g["ph"]
+    cx, cy = g["c"]
+    im = _ice_bg(W, H).copy()
+    kinds = (0, 1, 2)
+    kind = kinds[i % 3]
+    t_draw = min(1.6, seg * 0.42)
+    t_clear = min(0.6, seg * 0.16)
+    t_frost = min(0.4, seg * 0.12) if i < n - 1 else 0.0
+    tw = max(2, S * 0.009)
+    d = _dr(im)
+    # 以前的刻痕（淡淡的，位置稍微錯開）
+    for k in range(max(0, i - 3), i):
+        ok = kinds[k % 3]
+        off = ((k * 37) % 9 - 4) * S * 0.006
+        pp = [(cx + px * 1.04 + off, cy + py * 1.04 - off) for px, py in _ice_path(ok, pw, ph, 90)]
+        _ice_trail(d, pp, tw * 0.8, 0.35)
+    # 照片（形狀遮罩）：結霜 → 清楚 → 結霜
+    photo, frost = _ice_photo(x, i, pw, ph)
+    if lt < t_draw:
+        k_clear, a_in = 0.0, _e(lt / t_draw)
+    elif t_frost and lt > seg - t_frost:
+        p = (lt - (seg - t_frost)) / t_frost
+        k_clear, a_in = 1 - _e(p * 1.6), 1 - _e(max(0.0, p * 1.6 - 0.6) / 1.0)
+    else:
+        k_clear, a_in = _e((lt - t_draw) / t_clear), 1.0
+    if a_in > 0.01:
+        pic = frost if k_clear <= 0 else (photo if k_clear >= 1 else
+                                          (frost.astype(np.float32) * (1 - k_clear) + photo.astype(np.float32) * k_clear).astype(np.uint8))
+        lay = Image.fromarray(pic).convert("RGBA")
+        m = _ice_mask(kind, pw, ph)
+        if a_in < 0.999:
+            m = m.point(lambda v: int(v * a_in))
+        lay.putalpha(m)
+        # 冰面反光：一條斜斜的淡白光
+        _ac(im, lay, int(cx - pw / 2), int(cy - ph / 2))
+    d = _dr(im)
+    path = [(cx + px, cy + py) for px, py in _ice_path(kind, pw, ph)]
+    if lt < t_draw:
+        p = _e(lt / t_draw) if lt > 0 else 0.0
+        m_ = max(2, int(len(path) * p))
+        _ice_trail(d, path[:m_], tw)
+        hx, hy = path[m_ - 1]
+        px0, py0 = path[max(0, m_ - 4)]
+        ang = math.atan2(hy - py0, hx - px0)
+        # 冰屑：往後面兩側噴出去的小白點
+        rng = np.random.default_rng(int(lt * 60) + i * 997)
+        for _ in range(26):
+            back = rng.uniform(0.2, 1.0) * S * 0.06
+            side = rng.normal(0, 1) * S * 0.022
+            sx = hx - math.cos(ang) * back - math.sin(ang) * side
+            sy = hy - math.sin(ang) * back + math.cos(ang) * side
+            rr = rng.uniform(0.6, 1.8) * S * 0.003
+            d.ellipse([int(sx - rr), int(sy - rr), int(sx + rr) + 1, int(sy + rr) + 1], fill=(255, 255, 255, int(rng.uniform(140, 240))))
+        # 冰刀（小小的銀色刀片＋亮光）
+        gl = _glow_sprite(S * 0.06, (255, 255, 255))
+        _ac(im, gl, int(hx - gl.width / 2), int(hy - gl.height / 2))
+        bl = S * 0.07
+        d = _dr(im)
+        d.line([(hx - math.cos(ang) * bl * 0.3, hy - math.sin(ang) * bl * 0.3), (hx + math.cos(ang) * bl * 0.7, hy + math.sin(ang) * bl * 0.7)],
+               fill=(70, 80, 96, 255), width=max(2, int(S * 0.01)))
+        d.line([(hx - math.cos(ang) * bl * 0.3, hy - math.sin(ang) * bl * 0.3), (hx + math.cos(ang) * bl * 0.7, hy + math.sin(ang) * bl * 0.7)],
+               fill=(230, 236, 244, 255), width=max(1, int(S * 0.003)))
+    else:
+        fa = 1.0 if not (t_frost and lt > seg - t_frost) else 1 - 0.65 * _e((lt - (seg - t_frost)) / t_frost)
+        _ice_trail(d, path, tw, fa)
+        # 畫完一圈時一圈亮光閃過
+        if lt < t_draw + 0.5:
+            fl = 1 - (lt - t_draw) / 0.5
+            _ice_trail(d, path, tw * 2.4, 0.35 * fl)
+    # 字（白字藍邊，像刻在冰上）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_draw) / 0.5) if lt > t_draw else 0.0
+    if t_frost and lt > seg - t_frost:
+        ta *= max(0.0, 1 - (lt - (seg - t_frost)) / t_frost)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, g["text_w"], g["text_h"]), int(S * 0.11))
+        tx, ty = g["text"]
+        _text(im, (tx, ty + (1 - ta) * S * 0.03), line, fs, fill=(255, 255, 255), kind=k_, stroke=max(2, fs // 9),
+              stroke_fill=(36, 82, 150), alpha=int(255 * ta))
+    return _np(im)

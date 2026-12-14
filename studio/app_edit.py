@@ -15,6 +15,24 @@ MARK_COLORS = [("紅", "#E5484D"), ("橘", "#F08C2E"), ("黃", "#E8C547"), ("綠
                ("青", "#2EB5C8"), ("藍", "#3E7BEA"), ("紫", "#8E4EC6"), ("灰", "#8B8D98")]
 
 
+
+def blur_ratio(img) -> float:
+    """拍糊程度（越小越糊）：原尺寸的細紋量 ÷ 縮成一半後的細紋量。清楚的照片約 0.35 以上，
+    失焦／手震的約 0.1~0.2；跟照片內容（有沒有藍天白牆）關係不大。img 是 RGB。"""
+    import cv2
+    import numpy as np
+    g = cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_RGB2GRAY)
+    h, w = g.shape
+    s = 480 / max(h, w)
+    if s < 1:
+        g = cv2.resize(g, (max(2, int(w * s)), max(2, int(h * s))), interpolation=cv2.INTER_AREA)
+    g = g.astype(np.float32)
+    a = float(cv2.Laplacian(g, cv2.CV_32F).var())
+    b = float(cv2.Laplacian(cv2.resize(g, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), cv2.CV_32F).var())
+    if b < 1.0:                                   # 整張幾乎一樣顏色：不算糊
+        return 1.0
+    return a / b
+
 class EditActions:
     # ------------------------------------------------------------ 素材：插入 / 覆蓋 / 加到最後 / 新軌道
     def _media_clips(self, paths, t, track_id):
@@ -797,6 +815,47 @@ class EditActions:
             return
         self.select(dup)
         self.say(f"找到 {len(dup)} 個重複（或幾乎一樣）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
+
+    def select_blurry(self):
+        """Ctrl+Alt+J：找時間軸上拍糊（失焦、手震）的照片／影片畫面，選起來，可以直接按 Delete 刪掉。
+        看「細節」不看內容：把畫面縮成一半再比較細紋，清楚的照片細紋多、糊掉的照片細紋幾乎沒有
+        （藍天、白牆這種本來就沒細節的不會被當成糊）。只看沒鎖住的軌道。"""
+        from .engine import load_picture, frozen_frame
+        import cv2
+        import numpy as np
+        locked = {tr.id for tr in self.p.tracks if getattr(tr, "locked", False)}
+        cs = sorted([c for c in self.p.clips if c.kind in ("photo", "video") and c.path and c.track not in locked
+                     and os.path.exists(c.path)], key=lambda c: (c.start, c.track))
+        if not cs:
+            self.say("時間軸上沒有照片／影片可以檢查", "warn")
+            return
+        cache = getattr(self, "_blur_score", None)
+        if cache is None:
+            cache = self._blur_score = {}
+        scores = {}
+        for c in cs:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            r = cache.get(key)
+            if r is None:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 480) if c.kind == "video" \
+                        else load_picture(c.path, 480)
+                    r = blur_ratio(img[:, :, :3])
+                except Exception:
+                    r = -1.0
+                cache[key] = r
+            if r >= 0:
+                scores[c.id] = r
+        if not scores:
+            self.say("讀不到照片，沒辦法檢查", "warn")
+            return
+        med = float(np.median(list(scores.values())))
+        bad = [cid for cid, r in scores.items() if r < 0.2 or (r < 0.3 and r < med * 0.5)]
+        if not bad:
+            self.say(f"檢查了 {len(scores)} 個片段，都很清楚，沒有拍糊的", "ok")
+            return
+        self.select(bad)
+        self.say(f"找到 {len(bad)} 個拍糊（失焦或手震）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
 
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
