@@ -752,6 +752,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+L", self.level_horizon_toggle)        # 拍歪的照片自動轉正（再按改回）
         sc("Ctrl+Shift+E", self.music_remix_toggle)          # 音樂中間自動拿掉小節，結尾剛好配影片（再按接回）
         sc("Ctrl+Shift+D", self.burst_best)                  # 連拍挑最好的一張，其他選起來（按 Shift+Delete 刪掉）
+        sc("Ctrl+Shift+O", self.travel_titles_toggle)        # 旅行片頭、每天章節、片尾（讀照片日期和 GPS；再按拿掉）
         sc("Ctrl+Alt+Z", self.date_place_toggle)             # 照片上方加「拍攝日期 · 城市」小字（再按拿掉）
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）

@@ -5427,6 +5427,115 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v354")
 
+    def s_v355():
+        """v3.55：射飛鏢場景、範本＋音效；Ctrl+Shift+O 旅行片頭、每天章節、片尾（再按拿掉）。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf55
+            import numpy as _np55
+            a_ = _sx.SFX["飛鏢命中"][1]()
+            if _np55.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX).index("飛鏢命中") != 147:
+                bad.append("sfx")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 3.8, 4.4, 7.9):
+                        o_ = _scn._FX["射飛鏢"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["射飛鏢"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            t_ = _hot.HOT.get("射飛鏢")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf55(t_) != "迪斯可派對":
+                bad.append("hot")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "射飛鏢", phs_ * 3, None, "測試")
+            if "音效：飛鏢命中" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Shift+O：東京 12/8 兩張、京都 12/10 兩張、沒 EXIF 一張、大阪 12/12 → 片頭、第 3 天、第 5 天、片尾；再按拿掉
+        try:
+            from .model import History as _Hi55
+            from PIL import Image as _Im55
+            from PIL.TiffImagePlugin import IFDRational as _R55
+            fs_ = []
+            for k_, (dt_, lat_, lon_) in enumerate((("2026:12:08 10:00:00", 35.68, 139.76), ("2026:12:08 12:00:00", 35.68, 139.76),
+                                                    ("2026:12:10 09:00:00", 35.01, 135.77), ("2026:12:10 15:00:00", 35.01, 135.77),
+                                                    (None, None, None), ("2026:12:12 09:00:00", 34.69, 135.5),
+                                                    ("2026:12:12 11:00:00", 34.69, 135.5))):
+                im_ = _Im55.new("RGB", (320, 240), (60 + k_ * 20, 90, 140))
+                ex_ = _Im55.Exif()
+                if dt_:
+                    ex_[306] = dt_
+                    ex_[0x8825] = {1: "N", 2: (_R55(int(lat_)), _R55(int(round(lat_ % 1 * 60))), _R55(0)),
+                                   3: "E", 4: (_R55(int(lon_)), _R55(int(round(lon_ % 1 * 60))), _R55(0))}
+                f_ = os.path.join(out, f"trip_{k_}.jpg")
+                im_.save(f_, exif=ex_)
+                fs_.append(f_)
+            pp_ = Project.new("9:16")
+            mt_ = pp_.main_track().id
+            pp_.clips += [Clip("photo", mt_, k_ * 3.0, 3.0, f_) for k_, f_ in enumerate(fs_)]
+            saved_, hist_ = w.p, w.hist
+            w.p, w.hist = pp_, _Hi55()
+            try:
+                w.sel = []
+                w.travel_titles_toggle()
+                tc_ = sorted([c_ for c_ in pp_.clips if getattr(c_, "auto", "") == "旅行字卡"], key=lambda c_: c_.start)
+                txt_ = [c_.text for c_ in tc_]
+                want_ = ["東京 · 京都之旅\n2026.12.08 – 12.12", "第 3 天 · 京都\n12 月 10 日", "第 5 天 · 大阪\n12 月 12 日",
+                         "下一站，再出發\nSEE YOU NEXT TRIP"]
+                if txt_ != want_:
+                    bad.append(f"travel {txt_}")
+                if tc_ and (tc_[0].start > 0.01 or abs(tc_[-1].end - 21.0) > 0.05):
+                    bad.append(f"travel time {tc_[0].start} {tc_[-1].end}")
+                if any(c_.kind == "photo" and abs(c_.start - k_ * 3.0) > 0.01 for k_, c_ in
+                       enumerate(sorted([c_ for c_ in pp_.clips if c_.kind == "photo"], key=lambda c_: c_.start))):
+                    bad.append("travel moved photos")
+                from .engine import Engine as _Eg55
+                e_ = _Eg55(pp_, 180, 320, 30, False)
+                try:
+                    fr0_ = e_.frame(2.0)
+                finally:
+                    e_.close()
+                w.travel_titles_toggle()
+                if any(getattr(c_, "auto", "") == "旅行字卡" for c_ in pp_.clips) or any(t_.name == "旅行字卡" for t_ in pp_.tracks):
+                    bad.append("travel off")
+                e_ = _Eg55(pp_, 180, 320, 30, False)
+                try:
+                    fr1_ = e_.frame(2.0)
+                finally:
+                    e_.close()
+                if float(abs(fr0_.astype(int) - fr1_.astype(int)).mean()) < 1.0:
+                    bad.append("travel not drawn")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("travel exception " + traceback.format_exc()[-500:])
+        # 轉場「雪花紛飛」：中間白茫茫、頭尾接近原畫面、各種大小不出錯
+        try:
+            from . import fx as _fx55
+            import numpy as _n55b
+            if "雪花紛飛" not in _fx55.TRANSITIONS or len(set(_fx55.TRANSITIONS)) != len(_fx55.TRANSITIONS):
+                bad.append("trans list")
+            for (W_, H_) in ((320, 180), (180, 320), (17, 9)):
+                A_ = _n55b.full((H_, W_, 3), (200, 40, 40), _n55b.uint8)
+                B_ = _n55b.full((H_, W_, 3), (40, 40, 200), _n55b.uint8)
+                al_ = _n55b.full((H_, W_), 255, _n55b.uint8)
+                outs_ = [_fx55.transition("雪花紛飛", (A_, al_), (B_, al_), p_, W_, H_)[0] for p_ in (0.0, 0.5, 1.0)]
+                if any(o_.shape[:2] != (H_, W_) for o_ in outs_):
+                    bad.append(f"snow shape {W_}")
+                elif W_ > 100 and (outs_[1].mean() < 180 or abs(int(outs_[0][..., 0].mean()) - 200) > 12
+                                   or abs(int(outs_[2][..., 2].mean()) - 200) > 12):
+                    bad.append(f"snow look {W_} {outs_[0].mean():.0f} {outs_[1].mean():.0f} {outs_[2].mean():.0f}")
+        except Exception:
+            bad.append("snow exception " + traceback.format_exc()[-400:])
+        report.append(f"v355 bad={bad}")
+        if bad:
+            report.append("FAIL v355")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5441,7 +5550,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

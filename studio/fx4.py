@@ -17,7 +17,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "鐵捲門", "疊影溶解", "幻燈機換片", "放大鏡穿越",     # v3.17 +4
                 "墨滴暈開", "漩渦攪拌",                               # v3.17 +2（墨滴暈開原本跟 fx2「墨水暈開」撞名，v3.46 改名）
                 "刮開轉場",                                           # v3.46
-                "雲朵穿越"]                                           # v3.47
+                "雲朵穿越",                                           # v3.47
+                "雪花紛飛"]                                           # v3.56
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -481,3 +482,52 @@ def _cloud_through(A, aA, B, aB, p, W, H):
     out = rgb.astype(np.float32) * (1 - c3) + cloud * c3
     al = np.maximum(al.astype(np.float32), cov * 255)
     return np.clip(out, 0, 255).astype(np.uint8), al.astype(np.uint8)
+
+
+@lru_cache(maxsize=4)
+def _snow_flakes(W, H):
+    """雪花轉場用的雪片：(x, 起點 y, 半徑, 速度, 左右晃的相位)，大的在前面（快取、唯讀）。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 31 + H)
+    n = int(np.clip(W * H / 900, 120, 1400))
+    x = rng.uniform(0, W, n)
+    y0 = rng.uniform(-H * 1.2, 0, n)
+    r = S * (0.004 + rng.power(3, n) * 0.022)
+    sp = 0.9 + r / max(1.0, S * 0.026) * 1.4                             # 大雪片（近的）掉得快
+    ph = rng.uniform(0, 6.28, n)
+    order = np.argsort(r)
+    out = np.stack([x, y0, r, sp, ph], 1)[order]
+    out.setflags(write=False)
+    return out
+
+
+@_t("雪花紛飛")
+def _snow_fall(A, aA, B, aB, p, W, H):
+    """大雪從上面飄下來越下越密，整個畫面白茫茫一片時換成下一段，雪再往下飄走變稀。"""
+    S = min(W, H)
+    fl = _snow_flakes(W, H)
+    m = np.full((H, W), _ease((p - 0.4) / 0.2), np.float32)
+    rgb, al = _mix(A, aA, B, aB, m)
+    veil = np.sin(np.pi * p) ** 4 * 0.88                                 # 中間白茫茫
+    out = rgb.astype(np.float32)
+    if veil > 0.002:
+        yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+        tint = np.float32((236, 242, 252)) * (0.94 + 0.06 * yy)
+        out = out * (1 - veil) + tint * veil
+    mask = np.zeros((H, W), np.uint8)
+    dens = np.sin(np.pi * p) ** 0.7
+    n = len(fl)
+    show = int(n * dens)
+    for k in range(n - show, n):
+        x, y0, r, sp, ph = fl[k]
+        y = (y0 + p * H * 1.6 * sp) % (H * 1.3) - H * 0.15
+        if y - r > H or y + r < 0:
+            continue
+        xx = x + np.sin(ph + p * 9) * S * 0.02
+        cv2.circle(mask, (int(xx), int(y)), max(1, int(r)), 255, -1, cv2.LINE_AA)
+    k_ = max(3, int(S * 0.006) | 1)
+    mask = cv2.GaussianBlur(mask, (k_, k_), 0).astype(np.float32)[:, :, None] / 255.0
+    out = out * (1 - mask) + 255.0 * mask
+    al = np.maximum(al, (mask[:, :, 0] * 255).astype(np.uint8))
+    return np.clip(out, 0, 255).astype(np.uint8), al
+

@@ -294,3 +294,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.54.0(12/16 發布,含 v3.48~v3.53):Ctrl+Shift+D app_edit.burst_best(連拍挑最好的:burst_info/burst_same 同軌相連 dhash≤13+亮度正規化色塊/burst_rank 組內相對清楚度+亮度+人臉+笑臉,其他選起來);
   scenes 保齡球全倒(_bwl_geo/_bwl_pt 透視/_bwl_bg 多球道/_bwl_pin/_bwl_ball)、泡湯溫泉(_onsen_geo/_onsen_bg/_onsen_frame/_onsen_duck,水下倒影)共 184;
   hot 保齡球全倒(生活 Vlog)/泡湯溫泉(旅行回憶)(226 款);sfx 保齡球全倒/溫泉水聲(147);musicgen 迪斯可派對(drums="disco",共 20);_style_for 保齡球/霓虹燈→迪斯可派對、溫泉→溫馨木吉他;smoke s_v354。
+- v3.55.0(dev,下次發布):Ctrl+Shift+O app_edit.travel_titles_toggle(travel_plan:EXIF 時間+GPS 城市 → 片頭 雙線框標題/每天 地圖釘地點「第 N 天 · 城市」/片尾 謝謝觀看,「旅行字卡」軌 auto="旅行字卡",再按拿掉);
+  scenes 射飛鏢(_dart_geo/_dart_board/_dart_bg/_dart_sprite/_dart_hit)共 185;hot 射飛鏢(生活 Vlog,227 款);sfx 飛鏢命中(148);fx4 雪花紛飛(_snow_flakes,轉場 95);_style_for 飛鏢→迪斯可派對;smoke s_v355。

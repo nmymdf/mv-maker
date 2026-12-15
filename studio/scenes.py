@@ -25959,3 +25959,225 @@ def _onsen_scene(x: Ctx):
         r = S * (0.002 + rnd2.random() * 0.004)
         d.ellipse([fx_ - r, fy_ - r, fx_ + r, fy_ + r], fill=(255, 255, 255, 200))
     return _np(im)
+
+
+SCENES.update({
+    "射飛鏢": (4, "正中紅心|每一鏢都是回憶|命中幸福|{year} 目標達成",
+             "木頭牆上的飛鏢靶，飛鏢「咻」一聲射過來正中紅心、靶晃一下，命中的地方冒出圓形照片、飛到旁邊變成大照片卡，下面寫一句，"
+             "射過的飛鏢留在靶上越來越多（朋友聚會、目標達成、生日、運動、挑戰；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 射飛鏢
+def _dart_geo(W, H):
+    """飛鏢版面：靶中心 (bx, by)、半徑 r、照片卡中心 (cx, cy)、卡寬高 (cw, ch)。橫式靶在左卡在右；直式靶在上卡在下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        r = min(H * 0.36, W * 0.18)
+        bx, by = W * 0.25, H * 0.5
+        cw = min(W * 0.4, H * 0.72 * 1.25)
+        ch = cw / 1.25
+        cx, cy = W * 0.71, H * 0.45
+    else:
+        r = min(W * 0.38, H * 0.21)
+        bx, by = W * 0.5, H * 0.27
+        cw = W * 0.8
+        ch = min(cw / 1.25, H * 0.4)
+        cw = ch * 1.25
+        cx, cy = W * 0.5, H * 0.7
+    return {"S": S, "land": land, "b": (bx, by), "r": r, "c": (cx, cy), "cw": cw, "ch": ch}
+
+
+@lru_cache(maxsize=6)
+def _dart_board(r):
+    """飛鏢靶（RGBA，半徑 r）：黑色外框、20 格黑白、紅綠雙倍和三倍環、紅心、外圈數字。"""
+    r = max(8, int(r))
+    k = 2
+    R = r * k
+    yy, xx = np.mgrid[0:R * 2, 0:R * 2].astype(np.float32)
+    dx, dy = xx - R + 0.5, yy - R + 0.5
+    rr = np.sqrt(dx * dx + dy * dy) / R
+    ang = (np.degrees(np.arctan2(dx, -dy)) + 9) % 360
+    sec = (ang // 18).astype(int)
+    even = sec % 2 == 0
+    img = np.zeros((R * 2, R * 2, 4), np.uint8)
+    black, cream = np.array([28, 26, 26]), np.array([236, 222, 190])
+    red, green = np.array([200, 36, 40]), np.array([30, 140, 70])
+    play = 0.78
+    base = np.where(even[..., None], black, cream)
+    ring = np.where(even[..., None], red, green)
+    col = base.copy()
+    dbl = (rr > play * 0.94) & (rr <= play)
+    tri = (rr > play * 0.56) & (rr <= play * 0.62)
+    col[dbl | tri] = ring[dbl | tri]
+    col[rr <= play * 0.1] = green
+    col[rr <= play * 0.045] = red
+    col[rr > play] = np.array([18, 16, 18])
+    img[..., :3] = col
+    img[..., 3] = np.clip((1 - rr) * R * 1.2, 0, 1) * 255
+    # 鐵絲線
+    wire = (np.abs(((ang % 18) + 9) % 18 - 9) < 0.35 * 180 / np.pi / np.maximum(rr * R, 1)) & (rr > play * 0.1) & (rr <= play)
+    for rv in (play * 0.1, play * 0.56, play * 0.62, play * 0.94, play):
+        wire |= np.abs(rr - rv) < 0.006
+    img[wire, :3] = (img[wire, :3] * 0.4 + 150 * 0.6).astype(np.uint8)
+    im = Image.fromarray(img, "RGBA")
+    d = ImageDraw.Draw(im)
+    nums = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5]
+    fs = int(R * 0.1)
+    for j, nv in enumerate(nums):
+        a = math.radians(j * 18)
+        tx, ty = R + math.sin(a) * R * 0.89, R - math.cos(a) * R * 0.89
+        try:
+            d.text((tx, ty), str(nv), font=_font("latin", fs), fill=(240, 236, 220, 255), anchor="mm")
+        except Exception:
+            pass
+    return im.resize((r * 2, r * 2), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _dart_bg(W, H):
+    """酒吧牆：深色直條木板、上方暖色吊燈光、靶後面圓形軟木墊（不透明 RGBA，快取）。"""
+    g = _dart_geo(W, H)
+    S = g["S"]
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    pw = max(4.0, S * 0.11)
+    plank = np.floor(xx / pw)
+    tone = (np.sin(plank * 12.9898) * 43758.5453) % 1.0
+    grain = np.sin(yy / max(1, S) * 60 + np.sin(xx / pw * 3 + plank) * 2) * 0.5 + 0.5
+    k_ = (0.35 + tone * 0.4 + grain * 0.15)[:, :, None] if False else (0.35 + tone * 0.4 + grain * 0.15)
+    c1, c2 = np.array([46, 28, 18], np.float32), np.array([104, 66, 40], np.float32)
+    wood = c1 + (c2 - c1) * k_[:, :, None]
+    seam = (np.abs((xx / pw) % 1.0 - 0.5) > 0.48)
+    wood = wood * np.where(seam, 0.55, 1.0)[:, :, None]
+    bx, by = g["b"]
+    light = np.exp(-(((xx - bx) / (S * 0.9)) ** 2 + ((yy - by + S * 0.2) / (S * 0.8)) ** 2)) * 0.75 + 0.4
+    wood = np.clip(wood * light[:, :, None], 0, 255).astype(np.uint8)
+    im = Image.fromarray(wood).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    r = g["r"]
+    for k in range(6):                                                   # 靶的陰影
+        rr = r * (1.08 + k * 0.025)
+        d.ellipse([bx - rr + S * 0.015, by - rr + S * 0.02, bx + rr + S * 0.015, by + rr + S * 0.02], fill=(0, 0, 0, 22))
+    rr = r * 1.06
+    d.ellipse([bx - rr, by - rr, bx + rr, by + rr], fill=(150, 110, 70, 255))          # 軟木墊
+    return im
+
+
+@lru_cache(maxsize=12)
+def _dart_sprite(L, col):
+    """飛鏢（RGBA，長 L，鏢尖朝左下）：銀色鏢身、彩色尾翼。回傳 (圖, 鏢尖在圖裡的位置)。"""
+    L = max(8, int(L))
+    w = max(4, int(L * 0.32))
+    im = Image.new("RGBA", (L, w), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cy = w / 2
+    d.polygon([(0, cy), (L * 0.18, cy - w * 0.05), (L * 0.18, cy + w * 0.05)], fill=(210, 210, 220, 255))      # 鏢尖
+    d.rounded_rectangle([L * 0.17, cy - w * 0.1, L * 0.5, cy + w * 0.1], radius=w * 0.08, fill=(150, 150, 165, 255))  # 鏢身
+    for k in range(5):
+        xk = L * (0.2 + k * 0.06)
+        d.line([(xk, cy - w * 0.1), (xk, cy + w * 0.1)], fill=(90, 90, 100, 255), width=max(1, w // 14))
+    d.rectangle([L * 0.5, cy - w * 0.03, L * 0.72, cy + w * 0.03], fill=(60, 60, 70, 255))
+    d.polygon([(L * 0.68, cy), (L, cy - w * 0.48), (L * 0.95, cy)], fill=col + (255,))                    # 尾翼
+    d.polygon([(L * 0.68, cy), (L, cy + w * 0.48), (L * 0.95, cy)], fill=tuple(int(v * 0.7) for v in col) + (255,))
+    return im.rotate(-28, resample=Image.BICUBIC, expand=True), None
+
+
+_DART_COLS = [(230, 40, 60), (40, 120, 230), (250, 190, 30), (40, 180, 100), (170, 70, 220), (250, 120, 30)]
+
+
+def _dart_hit(i, seed):
+    """第 i 支鏢射中的位置（靶座標，-1~1；第一支正中紅心，其他在紅心附近一點點）。"""
+    if i == 0:
+        return 0.0, 0.0
+    rnd = random.Random(seed * 17 + i * 101)
+    a = rnd.uniform(0, math.tau)
+    d_ = rnd.uniform(0.08, 0.26)
+    return math.cos(a) * d_, math.sin(a) * d_
+
+
+@_sc("射飛鏢")
+def _dart_scene(x: Ctx):
+    """每張：飛鏢從畫面外飛來（越來越小）→ 命中、靶晃一下、＋分數 → 命中點冒出圓形照片、飛到旁邊變大照片卡＋一句字。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["射飛鏢"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _dart_geo(W, H)
+    S = g["S"]
+    im = _dart_bg(W, H).copy()
+    bx, by = g["b"]
+    r = g["r"]
+    t_fly = min(0.55, seg * 0.14)
+    t0 = min(0.2, seg * 0.05)
+    t_hit = t0 + t_fly
+    # 靶（命中時晃一下）
+    shake = 0.0
+    if t_hit <= lt < t_hit + 0.5:
+        shake = math.sin((lt - t_hit) * 40) * math.exp(-(lt - t_hit) * 8) * S * 0.008
+    board = _dart_board(int(r))
+    _ac(im, board, int(bx - r + shake), int(by - r))
+    L = int(r * 0.7)
+    # 之前射中的鏢（留在靶上）＋這一支（命中後）
+    stuck = list(range(i)) + ([i] if lt >= t_hit else [])
+    for j in stuck:
+        hx, hy = _dart_hit(j, x.seed)
+        spr, _ = _dart_sprite(L, _DART_COLS[j % len(_DART_COLS)])
+        tx, ty = bx + hx * r * 0.78 + (shake if j == i else 0), by + hy * r * 0.78
+        # 鏢尖在圖的左下角附近（旋轉 -28 度後）
+        _ac(im, spr, int(tx - spr.width * 0.06), int(ty - spr.height * 0.62))
+    # 飛來的鏢
+    if t0 <= lt < t_hit:
+        p = _e((lt - t0) / max(0.01, t_fly))
+        hx, hy = _dart_hit(i, x.seed)
+        tx, ty = bx + hx * r * 0.78, by + hy * r * 0.78
+        sx_, sy_ = W * 1.05, H * 1.1
+        fx = sx_ + (tx - sx_) * p
+        fy = sy_ + (ty - sy_) * p - math.sin(p * math.pi) * S * 0.12
+        sc_ = 3.0 - 2.0 * p
+        spr, _ = _dart_sprite(max(8, int(L * sc_)), _DART_COLS[i % len(_DART_COLS)])
+        _ac(im, spr, int(fx - spr.width * 0.06), int(fy - spr.height * 0.62))
+    # 分數
+    if t_hit <= lt < t_hit + 1.0:
+        a = 1 - max(0.0, (lt - t_hit - 0.6) / 0.4)
+        sc_ = _back(min(1.0, (lt - t_hit) / 0.3))
+        lab = "BULLSEYE!" if i == 0 else f"+{50 - i * 5}"
+        fs = int(max(8, r * 0.3 * sc_))
+        _text(im, (bx, by - r * 0.42 - (lt - t_hit) * S * 0.05), lab, fs, fill=(255, 220, 60), kind="latin",
+              stroke=max(1, fs // 12), stroke_fill=(120, 20, 10), alpha=int(255 * a))
+    # 照片：命中點冒出小圓 → 飛到卡片位置變大
+    cx, cy = g["c"]
+    cw, ch = g["cw"], g["ch"]
+    pa = _out((lt - t_hit - 0.15) / 0.6)
+    if pa > 0.01 and cw > 6:
+        hx, hy = _dart_hit(i, x.seed)
+        sx0, sy0 = bx + hx * r * 0.78, by + hy * r * 0.78
+        px_ = sx0 + (cx - sx0) * pa
+        py_ = sy0 + (cy - sy0) * pa
+        w_ = max(6, int(r * 0.3 + (cw - r * 0.3) * pa))
+        h_ = max(6, int(r * 0.3 + (ch - r * 0.3) * pa))
+        bw = max(2, int(min(w_, h_) * 0.035))
+        card = Image.new("RGBA", (w_ + bw * 2, h_ + bw * 2), (250, 248, 240, 255))
+        card.paste(Image.fromarray(x.img(i, w_, h_)).convert("RGBA"), (bw, bw))
+        if pa < 0.999:
+            m = Image.new("L", card.size, 0)
+            rad = int(min(card.size) / 2 * (1 - pa) + bw * 2 * pa)
+            ImageDraw.Draw(m).rounded_rectangle([0, 0, card.width - 1, card.height - 1], radius=rad, fill=255)
+            card.putalpha(m)
+        ang = (1 - pa) * 25 + (-2.5 if i % 2 else 2.5) * pa
+        _drop(im, card, px_, py_, ang, shadow=0.45)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - t_hit - 0.8) / 0.4)
+        if ta > 0.01:
+            k_ = _k(line)
+            fs = _fit(line, k_, cw * 0.9, S * 0.08)
+            ty_ = cy + ch / 2 + fs * 0.95 if g["land"] else cy + ch / 2 + fs * 0.85
+            if ty_ + fs * 0.6 > H:
+                ty_ = H - fs * 0.7
+            _text(im, (cx, ty_), line, fs, fill=(255, 238, 200), kind=k_, alpha=int(255 * ta),
+                  stroke=max(1, int(fs * 0.06)), stroke_fill=(60, 30, 10))
+    return _np(im)

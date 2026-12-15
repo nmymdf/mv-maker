@@ -2400,6 +2400,28 @@ def _溫泉水聲():
     x *= np.minimum(1.0, (d - t) / 0.3)
     return _stereo(_norm(x, 0.45))
 
+@_s("生活")
+def _飛鏢命中():
+    """飛鏢：「咻～」劃過空氣（由高往低的風切聲）→「咚」插進靶（木頭悶響＋一點點顫動）。"""
+    d = 1.3
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    fl = int(0.42 * SR)
+    tt = t[:fl]
+    nz = _noise(0.45, 4601)[:fl]
+    x[:fl] += _bp_fast(nz, 1800, 7000) * np.sin(np.pi * tt / 0.42) ** 2 * 0.45
+    ph = 2 * np.pi * np.cumsum(2400 - 1500 * tt / 0.42) / SR                # 咻：音高往下
+    x[:fl] += np.sin(ph) * np.sin(np.pi * tt / 0.42) ** 2 * 0.12
+    j = fl
+    mm = n - j
+    tk = t[:mm]
+    x[j:] += np.sin(2 * np.pi * 180 * tk) * np.exp(-tk / 0.05) * 0.8         # 咚
+    x[j:] += _bp_fast(_noise(1.0, 4602)[:mm], 300, 2500) * np.exp(-tk / 0.012) * 0.6
+    x[j:] += np.sin(2 * np.pi * 95 * tk) * np.exp(-tk / 0.25) * np.sin(2 * np.pi * 22 * tk) * 0.15   # 鏢尾顫動
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

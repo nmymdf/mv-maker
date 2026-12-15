@@ -1350,6 +1350,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "溫泉水聲"))
+        elif sc == "射飛鏢":                             # 每支鏢「咻～咚」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "飛鏢命中"))
         elif sc == "許願繪馬":                           # 每塊繪馬「鈴鈴～啪啪」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

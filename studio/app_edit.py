@@ -126,6 +126,63 @@ def burst_rank(infos: list) -> list:
     return out
 
 
+def travel_plan(items, total: float) -> list:
+    """旅行字卡怎麼放。items = [(開始, 結束, 檔案)]（主軌照順序）。回傳 [(開始, 長度, 字卡名稱, 字)]。
+    片頭：城市（照出現順序最多 2 個，太長直式會超出）＋日期範圍；換一天：第 N 天 · 城市／月 日；片尾：下一站，再出發。"""
+    from .tpl2 import exif_time
+    try:
+        from .places import place_of
+    except Exception:
+        place_of = None
+    rows = []
+    for a, b, path in sorted(items):
+        try:
+            dt = exif_time(path)
+        except Exception:
+            dt = None
+        city = None
+        if place_of is not None:
+            try:
+                city = place_of(path)
+            except Exception:
+                city = None
+        rows.append((a, b, dt, city))
+    cities = []
+    for _a, _b, _d, cty in rows:
+        if cty and cty not in cities:
+            cities.append(cty)
+    days = sorted({d.date() for _a, _b, d, _c in rows if d is not None})
+    title = (" · ".join(cities[:2]) + "之旅") if cities else "我們的旅行"
+    if days:
+        d0, d1 = days[0], days[-1]
+        if d0 == d1:
+            sub = f"{d0.year}.{d0.month:02d}.{d0.day:02d}"
+        elif d0.year == d1.year:
+            sub = f"{d0.year}.{d0.month:02d}.{d0.day:02d} – {d1.month:02d}.{d1.day:02d}"
+        else:
+            sub = f"{d0.year}.{d0.month:02d}.{d0.day:02d} – {d1.year}.{d1.month:02d}.{d1.day:02d}"
+    else:
+        sub = "TRAVEL DIARY"
+    total = max(total, max((b for _a, b, _d, _c in rows), default=0.0))
+    head = min(4.0, max(1.5, total * 0.25))
+    plan = [(0.0, head, "雙線框標題", f"{title}\n{sub}")]
+    if len(days) >= 2:
+        seen = {days[0]}
+        for a, b, dt, cty in rows:
+            if dt is None or dt.date() in seen:
+                continue
+            seen.add(dt.date())
+            if a < head + 0.5 or a > total - 4.0:
+                continue
+            n = (dt.date() - days[0]).days + 1
+            plan.append((a + 0.1, min(3.0, max(1.2, b - a - 0.1)), "地圖釘地點",
+                         f"第 {n} 天" + (f" · {cty}" if cty else "") + f"\n{dt.month} 月 {dt.day} 日"))
+    tail = min(3.5, max(1.5, total * 0.2))
+    if total - tail > head + 0.5:
+        plan.append((total - tail, tail, "謝謝觀看", "下一站，再出發\nSEE YOU NEXT TRIP"))
+    return plan
+
+
 def level_zoom(angle, W, H):
     """照片轉 angle 度後要放大多少倍，四個角才不會露出黑邊（畫面 W×H、照片原本剛好填滿）。"""
     t = math.radians(abs(angle))
@@ -1408,6 +1465,42 @@ class EditActions:
             p.clips.append(c)
         self.after_edit()
         self.say(f"加了 {len(runs)} 個「日期 · 地點」小字（在「日期地點」軌，點一下可以改字；再按 Ctrl+Alt+Z 拿掉）", "ok")
+
+    def travel_titles_toggle(self):
+        """Ctrl+Shift+O：旅行影片一鍵片頭、每天章節、片尾。讀主軌照片／影片的 EXIF 拍攝時間和 GPS 城市（不連網）：
+        片頭「東京 · 京都之旅／2026.12.08 – 12.18」、換一天的第一張加「第 2 天 · 京都／12 月 10 日」、最後「下一站，再出發」（謝謝觀看字卡）。
+        都是透明字卡疊在畫面上（不會擠開影片），放在「旅行字卡」軌，點一下可以改字；再按一次拿掉。一次復原。"""
+        from .model import Clip
+        p = self.p
+        mine = [c for c in p.clips if getattr(c, "auto", "") == "旅行字卡"]
+        if mine:
+            self.checkpoint()
+            ids = {c.id for c in mine}
+            tids = {c.track for c in mine}
+            p.clips = [c for c in p.clips if c.id not in ids]
+            for tid in tids:
+                tr = p.track(tid)
+                if tr is not None and tr.name == "旅行字卡" and not p.track_clips(tid):
+                    p.tracks = [t for t in p.tracks if t.id != tid]
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(mine)} 張旅行字卡（再按 Ctrl+Shift+O 重新加）", "ok")
+            return
+        cs = [c for c in p.track_clips(p.main_track().id) if c.kind in ("photo", "video") and c.path and os.path.exists(c.path)]
+        if not cs:
+            self.say("主軌上沒有照片／影片，沒辦法做旅行片頭", "warn")
+            return
+        plan = travel_plan([(c.start, c.end, c.path) for c in cs], p.duration())
+        self.checkpoint()
+        tr = p.add_track("text")
+        tr.name = "旅行字卡"
+        for (t, d, card, text) in plan:
+            c = Clip("card", tr.id, round(t, 3), round(d, 3), card=card, text=text, name=card)
+            c.auto = "旅行字卡"
+            p.clips.append(c)
+        self.after_edit(audio=False)
+        nd = sum(1 for x in plan if x[2] == "地圖釘地點")
+        self.say("加了旅行片頭、片尾" + (f"和 {nd} 個每天的章節" if nd else "") +
+                 "（在「旅行字卡」軌，點一下可以改字；再按 Ctrl+Shift+O 拿掉）", "ok")
 
     def default_transition(self):
         """Ctrl+T（和 Filmora 一樣）：選取的片段加「淡入淡出」轉場；沒選就加在播放位置最近的主軌剪接點。
