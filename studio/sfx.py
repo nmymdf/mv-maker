@@ -2422,6 +2422,29 @@ def _飛鏢命中():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _新幹線進站():
+    """新幹線：月台「叮～咚～」提示音 → 列車「咻——」由遠而近滑進站（風切聲＋低沉軌道聲，由右到左）。"""
+    d = 3.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for b, f in ((0.0, 1046.5), (0.45, 784.0)):                         # 叮～咚～
+        j = int(b * SR)
+        mm = int(0.9 * SR)
+        tt = t[:mm]
+        x[j:j + mm] += (np.sin(2 * np.pi * f * tt) + 0.3 * np.sin(2 * np.pi * f * 2 * tt)) * np.exp(-tt / 0.35) * 0.32
+    j = int(0.9 * SR)
+    mm = n - j
+    tt = t[:mm]
+    env = np.exp(-((tt - 1.1) / 0.55) ** 2)                               # 由遠而近再慢下來
+    x[j:] += _bp_fast(_noise(d, 4701)[:mm], 400, 5000) * env * 0.55
+    x[j:] += np.sin(2 * np.pi * np.cumsum(90 - 30 * tt / mm * SR) / SR) * env * 0.25
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    x = _norm(x, 0.5)
+    pan = np.clip(0.5 + 0.5 * np.cos(np.pi * np.clip((t - 0.9) / 1.8, 0, 1)), 0, 1)   # 右 → 左
+    return np.stack([x * (1 - pan * 0.6), x * (0.4 + pan * 0.6)], 1).astype(np.float32)
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

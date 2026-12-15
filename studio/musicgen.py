@@ -39,6 +39,8 @@ STYLES = {
              "Bossa Nova：尼龍吉他七和弦、鼓邊敲擊的節奏、沙鈴、低音一拍半，野餐、咖啡、午後、度假"),
     "迪斯可派對": (120, 7, ["vi", "ii", "V", "I"], "disco", "epiano",
               "Disco：大鼓每拍、反拍開鈸「嚓」、拍手 2、4 拍、八度跳躍的貝斯，霓虹燈、保齡球、溜冰、派對、跳舞"),
+    "日本和風": (88, 0, ["vi", "ii", "IV", "iii"], "taiko", "zheng",
+             "琴的都節音階旋律＋太鼓「咚、咚咚」和鼓邊「咔」，日本旅行、神社、溫泉、新幹線、祭典"),
 }
 NAMES = list(STYLES)
 
@@ -248,6 +250,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
     chorus_from = intro + max(2, (n_bars - intro - outro) // 2)
     # 主旋律：用五聲音階做一個 2 小節的小動機，副歌重複（有記憶點），每 4 小節變化一次
     scale = [0, 2, 4, 7, 9]
+    if drums == "taiko":                    # 日本都節音階（從 vi 起：A Bb D E F），配 vi、ii、IV、iii 和弦
+        scale = [9, 10, 14, 16, 17]
     rhythms = [[0, 1, 1.5, 2, 3], [0, 0.5, 1, 2, 2.5, 3], [0, 1.5, 2, 3, 3.5], [0, 1, 2, 2.5, 3.5]]
     motifs = []
     for _ in range(2):
@@ -339,6 +343,11 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
             tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
             bn = (np.sin(2 * np.pi * _hz(bm) * tb) * np.exp(-tb * 3.5) * 0.5 * energy).astype(np.float32)
             _add(L, bn, t0)
+        elif drums == "taiko":                                # 和風：低音只在第 1 拍長長的根音
+            if sec != "intro":
+                tb = np.arange(int(bar * 0.9 * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12) * tb) * np.exp(-tb * 1.2) * 0.35 * energy).astype(np.float32)
+                _add(L, bn, t0)
         elif sec != "intro" or drums in ("edm", "countdown"):
             for i_ in range(4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2):
                 bt = t0 + i_ * (bar / (4 if drums in ("pop", "edm", "tropical", "sleigh", "festive", "countdown") else 2))
@@ -399,6 +408,17 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     _add(L, _snap(rng) * 0.45, bt)
                 _add(L, _hat(rng, 0.03) * 0.3, bt)
                 _add(L, _hat(rng, open_=True) * 0.45 * energy, bt + beat / 2)
+            elif drums == "taiko":                              # 太鼓：1、3 拍大「咚」，4 拍後半「咚咚」，2、4 拍鼓邊「咔」
+                if i_ in (0, 2) and (sec != "intro" or i_ == 0):
+                    _add(L, _kick(0.6, 1.05 * energy), bt)
+                if i_ == 3 and sec != "intro":
+                    _add(L, _kick(0.35, 0.7 * energy), bt + beat * 0.5)
+                    if sec == "chorus":
+                        _add(L, _kick(0.3, 0.6 * energy), bt + beat * 0.75)
+                if i_ in (1, 3):
+                    _add(L, _snare(rng, 0.04, soft=True) * 0.42, bt)
+                if sec == "chorus" and i_ == 0 and b % 4 == 0:
+                    _add(L, _gong(1.2, 0.25), bt)
             elif drums == "pop":
                 if i_ in (0, 2):
                     _add(L, _kick(0.3, 0.9 * energy), bt)

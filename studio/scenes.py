@@ -26181,3 +26181,195 @@ def _dart_scene(x: Ctx):
             _text(im, (cx, ty_), line, fs, fill=(255, 238, 200), kind=k_, alpha=int(255 * ta),
                   stroke=max(1, int(fs * 0.06)), stroke_fill=(60, 30, 10))
     return _np(im)
+
+
+SCENES.update({
+    "新幹線月台": (4, "{places:東京}|下一站 幸福|旅途中的風景|{year} 一起出發",
+               "日本新幹線月台：白色子彈列車從右邊滑進站慢慢停下，每個車窗都是一張照片，停好後中間的車窗放大成大照片、上面站名牌寫一句，"
+               "再縮回車窗、列車咻一聲往左開走，下一班再進站（日本旅行、出遊、搭車、旅途回憶；字：一張一句，可以寫站名）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 新幹線月台
+def _skn_geo(W, H):
+    """新幹線版面：車身上下 (ty0, ty1)、車窗大小與間距、站名牌、大照片框。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        th = H * 0.3
+        ty0 = H * 0.5
+        card_h = H * 0.56
+        card_c = (W / 2, H * 0.46)
+        sign = (W / 2, H * 0.1, min(W * 0.46, H * 0.9), H * 0.13)
+    else:
+        th = min(W * 0.5, H * 0.24)
+        ty0 = H * 0.56
+        card_h = min(W * 0.86 / 1.33, H * 0.34)
+        card_c = (W / 2, H * 0.35)
+        sign = (W / 2, H * 0.1, W * 0.84, min(H * 0.09, W * 0.2))
+    wh = th * 0.34
+    ww = wh * 1.35
+    gap = ww * 1.32
+    return {"S": S, "land": land, "ty0": ty0, "ty1": ty0 + th, "th": th, "wh": wh, "ww": ww, "gap": gap,
+            "card_h": card_h, "card_w": card_h * 1.33, "card_c": card_c, "sign": sign, "floor": ty0 + th * 1.08}
+
+
+@lru_cache(maxsize=4)
+def _skn_bg(W, H):
+    """月台：天空、遠方城市剪影、月台頂棚（鋼梁）、軌道、月台地板＋黃色導盲磚、白色安全線（不透明 RGBA，快取）。"""
+    g = _skn_geo(W, H)
+    S = g["S"]
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([150, 200, 240], np.float32) * (1 - y) + np.array([236, 240, 244], np.float32) * y
+    im = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 13 + H)
+    base = g["ty0"] + g["th"] * 0.1
+    xx_ = 0.0
+    while xx_ < W:                                                       # 城市剪影
+        bw = S * rnd.uniform(0.05, 0.12)
+        bh = S * rnd.uniform(0.08, 0.3)
+        d.rectangle([int(xx_), int(base - bh), int(xx_ + bw), int(base)], fill=(150, 166, 186, 255))
+        for wy in range(int(base - bh + S * 0.02), int(base - S * 0.01), max(2, int(S * 0.025))):
+            d.line([(xx_ + bw * 0.15, wy), (xx_ + bw * 0.85, wy)], fill=(176, 190, 208, 255), width=max(1, int(S * 0.004)))
+        xx_ += bw + S * rnd.uniform(0.0, 0.02)
+    # 頂棚
+    roof = g["sign"][1] - g["sign"][3] * 0.2
+    d.rectangle([0, 0, W, int(max(1, roof))], fill=(206, 210, 216, 255))
+    d.rectangle([0, int(roof), W, int(roof + S * 0.015)], fill=(150, 156, 166, 255))
+    for k in range(int(W / max(4, S * 0.35)) + 2):                     # 柱子
+        px = k * S * 0.35 + S * 0.05
+        d.rectangle([int(px), int(roof), int(px + S * 0.018), int(g["ty0"] + g["th"] * 0.2)], fill=(170, 176, 186, 255))
+    # 軌道（車身下面）＋月台地板
+    d.rectangle([0, int(g["ty1"] - g["th"] * 0.05), W, int(g["floor"])], fill=(70, 66, 62, 255))
+    d.rectangle([0, int(g["floor"]), W, H], fill=(196, 196, 200, 255))
+    d.rectangle([0, int(g["floor"]), W, int(g["floor"] + S * 0.01)], fill=(250, 250, 250, 255))
+    ty_ = g["floor"] + S * 0.035
+    d.rectangle([0, int(ty_), W, int(ty_ + S * 0.03)], fill=(246, 200, 40, 255))
+    for k in range(int(W / max(2, S * 0.02)) + 1):                     # 導盲磚的點
+        cx_ = k * S * 0.02 + S * 0.01
+        for cy_ in (ty_ + S * 0.008, ty_ + S * 0.022):
+            r_ = S * 0.003
+            d.ellipse([cx_ - r_, cy_ - r_, cx_ + r_, cy_ + r_], fill=(220, 170, 20, 255))
+    for k in range(int(W / max(2, S * 0.12)) + 1):                     # 地磚縫
+        d.line([(k * S * 0.12, ty_ + S * 0.03), (k * S * 0.12 - S * 0.06, H)], fill=(176, 176, 182, 255), width=1)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _skn_nose(th):
+    """子彈列車的車頭（RGBA，朝左）：白色流線、藍色線條、駕駛窗。"""
+    th = max(8, int(th))
+    L = int(th * 2.2)
+    k = 2
+    im = Image.new("RGBA", (L * k, th * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    T, Lk = th * k, L * k
+    pts = []
+    for j in range(41):                                                  # 上緣：從尖端彎上來
+        t = j / 40
+        pts.append((Lk * t, T * (0.92 - 0.82 * (1 - (1 - t) ** 2.2))))
+    pts += [(Lk, T * 0.96), (Lk * 0.08, T * 0.96)]
+    d.polygon(pts, fill=(246, 247, 250, 255))
+    d.polygon([(Lk * 0.05, T * 0.8), (Lk, T * 0.62), (Lk, T * 0.72), (Lk * 0.12, T * 0.88)], fill=(20, 70, 170, 255))
+    d.polygon([(Lk * 0.45, T * 0.28), (Lk * 0.75, T * 0.16), (Lk * 0.8, T * 0.3), (Lk * 0.5, T * 0.38)], fill=(30, 40, 60, 255))
+    return im.resize((L, th), Image.LANCZOS)
+
+
+@_sc("新幹線月台")
+def _skn_scene(x: Ctx):
+    """每張：列車從右邊滑進站停下（每個窗都是照片）→ 中間車窗放大成大照片＋站名牌換字 → 縮回、列車往左開走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["新幹線月台"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _skn_geo(W, H)
+    S = g["S"]
+    im = _skn_bg(W, H).copy()
+    d = _dr(im)
+    t_in = min(1.4, seg * 0.3)
+    t_out = min(0.8, seg * 0.18)
+    ww, wh, gap, th = g["ww"], g["wh"], g["gap"], g["th"]
+    nwin = int(W / gap) + 8
+    # 停好時：第 3 個窗戶在畫面中間
+    stop_x = W / 2 - (2 * gap + ww / 2) - th * 2.2
+    if lt < t_in:
+        k_ = 1 - _out(lt / t_in)
+        tx = stop_x + k_ * (W * 1.6 + nwin * gap * 0.2)
+        blur_ = k_
+    elif lt > seg - t_out:
+        k_ = ((lt - (seg - t_out)) / t_out) ** 2
+        tx = stop_x - k_ * (W + nwin * gap)
+        blur_ = min(1.0, k_ * 2)
+    else:
+        tx, blur_ = stop_x, 0.0
+    # 車身
+    nose = _skn_nose(int(th))
+    body_x0 = tx + nose.width - 2
+    body_x1 = body_x0 + nwin * gap
+    ty0, ty1 = g["ty0"], g["ty1"]
+    if body_x0 < W and body_x1 > 0:
+        d.rectangle([int(max(-5, body_x0)), int(ty0 + th * 0.1), int(min(W + 5, body_x1)), int(ty1 - th * 0.04)], fill=(246, 247, 250, 255))
+        d.rectangle([int(max(-5, body_x0)), int(ty0 + th * 0.58), int(min(W + 5, body_x1)), int(ty0 + th * 0.68)], fill=(20, 70, 170, 255))
+        d.rectangle([int(max(-5, body_x0)), int(ty1 - th * 0.12), int(min(W + 5, body_x1)), int(ty1 - th * 0.04)], fill=(200, 204, 212, 255))
+        cur = 2
+        for k in range(nwin):
+            wx = body_x0 + k * gap + (gap - ww) / 2
+            if wx > W or wx + ww < 0:
+                continue
+            wy = ty0 + th * 0.18
+            if k % 4 == 3:                                               # 車門
+                d.rounded_rectangle([int(wx), int(ty0 + th * 0.12), int(wx + ww * 0.8), int(ty1 - th * 0.12)], radius=max(1, int(th * 0.04)),
+                                    outline=(170, 176, 186, 255), width=max(1, int(S * 0.003)))
+                continue
+            j = (i + k - cur) % max(1, len(x.media) or 1)
+            if int(ww) > 2 and int(wh) > 2:
+                ph_ = Image.fromarray(x.img(j, int(ww), int(wh))).convert("RGBA")
+                m = Image.new("L", ph_.size, 0)
+                ImageDraw.Draw(m).rounded_rectangle([0, 0, ph_.width - 1, ph_.height - 1], radius=max(1, int(wh * 0.18)), fill=255)
+                ph_.putalpha(m)
+                _ac(im, ph_, int(wx), int(wy))
+                d = _dr(im)
+                d.rounded_rectangle([int(wx), int(wy), int(wx + ww), int(wy + wh)], radius=max(1, int(wh * 0.18)),
+                                    outline=(90, 96, 110, 255), width=max(1, int(S * 0.003)))
+    if tx < W and tx + nose.width > 0:
+        _ac(im, nose, int(tx), int(ty0))
+    # 速度線（進站、出站時）
+    if blur_ > 0.05:
+        d = _dr(im)
+        rnd = random.Random(int(lt * 30) + i)
+        for _q in range(14):
+            yy_ = ty0 + rnd.random() * th
+            x0_ = rnd.random() * W
+            d.line([(x0_, yy_), (x0_ + S * 0.3 * blur_, yy_)], fill=(255, 255, 255, int(150 * blur_)), width=max(1, int(S * 0.003)))
+    # 站名牌
+    scx, scy, sw, sh = g["sign"]
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    if sw > 8 and sh > 6:
+        d = _dr(im)
+        for hx in (scx - sw * 0.35, scx + sw * 0.35):
+            d.line([(hx, 0), (hx, scy - sh / 2)], fill=(120, 126, 136, 255), width=max(1, int(S * 0.004)))
+        d.rounded_rectangle([int(scx - sw / 2), int(scy - sh / 2), int(scx + sw / 2), int(scy + sh / 2)], radius=max(1, int(sh * 0.1)),
+                            fill=(252, 252, 252, 255), outline=(150, 156, 166, 255), width=max(1, int(S * 0.003)))
+        d.rectangle([int(scx - sw / 2 + sh * 0.1), int(scy + sh * 0.22), int(scx + sw / 2 - sh * 0.1), int(scy + sh * 0.32)], fill=(20, 110, 60, 255))
+        ta = _out((lt - t_in * 0.7) / 0.4) if i > 0 or lt > 0 else 1.0
+        k_ = _k(line)
+        fs = _fit(line, k_, sw * 0.86, sh * 0.5)
+        _text(im, (scx, scy - sh * 0.1), line, fs, fill=(30, 30, 36), kind=k_, shadow=False, alpha=int(255 * max(0.0, min(1.0, ta))))
+    # 大照片：停好後從中間車窗放大
+    zoom = _e((lt - t_in - 0.1) / 0.5) * (1 - _e((lt - (seg - t_out - 0.55)) / 0.5))
+    if zoom > 0.01 and g["card_h"] > 6:
+        wx = stop_x + nose.width - 2 + 2 * gap + (gap - ww) / 2
+        sx0, sy0 = wx + ww / 2, ty0 + th * 0.18 + wh / 2
+        cx, cy = g["card_c"]
+        w_ = int(ww + (g["card_w"] - ww) * zoom)
+        h_ = int(wh + (g["card_h"] - wh) * zoom)
+        if w_ > 4 and h_ > 4:
+            bw = max(2, int(min(w_, h_) * 0.03))
+            card = Image.new("RGBA", (w_ + bw * 2, h_ + bw * 2), (255, 255, 255, 255))
+            card.paste(Image.fromarray(x.img(i, w_, h_)).convert("RGBA"), (bw, bw))
+            _drop(im, card, sx0 + (cx - sx0) * zoom, sy0 + (cy - sy0) * zoom, 0, shadow=0.4 * zoom)
+    return _np(im)
