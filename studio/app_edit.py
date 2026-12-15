@@ -1694,6 +1694,105 @@ class EditActions:
         self.say(f"{len(sel)} 張照片跟著音樂快慢排好了（副歌快、前奏慢，{fast} 張快切；剪接點都在拍子上。"
                  "再按 Ctrl+Shift+T 回原本長度）", "ok")
 
+    FLASH_TRACK = "卡點閃光"
+
+    @staticmethod
+    def _flash_points(m, cuts, off, back, t0, t1):
+        """卡點閃光的時間（時間軸秒數）：副歌／爆點／能量高的地方。剪接點在強拍上 → 閃在剪接點；
+        那一段沒有剪接點 → 每小節強拍閃一次。前奏、尾奏不閃，兩次至少隔 0.9 秒。回傳 [(秒, 強度 0~1)]。"""
+        import numpy as np
+        hot = lambda s: (m.section_at(s) == "副歌" or m.energy_at(s) >= 0.72) and m.section_at(s) not in ("前奏", "尾奏")
+        drops = [back(d) for d in (m.drops or [])]
+        pts = []
+        for t in cuts:                                           # 剪接點剛好在強拍上
+            s = off(t)
+            if hot(s) and m.is_downbeat(s, 0.12):
+                pts.append((t, 1.0 if any(abs(t - d) < 0.3 for d in drops) else 0.8))
+        cut_bars = {int(np.searchsorted(m.bars, off(t), side="right")) for t, _ in pts} if m.bars else set()
+        for db in m.downbeats:                                   # 沒剪接點的副歌小節：強拍閃
+            t = back(db)
+            if not (t0 + 0.05 <= t <= t1 - 0.25) or not hot(db):
+                continue
+            if int(np.searchsorted(m.bars, db, side="right")) in cut_bars:
+                continue
+            pts.append((t, 0.55))
+        for d in drops:                                          # 爆點一定閃（最亮）
+            if t0 + 0.05 <= d <= t1 - 0.25:
+                pts.append((d, 1.0))
+        pts.sort()
+        out = []
+        for t, a in pts:
+            if out and t - out[-1][0] < 0.9:
+                if a > out[-1][1]:
+                    out[-1] = (t, a)
+                continue
+            out.append((round(t, 3), a))
+        return out
+
+    def flash_beats_toggle(self):
+        """Ctrl+Shift+H：副歌卡點閃光 —— AI 聽音樂，在副歌、爆點的強拍（剪接點在強拍上就閃在剪接點）加一下白光閃，
+        爆點最亮；放在最上面的「卡點閃光」軌（片段 auto="卡點閃光"）。再按一次拿掉。一次復原。"""
+        from .model import Clip
+        p = self.p
+        mine = [c for c in p.clips if getattr(c, "auto", "") == self.FLASH_TRACK]
+        if mine:
+            self.checkpoint()
+            ids = {c.id for c in mine}
+            tids = {c.track for c in mine}
+            p.clips = [c for c in p.clips if c.id not in ids]
+            for tid in tids:
+                tr = p.track(tid)
+                if tr is not None and tr.name == self.FLASH_TRACK and not p.track_clips(tid):
+                    p.tracks = [t for t in p.tracks if t.id != tid]
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(mine)} 個卡點閃光（再按 Ctrl+Shift+H 重新加）", "ok")
+            return
+        vis = [c for c in p.clips if c.is_visual() and c.kind in ("photo", "video")]
+        if not vis:
+            self.say("時間軸上還沒有照片或影片", "warn")
+            return
+        mus = [x for x in p.clips if x.kind == "audio" and x.dur >= 8.0 and x.path and os.path.exists(x.path) and not x.mute]
+        mus = [x for x in mus if not any(k in (p.track(x.track).name if p.track(x.track) else "")
+                                         for k in ("旁白", "音效", "配音"))]
+        if not mus:
+            self.say("時間軸上沒有音樂（8 秒以上的聲音片段），先把歌放到音樂軌", "warn")
+            return
+        mc = max(mus, key=lambda x: x.dur)
+        try:
+            from .music import analyze
+            m = analyze(mc.path)
+        except Exception as e:
+            self.say(f"音樂分析失敗：{e}", "err")
+            return
+        if not m.downbeats:
+            self.say("這首音樂找不到拍子，沒辦法卡點", "warn")
+            return
+        sp = mc.speed or 1.0
+        off = lambda t: (t - mc.start) * sp + mc.src_in
+        back = lambda s: (s - mc.src_in) / sp + mc.start
+        t0 = max(mc.start, min(c.start for c in vis))
+        t1 = min(mc.end, max(c.end for c in vis))
+        mt = p.main_track()
+        cuts = sorted({round(c.start, 3) for c in vis if (mt is None or c.track == mt.id) and t0 + 0.05 < c.start < t1 - 0.05})
+        pts = self._flash_points(m, cuts, off, back, t0, t1)
+        if not pts:
+            self.say("這段音樂沒有副歌或爆點（音樂太平），沒有加閃光", "warn")
+            return
+        self.checkpoint()
+        tr = p.add_track("video")
+        tr.name = self.FLASH_TRACK
+        for t, a in pts:
+            d = round(min(0.26, 0.14 + 0.12 * a), 3)
+            c = Clip("color", tr.id, round(max(0.0, t - 0.02), 3), d, "", fill_color="#FFFFFF", name="閃光")
+            c.blend = "濾色"
+            c.keyframes = [{"t": 0.0, "ease": "慢出", "opacity": round(0.45 + 0.45 * a, 3)},
+                           {"t": d, "ease": "慢進慢出", "opacity": 0.0}]
+            c.auto = self.FLASH_TRACK
+            p.clips.append(c)
+        self.after_edit(audio=False)
+        nd = sum(1 for _, a in pts if a >= 1.0)
+        self.say(f"副歌和爆點加了 {len(pts)} 個卡點閃光（{nd} 個爆點最亮；在「卡點閃光」軌。再按 Ctrl+Shift+H 拿掉，Ctrl+Z 復原）", "ok")
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

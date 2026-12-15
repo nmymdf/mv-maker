@@ -282,3 +282,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.48.0(dev,12/15 已發 2 版,下次發布):scenes 圍爐火鍋(_hpt_geo/_hpt_bg/_hpt_plate/_hpt_steam)共 177;hot 圍爐火鍋(節日祝福,HOLIDAY_TPL 新春)(219 款);sfx 火鍋滾滾(140);smoke s_v348。
 - v3.48.0~v3.49.0(dev,12/15 已發 2 版,下次發布):scenes 圍爐火鍋(_hpt_*)、音樂盒(_mbx2_geo/_mbx2_bg/_mbx2_box/_mbx2_lid/_mbx2_dancer/_mbx2_note)共 178;hot 圍爐火鍋/音樂盒回憶(220 款);
   sfx 火鍋滾滾/音樂盒旋律(141,舊的「音樂盒」不動);_style_for 音樂盒→懷舊華爾茲;smoke s_v348/s_v349。
+- v3.50.0(dev,12/15 已發 2 版,下次跟 v3.48/v3.49 一起發布):Ctrl+Shift+H app_edit.flash_beats_toggle(副歌/爆點強拍白光閃,_flash_points,「卡點閃光」軌 auto="卡點閃光",再按拿掉);
+  scenes 迴轉壽司(_sus_geo/_sus_bg/_sus_plate/_sus_rice/_sus_topping)共 179;hot 迴轉壽司(生活 Vlog,221 款);sfx 壽司轉盤(142);_style_for 壽司→溫馨木吉他;smoke s_v350。

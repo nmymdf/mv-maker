@@ -24428,3 +24428,227 @@ def _mbx2_scene(x: Ctx):
         fs = min(_fit(line, k_, W * 0.86, g["fs"] * 1.2), g["fs"])
         _text(im, (cx, g["cap"]), line, fs, fill=(255, 222, 150), kind=k_, alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "迴轉壽司": (4, "迴轉壽司開動囉|這盤是回憶|再來一盤幸福|{year} 吃飽飽",
+             "日式壽司店吧台，輸送帶上一盤盤壽司轉過來，照片是壽司上的配料；轉到中間停下，照片從盤子上浮起來變大，"
+             "下面木牌寫一句，再放回盤子轉走，下一盤轉過來（美食、聚餐、家庭、旅行日本；字：一盤一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 迴轉壽司
+def _sus_geo(W, H):
+    """迴轉壽司版面：輸送帶上緣 belt、帶子高 bh、盤距 sp、盤寬 pw、壽司卡片 cw×ph（＋飯 rh）；上面大照片框 big、字的位置 cap。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    belt = H * (0.77 if land else 0.79)
+    bh = max(4.0, S * 0.07)
+    sp = W * (0.21 if land else 0.4)
+    pw = min(sp * 0.74, S * 0.36)
+    cw = pw * 0.62
+    ph, rh = cw * 0.72, cw * 0.3
+    py = belt + bh * 0.42                                   # 盤子中心
+    ctop = py - pw * 0.04 - rh - ph                          # 盤上卡片頂端
+    fs = int(max(8, S * (0.062 if land else 0.058)))
+    top = H * 0.05
+    ah = max(10.0, ctop + ph * 0.55 - fs * 2.0 - top)        # 大照片可用高度（可以蓋到盤上卡片的上半）
+    if land:
+        bh_ = ah
+        bw_ = min(W * 0.66, bh_ * 4 / 3)
+        bh_ = min(bh_, bw_ * 3 / 4 + 1)
+    else:
+        bw_ = W * 0.8
+        bh_ = min(ah, bw_ * 1.25)
+    by = top + (ah - bh_) / 2
+    return dict(S=S, land=land, belt=belt, bh=bh, sp=sp, pw=pw, cw=cw, ph=ph, rh=rh, py=py, ctop=ctop, fs=fs,
+                big=(W / 2 - bw_ / 2, by, bw_, bh_), cap=by + bh_ + fs * 1.15)
+
+
+@lru_cache(maxsize=4)
+def _sus_bg(W, H):
+    """店裡：上面暖色直條木牆＋暖光、兩邊紅燈籠（橫式）；下面吧台木頭；中間不鏽鋼輸送帶軌道（不透明 RGBA，快取）。"""
+    g = _sus_geo(W, H)
+    S = g["S"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    a = np.empty((H, W, 3), np.float32)
+    a[:] = (168, 120, 78)
+    stripe = 0.86 + 0.14 * (np.sin(xx / max(4.0, S * 0.045) * math.pi) > 0.82)   # 直條木板縫
+    a *= stripe[..., None]
+    lg = np.exp(-(((xx - W / 2) / (W * 0.55)) ** 2 + ((yy - H * 0.2) / (H * 0.6)) ** 2))   # 中間暖光
+    a *= (0.55 + 0.6 * lg)[..., None]
+    bt, bb = int(g["belt"] - g["bh"] * 0.35), int(g["belt"] + g["bh"] * 1.25)
+    wood = _wood(W, H, 52).astype(np.float32) * np.array((1.0, 0.8, 0.6), np.float32) * 0.72
+    a[bb:] = wood[bb:]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 軌道：上下不鏽鋼邊
+    for y0, y1 in ((bt, int(g["belt"])), (int(g["belt"] + g["bh"]), bb)):
+        if y1 <= y0:
+            continue
+        for k in range(y0, y1):
+            v = int(150 + 80 * math.sin((k - y0) / max(1, y1 - y0) * math.pi))
+            d.line([(0, k), (W, k)], fill=(v, v, v + 6, 255))
+    d.rectangle([0, bb, W - 1, bb + max(1, int(S * 0.008))], fill=(40, 24, 14, 140))         # 吧台邊陰影
+    if g["land"]:                                                       # 紅燈籠
+        for lx in (W * 0.09, W * 0.91):
+            r = S * 0.07
+            ly = H * 0.16
+            d.line([(lx, 0), (lx, ly - r * 1.2)], fill=(40, 26, 16, 255), width=max(1, int(S * 0.004)))
+            sp_ = _gsp(r * 2.4, (255, 150, 90)).copy()
+            sp_.putalpha(sp_.getchannel("A").point(lambda v_: int(v_ * 0.45)))
+            _ac(im, sp_, int(lx - sp_.width / 2), int(ly - sp_.height / 2))
+            d.rectangle([int(lx - r * 0.5), int(ly - r * 1.25), int(lx + r * 0.5), int(ly - r * 0.95)], fill=(30, 20, 14, 255))
+            d.rectangle([int(lx - r * 0.5), int(ly + r * 0.95), int(lx + r * 0.5), int(ly + r * 1.25)], fill=(30, 20, 14, 255))
+            d.ellipse([lx - r, ly - r * 1.05, lx + r, ly + r * 1.05], fill=(214, 46, 36, 255))
+            for k in (-0.6, -0.2, 0.2, 0.6):
+                yk = ly + r * k
+                hw = r * math.sqrt(max(0.0, 1 - k * k))
+                d.line([(lx - hw, yk), (lx + hw, yk)], fill=(150, 26, 20, 255), width=max(1, int(S * 0.003)))
+            _text(im, (lx, ly), "壽司", int(r * 0.55), fill=(255, 236, 200), kind="title", shadow=False)
+    return im
+
+
+@lru_cache(maxsize=16)
+def _sus_plate(pw, col):
+    """斜看的盤子（橢圓）：彩色盤緣＋白色盤心＋下面陰影。"""
+    pw = max(8, int(pw))
+    q = 2
+    w, h = pw * q, int(pw * 0.36 * q)
+    im = Image.new("RGBA", (w, h + 6 * q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([w * 0.04, h * 0.18 + 3 * q, w * 0.96, h + 5 * q], fill=(0, 0, 0, 70))
+    d.ellipse([0, 0, w - 1, h - 1], fill=col + (255,))
+    d.ellipse([w * 0.12, h * 0.14, w * 0.88, h * 0.8], fill=(250, 248, 242, 255))
+    d.arc([w * 0.12, h * 0.14, w * 0.88, h * 0.8], 200, 340, fill=(200, 196, 190, 255), width=max(1, q))
+    return im.resize((pw, max(2, int((h + 6 * q) / q))), Image.LANCZOS)
+
+
+@lru_cache(maxsize=16)
+def _sus_rice(cw, rh):
+    """醋飯（圓角白色、一點米粒紋）。"""
+    cw, rh = max(4, int(cw)), max(3, int(rh))
+    im = Image.new("RGBA", (cw, rh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, cw - 1, rh - 1], radius=max(1, int(rh * 0.45)), fill=(246, 244, 236, 255))
+    rnd = random.Random(cw * 31 + rh)
+    for _ in range(int(cw * rh / 18)):
+        x_, y_ = rnd.uniform(2, cw - 3), rnd.uniform(2, rh - 3)
+        d.ellipse([x_ - 1.2, y_ - 0.7, x_ + 1.2, y_ + 0.7], fill=(222, 218, 206, 255))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _sus_topping(cw, ph, kind):
+    """不是照片的盤子：畫的配料（0 鮭魚、1 玉子燒、2 鮪魚），配一條海苔。"""
+    cw, ph = max(4, int(cw)), max(4, int(ph * 0.55))
+    im = Image.new("RGBA", (cw, ph), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = ((250, 128, 74), (250, 206, 76), (196, 36, 52))[kind % 3]
+    d.rounded_rectangle([0, 0, cw - 1, ph - 1], radius=max(1, int(ph * 0.4)), fill=col + (255,))
+    if kind % 3 == 0:                                                  # 鮭魚白紋
+        for k in range(1, 5):
+            x_ = cw * k / 5
+            d.line([(x_ - ph * 0.3, ph * 0.1), (x_ + ph * 0.3, ph * 0.9)], fill=(255, 214, 190, 255), width=max(1, int(cw * 0.025)))
+    if kind % 3 == 1:                                                  # 玉子燒＋海苔
+        d.rectangle([int(cw * 0.42), 0, int(cw * 0.58), ph - 1], fill=(30, 46, 32, 255))
+    return im
+
+
+@_sc("迴轉壽司")
+def _sus_scene(x: Ctx):
+    """每張：輸送帶把盤子轉到中間停下 → 照片從盤子上浮起來變大、木牌字 → 放回盤子 → 下一盤轉過來。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["迴轉壽司"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _sus_geo(W, H)
+    S, sp, pw, cw, ph, rh, py = g["S"], g["sp"], g["pw"], g["cw"], g["ph"], g["rh"], g["py"]
+    im = _sus_bg(W, H).copy()
+    cx = W / 2
+    tm = min(1.1, seg * 0.24)                                           # 轉過來
+    tb = min(0.55, seg * 0.14) if i < n - 1 else 0.0                   # 放回盤子
+    p_mv = _e(lt / tm) if tm > 0 else 1.0
+    u = i - 1 + p_mv                                                    # 輸送帶位置（盤 i 在中間 = u==i）
+    if i == 0 and lt < tm:
+        u = -1 + p_mv
+    # 輸送帶表面（深色、一節一節往左跑）
+    d = ImageDraw.Draw(im, "RGBA")
+    y0, y1 = int(g["belt"]), int(g["belt"] + g["bh"])
+    d.rectangle([0, y0, W - 1, max(y0, y1 - 1)], fill=(58, 60, 66, 255))
+    seg_w = max(6.0, sp / 4)
+    off_ = (u * sp) % seg_w
+    k = -1
+    while True:
+        xk = k * seg_w - off_
+        if xk > W:
+            break
+        d.line([(xk, y0), (xk, y1)], fill=(36, 38, 42, 255), width=max(1, int(S * 0.004)))
+        k += 1
+    # 大照片在哪個階段
+    lift0, lift1 = tm + 0.05, tm + 0.05 + min(0.6, seg * 0.16)
+    p_up = _out((lt - lift0) / max(0.01, lift1 - lift0))
+    p_dn = _e((lt - (seg - tb)) / tb) if tb > 0 and lt > seg - tb else 0.0
+    pl = p_up * (1 - p_dn)                                              # 0 = 在盤子上、1 = 大照片
+    cols = ((214, 52, 48), (40, 96, 190), (222, 170, 50), (60, 150, 90))
+    j0 = int(math.floor(u)) - 3
+    for j in range(j0, j0 + 8):
+        pxc = cx + (j - u) * sp
+        if pxc < -pw or pxc > W + pw:
+            continue
+        pl_ = _sus_plate(int(pw), cols[j % 4])
+        _ac(im, pl_, int(pxc - pl_.width / 2), int(py - pw * 0.18))
+        rice = _sus_rice(int(cw), int(rh))
+        rb = py - pw * 0.04                                              # 飯底部
+        _ac(im, rice, int(pxc - rice.width / 2), int(rb - rice.height))
+        if 0 <= j < n:
+            if j == i and pl > 0.001:
+                continue                                                 # 這張在上面變大（飯還在盤上）
+            pic = Image.fromarray(x.img(j, max(4, int(cw)), max(4, int(ph)))).convert("RGBA")
+            fr = Image.new("RGBA", (pic.width + 4, pic.height + 4), (255, 255, 255, 255))
+            fr.paste(pic, (2, 2))
+            _ac(im, fr, int(pxc - fr.width / 2), int(rb - rice.height * 0.55 - fr.height))
+            nb = Image.new("RGBA", (max(2, int(cw * 0.2)), int(rice.height * 0.75 + 6)), (28, 44, 30, 255))
+            _ac(im, nb, int(pxc - nb.width / 2), int(rb - nb.height))      # 海苔帶
+        else:
+            tp_ = _sus_topping(int(cw), int(ph), j % 3 if j >= 0 else (-j) % 3)
+            _ac(im, tp_, int(pxc - tp_.width / 2), int(rb - rice.height * 0.6 - tp_.height))
+    # 照片浮起來變大
+    if pl > 0.001:
+        bx, by, bw_, bh_ = g["big"]
+        sx_, sy_ = cx - cw / 2, py - pw * 0.04 - rh * 0.55 - ph
+        rx = sx_ + (bx - sx_) * pl
+        ry = sy_ + (by - sy_) * pl
+        rw = cw + (bw_ - cw) * pl
+        rhh = ph + (bh_ - ph) * pl
+        bd_ = max(2, int(S * 0.012 * pl + 2))
+        pic = Image.fromarray(x.img(i, max(4, int(rw)), max(4, int(rhh)))).convert("RGBA")
+        sh = _gsp(max(rw, rhh) * 0.4, (0, 0, 0)).copy().resize((int(rw * 1.15) + 2, int(rhh * 1.15) + 2))
+        sh.putalpha(sh.getchannel("A").point(lambda v_, f=0.5 * pl: int(v_ * f)))
+        _ac(im, sh, int(rx + rw / 2 - sh.width / 2), int(ry + rhh / 2 - sh.height / 2 + S * 0.02))
+        fr = Image.new("RGBA", (pic.width + 2 * bd_, pic.height + 2 * bd_), (255, 252, 244, 255))
+        fr.paste(pic, (bd_, bd_))
+        _ac(im, fr, int(rx - bd_), int(ry - bd_))
+    # 木牌字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - lift1 + 0.1) / 0.45) * (1 - p_dn)
+    if ta > 0:
+        k_ = _k(line, "title")
+        fs = min(_fit(line, k_, W * 0.7, g["fs"] * 1.2), g["fs"])
+        bb = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), line, font=_font(k_, fs))
+        tw = bb[2] - bb[0]
+        pad = fs * 0.55
+        bx0, by0 = int(cx - tw / 2 - pad), int(g["cap"] - fs * 0.78)
+        bx1, by1 = int(cx + tw / 2 + pad), int(g["cap"] + fs * 0.78)
+        if bx1 > bx0 and by1 > by0:
+            lay = Image.new("RGBA", (bx1 - bx0 + 1, by1 - by0 + 1), (0, 0, 0, 0))
+            dl = ImageDraw.Draw(lay)
+            dl.rounded_rectangle([0, 0, lay.width - 1, lay.height - 1], radius=int(fs * 0.2), fill=(226, 188, 128, 255),
+                                 outline=(110, 70, 36, 255), width=max(1, int(fs * 0.08)))
+            lay.putalpha(lay.getchannel("A").point(lambda v_, f=ta: int(v_ * f)))
+            _ac(im, lay, bx0, by0)
+        _text(im, (cx, g["cap"]), line, fs, fill=(70, 36, 16), kind=k_, shadow=False, alpha=int(255 * ta))
+    return _np(im)

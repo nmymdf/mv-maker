@@ -748,6 +748,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+K", self.highlight_trim_toggle)       # 長影片只留最精彩的 6 秒（再按改回）
         sc("Ctrl+Shift+P", self.face_push_toggle)            # 照片慢慢推近人臉（再按拿掉）
         sc("Ctrl+Shift+T", self.rhythm_durations)            # 照片跟著音樂快慢（副歌快、前奏慢，再按回原本）
+        sc("Ctrl+Shift+H", self.flash_beats_toggle)          # 副歌、爆點的強拍加白光閃（再按拿掉）
         sc("Ctrl+Alt+Z", self.date_place_toggle)             # 照片上方加「拍攝日期 · 城市」小字（再按拿掉）
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）

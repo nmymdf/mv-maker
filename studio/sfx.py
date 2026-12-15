@@ -2254,6 +2254,28 @@ def _音樂盒旋律():
     x *= np.minimum(1.0, (d - t) / 0.3)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _壽司轉盤():
+    """迴轉壽司：輸送帶「喀啦喀啦」轉一下（低沉馬達＋一節一節的喀）→ 盤子停下「叮」。"""
+    d = 1.5
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    run = np.clip(1.0 - (t - 0.85) / 0.15, 0, 1) * np.minimum(1.0, t / 0.08)
+    x += (np.sin(2 * np.pi * 95 * t) * 0.25 + _bp_fast(_noise(d, 1501)[:n], 80, 400) * 0.35) * run
+    for k in range(9):                                                   # 一節一節「喀」
+        j = int((0.04 + k * 0.095) * SR)
+        m = int(0.02 * SR)
+        if j + m < n:
+            tt = t[:m]
+            x[j:j + m] += _bp_fast(_noise(0.03, 1510 + k)[:m], 1500, 5000) * np.exp(-tt / 0.004) * 0.35
+    for k, f in enumerate((1760.0, 2637.0)):                             # 停下「叮」
+        jj = int(SR * (0.95 + 0.07 * k))
+        t3 = t[:n - jj]
+        x[jj:] += (np.sin(2 * np.pi * f * t3) + 0.25 * np.sin(2 * np.pi * f * 2.7 * t3)) * np.exp(-t3 / 0.25) * 0.22
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

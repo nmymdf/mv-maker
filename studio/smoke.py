@@ -5092,6 +5092,76 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v349")
 
+    def s_v350():
+        """v3.50：迴轉壽司場景（各種比例、張數、時間點）、範本＋自動音效、配樂風格、新音效；Ctrl+Shift+H 卡點閃光。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for as _sf50
+            from .music import Music as _Mu
+            import numpy as _np50
+            a_ = _sx.SFX["壽司轉盤"][1]()
+            if _np50.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "壽司轉盤":
+                bad.append("sfx")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
+                    for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX["迴轉壽司"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["迴轉壽司"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            t_ = _hot.HOT.get("迴轉壽司")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf50(t_) != "溫馨木吉他":
+                bad.append("hot")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "迴轉壽司", phs_ * 3, None, "測試")
+            if "音效：壽司轉盤" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            _dm.MY_MEDIA["迴轉壽司|t"] = phs_[:5]
+            p_, t0_, t1_ = _dm.build("hotmy", "迴轉壽司|t")
+            sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+            if not sc_:
+                bad.append("hotmy")
+            else:
+                for (W_, H_) in ((180, 320), (10, 18)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {W_}")
+                    finally:
+                        e_.close()
+            # 卡點閃光：假音樂（前奏 0~8、副歌 8~24、尾奏 24~30，每 0.5 秒一拍、每 2 秒強拍，爆點 8 秒）
+            mu_ = _Mu(bpm=120, beats=[k * 0.5 for k in range(60)], downbeats=[k * 2.0 for k in range(15)],
+                      bars=[k * 2.0 for k in range(15)], energy=[0.3] * 4 + [0.9] * 8 + [0.3] * 3,
+                      sections=[[0, 8, "前奏", 0.3], [8, 24, "副歌", 0.9], [24, 30, "尾奏", 0.3]], drops=[8.0], duration=30)
+            fp_ = w._flash_points(mu_, [4.0, 10.0, 10.9, 14.0], lambda t: t, lambda s: s, 0.0, 30.0)
+            ts_ = [t for t, _ in fp_]
+            if not fp_ or any(t < 7.9 or t > 24.1 for t in ts_) or 8.0 not in ts_ or 10.0 not in ts_ \
+                    or any(b_ - a_ < 0.9 for a_, b_ in zip(ts_, ts_[1:])) or 4.0 in ts_:
+                bad.append(f"flash points {fp_}")
+            n0_ = len(w.p.clips)
+            w.flash_beats_toggle()
+            mine_ = [c_ for c_ in w.p.clips if getattr(c_, "auto", "") == "卡點閃光"]
+            has_mus_ = any(c_.kind == "audio" and c_.dur >= 8 for c_ in w.p.clips)
+            if has_mus_ and mine_:
+                trk_ = w.p.track(mine_[0].track)
+                if trk_ is None or trk_.name != "卡點閃光" or w.p.tracks.index(trk_) != next(
+                        k_ for k_, t_ in enumerate(w.p.tracks) if t_.kind == "video"):
+                    bad.append("flash track")
+                w.flash_beats_toggle()
+                if any(getattr(c_, "auto", "") == "卡點閃光" for c_ in w.p.clips) or any(t_.name == "卡點閃光" for t_ in w.p.tracks):
+                    bad.append("flash remove")
+            if len(w.p.clips) != n0_:
+                bad.append("flash count")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v350 bad={bad}")
+        if bad:
+            report.append("FAIL v350")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5106,7 +5176,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
