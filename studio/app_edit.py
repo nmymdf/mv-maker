@@ -217,6 +217,46 @@ def ramp_points(span: float, peak: float, slow_src: float, slow: float):
     return out
 
 
+_TRANS_ROTATE = ["向左推", "亮度溶解", "光暈過渡"]
+
+
+def trans_feature(c):
+    """轉場要用的畫面特徵：明暗結構指紋、平均亮度、亮度正規化的小色塊、拍攝日期（照片 EXIF）。讀不到 → None。"""
+    try:
+        import cv2
+        import numpy as np
+        from mvmaker.autopick import _dhash
+        from .engine import load_picture, frozen_frame
+        if c.kind == "video":
+            img = frozen_frame(c.path, round(c.src_in + c.src_span() / 2, 2), 160)
+        else:
+            img = load_picture(c.path, 160)
+        img = img[:, :, :3]
+        small = cv2.resize(img, (8, 8), interpolation=cv2.INTER_AREA).astype(np.float32)
+        day = None
+        if c.kind == "photo":
+            from .tpl2 import exif_time
+            dt = exif_time(c.path)
+            day = dt.date() if dt else None
+        return {"hash": _dhash(img), "lum": float(small.mean()), "col": small / max(1.0, float(small.mean())), "day": day}
+    except Exception:
+        return None
+
+
+def pick_transition(fa, fb, kind_b: str, k: int):
+    """依前後畫面挑轉場 → (名稱, 秒數)。"""
+    if fa and fb:
+        if fa["day"] and fb["day"] and fa["day"] != fb["day"]:
+            return "黑場過渡", 0.8
+        if bin(fa["hash"] ^ fb["hash"]).count("1") <= 14 and float(abs(fa["col"] - fb["col"]).mean()) < 0.18:
+            return "疊影溶解", 0.6
+        if abs(fa["lum"] - fb["lum"]) > 70:
+            return "閃白", 0.35
+    if kind_b == "video":
+        return "縮放模糊", 0.4
+    return _TRANS_ROTATE[k % len(_TRANS_ROTATE)], 0.5
+
+
 def level_zoom(angle, W, H):
     """照片轉 angle 度後要放大多少倍，四個角才不會露出黑邊（畫面 W×H、照片原本剛好填滿）。"""
     t = math.radians(abs(angle))
@@ -1681,6 +1721,53 @@ class EditActions:
         self.after_edit(audio=False)
         kinds = len(set(names))
         self.say(f"{len(targets)} 個片段加了 {kinds} 種不同的轉場（再按 Ctrl+Alt+Y 換一組，Ctrl+Z 復原）", "ok")
+
+    def smart_transitions(self):
+        """Ctrl+Shift+J：AI 依前後兩段畫面挑轉場（不是亂配）：換一天 → 黑場過渡（像換章節）、
+        幾乎一樣的兩張 → 疊影溶解、亮暗差很多 → 閃白、接到影片 → 縮放模糊、其他 → 推移／亮度溶解／光暈輪流。
+        有選片段就做選取的（只選一個 = 同一軌全部），沒選 = 主軌。一次復原；Ctrl+Alt+X 可以全部拿掉。"""
+        sel = sorted([c for c in self.selected_clips() if c.is_visual()], key=lambda c: c.start)
+        if len(sel) == 1:
+            sel = [c for c in self.p.track_clips(sel[0].track) if c.is_visual()]
+        if not sel:
+            sel = [c for c in self.p.track_clips(self.p.main_track().id) if c.is_visual()]
+        sel = [c for c in sel if not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        by_track = {}
+        for c in sel:
+            by_track.setdefault(c.track, []).append(c)
+        pairs = []
+        for tid, cs in by_track.items():
+            allc = sorted([c for c in self.p.track_clips(tid) if c.is_visual()], key=lambda c: c.start)
+            ids = {c.id for c in cs}
+            for a, b in zip(allc, allc[1:]):
+                if b.id in ids and abs(b.start - a.end) < 0.06 and a.kind in ("photo", "video") and b.kind in ("photo", "video"):
+                    pairs.append((a, b))
+        if not pairs:
+            self.say("沒有相連的照片／影片可以加轉場（先選片段，只選一個 = 同一軌全部）", "warn")
+            return
+        cache = getattr(self, "_strans", None)
+        if cache is None:
+            cache = self._strans = {}
+
+        def feat(c):
+            key = (c.path, round(c.src_in + c.src_span() / 2, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                cache[key] = trans_feature(c)
+            return cache[key]
+
+        self.checkpoint()
+        counts = {}
+        k_other = 0
+        for a, b in pairs:
+            name, dur = pick_transition(feat(a), feat(b), b.kind, k_other)
+            if name in _TRANS_ROTATE:
+                k_other += 1
+            b.trans = name
+            b.trans_dur = round(max(0.1, min(dur, a.dur * 0.4, b.dur * 0.4)), 2)
+            counts[name] = counts.get(name, 0) + 1
+        self.after_edit(audio=False)
+        txt = "、".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
+        self.say(f"{len(pairs)} 個接點依畫面配好轉場：{txt}（Ctrl+Z 復原，Ctrl+Alt+X 全部拿掉）", "ok")
 
     def transition_clear(self):
         """Ctrl+Alt+X：拿掉選取片段的轉場（只選一個 = 同一軌全部；鎖住的軌道不動）。一次復原。"""
