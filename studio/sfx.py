@@ -2472,6 +2472,29 @@ def _搖籤筒():
     x *= np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _麻將胡牌():
+    """麻將：牌在桌上「喀啦喀啦」碰撞 → 一張牌「啪」用力放下（胡了）。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(4901)
+    for k in range(34):                                                  # 洗牌碰撞：塑膠牌的高音「喀」
+        b = rnd.uniform(0.0, 0.85)
+        j = int(b * SR)
+        mm = min(n - j, int(0.04 * SR))
+        tt = t[:mm]
+        f = rnd.uniform(1800, 3600)
+        x[j:j + mm] += (np.sin(2 * np.pi * f * tt) + 0.6 * np.sin(2 * np.pi * f * 1.7 * tt)) * np.exp(-tt / 0.005) * rnd.uniform(0.12, 0.3)
+    j = int(1.05 * SR)                                                   # 啪！
+    mm = int(0.25 * SR)
+    tt = t[:mm]
+    x[j:j + mm] += (np.sin(2 * np.pi * 1400 * tt) * 0.7 + np.sin(2 * np.pi * 240 * tt)) * np.exp(-tt / 0.025) * 0.8
+    x[j:j + mm] += _bp_fast(_noise(0.25, 4902)[:mm], 1000, 6000) * np.exp(-tt / 0.008) * 0.6
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

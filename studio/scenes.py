@@ -26607,3 +26607,176 @@ def _omk_scene(x: Ctx):
         py_ = cy + (tyy - cy) * back
         _drop(im, pr, px_, py_, (1 - pa) * 6 + back * 10, shadow=0.35 * (1 - back))
     return _np(im)
+
+
+SCENES.update({
+    "麻將胡了": (4, "過年打麻將|自摸 好運來|一家團圓|{year} 年年發財",
+              "過年家裡的綠色麻將桌，下面一排麻將牌，一張牌滑到中間變大、翻過來是照片，大紅字「胡！」「自摸！」「碰！」跳出來，"
+              "下面寫一句，再放回牌堆，一排牌慢慢都變成照片（過年、家族聚會、團圓、長輩、新年；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 麻將胡了
+_MJ_CALL = ["胡！", "自摸！", "碰！", "槓！", "聽牌！", "胡！"]
+
+
+def _mj_geo(W, H, n):
+    """麻將版面：下面一排 13 張牌（照片牌分散在中間）、中間大牌大小與中心。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    cnt = 13 if W >= H * 1.3 else (9 if W >= H * 0.95 else 7)
+    tw = min(W * 0.92 / (cnt * 1.03), S * 0.13)
+    th = tw * 1.36
+    ry = H - th * 0.62 - S * 0.05 if land else H * 0.86
+    xs = [W / 2 + (k - (cnt - 1) / 2) * tw * 1.03 for k in range(cnt)]
+    slots = [int(round((j + 0.5) * cnt / max(1, n) - 0.5)) for j in range(max(1, n))]
+    bh = min(H * 0.6, (ry - th * 0.6 - S * 0.04) * 0.9) if land else min(H * 0.5, W * 0.62 * 1.36, (ry - th) * 0.82)
+    bw = bh / 1.36
+    bc = (W / 2, (ry - th / 2 - S * 0.02) / 2 + S * 0.01) if land else (W / 2, (ry - th / 2) * 0.47)
+    return {"S": S, "land": land, "tw": tw, "th": th, "ry": ry, "xs": xs, "slots": slots, "bw": bw, "bh": bh, "bc": bc}
+
+
+_MJ_NUM = "一二三四五六七八九"
+
+
+@lru_cache(maxsize=24)
+def _mj_tile_char(w, h, num):
+    """萬字牌（RGBA）：象牙白牌面、上面黑色數字、下面紅色「萬」，底下綠色牌身厚度。"""
+    w, h = max(6, int(w)), max(8, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(w * 0.14))
+    dep = max(1, int(h * 0.1))
+    d.rounded_rectangle([0, dep, w - 1, h - 1], radius=r, fill=(36, 140, 92, 255))
+    d.rounded_rectangle([0, 0, w - 1, h - 1 - dep], radius=r, fill=(248, 244, 230, 255))
+    if w >= 10:
+        fh = (h - dep) * 0.36
+        _text(im, (w / 2, (h - dep) * 0.3), _MJ_NUM[num % 9], int(fh), fill=(20, 20, 30), kind="serif", shadow=False)
+        _text(im, (w / 2, (h - dep) * 0.7), "萬", int(fh), fill=(200, 30, 30), kind="serif", shadow=False)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _mj_bg(W, H):
+    """綠色絨布麻將桌（細細的絨毛雜訊、四周暗角）、木頭桌邊（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 3 + H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    v = 1 - 0.35 * (((xx - W / 2) / (W * 0.7)) ** 2 + ((yy - H / 2) / (H * 0.7)) ** 2)
+    felt = np.array([28, 120, 70], np.float32)[None, None, :] * np.clip(v, 0.45, 1.05)[:, :, None]
+    felt += rng.normal(0, 5, (H, W, 1)).astype(np.float32)
+    im = Image.fromarray(np.clip(felt, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    e = max(3, int(S * 0.04))
+    for k in range(e):                                                   # 木頭桌邊
+        c = int(70 + 50 * k / e)
+        d.rectangle([k, k, W - 1 - k, H - 1 - k], outline=(c, int(c * 0.62), int(c * 0.38), 255))
+    return im
+
+
+@lru_cache(maxsize=12)
+def _mj_tile_back(w, h):
+    """麻將牌背面（RGBA）：綠色背、底下一層白色牌身厚度、圓角。"""
+    w, h = max(6, int(w)), max(8, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(w * 0.14))
+    dep = max(1, int(h * 0.1))
+    d.rounded_rectangle([0, dep, w - 1, h - 1], radius=r, fill=(230, 226, 210, 255))
+    d.rounded_rectangle([0, 0, w - 1, h - 1 - dep], radius=r, fill=(36, 140, 92, 255))
+    d.rounded_rectangle([max(1, int(w * 0.08)), max(1, int(w * 0.08)), w - 1 - max(1, int(w * 0.08)), h - 1 - dep - max(1, int(w * 0.08))],
+                        radius=r, outline=(70, 176, 120, 255), width=max(1, int(w * 0.03)))
+    return im
+
+
+def _mj_tile_face(img, w, h):
+    """麻將牌正面（RGBA）：象牙白牌面、照片嵌在裡面、底下綠色牌身厚度。"""
+    w, h = max(6, int(w)), max(8, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(w * 0.14))
+    dep = max(1, int(h * 0.1))
+    d.rounded_rectangle([0, dep, w - 1, h - 1], radius=r, fill=(36, 140, 92, 255))
+    d.rounded_rectangle([0, 0, w - 1, h - 1 - dep], radius=r, fill=(248, 244, 230, 255))
+    b = max(1, int(w * 0.09))
+    pw, ph = w - b * 2, h - dep - b * 2
+    if pw > 2 and ph > 2:
+        p = Image.fromarray(img(pw, ph)).convert("RGBA")
+        m = Image.new("L", (pw, ph), 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=max(1, int(r * 0.6)), fill=255)
+        im.paste(p, (b, b), m)
+    return im
+
+
+@_sc("麻將胡了")
+def _mj_scene(x: Ctx):
+    """每張：下面那排的一張牌滑到中間變大 → 翻過來是照片 → 紅字「胡！」跳出、下面寫一句 → 縮回原位（正面朝上）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["麻將胡了"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _mj_geo(W, H, n)
+    S = g["S"]
+    im = _mj_bg(W, H).copy()
+    tw, th = int(g["tw"]), int(g["th"])
+    t_up = min(0.6, seg * 0.15)
+    t_flip = t_up + min(0.5, seg * 0.12)
+    t_back = seg - min(0.6, seg * 0.14) if i < n - 1 else seg + 1
+    up = _e(lt / t_up)
+    back = _e((lt - t_back) / max(0.01, min(0.6, seg * 0.14)))
+    mv = up * (1 - back)
+    # 下面一排 13 張：萬字牌＋照片牌（之前的正面、之後的背面；這一張在中間時位置空著）
+    slots = g["slots"]
+    for k, xk in enumerate(g["xs"]):
+        if k in slots:
+            j = slots.index(k)
+            if j == i and mv > 0.02:
+                continue
+            if j < i or (j == i and back > 0.98):
+                tile = _mj_tile_face(lambda w_, h_, j=j: x.img(j, w_, h_), tw, th)
+            else:
+                tile = _mj_tile_back(tw, th)
+        else:
+            tile = _mj_tile_char(tw, th, (k * 5 + x.seed) % 9)
+        _ac(im, tile, int(xk - tw / 2), int(g["ry"] - th / 2))
+    # 中間的大牌
+    if mv > 0.02:
+        x0, y0 = g["xs"][slots[min(i, len(slots) - 1)]], g["ry"]
+        cx, cy = g["bc"]
+        w_ = tw + (g["bw"] - tw) * mv
+        h_ = th + (g["bh"] - th) * mv
+        flip = min(1.0, max(0.0, (lt - t_up) / max(0.01, t_flip - t_up)))
+        sx_ = abs(math.cos(flip * math.pi))
+        face = flip >= 0.5
+        if w_ * sx_ > 2:
+            if face:
+                tile = _mj_tile_face(lambda a_, b_: x.img(i, a_, b_), int(w_), int(h_))
+            else:
+                tile = _mj_tile_back(int(w_), int(h_))
+            tile = tile.resize((max(2, int(w_ * sx_)), int(h_)), Image.BILINEAR)
+            px_ = x0 + (cx - x0) * mv
+            py_ = y0 + (cy - y0) * mv - math.sin(flip * math.pi) * S * 0.04
+            _drop(im, tile, px_, py_, (1 - mv) * 0 + (2 if i % 2 else -2) * mv, shadow=0.45 * mv)
+        # 胡！
+        st = lt - t_flip
+        if 0 <= st and back < 0.5:
+            call = _MJ_CALL[i % len(_MJ_CALL)]
+            sc_ = _back(min(1.0, st / 0.3))
+            fs = int(max(8, g["bh"] * 0.22 * sc_))
+            a = int(255 * min(1.0, st / 0.1) * (1 - back * 2))
+            cx_txt = cx + g["bw"] * 0.42 if g["land"] else cx + g["bw"] * 0.3
+            _text(im, (cx_txt, cy - g["bh"] * 0.42), call, fs, fill=(230, 30, 30), kind="title",
+                  stroke=max(1, fs // 10), stroke_fill=(255, 230, 120), alpha=a)
+            line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+            ta = _out((st - 0.3) / 0.4) * (1 - back)
+            if ta > 0.01:
+                k_ = _k(line)
+                fs2 = _fit(line, k_, W * 0.8, S * 0.075)
+                ty_ = cy + g["bh"] / 2 + fs2 * 0.85
+                ty_ = min(ty_, g["ry"] - th / 2 - fs2 * 0.6)
+                _text(im, (W / 2, ty_), line, fs2, fill=(255, 236, 160), kind=k_, alpha=int(255 * ta),
+                      stroke=max(1, int(fs2 * 0.07)), stroke_fill=(120, 20, 20))
+    return _np(im)
