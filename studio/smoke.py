@@ -5645,6 +5645,60 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v358")
 
+    def s_v359():
+        """v3.59：Ctrl+Shift+N 精彩瞬間慢動作（曲線點、套用後變長、後面片段跟著移、畫得出來、再按改回）。"""
+        bad = []
+        try:
+            from .app_edit import ramp_points as _rp59, peak_time as _pk59
+            from .speed import curve_avg as _ca59, src_offset as _so59
+            from .model import History as _Hi59
+            pts_ = _rp59(6.0, 3.0, 1.1, 0.35)
+            if not pts_ or abs(min(v_ for _u, v_ in pts_) - 0.35) > 1e-6 or not (0.6 < _ca59(pts_) < 0.9):
+                bad.append(f"ramp pts {pts_}")
+            if _pk59([(0.5, 1), (2.9, 5), (3.1, 5), (5.5, 9)], 0, 6) != 3.1 or _pk59([], 0, 6) != 3.0:
+                bad.append("peak_time")
+            vids_ = [m for m in w.p.media if m.lower().endswith(".mp4")]
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")]
+            if vids_ and phs_:
+                from mvmaker.media import probe as _pb59
+                ln_ = float(_pb59(vids_[0]).get("duration", 0) or 0)
+                pp_ = Project.new("16:9")
+                mt_ = pp_.main_track().id
+                v_ = Clip("video", mt_, 0.0, min(5.0, ln_ - 0.2), vids_[0])
+                v_.src_len = ln_
+                ph_ = Clip("photo", mt_, v_.end, 2.0, phs_[0])
+                pp_.clips += [v_, ph_]
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pp_, _Hi59()
+                try:
+                    d0_, s0_ = v_.dur, ph_.start
+                    n_ = w.apply_slowmo({v_.id: v_.src_in + v_.dur / 2})
+                    if n_ != 1 or not v_.speed_curve or v_.dur < d0_ * 1.2 or abs(ph_.start - v_.end) > 1e-3:
+                        bad.append(f"apply {n_} {v_.dur:.2f} {ph_.start:.2f}")
+                    if abs(v_.src_span() - d0_) > 0.02 or abs(_so59(v_, v_.dur) - d0_) > 0.05:
+                        bad.append(f"span {v_.src_span():.3f}")
+                    from .engine import Engine as _Eg59
+                    e_ = _Eg59(pp_, 160, 90, 30, False)
+                    try:
+                        for t_ in (0.2, v_.dur / 2, v_.dur - 0.1):
+                            if e_.frame(t_).std() < 2:
+                                bad.append(f"frame {t_:.1f}")
+                    finally:
+                        e_.close()
+                    w.sel = []
+                    w.slowmo_peak_toggle()
+                    if v_.speed_curve or abs(v_.dur - d0_) > 1e-3 or abs(ph_.start - s0_) > 1e-3:
+                        bad.append(f"undo {v_.dur:.2f} {ph_.start:.2f}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                    w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v359 bad={bad}")
+        if bad:
+            report.append("FAIL v359")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5659,7 +5713,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

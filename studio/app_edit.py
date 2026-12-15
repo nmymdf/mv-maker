@@ -183,6 +183,40 @@ def travel_plan(items, total: float) -> list:
     return plan
 
 
+def peak_time(scored, t0: float, t1: float):
+    """在來源 t0~t1 之間（頭尾各留 15%）找分數最高的時間；沒有取樣 → 中間。"""
+    if t1 - t0 < 1.0:
+        return None
+    a, b = t0 + (t1 - t0) * 0.15, t1 - (t1 - t0) * 0.15
+    pts = [(t, s) for t, s in (scored or []) if a <= t <= b]
+    if not pts:
+        return (t0 + t1) / 2
+    best = max(s for _t, s in pts)
+    near = [t for t, s in pts if s >= best - 1e-6]
+    return near[len(near) // 2]
+
+
+def ramp_points(span: float, peak: float, slow_src: float, slow: float):
+    """速度曲線點（輸出時間 0~1）：一般速度 → 在來源 peak 前後 slow_src 秒慢到 slow 倍 → 回一般速度。
+    兩邊各留一點過渡（速度曲線本身會平滑內插）。"""
+    if span < 2.0:
+        return []
+    L = min(slow_src, span * 0.4)
+    a = max(span * 0.08, min(span * 0.92 - L, peak - L / 2))
+    b = a + L
+    d1, d2, d3 = a, L / slow, span - b
+    T = d1 + d2 + d3
+    e = min(0.06, d1 / T * 0.5, d3 / T * 0.5)
+    u1, u2 = d1 / T, (d1 + d2) / T
+    pts = [[0.0, 1.0], [max(0.0, u1 - e), 1.0], [min(u2, u1 + e), slow], [max(u1, u2 - e), slow], [min(1.0, u2 + e), 1.0], [1.0, 1.0]]
+    out = []
+    for u, v in pts:
+        if out and u <= out[-1][0] + 1e-4:
+            continue
+        out.append([round(u, 4), v])
+    return out
+
+
 def level_zoom(angle, W, H):
     """照片轉 angle 度後要放大多少倍，四個角才不會露出黑邊（畫面 W×H、照片原本剛好填滿）。"""
     t = math.radians(abs(angle))
@@ -1360,6 +1394,82 @@ class EditActions:
             self.say(f"{n} 段影片只留下最精彩的 {self.HL_KEEP:.0f} 秒（再按一次 Ctrl+Shift+K 改回原本長度）", "ok")
 
         self.jobs.run("長影片只留精華", job, on_done=done_)
+
+    RAMP_SLOW = 0.35          # 精彩瞬間慢到幾倍
+    RAMP_SRC = 1.1            # 慢動作那段在原始影片裡多長（秒）
+
+    def slowmo_peak_toggle(self):
+        """Ctrl+Shift+N：精彩瞬間自動慢動作（剪映「曲線變速」的自動版）。AI 看每段影片最精彩的那一刻
+        （清楚、有動作、有人臉、熱鬧），在那一刻前後慢慢減速到 0.35 倍、再加速回原本速度；影片內容不少，只是變長一點，
+        後面的片段跟著往後移。有選片段就做選取的，沒選就做主軌全部影片；再按一次改回原本。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        pool = sel or [c for c in p.clips if c.track == p.main_track().id]
+        sep = {x.linked for x in p.clips if x.linked} | {c.id for c in p.clips if c.linked and c.kind == "video"}
+        cand = [c for c in pool if c.kind == "video" and c.track not in locked and not c.reverse and c.scene in ("", "無")]
+        done = [c for c in cand if getattr(c, "_ramp", None)]
+        if done:
+            self.checkpoint()
+            for c in sorted(done, key=lambda c: -c.start):
+                curve, name, dur = c._ramp
+                c.speed_curve, c.curve_name = curve, name
+                self._set_dur_ripple(c, dur, {c.id})
+                c._ramp = None
+            self.after_edit()
+            self.say(f"{len(done)} 段影片改回原本速度", "ok")
+            return
+        todo = [c for c in cand if not c.speed_curve and c.id not in sep and c.src_span() >= 2.5]
+        if not todo:
+            self.say("沒有可以加慢動作的影片（要 2.5 秒以上、還沒有變速曲線、聲音沒有分離出去）", "warn")
+            return
+        items = [copy.deepcopy(c) for c in todo]
+
+        def job(progress, cancelled, log):
+            from mvmaker.autopick import analyze_video
+            out = {}
+            for i, c in enumerate(items):
+                if cancelled():
+                    break
+                log(f"找最精彩的一刻：{os.path.basename(c.path)}")
+                scored, _cuts, _dur = analyze_video(c.path, cancelled, lambda f, i=i: progress((i + f) / len(items)))
+                out[c.id] = peak_time(scored, c.src_in, c.src_in + c.src_span())
+                progress((i + 1) / len(items))
+            return out
+
+        def done_(res):
+            n = self.apply_slowmo(res)
+            if not n:
+                self.say("找不到可以加慢動作的影片", "warn")
+                return
+            self.say(f"{n} 段影片的精彩瞬間加了慢動作（再按一次 Ctrl+Shift+N 改回原本速度）", "ok")
+
+        self.jobs.run("精彩瞬間慢動作", job, on_done=done_)
+
+    def apply_slowmo(self, res: dict) -> int:
+        """res = {片段 id: 最精彩那一刻的來源秒數}：套上減速再加速的曲線，來源內容不變、長度變長，記住原本的。"""
+        from .speed import curve_avg
+        self.checkpoint()
+        n = 0
+        for cid, tp in sorted(res.items(), key=lambda kv: -(self.p.clip(kv[0]).start if self.p.clip(kv[0]) else 0)):
+            c = self.p.clip(cid)
+            if c is None or tp is None or c.speed_curve:
+                continue
+            span = c.src_span()
+            pts = ramp_points(span, (tp - c.src_in), self.RAMP_SRC, self.RAMP_SLOW)
+            if not pts:
+                continue
+            old = ([], c.curve_name, c.dur)
+            c.speed_curve = pts
+            c.curve_name = "精彩慢動作"
+            nd = span / max(0.01, (c.speed or 1.0) * curve_avg(pts))
+            if self._set_dur_ripple(c, nd, {c.id}):
+                c._ramp = old
+                n += 1
+            else:
+                c.speed_curve, c.curve_name = [], old[1]
+        self.after_edit()
+        return n
 
     def apply_highlights(self, res: dict) -> int:
         """res = {片段 id: 新的來源開始秒數}：改成只留 HL_KEEP 秒，記住原本的（再按改回）。"""

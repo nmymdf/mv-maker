@@ -300,3 +300,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   sfx 新幹線進站(149,自己回傳立體聲左右移動);musicgen 日本和風(drums="taiko",都節音階,共 21);_style_for 新幹線/溫泉/繪馬/神社→日本和風;smoke s_v356。smoke 檢查音效位置改用 list(SFX).index(名稱)(以前用 [-1],加新音效就壞)。
 - v3.57.0(dev):scenes 神社求籤(_omk_geo/_omk_bg/_omk_box/_omk_stick/_omk_paper,_OMK_RANK)共 187;hot 神社求籤(節日祝福,229 款);sfx 搖籤筒(150);smoke s_v357。
 - v3.58.0(dev):scenes 麻將胡了(_mj_geo/_mj_bg/_mj_tile_back/_mj_tile_face/_mj_tile_char,_MJ_CALL)共 188;hot 麻將胡了(節日祝福,230 款,HOLIDAY_TPL 新春);sfx 麻將胡牌(151);smoke s_v358。
+- v3.59.0(dev):Ctrl+Shift+N app_edit.slowmo_peak_toggle(peak_time/ramp_points/apply_slowmo:精彩瞬間減速 0.35 倍再加速,來源長度不變、後面跟著移,Clip._ramp 再按改回);smoke s_v359。
