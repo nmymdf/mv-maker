@@ -27320,3 +27320,229 @@ def _rmn_scene(x: Ctx):
                 ty_ = min(ty_, by - r - ph_ * 1.1)
             _ac(im, pl, int(cx - pw_ / 2), int(ty_))
     return _np(im)
+
+
+SCENES.update({
+    "聖誕花圈": (4, "Merry Christmas|聖誕快樂|平安喜樂|{year} 溫暖團聚",
+             "雪夜裡紅色雙開大門，門上掛一個松枝聖誕花圈（紅果子、松果、蝴蝶結、會閃的小燈），照片在花圈中間；"
+             "花圈翻一圈換下一張，下面金色緞帶寫一句，門旁壁燈暖光、外面飄雪（聖誕、冬天、回家、家人；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 聖誕花圈
+def _wrt_geo(W, H):
+    """花圈版面：門的範圍、花圈中心與半徑、緞帶位置。橫式門在中間、兩邊壁燈；直式門佔大半寬。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        R = min(H * 0.38, W * 0.24)
+        dw = max(R * 2.3, H * 0.9)
+        dw = min(dw, W * 0.6)
+        wc = (W / 2, H * 0.42)
+    else:
+        R = min(W * 0.43, H * 0.25)
+        dw = W * 0.86
+        wc = (W / 2, H * 0.4)
+    dx0 = int(W / 2 - dw / 2)
+    dx1 = int(W / 2 + dw / 2)
+    dy0 = int(max(0, wc[1] - R * 1.55))
+    gy = int(H * 0.93)
+    ty = wc[1] + R * 1.12 + S * 0.07
+    return {"S": S, "land": land, "R": R, "wc": wc, "dx0": dx0, "dx1": max(dx0 + 2, dx1), "dy0": dy0, "gy": gy, "ty": ty}
+
+
+@lru_cache(maxsize=4)
+def _wrt_bg(W, H):
+    """門口：藍灰夜色外牆（橫木板）、白色門框、酒紅雙開門（凸起門板＋金把手）、兩邊壁燈、下面積雪台階（不透明 RGBA，快取）。"""
+    g = _wrt_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+    base = np.array([46, 58, 84], np.float32) * (0.75 + 0.25 * yy)
+    arr = np.repeat(base[:, None, :], W, axis=1).reshape(H, W, 3)
+    pl = max(3, int(S * 0.05))
+    rows = (np.arange(H) % pl)[:, None]
+    arr *= np.where(rows < max(1, pl // 10), 0.72, 1.0)[:, :, None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    dx0, dx1, dy0, gy = g["dx0"], g["dx1"], g["dy0"], g["gy"]
+    fw = max(2, int(S * 0.03))
+    d.rectangle([dx0 - fw, max(0, dy0 - fw), dx1 + fw, gy], fill=(236, 232, 222, 255))      # 門框
+    d.rectangle([dx0, dy0, dx1, gy], fill=(128, 20, 30, 255))                              # 門
+    mid = (dx0 + dx1) // 2
+    d.line([(mid, dy0), (mid, gy)], fill=(80, 10, 18, 255), width=max(1, int(S * 0.006)))
+    ins = max(2, int(S * 0.035))
+    for (a0, a1) in ((dx0, mid), (mid, dx1)):                                              # 門板凸起框
+        for (b0, b1) in ((dy0 + ins, dy0 + (gy - dy0) * 0.55), (dy0 + (gy - dy0) * 0.6, gy - ins)):
+            x0_, x1_ = int(a0 + ins), int(a1 - ins)
+            y0_, y1_ = int(b0), int(b1)
+            if x1_ > x0_ + 2 and y1_ > y0_ + 2:
+                d.rectangle([x0_, y0_, x1_, y1_], outline=(96, 12, 22, 255), width=max(1, int(S * 0.008)))
+                d.line([(x0_ + 1, y0_ + 1), (x1_ - 1, y0_ + 1)], fill=(170, 50, 58, 255), width=max(1, int(S * 0.004)))
+    hr = max(1, int(S * 0.012))
+    hy = int(dy0 + (gy - dy0) * 0.62)
+    for hx in (mid - S * 0.03, mid + S * 0.03):                                           # 金把手
+        d.ellipse([int(hx - hr), hy - hr, int(hx + hr), hy + hr], fill=(232, 190, 90, 255))
+    # 壁燈（門兩邊）
+    lw = S * 0.05
+    ly = max(lw * 1.5, dy0 + (gy - dy0) * 0.3)
+    for lx in (dx0 - fw - S * 0.09, dx1 + fw + S * 0.09):
+        if lx - lw < 0 or lx + lw > W:
+            continue
+        gl = _gsp(S * 0.22, (255, 190, 110)).copy()
+        gl.putalpha(gl.getchannel("A").point(lambda v_: int(v_ * 0.55)))
+        im.alpha_composite(gl, (int(lx - gl.width / 2), int(ly - gl.height / 2))) if lx - gl.width / 2 >= 0 and ly - gl.height / 2 >= 0 \
+            else _ac(im, gl, int(lx - gl.width / 2), int(ly - gl.height / 2))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([int(lx - lw * 0.5), int(ly - lw * 0.8), int(lx + lw * 0.5), int(ly + lw * 0.8)], fill=(255, 224, 150, 255),
+                    outline=(30, 30, 34, 255), width=max(1, int(S * 0.006)))
+        d.polygon([(lx - lw * 0.75, ly - lw * 0.8), (lx + lw * 0.75, ly - lw * 0.8), (lx, ly - lw * 1.4)], fill=(30, 30, 34, 255))
+    # 積雪台階
+    d.rectangle([0, gy, W, H], fill=(226, 232, 244, 255))
+    d.rectangle([0, gy, W, gy + max(1, int(S * 0.012))], fill=(190, 200, 222, 255))
+    rnd = random.Random(W * 7 + H)
+    for _ in range(int(W / S * 10)):
+        bx_ = rnd.random() * W
+        br_ = S * rnd.uniform(0.02, 0.06)
+        d.ellipse([int(bx_ - br_), int(gy - br_ * 0.35), int(bx_ + br_), int(gy + br_ * 0.35)], fill=(240, 244, 252, 255))
+    # 門口暖光（地上）
+    gl = _gsp((dx1 - dx0) * 0.5, (255, 200, 130)).copy()
+    gl.putalpha(gl.getchannel("A").point(lambda v_: int(v_ * 0.25)))
+    _ac(im, gl, int(mid - gl.width / 2), int(gy - gl.height / 2))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _wrt_ring(R):
+    """松枝花圈（RGBA，大小 2R×2R，中間空心給照片）：一層層松針、紅果子、松果、白色雪點，下面紅色蝴蝶結。"""
+    R = max(8, int(R))
+    D = R * 2
+    im = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(R)
+    ri, ro = 0.64, 0.98
+    n = int(R * 9)
+    for k in range(n):
+        an = rnd.uniform(0, math.tau)
+        rr = rnd.uniform(ri + 0.04, ro - 0.06) * R
+        px, py = R + math.cos(an) * rr, R + math.sin(an) * rr
+        ln = R * rnd.uniform(0.06, 0.13)
+        ta = an + math.pi / 2 + rnd.uniform(-0.9, 0.9)
+        cg = int(70 + 80 * (k / n))
+        d.line([(px, py), (px + math.cos(ta) * ln, py + math.sin(ta) * ln)], fill=(14, cg, 40, 255), width=max(1, int(R * 0.022)))
+    for k in range(int(R * 0.8)):                                      # 雪點
+        an = rnd.uniform(0, math.tau)
+        rr = rnd.uniform(ri + 0.08, ro - 0.08) * R
+        if math.sin(an) > 0.2:
+            continue
+        px, py = R + math.cos(an) * rr, R + math.sin(an) * rr
+        s_ = R * 0.012
+        d.ellipse([px - s_, py - s_, px + s_, py + s_], fill=(245, 248, 255, 230))
+    for k in range(9):                                                 # 松果
+        an = k / 9 * math.tau + 0.4
+        px, py = R + math.cos(an) * R * 0.82, R + math.sin(an) * R * 0.82
+        s_ = R * 0.055
+        d.ellipse([px - s_ * 0.8, py - s_ * 1.1, px + s_ * 0.8, py + s_ * 1.1], fill=(110, 66, 36, 255), outline=(70, 40, 20, 255))
+    for k in range(16):                                                # 紅果子（三顆一串）
+        an = k / 16 * math.tau + 0.15
+        px, py = R + math.cos(an) * R * rnd.uniform(0.72, 0.9), R + math.sin(an) * R * rnd.uniform(0.72, 0.9)
+        for j in range(3):
+            s_ = R * 0.03
+            qx, qy = px + (j - 1) * s_ * 1.4, py + (j % 2) * s_ * 1.2
+            d.ellipse([qx - s_, qy - s_, qx + s_, qy + s_], fill=(206, 24, 36, 255))
+            d.ellipse([qx - s_ * 0.4, qy - s_ * 0.5, qx - s_ * 0.05, qy - s_ * 0.15], fill=(255, 170, 170, 255))
+    # 蝴蝶結（下面）
+    bx, by = R, R + R * 0.86
+    bw = R * 0.3
+    red, dk = (200, 22, 34, 255), (140, 12, 22, 255)
+    d.polygon([(bx, by), (bx - bw * 0.25, by + bw * 1.0), (bx - bw * 0.05, by + bw * 0.9), (bx, by + bw * 0.25)], fill=dk)
+    d.polygon([(bx, by), (bx + bw * 0.25, by + bw * 1.0), (bx + bw * 0.05, by + bw * 0.9), (bx, by + bw * 0.25)], fill=dk)
+    d.polygon([(bx, by), (bx - bw, by - bw * 0.45), (bx - bw * 0.95, by + bw * 0.4)], fill=red)
+    d.polygon([(bx, by), (bx + bw, by - bw * 0.45), (bx + bw * 0.95, by + bw * 0.4)], fill=red)
+    d.ellipse([bx - bw * 0.2, by - bw * 0.2, bx + bw * 0.2, by + bw * 0.2], fill=(176, 16, 28, 255))
+    out = Image.new("RGBA", (D, int(R * 2.3)), (0, 0, 0, 0))            # 蝴蝶結會超出下面
+    out.alpha_composite(im)
+    d2 = ImageDraw.Draw(out)
+    d2.polygon([(bx, by), (bx - bw * 0.25, by + bw * 1.0), (bx - bw * 0.05, by + bw * 0.9), (bx, by + bw * 0.25)], fill=dk)
+    d2.polygon([(bx, by), (bx + bw * 0.25, by + bw * 1.0), (bx + bw * 0.05, by + bw * 0.9), (bx, by + bw * 0.25)], fill=dk)
+    d2.polygon([(bx, by), (bx - bw, by - bw * 0.45), (bx - bw * 0.95, by + bw * 0.4)], fill=red)
+    d2.polygon([(bx, by), (bx + bw, by - bw * 0.45), (bx + bw * 0.95, by + bw * 0.4)], fill=red)
+    d2.ellipse([bx - bw * 0.2, by - bw * 0.2, bx + bw * 0.2, by + bw * 0.2], fill=(176, 16, 28, 255))
+    return out
+
+
+@_sc("聖誕花圈")
+def _wrt_scene(x: Ctx):
+    """每張：花圈繞直軸翻一圈（翻到側面時換照片）→ 停住輕輕晃、小燈閃 → 金色緞帶寫一句。外面一直飄雪。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["聖誕花圈"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _wrt_geo(W, H)
+    S = g["S"]
+    R = int(g["R"])
+    cx, cy = g["wc"]
+    im = _wrt_bg(W, H).copy()
+    # 掛勾緞帶（門上緣到花圈）
+    d = _dr(im)
+    d.line([(cx, g["dy0"]), (cx, cy - R * 0.9)], fill=(214, 170, 70, 255), width=max(1, int(S * 0.01)))
+    # 翻轉：每張開頭 0.7 秒翻進來（第一張從側面打開）、最後一張不翻出去
+    tf = min(0.7, seg * 0.2)
+    sx_ = 1.0
+    if lt < tf:
+        sx_ = _out(lt / tf)
+    elif i < n - 1 and lt > seg - tf:
+        sx_ = 1 - _e((lt - (seg - tf)) / tf)
+    if R >= 4:
+        ring = _wrt_ring(R)
+        lay = Image.new("RGBA", ring.size, (0, 0, 0, 0))
+        pr = max(2, int(R * 0.68))
+        pic = _circle_img(x.img(i, pr * 2, pr * 2))
+        lay.alpha_composite(pic, (R - pr, R - pr))
+        lay.alpha_composite(ring)
+        dl = ImageDraw.Draw(lay)
+        for k in range(14):                                            # 小燈一直閃
+            an = k / 14 * math.tau - math.pi / 2 + 0.2
+            px, py = R + math.cos(an) * R * 0.8, R + math.sin(an) * R * 0.8
+            on = 0.5 + 0.5 * math.sin(x.lt * 3.4 + k * 1.9)
+            col = [(255, 214, 90), (255, 90, 90), (130, 200, 255), (150, 255, 150)][k % 4]
+            r_ = max(1.0, R * 0.028)
+            dl.ellipse([px - r_ * 1.9, py - r_ * 1.9, px + r_ * 1.9, py + r_ * 1.9], fill=col + (int(70 * on),))
+            dl.ellipse([px - r_, py - r_, px + r_, py + r_], fill=tuple(int(c_ * (0.55 + 0.45 * on)) for c_ in col) + (255,))
+        ww = max(2, int(lay.width * max(0.02, sx_)))
+        if ww != lay.width:
+            lay = lay.resize((ww, lay.height), Image.BILINEAR)
+        ang = math.sin(x.lt * 1.6) * 2.0 * sx_
+        sh = Image.new("RGBA", lay.size, (0, 0, 0, 0))
+        sh.putalpha(lay.getchannel("A").point(lambda v_: int(v_ * 0.45)))
+        sh = sh.filter(ImageFilter.GaussianBlur(max(1, R * 0.05)))
+        rl = lay.rotate(ang, center=(lay.width / 2, R * 0.1), resample=Image.BILINEAR, expand=False)
+        rs = sh.rotate(ang, center=(lay.width / 2, R * 0.1), resample=Image.BILINEAR, expand=False)
+        ox, oy = int(cx - lay.width / 2), int(cy - R)
+        _ac(im, rs, ox + int(S * 0.012), oy + int(S * 0.02))
+        _ac(im, rl, ox, oy)
+    # 金色緞帶＋一句
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - tf - 0.15) / 0.4) * (1 if i == n - 1 else 1 - _e((lt - (seg - tf - 0.3)) / 0.3))
+    if ta > 0.01 and W > 60:
+        k_ = _k(line, "serif")
+        fs = _fit(line, k_, min(W * 0.8, max(g["dx1"] - g["dx0"], W * 0.5)) * 0.82, S * 0.085)
+        tw = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=_font(k_, fs))
+        pw_, ph_ = int(tw + fs * 2.4), int(fs * 1.7)
+        ty_ = min(g["ty"], H - ph_ * 0.6 - S * 0.02)
+        rb = Image.new("RGBA", (pw_, ph_), (0, 0, 0, 0))
+        dr_ = ImageDraw.Draw(rb)
+        a_ = int(255 * ta)
+        nt = int(fs * 0.5)
+        dr_.polygon([(0, ph_ * 0.15), (nt, ph_ * 0.5), (0, ph_ * 0.85), (pw_, ph_ * 0.85), (pw_ - nt, ph_ * 0.5), (pw_, ph_ * 0.15)],
+                    fill=(196, 150, 60, a_))
+        dr_.rectangle([int(nt * 0.8), int(ph_ * 0.08), int(pw_ - nt * 0.8), int(ph_ * 0.92)], fill=(226, 184, 92, a_))
+        dr_.line([(int(nt * 0.8), int(ph_ * 0.18)), (int(pw_ - nt * 0.8), int(ph_ * 0.18))], fill=(250, 226, 150, a_), width=max(1, int(fs * 0.05)))
+        _text(rb, (pw_ / 2, ph_ / 2), line, fs, fill=(120, 14, 24), kind=k_, shadow=False, alpha=a_)
+        _ac(im, rb, int(cx - pw_ / 2), int(ty_ - ph_ / 2))
+    # 飄雪
+    d = _dr(im)
+    _snowfall(d, W, H, x.lt, x.seed * 3 + 11, n=int(40 * max(1.0, W / S * 0.8)), scale=0.9)
+    return _np(im)

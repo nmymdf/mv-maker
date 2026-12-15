@@ -305,3 +305,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.61.0(12/16 發布,含 v3.48~v3.60):fx4 電視關機(_crt_squash/_crt_off,轉場 96);scenes 行李轉盤(_bag_geo/_bag_bg/_bag_case/_bag_tag)共 190;hot 行李轉盤(旅行回憶,232 款);sfx 行李轉盤(152);_style_for 行李提領→輕快流行;smoke s_v361。
 - v3.62.0(dev):Ctrl+Shift+J app_edit.smart_transitions(trans_feature/pick_transition:換一天黑場、相似疊影、亮暗差閃白、接影片縮放模糊);smoke s_v362。
 - v3.63.0(dev):scenes 拉麵店(_rmn_geo/_rmn_bg/_rmn_bowl)共 191;hot 拉麵店(生活 Vlog,233 款);sfx 吸麵條(153);_style_for 拉麵→日本和風;smoke s_v363。
+- v3.64.0(12/16 第 2 版,含 v3.62/v3.63):scenes 聖誕花圈(_wrt_geo/_wrt_bg 雙開紅門+壁燈+積雪/_wrt_ring 松枝花圈+蝴蝶結快取,翻一圈換照片、小燈閃、金緞帶字、飄雪)共 192;hot 聖誕花圈(節日祝福,234 款,HOLIDAY_TPL 聖誕,音效用「門鈴」);smoke s_v364。
