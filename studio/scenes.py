@@ -27104,3 +27104,219 @@ def _bag_scene(x: Ctx):
             tx = min(max(S * 0.02, tx), W - tag.width - S * 0.02)
             _drop(im, tag, tx + tag.width / 2, ty + tag.height / 2, -4, shadow=0.3 * ta)
     return _np(im)
+
+
+SCENES.update({
+    "拉麵店": (4, "來一碗熱拉麵|暖胃又暖心|吃飽再出發|{year} 美食之旅",
+             "日本拉麵店吧台，從上面看一大碗拉麵（叉燒、溏心蛋、魚板、海苔、蔥花），筷子夾起麵、熱氣冒上來，"
+             "照片從熱氣裡浮出來變大、下面木牌寫一句，再沉回碗裡（美食、日本旅行、宵夜、聚餐；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 拉麵店
+def _rmn_geo(W, H):
+    """拉麵版面：碗中心與半徑、照片卡中心與大小、木牌位置。橫式碗在左、卡在右；直式碗在下、卡在上。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        r = min(H * 0.36, W * 0.2)
+        bc = (W * 0.27, H * 0.53)
+        cw = min(W * 0.44, H * 0.62 * 1.33)
+        cc = (W * 0.71, H * 0.43)
+    else:
+        r = min(W * 0.4, H * 0.21)
+        bc = (W * 0.5, H * 0.73)
+        cw = W * 0.82
+        cc = (W * 0.5, H * 0.3)
+    ch = cw / 1.33
+    return {"S": S, "land": land, "bc": bc, "r": r, "cc": cc, "cw": cw, "ch": ch}
+
+
+@lru_cache(maxsize=4)
+def _rmn_bg(W, H):
+    """吧台：淺色木頭檯面（直條）、上面藍色門簾（白字「拉麵」）、旁邊小碟子和筷子架（不透明 RGBA，快取）。"""
+    g = _rmn_geo(W, H)
+    S = g["S"]
+    pw = max(4, int(S * 0.12))
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    for k, xx in enumerate(range(0, W, pw)):
+        wd = np.ascontiguousarray(_wood(H, pw, 13 + k % 3).transpose(1, 0, 2)).astype(np.float32) * 1.7
+        wd = np.clip(wd * (1.0 + 0.06 * ((k * 5) % 3 - 1)), 0, 255).astype(np.uint8)
+        im.paste(Image.fromarray(wd).convert("RGBA"), (xx, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    for xx in range(pw, W, pw):
+        d.line([(xx, 0), (xx, H)], fill=(120, 80, 50, 255), width=max(1, int(S * 0.003)))
+    # 門簾（上面）
+    nh = int(S * 0.11)
+    d.rectangle([0, 0, W, nh], fill=(26, 40, 86, 255))
+    for xx in range(0, W, max(8, int(S * 0.22))):
+        d.line([(xx, int(nh * 0.25)), (xx, nh)], fill=(16, 26, 60, 255), width=max(1, int(S * 0.006)))
+    _text(im, (W / 2, nh * 0.55), "拉麵 ・ RAMEN", int(nh * 0.48), fill=(250, 248, 240), kind="title", shadow=False)
+    # 小碟子（餃子）
+    d = ImageDraw.Draw(im, "RGBA")
+    bx, by = g["bc"]
+    r = g["r"]
+    sr = r * 0.34
+    sx, sy = (bx + r * 0.95, by + r * 0.8) if g["land"] else (bx - r * 1.05, by - r * 1.05)
+    sx = min(max(sx, sr * 1.2), W - sr * 1.2)
+    sy = min(max(sy, S * 0.12 + sr), H - sr * 1.1)
+    d.ellipse([sx - sr * 1.05 + S * 0.01, sy - sr * 0.95 + S * 0.012, sx + sr * 1.05 + S * 0.01, sy + sr * 0.95 + S * 0.012], fill=(0, 0, 0, 50))
+    d.ellipse([sx - sr * 1.05, sy - sr * 0.95, sx + sr * 1.05, sy + sr * 0.95], fill=(246, 246, 242, 255), outline=(40, 70, 140, 255),
+              width=max(1, int(S * 0.006)))
+    for k in range(3):                                                   # 煎餃
+        gx = sx - sr * 0.5 + k * sr * 0.5
+        d.ellipse([gx - sr * 0.22, sy - sr * 0.4, gx + sr * 0.22, sy + sr * 0.4], fill=(222, 180, 110, 255), outline=(170, 110, 50, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _rmn_bowl(r):
+    """一碗拉麵（從上面看，RGBA，半徑 r）：紅黑碗緣＋雷紋、湯、麵、叉燒、溏心蛋、魚板、海苔、蔥花、油花。"""
+    r = max(10, int(r))
+    D = r * 2
+    yy, xx = np.mgrid[0:D, 0:D].astype(np.float32)
+    dx, dy = (xx - r) / r, (yy - r) / r
+    rr = np.sqrt(dx * dx + dy * dy)
+    rim_in = 0.84
+    broth = np.array([214, 150, 70], np.float32) * (1.05 - 0.3 * rr[:, :, None])
+    rim = np.array([140, 26, 24], np.float32) * (0.75 + 0.35 * (1 - (rr[:, :, None] - rim_in) / (1 - rim_in)))
+    arr = np.where((rr <= rim_in)[:, :, None], broth, rim)
+    a = np.clip((1 - rr) * r * 1.5, 0, 1) * 255
+    im = Image.fromarray(np.dstack([np.clip(arr, 0, 255), a]).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    # 雷紋（碗緣一圈小方塊）
+    n_ = max(12, int(r / 6))
+    for k in range(n_):
+        an = k / n_ * math.tau
+        cx_, cy_ = r + math.cos(an) * r * 0.92, r + math.sin(an) * r * 0.92
+        s_ = r * 0.035
+        d.rectangle([int(cx_ - s_), int(cy_ - s_), int(cx_ + s_), int(cy_ + s_)], outline=(250, 236, 220, 255), width=max(1, int(r * 0.008)))
+    rnd = random.Random(r)
+    # 麵（下半部的波浪線）
+    for k in range(int(r * 0.35)):
+        y0 = r + r * rnd.uniform(0.05, 0.7)
+        x0 = r + r * rnd.uniform(-0.6, 0.6)
+        pts = [(x0 + j * r * 0.03, y0 + math.sin(j * 0.9 + k) * r * 0.02) for j in range(8)]
+        pts = [(px, py) for px, py in pts if math.hypot(px - r, py - r) < r * rim_in * 0.95]
+        if len(pts) > 1:
+            d.line(pts, fill=(246, 214, 120, 255), width=max(1, int(r * 0.018)))
+    # 海苔（後面）
+    d.polygon([(r - r * 0.62, r - r * 0.66), (r - r * 0.18, r - r * 0.76), (r - r * 0.1, r - r * 0.3), (r - r * 0.55, r - r * 0.22)],
+              fill=(30, 46, 34, 255))
+    # 叉燒 ×2
+    for (cx_, cy_) in ((r + r * 0.32, r - r * 0.3), (r + r * 0.5, r + r * 0.05)):
+        cr = r * 0.24
+        d.ellipse([cx_ - cr, cy_ - cr * 0.85, cx_ + cr, cy_ + cr * 0.85], fill=(150, 80, 50, 255))
+        d.ellipse([cx_ - cr * 0.85, cy_ - cr * 0.7, cx_ + cr * 0.85, cy_ + cr * 0.7], fill=(232, 168, 150, 255))
+        d.arc([cx_ - cr * 0.5, cy_ - cr * 0.4, cx_ + cr * 0.5, cy_ + cr * 0.4], 20, 300, fill=(250, 220, 210, 255), width=max(1, int(r * 0.02)))
+    # 溏心蛋（兩半）
+    for (cx_, cy_) in ((r - r * 0.5, r + r * 0.25), (r - r * 0.25, r + r * 0.45)):
+        er = r * 0.17
+        d.ellipse([cx_ - er, cy_ - er * 0.8, cx_ + er, cy_ + er * 0.8], fill=(250, 248, 240, 255))
+        d.ellipse([cx_ - er * 0.55, cy_ - er * 0.45, cx_ + er * 0.55, cy_ + er * 0.45], fill=(240, 150, 40, 255))
+    # 魚板（白底粉紅螺旋）
+    mx, my, mr = r + r * 0.05, r - r * 0.05, r * 0.15
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(252, 250, 248, 255), outline=(230, 220, 216, 255))
+    sp = [(mx + math.cos(t_) * mr * t_ / 12, my + math.sin(t_) * mr * t_ / 12) for t_ in np.linspace(0.3, 11, 40)]
+    d.line(sp, fill=(236, 90, 140, 255), width=max(1, int(r * 0.022)))
+    # 蔥花
+    for k in range(int(r * 0.25)):
+        an = rnd.uniform(0, math.tau)
+        dd = rnd.uniform(0.0, 0.6) * r
+        cx_, cy_ = r + math.cos(an) * dd - r * 0.05, r + math.sin(an) * dd * 0.6 + r * 0.05
+        gr = r * rnd.uniform(0.02, 0.035)
+        d.ellipse([cx_ - gr, cy_ - gr, cx_ + gr, cy_ + gr], outline=(80, 170, 60, 255), width=max(1, int(r * 0.012)))
+    # 油花
+    for k in range(int(r * 0.2)):
+        an = rnd.uniform(0, math.tau)
+        dd = rnd.uniform(0.55, 0.8) * r
+        cx_, cy_ = r + math.cos(an) * dd, r + math.sin(an) * dd
+        orr = r * rnd.uniform(0.01, 0.03)
+        d.ellipse([cx_ - orr, cy_ - orr, cx_ + orr, cy_ + orr], fill=(250, 210, 130, 200))
+    return im
+
+
+@_sc("拉麵店")
+def _rmn_scene(x: Ctx):
+    """每張：筷子伸進碗裡夾起麵 → 熱氣冒上來 → 照片從熱氣裡浮出來到旁邊變大＋木牌一句 → 沉回碗裡。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["拉麵店"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _rmn_geo(W, H)
+    S = g["S"]
+    im = _rmn_bg(W, H).copy()
+    bx, by = g["bc"]
+    r = g["r"]
+    bowl = _rmn_bowl(int(r))
+    sh = _gsp(r * 1.15, (0, 0, 0)).copy()
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.45)))
+    _ac(im, sh, int(bx - sh.width / 2 + S * 0.015), int(by - sh.height / 2 + S * 0.02))
+    _ac(im, bowl, int(bx - r), int(by - r))
+    d = _dr(im)
+    # 筷子：伸進來 → 夾起麵（麵條拉長）→ 放下
+    t_dip = min(0.5, seg * 0.12)
+    t_lift = t_dip + min(0.6, seg * 0.14)
+    lift = _out((lt - t_dip) / max(0.01, t_lift - t_dip)) * (1 - _e((lt - seg * 0.75) / max(0.01, seg * 0.12)))
+    come = _out(lt / max(0.01, t_dip)) * (1 - _e((lt - seg * 0.85) / max(0.01, seg * 0.1)))
+    if come > 0.01:
+        tipx, tipy = bx + r * 0.05, by + r * 0.15 - lift * r * 0.55
+        ang = math.radians(-35)
+        L = r * 1.6
+        ox = math.cos(ang) * L * (1.6 - 0.6 * come)
+        oy = math.sin(ang) * L * (1.6 - 0.6 * come)
+        if lift > 0.02:                                                  # 麵條被夾起來
+            for k in range(7):
+                fx_ = tipx - r * 0.06 + k * r * 0.02
+                pts = [(fx_ + math.sin(j * 0.8 + k) * r * 0.02, tipy + j * (by + r * 0.3 - tipy) / 10) for j in range(11)]
+                d.line(pts, fill=(246, 214, 120, 255), width=max(1, int(r * 0.022)))
+        for off in (-r * 0.025, r * 0.025):
+            d.line([(tipx + off + ox * 0.02, tipy), (tipx + off + ox, tipy + oy)], fill=(120, 60, 30, 255), width=max(2, int(r * 0.035)))
+            d.line([(tipx + off + ox * 0.65, tipy + oy * 0.65), (tipx + off + ox, tipy + oy)], fill=(200, 40, 40, 255), width=max(2, int(r * 0.04)))
+    # 熱氣
+    rnd = random.Random(x.seed * 5 + 3)
+    for k in range(7):
+        ph0 = rnd.random()
+        tt = (x.lt * (0.18 + rnd.random() * 0.08) + ph0) % 1.0
+        sx_ = bx + (rnd.random() - 0.5) * r * 1.2 + math.sin(x.lt + k) * r * 0.08
+        sy_ = by - tt * r * 1.4
+        rr = r * (0.25 + tt * 0.35)
+        st = _gsp(rr, (246, 246, 250)).copy()
+        st.putalpha(st.getchannel("A").point(lambda v_, a_=math.sin(tt * math.pi) * 0.42: int(v_ * a_)))
+        _ac(im, st, int(sx_ - st.width / 2), int(sy_ - st.height / 2))
+    # 照片：從碗上的熱氣裡浮出來
+    t_up = t_lift - 0.1
+    t_back = seg - min(0.7, seg * 0.16) if i < n - 1 else seg + 1
+    up = _out((lt - t_up) / 0.6) * (1 - _e((lt - t_back) / max(0.01, min(0.7, seg * 0.16))))
+    if up > 0.01 and g["cw"] > 8:
+        cx, cy = g["cc"]
+        w_ = max(6, int(g["cw"] * (0.2 + 0.8 * up)))
+        h_ = max(6, int(g["ch"] * (0.2 + 0.8 * up)))
+        bw_ = max(2, int(min(w_, h_) * 0.03))
+        card = Image.new("RGBA", (w_ + bw_ * 2, h_ + bw_ * 2), (255, 255, 255, 255))
+        card.paste(Image.fromarray(x.img(i, w_, h_)).convert("RGBA"), (bw_, bw_))
+        if up < 0.999:
+            card.putalpha(card.getchannel("A").point(lambda v_: int(v_ * min(1.0, up * 1.6))))
+        sx0, sy0 = bx, by - r * 0.4
+        _drop(im, card, sx0 + (cx - sx0) * up, sy0 + (cy - sy0) * up, (1 - up) * 6 + (-2 if i % 2 else 2) * up, shadow=0.4 * up)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - t_up - 0.5) / 0.4) * (1 - _e((lt - t_back + 0.25) / 0.3))
+        if ta > 0.01:
+            k_ = _k(line)
+            fs = _fit(line, k_, g["cw"] * 0.8, S * 0.065)
+            pw_ = int(ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=_font(k_, fs)) + fs * 1.6)
+            ph_ = int(fs * 1.7)
+            pl = Image.fromarray(_wood(pw_, ph_, 21)).convert("RGBA")
+            mk = Image.new("L", (pw_, ph_), 0)
+            ImageDraw.Draw(mk).rounded_rectangle([0, 0, pw_ - 1, ph_ - 1], radius=int(fs * 0.3), fill=int(255 * ta))
+            pl.putalpha(mk)
+            _text(pl, (pw_ / 2, ph_ / 2), line, fs, fill=(250, 240, 220), kind=k_, shadow=False, alpha=int(255 * ta),
+                  stroke=max(1, int(fs * 0.05)), stroke_fill=(60, 30, 10))
+            ty_ = cy + g["ch"] / 2 + ph_ * 0.2
+            if not g["land"]:
+                ty_ = min(ty_, by - r - ph_ * 1.1)
+            _ac(im, pl, int(cx - pw_ / 2), int(ty_))
+    return _np(im)

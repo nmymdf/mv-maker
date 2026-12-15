@@ -2521,6 +2521,28 @@ def _行李轉盤():
     x *= np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _吸麵條():
+    """吃拉麵：碗筷「叮」一聲 → 「嘶溜～」吸麵（氣音由低到高、一陣一陣）→ 滿足的熱湯「咕嘟」。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    mm = int(0.4 * SR)                                                   # 叮（瓷碗）
+    x[:mm] += (np.sin(2 * np.pi * 2350 * t[:mm]) + 0.5 * np.sin(2 * np.pi * 3720 * t[:mm])) * np.exp(-t[:mm] / 0.09) * 0.3
+    j = int(0.35 * SR)
+    mm = int(0.9 * SR)
+    tt = t[:mm]
+    env = np.sin(np.pi * tt / 0.9) ** 0.7 * (0.65 + 0.35 * np.sin(2 * np.pi * 7 * tt) ** 2)
+    sl = _bp_fast(_noise(0.9, 5101)[:mm], 1500, 6500) * env * 0.6
+    x[j:j + mm] += sl
+    j = int(1.4 * SR)
+    mm = int(0.25 * SR)
+    ph = 2 * np.pi * np.cumsum(220 + 400 * t[:mm]) / SR                  # 咕嘟
+    x[j:j + mm] += np.sin(ph) * np.exp(-t[:mm] / 0.05) * 0.4
+    x *= np.minimum(1.0, (d - t) / 0.12)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
