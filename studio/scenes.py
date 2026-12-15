@@ -26780,3 +26780,128 @@ def _mj_scene(x: Ctx):
                 _text(im, (W / 2, ty_), line, fs2, fill=(255, 236, 160), kind=k_, alpha=int(255 * ta),
                       stroke=max(1, int(fs2 * 0.07)), stroke_fill=(120, 20, 20))
     return _np(im)
+
+
+SCENES.update({
+    "照片拼字": (4, "{next}|新年快樂|謝謝這一年的每一天|{next} 一起更好",
+              "好多張小照片一格一格跳出來，拼成一個大大的字（預設是明年的年份），再一格一格拉近變成整張照片、寫一句，"
+              "再拉遠回到拼字（跨年、新年、生日年齡、名字、LOVE；字：第一段是拼的字，後面一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 照片拼字
+def _pzw_cells(W, H, word):
+    """把字畫成格子：回傳 (格子大小, 左上 x0, y0, [(欄, 列)...] 由左到右)。"""
+    S = min(W, H)
+    land = W >= H
+    cols = 34 if land else 18
+    cs = W / cols
+    rows = max(4, int(H / cs))
+    k = _k(word, "title")
+    if not land and len(word) >= 3:                                      # 直式：字太長就分兩行（2027 → 20／27）
+        mid = (len(word) + 1) // 2
+        word = word[:mid] + "\n" + word[mid:]
+    f = _font(k, 100)
+    probe = ImageDraw.Draw(Image.new("L", (4, 4)))
+    l, t, r, b = probe.multiline_textbbox((0, 0), word, font=f, align="center", spacing=10)
+    gw, gh = cols * 0.86, rows * (0.62 if land else 0.6)
+    sc = min(gw / max(1, r - l), gh / max(1, b - t))
+    mw, mh = max(1, int((r - l) * sc)), max(1, int((b - t) * sc))
+    big = Image.new("L", (int((r - l) * 4) + 8, int((b - t) * 4) + 8), 0)
+    ImageDraw.Draw(big).multiline_text((4 - l * 4, 4 - t * 4), word, font=_font(k, 400), fill=255, align="center", spacing=40)
+    m = np.asarray(big.resize((mw, mh), Image.BOX)) > 110
+    x0 = (cols - mw) // 2
+    y0 = (rows - mh) // 2
+    cells = [(x0 + cx, y0 + cy) for cy in range(mh) for cx in range(mw) if m[cy, cx]]
+    oy = (H - rows * cs) / 2
+    return cs, oy, sorted(cells)
+
+
+def _pzw_mosaic(x: Ctx, W, H, word, upto=None, t=None):
+    """拼字畫面（RGBA）：深色背景＋每格一張小照片（圓角、白邊）。upto=格子出現的進度（0~1，跳出來），None=全部。"""
+    S = min(W, H)
+    cs, oy, cells = _pzw_cells(W, H, word)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    bg = np.array([22, 18, 40], np.float32) * (1 - yy) + np.array([60, 20, 60], np.float32) * yy
+    im = Image.fromarray(np.broadcast_to(bg, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    n = max(1, len(x.media))
+    rnd = random.Random(len(cells) * 31 + n)
+    order = list(range(len(cells)))
+    rnd.shuffle(order)
+    rank = {c: k for k, c in enumerate(order)}
+    ci = max(2, int(cs * 0.9))
+    tiles = {}
+    for k, (cx, cy) in enumerate(cells):
+        sc_ = 1.0
+        if upto is not None:
+            p = upto * 1.35 - rank[k] / max(1, len(cells))
+            if p <= 0:
+                continue
+            sc_ = _back(min(1.0, p / 0.35))
+        j = (cx * 7 + cy * 3) % n
+        tl = tiles.get(j)
+        if tl is None:
+            tl = Image.new("RGBA", (ci, ci), (255, 255, 255, 255))
+            b = max(1, ci // 14)
+            if ci - b * 2 > 1:
+                tl.paste(Image.fromarray(x.img(j, ci - b * 2, ci - b * 2)).convert("RGBA"), (b, b))
+            tiles[j] = tl
+        w_ = max(1, int(ci * sc_))
+        t_ = tl if w_ == ci else tl.resize((w_, w_), Image.BILINEAR)
+        px = cx * cs + cs / 2
+        py = oy + cy * cs + cs / 2
+        _ac(im, t_, int(px - w_ / 2), int(py - w_ / 2))
+    return im, cs, oy, cells
+
+
+@_sc("照片拼字")
+def _pzw_scene(x: Ctx):
+    """第一張前：小照片一格一格跳出來拼成大字；每張：鏡頭拉近其中一格 → 變成整張照片＋一句 → 拉遠回到拼字。"""
+    W, H = x.W, x.H
+    S = min(W, H)
+    ps = _parts(x.text, SCENES["照片拼字"][1], 1)
+    word = (ps[0] or "{next}").strip()[:6] or "LOVE"
+    caps = ps[1:] or [ps[0]]
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    t_build = min(1.6, seg * 0.4) if i == 0 else 0.0
+    t_hold = t_build + min(0.4, seg * 0.08)
+    t_in = t_hold + min(0.7, seg * 0.16)
+    t_out = seg - min(0.7, seg * 0.16) if i < n - 1 else seg + 1
+    upto = lt / t_build if lt < t_build else None
+    mos, cs, oy, cells = _pzw_mosaic(x, W, H, word, upto)
+    if not cells:
+        out = mos
+    else:
+        # 這張要拉近的格子（同一張照片的格子裡挑中間的）
+        mine = [c for c in cells if (c[0] * 7 + c[1] * 3) % max(1, len(x.media)) == i % max(1, len(x.media))] or cells
+        tx, ty = mine[len(mine) // 2]
+        cx_, cy_ = tx * cs + cs / 2, oy + ty * cs + cs / 2
+        z = _e((lt - t_hold) / max(0.01, t_in - t_hold)) * (1 - _e((lt - t_out) / max(0.01, min(0.7, seg * 0.16))))
+        if z <= 0.001:
+            out = mos
+        else:
+            scale = 1 + (W / (cs * 0.9) - 1) * (z ** 2.2)
+            vw, vh = W / scale, H / scale
+            ccx = W / 2 + (cx_ - W / 2) * min(1.0, z * 1.4)
+            ccy = H / 2 + (cy_ - H / 2) * min(1.0, z * 1.4)
+            ccx = min(max(ccx, vw / 2), W - vw / 2)                          # 框不能超出畫面（PIL 會報錯）
+            ccy = min(max(ccy, vh / 2), H - vh / 2)
+            box = (max(0.0, ccx - vw / 2), max(0.0, ccy - vh / 2), min(float(W), ccx + vw / 2), min(float(H), ccy + vh / 2))
+            out = mos.resize((W, H), Image.BILINEAR, box=box)
+            fa = max(0.0, (z - 0.7) / 0.3)                                   # 最後換成清楚的整張照片
+            if fa > 0.001:
+                full = Image.fromarray(x.img(i, W, H)).convert("RGBA")
+                out = Image.blend(out, full, fa)
+    out = out.convert("RGBA")
+    zz = _e((lt - t_in + 0.1) / 0.4) * (1 - _e((lt - t_out + 0.2) / 0.3)) if cells else 0.0
+    if zz > 0.01:
+        line = caps[-1] if (i == n - 1 and len(caps) < n) else caps[i % len(caps)]
+        k_ = _k(line)
+        fs = _fit(line, k_, W * 0.84, S * 0.09)
+        _text(out, (W / 2, H * (0.84 if W >= H else 0.8)), line, fs, fill=(255, 255, 255), kind=k_, alpha=int(255 * zz),
+              stroke=max(1, int(fs * 0.07)), stroke_fill=(40, 20, 60))
+    return _np(out)
