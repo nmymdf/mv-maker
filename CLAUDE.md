@@ -302,3 +302,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.58.0(12/16 跟 v3.60 一起發布):scenes 麻將胡了(_mj_geo/_mj_bg/_mj_tile_back/_mj_tile_face/_mj_tile_char,_MJ_CALL)共 188;hot 麻將胡了(節日祝福,230 款,HOLIDAY_TPL 新春);sfx 麻將胡牌(151);smoke s_v358。
 - v3.59.0(12/16 跟 v3.60 一起發布):Ctrl+Shift+N app_edit.slowmo_peak_toggle(peak_time/ramp_points/apply_slowmo:精彩瞬間減速 0.35 倍再加速,來源長度不變、後面跟著移,Clip._ramp 再按改回);smoke s_v359。
 - v3.60.0(12/16 發布,含 v3.48~v3.59):scenes 照片拼字(_pzw_cells/_pzw_mosaic,第一段字拼成格子、拉近換整張照片)共 189;hot 照片拼字(節日祝福,231 款,HOLIDAY_TPL 跨年);_style_for 明年年份→新年倒數;smoke s_v360。
+- v3.61.0(dev):fx4 電視關機(_crt_squash/_crt_off,轉場 96);scenes 行李轉盤(_bag_geo/_bag_bg/_bag_case/_bag_tag)共 190;hot 行李轉盤(旅行回憶,232 款);sfx 行李轉盤(152);_style_for 行李提領→輕快流行;smoke s_v361。

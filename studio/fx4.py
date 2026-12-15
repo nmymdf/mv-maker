@@ -18,7 +18,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "墨滴暈開", "漩渦攪拌",                               # v3.17 +2（墨滴暈開原本跟 fx2「墨水暈開」撞名，v3.46 改名）
                 "刮開轉場",                                           # v3.46
                 "雲朵穿越",                                           # v3.47
-                "雪花紛飛"]                                           # v3.56
+                "雪花紛飛",                                           # v3.56
+                "電視關機"]                                           # v3.61
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -530,4 +531,43 @@ def _snow_fall(A, aA, B, aB, p, W, H):
     out = out * (1 - mask) + 255.0 * mask
     al = np.maximum(al, (mask[:, :, 0] * 255).astype(np.uint8))
     return np.clip(out, 0, 255).astype(np.uint8), al
+
+
+def _crt_squash(img, al, sy, sx, glow, W, H):
+    """把畫面壓扁到中間（垂直 sy、水平 sx 倍），越扁越亮，外面是黑色。"""
+    h_ = max(1, int(round(H * sy)))
+    w_ = max(1, int(round(W * sx)))
+    small = cv2.resize(img, (w_, h_), interpolation=cv2.INTER_AREA if h_ < H else cv2.INTER_LINEAR).astype(np.float32)
+    small = np.clip(small * (1 + glow) + 255 * glow * 0.6, 0, 255)
+    out = np.zeros((H, W, 3), np.float32)
+    y0, x0 = (H - h_) // 2, (W - w_) // 2
+    out[y0:y0 + h_, x0:x0 + w_] = small
+    if glow > 0.05:                                                      # 亮線的光暈
+        k = max(3, int(min(W, H) * 0.02) | 1)
+        out = np.clip(out + cv2.GaussianBlur(out, (k, k), 0) * glow * 0.8, 0, 255)
+    a = np.zeros((H, W), np.uint8)
+    a[:] = 255
+    return out.astype(np.uint8), a
+
+
+@_t("電視關機")
+def _crt_off(A, aA, B, aB, p, W, H):
+    """老電視關機：前一段上下壓扁成一條亮線、再縮成一個亮點熄掉；下一段從亮點拉成線再打開。"""
+    if p < 0.5:
+        q = p / 0.5
+        img, al = A, aA
+    else:
+        q = (1 - p) / 0.5
+        img, al = B, aB
+    if q < 0.6:
+        f = _ease(q / 0.6)
+        sy, sx = max(1.5 / H, 1 - f * (1 - 1.5 / H)), 1.0
+        glow = f * 0.8
+    else:
+        f = _ease((q - 0.6) / 0.4)
+        sy, sx = 1.5 / H, max(1.5 / W, 1 - f * (1 - 1.5 / W))
+        glow = 0.8 + f * 0.6
+    if q > 0.97:
+        return np.zeros((H, W, 3), np.uint8), np.full((H, W), 255, np.uint8)
+    return _crt_squash(img, al, sy, sx, glow, W, H)
 

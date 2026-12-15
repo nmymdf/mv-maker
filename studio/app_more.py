@@ -79,6 +79,8 @@ def _style_for(t: dict) -> str:
         return "懷舊華爾茲"
     if "明年年份" in desc:
         return "新年倒數"
+    if "行李提領" in desc:
+        return "輕快流行"
     if any(k in desc for k in ("新幹線", "溫泉", "泡湯", "繪馬", "神社")):
         return "日本和風"
     if any(k in desc for k in ("保齡球", "迪斯可", "霓虹燈", "飛鏢")):

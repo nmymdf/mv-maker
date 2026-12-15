@@ -26905,3 +26905,202 @@ def _pzw_scene(x: Ctx):
         _text(out, (W / 2, H * (0.84 if W >= H else 0.8)), line, fs, fill=(255, 255, 255), kind=k_, alpha=int(255 * zz),
               stroke=max(1, int(fs * 0.07)), stroke_fill=(40, 20, 60))
     return _np(out)
+
+
+SCENES.update({
+    "行李轉盤": (4, "{places:回家囉}|旅行的回憶|裝滿一整箱|{year} 下次再出發",
+              "機場行李轉盤：一個個彩色行李箱在輸送帶上轉過來，停在中間的那一個打開，照片從箱子裡彈出來變大、行李吊牌寫一句，"
+              "再關上繼續轉走（旅行回來、出國、機場、家族旅遊；字：一張一句，可以寫城市）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 行李轉盤
+_BAG_COLS = [(220, 60, 60), (40, 110, 200), (250, 180, 40), (60, 160, 110), (150, 80, 190), (240, 120, 40), (70, 70, 80)]
+
+
+def _bag_geo(W, H):
+    """行李轉盤版面：輸送帶上下 (by0, by1)、行李箱大小、照片卡中心與大小。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    by0 = H * (0.66 if land else 0.7)
+    by1 = by0 + S * 0.16
+    bw = S * (0.27 if land else 0.36)
+    bh = bw * 0.68
+    cw = min(W * 0.46, H * 0.44 * 1.33) if land else W * 0.8
+    ch = cw / 1.33
+    cc = (W / 2, max(S * 0.1 + ch / 2, (by0 - bh) / 2 + S * 0.03)) if land else (W / 2, H * 0.36)
+    return {"S": S, "land": land, "by0": by0, "by1": by1, "bw": bw, "bh": bh, "cw": cw, "ch": ch, "cc": cc}
+
+
+@lru_cache(maxsize=4)
+def _bag_bg(W, H):
+    """機場行李提領區：淺灰牆、上面藍色指示牌與箭頭、大窗戶看到停機坪、輸送帶底座（不透明 RGBA，快取）。"""
+    g = _bag_geo(W, H)
+    S = g["S"]
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    wall = np.array([214, 220, 228], np.float32) * (1 - y * 0.15)
+    im = Image.fromarray(np.broadcast_to(wall, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    wy0, wy1 = int(H * 0.08), int(g["by0"] - S * 0.12)
+    if wy1 > wy0 + 4:                                                    # 大窗戶：天空、停機坪、飛機剪影
+        sky = np.linspace(0, 1, wy1 - wy0, dtype=np.float32)[:, None, None]
+        col = np.array([120, 180, 230], np.float32) * (1 - sky) + np.array([220, 232, 244], np.float32) * sky
+        im.paste(Image.fromarray(np.broadcast_to(col, (wy1 - wy0, W, 3)).astype(np.uint8)).convert("RGBA"), (0, wy0))
+        d = ImageDraw.Draw(im, "RGBA")
+        gy = wy0 + (wy1 - wy0) * 0.78
+        d.rectangle([0, int(gy), W, wy1], fill=(150, 156, 160, 255))
+        px, py, ps_ = W * 0.7, gy - S * 0.03, S * 0.16
+        d.polygon([(px - ps_, py), (px + ps_, py - ps_ * 0.08), (px + ps_ * 1.1, py + ps_ * 0.05), (px - ps_, py + ps_ * 0.1)], fill=(236, 240, 246, 255))
+        d.polygon([(px - ps_ * 0.1, py), (px + ps_ * 0.3, py), (px - ps_ * 0.3, py + ps_ * 0.45)], fill=(220, 226, 234, 255))
+        d.polygon([(px + ps_ * 0.8, py - ps_ * 0.05), (px + ps_ * 1.05, py - ps_ * 0.4), (px + ps_ * 1.1, py)], fill=(40, 90, 170, 255))
+        for k in range(int(W / max(4, S * 0.25)) + 1):                 # 窗框
+            d.rectangle([int(k * S * 0.25), wy0, int(k * S * 0.25 + S * 0.01), wy1], fill=(120, 126, 136, 255))
+        d.rectangle([0, wy0, W, wy0 + int(S * 0.012)], fill=(120, 126, 136, 255))
+        d.rectangle([0, wy1 - int(S * 0.012), W, wy1], fill=(120, 126, 136, 255))
+    # 指示牌
+    sw_, sh_ = min(W * 0.5, S * 0.9), S * 0.07
+    d.rectangle([int(W / 2 - sw_ / 2), 0, int(W / 2 + sw_ / 2), int(sh_)], fill=(20, 60, 140, 255))
+    _text(im, (W / 2, sh_ * 0.5), "行李提領 BAGGAGE CLAIM", int(sh_ * 0.5), fill=(255, 220, 60), kind="title", shadow=False)
+    # 地板＋輸送帶底座
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([0, int(g["by1"]), W, H], fill=(170, 172, 178, 255))
+    d.rectangle([0, int(g["by0"] - S * 0.015), W, int(g["by0"])], fill=(90, 94, 102, 255))
+    d.rectangle([0, int(g["by1"]), W, int(g["by1"] + S * 0.05)], fill=(110, 114, 122, 255))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _bag_case(w, h, col, lid=0):
+    """行李箱（RGBA）：圓角箱身、直條紋、提把；lid=1 只畫上半（蓋子）、2 只畫下半＋裡面襯布。"""
+    w, h = max(8, int(w)), max(6, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(min(w, h) * 0.14))
+    dark = tuple(int(c * 0.72) for c in col)
+    d.rounded_rectangle([0, int(h * 0.12), w - 1, h - 1], radius=r, fill=col + (255,), outline=dark + (255,), width=max(1, w // 60))
+    for k in range(1, 6):                                                # 直條紋
+        xx = w * k / 6
+        d.line([(xx, h * 0.16), (xx, h * 0.96)], fill=dark + (180,), width=max(1, w // 70))
+    d.line([(w * 0.04, h * 0.5), (w * 0.96, h * 0.5)], fill=dark + (255,), width=max(1, w // 45))   # 拉鍊
+    d.rounded_rectangle([int(w * 0.38), 0, int(w * 0.62), int(h * 0.16)], radius=max(1, int(h * 0.05)), outline=(50, 50, 56, 255),
+                        width=max(1, int(h * 0.035)))
+    if lid == 1:
+        im = im.crop((0, 0, w, int(h * 0.5)))
+    elif lid == 2:
+        im = im.crop((0, int(h * 0.5), w, h))
+        ImageDraw.Draw(im).rectangle([int(w * 0.05), 0, int(w * 0.95), int(h * 0.05)], fill=(60, 50, 70, 255))
+    return im
+
+
+def _bag_box(x0, y0, x1, y1):
+    """整數座標、右下一定 ≥ 左上（Pillow 13 會檢查）。"""
+    x0, y0 = int(x0), int(y0)
+    return [x0, y0, max(x0, int(x1)), max(y0, int(y1))]
+
+
+def _bag_tag(text, fs):
+    """行李吊牌（RGBA）：白色圓角牌、打孔、紅色細線、黑字。"""
+    k_ = _k(text)
+    f = _font(k_, fs)
+    tw = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(text, font=f)
+    w, h = int(tw + fs * 2.2), int(fs * 1.9)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=int(fs * 0.4), fill=(252, 250, 244, 255), outline=(180, 176, 166, 255), width=max(1, fs // 16))
+    hr = fs * 0.2
+    d.ellipse([fs * 0.5 - hr, h / 2 - hr, fs * 0.5 + hr, h / 2 + hr], fill=(120, 120, 128, 255))
+    d.line([(fs * 0.95, h * 0.2), (fs * 0.95, h * 0.8)], fill=(220, 50, 50, 255), width=max(1, fs // 12))
+    _text(im, (fs * 1.1 + (w - fs * 1.1) / 2, h / 2), text, fs, fill=(30, 30, 36), kind=k_, shadow=False)
+    return im
+
+
+@_sc("行李轉盤")
+def _bag_scene(x: Ctx):
+    """每張：行李箱在輸送帶上從左邊轉過來、中間那個停下打開 → 照片從箱子彈出變大＋行李吊牌一句 → 收回關上、繼續轉走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["行李轉盤"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _bag_geo(W, H)
+    S = g["S"]
+    im = _bag_bg(W, H).copy()
+    d = _dr(im)
+    bw, bh = g["bw"], g["bh"]
+    gap = bw * 1.55
+    t_in = min(1.0, seg * 0.22)
+    t_open = t_in + min(0.4, seg * 0.1)
+    t_close = seg - min(0.8, seg * 0.18) if i < n - 1 else seg + 1
+    t_go = seg - min(0.45, seg * 0.1) if i < n - 1 else seg + 1
+    # 輸送帶位置：每張往右移一格（進來時減速、走時加速）
+    if lt < t_in:
+        off = (i - 1) + _out(lt / t_in)
+    elif lt > t_go:
+        off = i + ((lt - t_go) / max(0.01, seg - t_go)) ** 2 * 0.5
+    else:
+        off = float(i)
+    shift = off * gap
+    belt_y = g["by0"]
+    # 輸送帶板子（跟著動）
+    plw = S * 0.06
+    x0 = -((shift % plw))
+    k = 0
+    while x0 + k * plw < W + plw:
+        xx = x0 + k * plw
+        d.rectangle([int(xx), int(belt_y), max(int(xx), int(xx + plw - max(1, S * 0.004))), max(int(belt_y), int(g["by1"]))],
+                    fill=(46, 48, 54, 255))
+        d.line([(xx + plw * 0.1, belt_y + S * 0.01), (xx + plw * 0.1, g["by1"] - S * 0.01)], fill=(70, 72, 80, 255), width=1)
+        k += 1
+    # 行李箱：第 j 個箱子在 j*gap - shift + 中間
+    for j in range(i - 3, i + 4):
+        cx = W / 2 + (j - off) * gap
+        if cx < -bw or cx > W + bw:
+            continue
+        col = _BAG_COLS[(j * 3 + x.seed) % len(_BAG_COLS)]
+        by = belt_y + S * 0.03
+        if j == i and t_in <= lt <= t_go:
+            op = _e((lt - t_in) / max(0.01, t_open - t_in)) * (1 - _e((lt - t_close) / max(0.01, t_go - t_close)))
+            base = _bag_case(int(bw), int(bh), col, 2)
+            _ac(im, base, int(cx - bw / 2), int(by - base.height))
+            if op < 0.03:
+                lid = _bag_case(int(bw), int(bh), col, 1)
+                _ac(im, lid, int(cx - bw / 2), int(by - base.height - lid.height))
+            else:                                                        # 打開：蓋子往後翻，看到裡面的襯布
+                lh = max(2, int(bh * 0.5 * (0.25 + 0.85 * op)))
+                top = by - base.height - lh
+                dark = tuple(int(c_ * 0.72) for c_ in col)
+                d = _dr(im)
+                d.rounded_rectangle(_bag_box(cx - bw / 2, top, cx + bw / 2, by - base.height + 2), radius=max(1, int(bh * 0.08)),
+                                    fill=col + (255,), outline=dark + (255,), width=max(1, int(bw) // 60))
+                m_ = max(2, int(bw * 0.05))
+                d.rectangle(_bag_box(cx - bw / 2 + m_, top + m_, cx + bw / 2 - m_, by - base.height), fill=(70, 56, 84, 255))
+                d.line([(cx - bw / 2 + m_, top + lh * 0.5), (cx + bw / 2 - m_, top + lh * 0.5)], fill=(100, 84, 120, 255), width=max(1, int(bw) // 80))
+        else:
+            case = _bag_case(int(bw), int(bh), col)
+            _ac(im, case, int(cx - bw / 2), int(by - case.height))
+    # 照片：從打開的箱子裡彈出來
+    pop = _back(min(1.0, max(0.0, (lt - t_open + 0.1) / 0.5))) * (1 - _e((lt - t_close + 0.2) / 0.5))
+    if pop > 0.01 and g["cw"] > 8:
+        cxc, cyc = g["cc"]
+        sx0, sy0 = W / 2, belt_y - bh * 0.3
+        w_ = max(6, int(g["cw"] * max(0.15, pop)))
+        h_ = max(6, int(g["ch"] * max(0.15, pop)))
+        bwid = max(2, int(min(w_, h_) * 0.03))
+        card = Image.new("RGBA", (w_ + bwid * 2, h_ + bwid * 2), (255, 255, 255, 255))
+        card.paste(Image.fromarray(x.img(i, w_, h_)).convert("RGBA"), (bwid, bwid))
+        pp = min(1.0, pop)
+        _drop(im, card, sx0 + (cxc - sx0) * pp, sy0 + (cyc - sy0) * pp, (1 - pp) * 8 - 2 * pp, shadow=0.4 * pp)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - t_open - 0.4) / 0.4) * (1 - _e((lt - t_close + 0.3) / 0.3))
+        if ta > 0.01:
+            tag = _bag_tag(line, int(max(8, S * 0.05)))
+            if tag.width > W * 0.92:
+                tag = tag.resize((int(W * 0.92), int(tag.height * W * 0.92 / tag.width)), Image.LANCZOS)
+            tag.putalpha(tag.getchannel("A").point(lambda v_: int(v_ * ta)))
+            tx = cxc + g["cw"] * 0.5 - tag.width * 0.7 if g["land"] else cxc - tag.width / 2
+            ty = cyc + g["ch"] / 2 - tag.height * 0.2
+            tx = min(max(S * 0.02, tx), W - tag.width - S * 0.02)
+            _drop(im, tag, tx + tag.width / 2, ty + tag.height / 2, -4, shadow=0.3 * ta)
+    return _np(im)

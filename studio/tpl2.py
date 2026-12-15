@@ -1372,6 +1372,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + seg_ * k + 0.02, "麻將胡牌"))
         elif sc == "照片拼字":                           # 小照片跳出來「喀喀喀」，之後每張拉近「咻」
             ev.append((c.start + 0.05, "方塊翻牌"))
+        elif sc == "行李轉盤":                           # 每個箱子「嗶嗶～轟～咚～喀」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + 0.02, "行李轉盤"))
         elif sc == "許願繪馬":                           # 每塊繪馬「鈴鈴～啪啪」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

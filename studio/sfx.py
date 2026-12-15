@@ -2495,6 +2495,32 @@ def _麻將胡牌():
     x *= np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _行李轉盤():
+    """機場行李轉盤：「嗶嗶」提示 → 輸送帶低低的運轉聲「轟～」＋行李箱「咚」一聲停下、扣環「喀」打開。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for b in (0.0, 0.22):                                                # 嗶嗶
+        j = int(b * SR)
+        mm = int(0.14 * SR)
+        x[j:j + mm] += np.sin(2 * np.pi * 1320 * t[:mm]) * np.minimum(1, (0.14 - t[:mm]) / 0.02) * 0.25
+    hum = _bp_fast(_noise(d, 5001)[:n], 60, 300) * 0.35 + np.sin(2 * np.pi * 50 * t) * 0.08
+    x += hum * np.clip((t - 0.3) / 0.3, 0, 1) * np.clip((2.2 - t) / 0.3, 0, 1)
+    for k in range(8):                                                   # 輸送帶板子一格一格「喀噠」
+        j = int((0.45 + k * 0.12) * SR)
+        mm = int(0.02 * SR)
+        x[j:j + mm] += _bp_fast(_noise(0.02, 5010 + k)[:mm], 800, 3000) * np.exp(-t[:mm] / 0.004) * 0.25
+    j = int(1.45 * SR)                                                   # 咚（停下）
+    mm = int(0.3 * SR)
+    x[j:j + mm] += np.sin(2 * np.pi * 110 * t[:mm]) * np.exp(-t[:mm] / 0.06) * 0.7
+    j = int(1.8 * SR)                                                    # 喀（扣環打開）
+    mm = int(0.05 * SR)
+    x[j:j + mm] += (np.sin(2 * np.pi * 2600 * t[:mm]) + _bp_fast(_noise(0.05, 5020)[:mm], 2000, 7000)) * np.exp(-t[:mm] / 0.006) * 0.5
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
