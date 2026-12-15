@@ -37,6 +37,8 @@ STYLES = {
              "Boom-bap 嘻哈鼓（重大鼓、乾脆小鼓、搖擺的 hi-hat）＋電鋼琴，街舞、滑板、球場、朋友、潮流"),
     "巴薩諾瓦": (122, 2, ["ii", "V", "I", "vi"], "bossa", "guitar",
              "Bossa Nova：尼龍吉他七和弦、鼓邊敲擊的節奏、沙鈴、低音一拍半，野餐、咖啡、午後、度假"),
+    "迪斯可派對": (120, 7, ["vi", "ii", "V", "I"], "disco", "epiano",
+              "Disco：大鼓每拍、反拍開鈸「嚓」、拍手 2、4 拍、八度跳躍的貝斯，霓虹燈、保齡球、溜冰、派對、跳舞"),
 }
 NAMES = list(STYLES)
 
@@ -326,6 +328,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 bn = (np.sin(2 * np.pi * _hz(root + off - 12 + iv - (12 if iv else 0)) * tb) * np.exp(-tb * 3.2)
                       * 0.45 * energy).astype(np.float32)
                 _add(L, bn, t0 + pos * beat)
+        elif drums == "disco" and sec != "intro":             # 迪斯可貝斯：八分音符低高八度跳（蹦－蹦－蹦－蹦）
+            for k8 in range(8):
+                bm = root + off - 12 + (12 if k8 % 2 else 0)
+                tb = np.arange(int(beat * 0.45 * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(bm) * tb) * np.exp(-tb * 6) * (0.46 if k8 % 2 == 0 else 0.34) * energy).astype(np.float32)
+                _add(L, bn, t0 + k8 * beat / 2)
         elif drums == "waltz":                                # 第 1 拍低音「蹦」（根音、五音輪流）
             bm = root + off - 12 + (7 if b % 2 else 0)
             tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
@@ -383,6 +391,14 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 _add(L, _hat(rng, open_=True) * 0.8, bt + beat / 2)
                 if i_ in (1, 3) and sec != "outro":
                     _add(L, _snare(rng) * 0.6, bt)
+            elif drums == "disco":                              # 迪斯可：大鼓每拍、反拍開鈸、2、4 拍小鼓＋拍手
+                if sec != "intro" or b >= intro - 1:
+                    _add(L, _kick(0.3, 0.95 * energy), bt)
+                if i_ in (1, 3) and sec != "intro":
+                    _add(L, _snare(rng, 0.18) * 0.5 * energy, bt)
+                    _add(L, _snap(rng) * 0.45, bt)
+                _add(L, _hat(rng, 0.03) * 0.3, bt)
+                _add(L, _hat(rng, open_=True) * 0.45 * energy, bt + beat / 2)
             elif drums == "pop":
                 if i_ in (0, 2):
                     _add(L, _kick(0.3, 0.9 * energy), bt)

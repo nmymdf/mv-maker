@@ -5331,7 +5331,7 @@ def run_smoke(app, w):
             from .app_more import _style_for as _sf53
             import numpy as _np53
             a_ = _sx.SFX["神社參拜"][1]()
-            if _np53.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "神社參拜":
+            if _np53.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX).index("神社參拜") != 144:
                 bad.append("sfx")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
             for nm_ in (1, 3, 7):
@@ -5353,6 +5353,80 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v353")
 
+    def s_v354():
+        """v3.54：保齡球全倒、泡湯溫泉場景（各種比例、張數、時間點）、範本＋自動音效、配樂風格、新音效；Ctrl+Shift+D 連拍挑最好的。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf54
+            import numpy as _np54
+            for sn_ in ("保齡球全倒", "溫泉水聲"):
+                a_ = _sx.SFX[sn_][1]()
+                if _np54.isnan(a_).any() or abs(a_).max() < 0.05:
+                    bad.append("sfx " + sn_)
+            if list(_sx.SFX).index("保齡球全倒") != 145 or list(_sx.SFX).index("溫泉水聲") != 146:
+                bad.append("sfx order")
+            from . import musicgen as _mg54
+            st54 = _mg54.generate("迪斯可派對", 12, 3)
+            if _np54.isnan(st54).any() or abs(st54).max() < 0.1 or st54.shape[0] < 12 * 44100 * 0.9 or "迪斯可派對" not in _mg54.NAMES:
+                bad.append(f"musicgen 迪斯可 {st54.shape}")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 3.8, 4.4, 7.9):
+                        for sc_ in ("保齡球全倒", "泡湯溫泉"):
+                            o_ = _scn._FX[sc_](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES[sc_][1], 3))
+                            if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                                bad.append(f"scene {sc_} {nm_} {W_}x{H_} {lt_}")
+            for tn_, sty_, se_ in (("保齡球全倒", "迪斯可派對", "保齡球全倒"), ("泡湯溫泉", "溫馨木吉他", "溫泉水聲")):
+                t_ = _hot.HOT.get(tn_)
+                if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf54(t_) != sty_:
+                    bad.append("hot " + tn_)
+                pz_ = Project.new("16:9")
+                _bp(pz_, tn_, phs_ * 3, None, "測試")
+                if "音效：" + se_ not in [c_.name for c_ in pz_.clips]:
+                    bad.append("sfx in tpl " + tn_)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        # Ctrl+Shift+D：清楚原圖、同一張模糊、同一張移一點變暗、不同照片 → 選到模糊和變暗那兩張（留下清楚的）
+        try:
+            from .model import History as _Hi54
+            import cv2 as _cv54
+            import numpy as _n54
+            src_ = phs_[0]
+            arr_ = _cv54.imread(src_)
+            if arr_ is not None:
+                bp_ = os.path.join(out, "burst_blur.jpg")
+                dp_ = os.path.join(out, "burst_dark.jpg")
+                sh_ = max(2, arr_.shape[1] // 160)
+                _cv54.imwrite(bp_, _cv54.GaussianBlur(arr_, (0, 0), 2.5 * arr_.shape[1] / 640))
+                mv_ = _cv54.warpAffine(arr_, _n54.float32([[1, 0, sh_], [0, 1, sh_ // 2]]), (arr_.shape[1], arr_.shape[0]),
+                                       borderMode=_cv54.BORDER_REFLECT)
+                _cv54.imwrite(dp_, (mv_ * 0.5).astype(_n54.uint8))
+                other_ = [m for m in phs_ if m != src_]
+                saved_, hist_ = w.p, w.hist
+                pp_ = Project()
+                mt_ = pp_.main_track().id
+                lst_ = [bp_, src_, dp_] + other_[:1]
+                cs_ = [Clip("photo", mt_, k_ * 2.0, 2.0, p_) for k_, p_ in enumerate(lst_)]
+                pp_.clips += cs_
+                w.p, w.hist = pp_, _Hi54()
+                try:
+                    w.sel = []
+                    w.burst_best()
+                    if sorted(w.sel) != sorted([cs_[0].id, cs_[2].id]):
+                        bad.append(f"burst_best {len(w.sel)}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                    w.refresh_all()
+        except Exception:
+            bad.append("burst exception " + traceback.format_exc()[-500:])
+        report.append(f"v354 bad={bad}")
+        if bad:
+            report.append("FAIL v354")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5367,7 +5441,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

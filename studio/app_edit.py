@@ -79,6 +79,53 @@ def tilt_angle(img):
     return a
 
 
+def burst_info(img) -> dict:
+    """連拍比較用：明暗結構指紋、亮度正規化後的小色塊、清楚度（Laplacian 變異數）、亮度、人臉數、有沒有笑。"""
+    import cv2
+    import numpy as np
+    from mvmaker.autopick import _dhash, detect_faces, smile_detector
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    small = cv2.resize(img, (8, 8), interpolation=cv2.INTER_AREA).astype(np.float32)
+    col = small / max(1.0, float(small.mean()))
+    d = {"hash": _dhash(img), "col": col, "sharp": float(cv2.Laplacian(g, cv2.CV_64F).var()),
+         "bright": float(g.mean()), "faces": 0, "smile": False}
+    try:
+        fs = detect_faces(img)
+        d["faces"] = int(len(fs))
+        sd = smile_detector()
+        if sd is not None:
+            for (x, y, fw, fh) in fs[:3]:
+                x, y = max(0, int(x)), max(0, int(y))
+                roi = g[y + fh // 2:y + fh, x:x + fw]
+                if roi.size and len(sd.detectMultiScale(roi, 1.7, 20, minSize=(max(1, fw // 4), max(1, fh // 8)))):
+                    d["smile"] = True
+                    break
+    except Exception:
+        pass
+    return d
+
+
+def burst_same(a: dict, b: dict, loose=False) -> bool:
+    """兩張是不是同一組連拍：明暗結構差不多（允許一點點移動），顏色分布（不管整體亮暗）也接近。"""
+    lim = 18 if loose else 13
+    if bin(a["hash"] ^ b["hash"]).count("1") > lim:
+        return False
+    return float(abs(a["col"] - b["col"]).mean()) < (0.2 if loose else 0.16)
+
+
+def burst_rank(infos: list) -> list:
+    """一組連拍裡每張的分數：清楚度（跟這組最清楚的比）、亮度接近適中、人臉數、笑臉。"""
+    import math
+    top = max(math.log1p(max(0.0, i["sharp"])) for i in infos) or 1.0
+    out = []
+    for i in infos:
+        s = 2.0 * math.log1p(max(0.0, i["sharp"])) / top
+        s += 1.0 - min(1.0, abs(i["bright"] - 125) / 100.0)
+        s += 0.35 * min(3, i["faces"]) + (0.6 if i["smile"] else 0.0)
+        out.append(s)
+    return out
+
+
 def level_zoom(angle, W, H):
     """照片轉 angle 度後要放大多少倍，四個角才不會露出黑邊（畫面 W×H、照片原本剛好填滿）。"""
     t = math.radians(abs(angle))
@@ -908,6 +955,62 @@ class EditActions:
             return
         self.select(bad)
         self.say(f"找到 {len(bad)} 個拍糊（失焦或手震）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
+
+    def burst_best(self):
+        """Ctrl+Shift+D：連拍挑最好的一張。時間軸上前後相連、幾乎一樣的照片（連拍）分成一組，
+        每組留下最清楚、亮度最好、人臉最多（笑臉更好）的那張，其他的選起來，按 Shift+Delete 就刪掉並接上。
+        跟 Ctrl+Alt+W 不同：那個保留第一張，這個保留「拍得最好」的那張。只看沒鎖住的軌道。"""
+        from .engine import load_picture
+        locked = {tr.id for tr in self.p.tracks if getattr(tr, "locked", False)}
+        cs = sorted([c for c in self.p.clips if c.kind == "photo" and c.path and c.track not in locked
+                     and os.path.exists(c.path)], key=lambda c: (c.track, c.start))
+        if len(cs) < 2:
+            self.say("時間軸上的照片少於兩張，沒有連拍可挑", "warn")
+            return
+        cache = getattr(self, "_burst_info", None)
+        if cache is None:
+            cache = self._burst_info = {}
+        info = {}
+        for c in cs:
+            r = cache.get(c.path)
+            if r is None:
+                try:
+                    r = burst_info(load_picture(c.path, 640)[:, :, :3])
+                except Exception:
+                    r = False
+                cache[c.path] = r
+            if r:
+                info[c.id] = r
+        groups, cur = [], []
+        for c in cs:
+            r = info.get(c.id)
+            if r is None:
+                if len(cur) > 1:
+                    groups.append(cur)
+                cur = []
+                continue
+            if cur:
+                prev = cur[-1]
+                first = cur[0]
+                if prev.track == c.track and burst_same(info[prev.id], r) and burst_same(info[first.id], r, loose=True):
+                    cur.append(c)
+                    continue
+                if len(cur) > 1:
+                    groups.append(cur)
+            cur = [c]
+        if len(cur) > 1:
+            groups.append(cur)
+        if not groups:
+            self.say(f"檢查了 {len(cs)} 張照片，沒有找到連拍（前後幾乎一樣的照片）", "ok")
+            return
+        drop = []
+        for gp in groups:
+            sc = burst_rank([info[c.id] for c in gp])
+            best = max(range(len(gp)), key=lambda k: sc[k])
+            drop += [c.id for k, c in enumerate(gp) if k != best]
+        self.select(drop)
+        self.say(f"找到 {len(groups)} 組連拍，每組留下拍得最好的一張（最清楚、亮度好、笑臉），其他 {len(drop)} 張已經選起來："
+                 "按 Shift+Delete 刪掉並接上（Delete 只刪掉）", "warn")
 
     def blur_fill_toggle(self):
         """Ctrl+Alt+Q：直式照片放在橫式影片（或橫的放直式）兩邊會黑黑的 → 改成「模糊背景」：

@@ -2347,6 +2347,59 @@ def _神社參拜():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _保齡球全倒():
+    """保齡球：球在木頭球道上「轟隆隆」滾（越來越近、越來越大聲）→ 撞倒球瓶「匡啷啦啦」一大片木頭碰撞聲。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    roll = int(1.35 * SR)
+    rn = _bp_fast(_noise(1.4, 4401)[:roll], 60, 420)                    # 低沉滾動
+    rr = t[:roll]
+    x[:roll] += rn * (0.25 + 0.75 * (rr / 1.35) ** 1.5) * (0.85 + 0.15 * np.sin(2 * np.pi * 9 * rr)) * 0.9
+    rnd = np.random.default_rng(4402)
+    for k in range(22):                                                  # 球瓶互撞：很多短短的木頭「叩」
+        b = 1.35 + rnd.exponential(0.12) + k * 0.012
+        j = int(b * SR)
+        if j >= n - 10:
+            continue
+        mm = min(n - j, int(0.09 * SR))
+        tt = t[:mm]
+        f = rnd.uniform(380, 900)
+        a = 0.5 * (1 - k / 28)
+        x[j:j + mm] += (np.sin(2 * np.pi * f * tt) + 0.5 * np.sin(2 * np.pi * f * 2.3 * tt)) * np.exp(-tt / 0.018) * a
+        x[j:j + mm] += _bp_fast(_noise(0.09, 4410 + k)[:mm], 900, 5000) * np.exp(-tt / 0.01) * a * 0.6
+    j = roll
+    mm = int(0.5 * SR)                                                   # 撞下去那一下的低音
+    x[j:j + mm] += np.sin(2 * np.pi * 70 * t[:mm]) * np.exp(-t[:mm] / 0.08) * 0.6
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
+@_s("生活")
+def _溫泉水聲():
+    """溫泉：輕輕的「嘩啦」水聲（照片浮上來）→ 細細的流水聲＋幾個「咕嘟」小氣泡。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    sw = _bp_fast(_noise(d, 4501)[:n], 500, 3500)                       # 嘩啦：前面大、慢慢變小
+    x += sw * (np.exp(-np.maximum(0, t - 0.15) / 0.35) * np.minimum(1.0, t / 0.08)) * 0.7
+    x += _bp_fast(_noise(d, 4502)[:n], 1500, 6000) * 0.08 * (0.8 + 0.2 * np.sin(2 * np.pi * 3 * t))   # 流水
+    rnd = np.random.default_rng(4503)
+    for k in range(7):                                                   # 氣泡：音高往上滑
+        b = 0.5 + k * 0.25 + rnd.uniform(0, 0.12)
+        j = int(b * SR)
+        mm = min(n - j, int(0.07 * SR))
+        if mm <= 0:
+            continue
+        tt = t[:mm]
+        f0 = rnd.uniform(350, 650)
+        ph = 2 * np.pi * np.cumsum(f0 * (1 + tt * 14)) / SR
+        x[j:j + mm] += np.sin(ph) * np.exp(-tt / 0.02) * 0.35
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x, 0.45))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

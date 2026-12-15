@@ -25393,3 +25393,569 @@ def _ema_scene(x: Ctx):
     _ac(im, sh, int(px_ - sh.width / 2 + S * 0.012), int(yy - sh.height / 2 + S * 0.02))
     _ac(im, pr, int(px_ - pr.width / 2), int(yy - pr.height / 2))
     return _np(im)
+
+
+SCENES.update({
+    "保齡球全倒": (4, "全倒 STRIKE|今天手感超好|一起滾出好運|{year} 全部都中",
+               "霓虹燈保齡球館：球沿著木頭球道滾過去，撞倒十支球瓶，上面大螢幕閃出金色「STRIKE!」，接著播出照片、下面寫一句，"
+               "記分格一格一格打勾（朋友聚會、家庭出遊、生日、公司活動、運動；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 保齡球全倒
+def _bwl_geo(W, H):
+    """保齡球館版面：球道（近端寬、遠端窄，透視）、大螢幕框、記分格。橫式球道在左、螢幕在右；直式螢幕在上、球道在下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        lane_cx = W * 0.27
+        yb, yt = H * 1.02, H * 0.34
+        wn = min(W * 0.46, H * 0.78)
+        scr = (W * 0.53, H * 0.12, W * 0.43, H * 0.64)
+    else:
+        lane_cx = W * 0.5
+        yb, yt = H * 1.02, H * 0.57
+        wn = W * 0.86
+        scr = (W * 0.07, H * 0.07, W * 0.86, min(H * 0.4, W * 0.86 * 0.75))
+        if H < W * 1.3:                               # 接近方形：螢幕小一點、球道往下
+            yt = H * 0.63
+            sh_ = H * 0.31
+            scr = (W / 2 - sh_ * 0.7, H * 0.05, sh_ * 1.4, sh_)
+    Z = 2.7                                           # 遠端是近端的 1/Z
+    return {"S": S, "land": land, "cx": lane_cx, "yb": yb, "yt": yt, "wn": wn, "Z": Z, "scr": scr}
+
+
+def _bwl_pt(g, u, X):
+    """球道座標 → 畫面座標：u 0=近端 1=遠端，X -1~1 左右；回傳 (x, y, 縮放)。"""
+    z = 1 + u * (g["Z"] - 1)
+    sf = 1 / g["Z"]
+    y0 = g["yt"] - (g["yb"] - g["yt"]) * sf / (1 - sf)
+    s = 1 / z
+    return g["cx"] + X * g["wn"] / 2 * s, y0 + (g["yb"] - y0) * s, s
+
+
+@lru_cache(maxsize=4)
+def _bwl_bg(W, H):
+    """球館：深紫藍漸層＋霓虹散景、後牆霓虹條、好幾條木頭球道（直條木紋、箭頭標記）與溝槽（不透明 RGBA，快取）。"""
+    g = _bwl_geo(W, H)
+    S = g["S"]
+    im = Image.fromarray(_night_bg(W, H, (30, 12, 56), (12, 18, 48)).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 11 + H)
+    xl, yt_, _s = _bwl_pt(g, 1.0, -1.0)
+    wall_top = yt_ - g["wn"] / g["Z"] * 0.7
+    for _ in range(18):                                                  # 天花板霓虹散景
+        col = rnd.choice(((255, 80, 200), (80, 220, 255), (170, 110, 255), (255, 200, 90)))
+        sp = _gsp(S * rnd.uniform(0.03, 0.07), col)
+        _ac(im, sp, int(rnd.random() * W - sp.width / 2), int(rnd.random() * max(1.0, wall_top) - sp.height / 2))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([0, int(wall_top), W, int(max(wall_top + 1, yt_))], fill=(16, 10, 28, 255))
+    for k, col in enumerate(((255, 60, 200), (60, 220, 255))):           # 後牆霓虹條（整排）
+        yy = wall_top + (yt_ - wall_top) * (0.22 + k * 0.32)
+        lw = max(1, int(S * 0.006))
+        for gl in (6, 3):
+            d.line([(0, yy), (W, yy)], fill=col + (int(70 / gl),), width=lw * gl)
+        d.line([(0, yy), (W, yy)], fill=col + (255,), width=lw)
+    # 球道（numpy 依透視算每個像素的 X；每 2.84 一條球道，中間是溝槽）
+    H0 = int(max(0, yt_))
+    yy, xx = np.mgrid[H0:H, 0:W].astype(np.float32)
+    sf = 1 / g["Z"]
+    y0 = g["yt"] - (g["yb"] - g["yt"]) * sf / (1 - sf)
+    s = np.clip((yy - y0) / max(1.0, g["yb"] - y0), 1e-3, None)
+    X = (xx - g["cx"]) / (g["wn"] / 2 * s)
+    P = 2.84
+    lane_i = np.round(X / P)
+    Xm = X - lane_i * P
+    board = np.floor((Xm + 1) * 19.5) + lane_i * 41
+    tone = (np.sin(board * 12.9898) * 43758.5453) % 1.0
+    grain = np.sin(Xm * 140 + np.sin((1 / s) * 3 + board) * 2) * 0.5 + 0.5
+    c1, c2 = np.array([196, 150, 96], np.float32), np.array([236, 198, 142], np.float32)
+    k_ = (tone * 0.6 + grain * 0.25 + 0.1)[:, :, None]
+    wood = c1 + (c2 - c1) * k_
+    seam = (np.abs(((Xm + 1) * 19.5) % 1.0 - 0.5) > 0.47)
+    wood[seam] *= 0.85
+    shine = np.exp(-((Xm * 0.9) ** 2) * 3) * 0.18 * np.clip(s * 1.5, 0, 1)
+    wood = wood * (1 + shine[:, :, None])
+    gut = np.abs(Xm) >= 1.0
+    gc = np.where((np.abs(Xm) > 1.16)[:, :, None], np.array([26, 24, 34], np.float32), np.array([58, 58, 72], np.float32))
+    wood = np.where(gut[:, :, None], gc, wood)
+    wood *= (0.7 + 0.3 * np.clip(s, 0, 1))[:, :, None]                 # 遠端暗一點
+    wood *= np.where(lane_i == 0, 1.0, 0.72)[:, :, None]               # 旁邊的球道暗一點
+    im.paste(Image.fromarray(np.clip(wood, 0, 255).astype(np.uint8)).convert("RGBA"), (0, H0))
+    d = ImageDraw.Draw(im, "RGBA")
+    for k in range(7):                                                   # 箭頭標記
+        Xc = -0.6 + k * 0.2
+        u0 = 0.3 - abs(k - 3) * 0.03
+        a = _bwl_pt(g, u0, Xc - 0.035)[:2]
+        b = _bwl_pt(g, u0 + 0.05, Xc)[:2]
+        c = _bwl_pt(g, u0, Xc + 0.035)[:2]
+        d.polygon([a, b, c], fill=(120, 40, 30, 210))
+    # 球瓶區後面的黑色布幕
+    xa, ya, _s = _bwl_pt(g, 1.0, -1.05)
+    xb, _y, _s = _bwl_pt(g, 1.0, 1.05)
+    d.rectangle([int(xa), int(wall_top + (yt_ - wall_top) * 0.75), int(max(xa + 1, xb)), int(yt_)], fill=(8, 6, 14, 255))
+    # 螢幕框（深色外框＋內框）
+    sx, sy, sw, sh = g["scr"]
+    r = S * 0.02
+    for gl, al in ((S * 0.03, 40), (S * 0.015, 80)):
+        d.rounded_rectangle([int(sx - gl), int(sy - gl), int(sx + sw + gl), int(sy + sh + gl)], radius=r + gl, fill=(120, 60, 255, al))
+    d.rounded_rectangle([int(sx - S * 0.012), int(sy - S * 0.012), int(sx + sw + S * 0.012), int(sy + sh + S * 0.012)],
+                        radius=r, fill=(16, 14, 24, 255))
+    d.rectangle([int(sx), int(sy), int(sx + sw), int(sy + sh)], fill=(6, 6, 12, 255))
+    return im
+
+
+@lru_cache(maxsize=24)
+def _bwl_pin(h):
+    """白色球瓶（兩條紅線），RGBA，高 h。"""
+    h = max(6, int(h))
+    w = max(3, int(h * 0.38))
+    ss = 3
+    big = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    W_, H_ = w * ss, h * ss
+    pts = []
+    for k in range(41):                                                  # 左右對稱的輪廓
+        t = k / 40
+        r = 0.16 + 0.12 * math.exp(-((t - 0.13) / 0.08) ** 2) - 0.1 * math.exp(-((t - 0.36) / 0.09) ** 2) \
+            + 0.32 * math.exp(-((t - 0.7) / 0.22) ** 2)
+        pts.append((r, t))
+    left = [(W_ / 2 - r * W_ * 1.25, t * H_) for r, t in pts]
+    right = [(W_ / 2 + r * W_ * 1.25, t * H_) for r, t in reversed(pts)]
+    d.polygon(left + right, fill=(250, 250, 252, 255))
+    for t0 in (0.3, 0.38):
+        rr = 0.13 * W_ * 1.25
+        d.rectangle([int(W_ / 2 - rr * 1.15), int(t0 * H_), int(W_ / 2 + rr * 1.15), int(t0 * H_ + H_ * 0.035)], fill=(220, 30, 40, 255))
+    mask = big.getchannel("A")
+    shade = Image.new("L", big.size, 0)                                  # 右邊陰影
+    ImageDraw.Draw(shade).rectangle([int(W_ * 0.62), 0, W_, H_], fill=70)
+    shade = shade.filter(ImageFilter.GaussianBlur(W_ * 0.08))
+    dark = Image.new("RGBA", big.size, (90, 90, 120, 255))
+    dark.putalpha(Image.fromarray(np.minimum(np.asarray(shade), np.asarray(mask)).astype(np.uint8)))
+    big.alpha_composite(dark)
+    return big.resize((w, h), Image.LANCZOS)
+
+
+@lru_cache(maxsize=12)
+def _bwl_ball(r, col):
+    """亮面保齡球（三個指孔、亮點），RGBA，半徑 r。"""
+    r = max(3, int(r))
+    D = r * 2
+    yy, xx = np.mgrid[0:D, 0:D].astype(np.float32)
+    dx, dy = (xx - r + 0.5) / r, (yy - r + 0.5) / r
+    rr = np.sqrt(dx * dx + dy * dy)
+    lit = np.clip(0.45 + 0.55 * (-(dx * 0.5 + dy * 0.7)) + 0.2, 0.15, 1.2)
+    base = np.array(col, np.float32)
+    swirl = (np.sin(dx * 7 + dy * 4 + np.sin(dy * 9) * 1.5) * 0.5 + 0.5) * 0.25
+    rgb = base[None, None, :] * (lit[:, :, None] * (0.85 + swirl[:, :, None]))
+    spec = np.exp(-(((dx + 0.38) ** 2 + (dy + 0.42) ** 2) / 0.02)) * 255
+    rgb = np.clip(rgb + spec[:, :, None], 0, 255)
+    a = np.clip((1 - rr) * r * 1.5, 0, 1) * 255
+    im = Image.fromarray(np.dstack([rgb, a]).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    for hx, hy, hr in ((0.18, -0.22, 0.12), (0.46, -0.1, 0.1), (0.3, 0.16, 0.1)):
+        cx, cy = r + hx * r, r + hy * r
+        d.ellipse([cx - hr * r, cy - hr * r, cx + hr * r, cy + hr * r], fill=(10, 8, 16, 255))
+    return im
+
+
+_BWL_PINS = [(0.0, 0), (-0.5, 1), (0.5, 1), (-1.0, 2), (0.0, 2), (1.0, 2), (-1.5, 3), (-0.5, 3), (0.5, 3), (1.5, 3)]
+_BWL_COLS = [(40, 90, 220), (200, 30, 60), (130, 50, 200), (20, 150, 120), (230, 120, 20), (30, 30, 40)]
+
+
+@_sc("保齡球全倒")
+def _bwl_scene(x: Ctx):
+    """每張：球從近端滾過去（有一點弧線）→ 撞倒十支球瓶飛出去 → 大螢幕閃 STRIKE! → 播出照片＋一句字，記分格打一個 X。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["保齡球全倒"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _bwl_geo(W, H)
+    S = g["S"]
+    im = _bwl_bg(W, H).copy()
+    d = _dr(im)
+    t_roll0 = min(0.25, seg * 0.06)
+    t_hit = t_roll0 + min(1.3, seg * 0.32)
+    pin_u = 0.9
+    spacing = 0.21
+    # 球瓶（還沒撞到：站著；撞到後：飛出去）
+    rnd = random.Random(x.seed * 31 + i * 7)
+    pins = []
+    for k, (px, row) in enumerate(_BWL_PINS):
+        u = pin_u + row * 0.034
+        X = px * spacing
+        vx = (px + rnd.uniform(-0.6, 0.6)) * S * (0.5 + rnd.random() * 0.4)
+        vy = -S * (0.35 + rnd.random() * 0.4) * (1.2 - row * 0.15)
+        va = rnd.uniform(-720, 720)
+        pins.append((u, X, vx, vy, va))
+    for u, X, vx, vy, va in sorted(pins, key=lambda p: -p[0]):
+        bx, by, s = _bwl_pt(g, u, X)
+        ph = g["wn"] * 0.3 * s
+        pin = _bwl_pin(int(ph))
+        if lt < t_hit:
+            reset = _out(lt / max(0.01, t_roll0)) if i > 0 else 1.0     # 新的一局：球瓶從上面放下來
+            yy = by - pin.height + (1 - reset) * (-S * 0.12 * s)
+            _ac(im, pin, int(bx - pin.width / 2), int(yy))
+        else:
+            tt = lt - t_hit
+            if tt > 0.9:
+                continue
+            fx = bx + vx * tt * s * 2.2
+            fy = by - pin.height / 2 + (vy * tt + S * 1.6 * tt * tt) * s * 2.2
+            pr = pin.rotate(va * tt, resample=Image.BICUBIC, expand=True)
+            if tt > 0.55:
+                pr = pr.copy()
+                pr.putalpha(pr.getchannel("A").point(lambda v_, a_=1 - (tt - 0.55) / 0.35: int(v_ * a_)))
+            _ac(im, pr, int(fx - pr.width / 2), int(fy - pr.height / 2))
+    # 球
+    if t_roll0 * 0.5 <= lt < t_hit + 0.5:
+        p = max(0.0, (lt - t_roll0) / max(0.01, t_hit - t_roll0))
+        u = min(1.02, p ** 0.85 * (pin_u + 0.02) + max(0.0, lt - t_hit) * 0.25)
+        hook = (1 if i % 2 == 0 else -1)
+        X = hook * 0.42 * math.sin(math.pi * min(1.0, p)) * (1 - p * 0.6)
+        bx, by, s = _bwl_pt(g, u, X)
+        br = g["wn"] * 0.085 * s
+        ball = _bwl_ball(int(br), _BWL_COLS[i % len(_BWL_COLS)])
+        ang = -p * 900 * hook
+        bb = ball.rotate(ang, resample=Image.BICUBIC)
+        sh = _gsp(br * 1.2, (0, 0, 0))
+        _ac(im, sh, int(bx - sh.width / 2), int(by - br * 0.35 - sh.height / 2))
+        if lt < t_hit + 0.12:
+            _ac(im, bb, int(bx - br), int(by - br * 2))
+    # 撞擊閃光
+    if t_hit <= lt < t_hit + 0.3:
+        bx, by, s = _bwl_pt(g, pin_u + 0.04, 0)
+        a = 1 - (lt - t_hit) / 0.3
+        fl = _gsp(S * 0.22 * s * 3 * (0.6 + 0.4 * a), (255, 240, 200))
+        fl = fl.copy()
+        fl.putalpha(fl.getchannel("A").point(lambda v_: int(v_ * a)))
+        _ac(im, fl, int(bx - fl.width / 2), int(by - fl.height / 2 - S * 0.03 * s))
+    # 大螢幕：撞到前播上一張（暗一點）或 READY；撞到後 STRIKE! → 照片
+    sx, sy, sw, sh_ = g["scr"]
+    iw, ih = max(2, int(sw)), max(2, int(sh_))
+    show = i if lt >= t_hit + 0.15 else i - 1
+    if show >= 0:
+        pic = Image.fromarray(x.img(show, iw, ih)).convert("RGBA")
+        if show != i:
+            pic = Image.blend(pic, Image.new("RGBA", pic.size, (0, 0, 0, 255)), 0.55)
+        else:
+            zz = 1 + 0.04 * min(1.0, (lt - t_hit) / max(0.5, seg - t_hit))
+            if zz > 1.001:
+                cw_, ch_ = int(iw / zz), int(ih / zz)
+                pic = pic.crop(((iw - cw_) // 2, (ih - ch_) // 2, (iw - cw_) // 2 + cw_, (ih - ch_) // 2 + ch_)).resize((iw, ih), Image.BILINEAR)
+        im.paste(pic, (int(sx), int(sy)))
+    elif sw > 10:
+        _text(im, (sx + sw / 2, sy + sh_ / 2), "READY", _fit("READY", "latin", sw * 0.5, sh_ * 0.3),
+              fill=(120, 230, 255), kind="latin", shadow=False)
+    d = _dr(im)
+    if sw > 10 and sh_ > 10:
+        for k in range(int(sw / max(4, S * 0.03))):                    # 螢幕邊的跑馬燈
+            on = (k + int(x.lt * 10)) % 3 == 0
+            cx_ = sx + (k + 0.5) * S * 0.03
+            for yy_ in (sy - S * 0.006, sy + sh_ + S * 0.006):
+                r_ = S * 0.004
+                d.ellipse([cx_ - r_, yy_ - r_, cx_ + r_, yy_ + r_], fill=(255, 220, 90, 255) if on else (90, 70, 40, 255))
+    # STRIKE! 大字
+    st = lt - t_hit
+    if 0 <= st < 1.1 and sw > 10:
+        a = min(1.0, st / 0.12) * (1 - max(0.0, (st - 0.8) / 0.3))
+        sc_ = _back(min(1.0, st / 0.35))
+        fs = int(_fit("STRIKE!", "latin", sw * 0.8, sh_ * 0.4) * max(0.3, sc_))
+        if a > 0.02:
+            if st < 0.5:                                                 # 金光放射
+                rays = _gsp(sw * 0.45, (255, 210, 80)).copy()
+                rays.putalpha(rays.getchannel("A").point(lambda v_: int(v_ * a * 0.8)))
+                _ac(im, rays, int(sx + sw / 2 - rays.width / 2), int(sy + sh_ / 2 - rays.height / 2))
+            _text(im, (sx + sw / 2, sy + sh_ / 2), "STRIKE!", fs, fill=(255, 214, 70), kind="latin",
+                  stroke=max(1, int(fs * 0.07)), stroke_fill=(150, 30, 10), alpha=int(255 * a))
+    # 字（螢幕下方深色條）
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_hit - 0.7) / 0.4)
+    if ta > 0.01 and sw > 10:
+        k_ = _k(line)
+        fs = _fit(line, k_, sw * 0.86, sh_ * 0.12)
+        bh = fs * 1.6
+        d = _dr(im)
+        d.rectangle([int(sx), int(sy + sh_ - bh), int(sx + sw), int(sy + sh_)], fill=(10, 6, 30, int(190 * ta)))
+        _text(im, (sx + sw / 2, sy + sh_ - bh / 2), line, fs, fill=(255, 255, 255), kind=k_, alpha=int(255 * ta),
+              stroke=max(1, int(fs * 0.05)), stroke_fill=(80, 20, 120))
+    # 記分格（螢幕下面一排，打完的格子寫 X）
+    cells = max(n, 4)
+    cw = min(sw / cells, S * 0.09)
+    gy = sy + sh_ + S * 0.03
+    if cw > 6 and gy + cw * 0.8 < H:
+        x0 = sx + sw / 2 - cw * cells / 2
+        d = _dr(im)
+        for k in range(cells):
+            xa = x0 + k * cw
+            d.rectangle([int(xa), int(gy), int(xa + cw - max(1, S * 0.004)), int(gy + cw * 0.8)], fill=(20, 16, 40, 230),
+                        outline=(160, 120, 255, 255), width=max(1, int(S * 0.003)))
+            done = k < i or (k == i and lt >= t_hit + 0.15)
+            lab = "X" if done and k < n else str(k + 1)
+            _text(im, (xa + cw / 2, gy + cw * 0.4), lab, int(cw * (0.5 if done else 0.32)),
+                  fill=(255, 214, 70) if done else (150, 140, 190), kind="latin", shadow=False)
+    return _np(im)
+
+
+SCENES.update({
+    "泡湯溫泉": (4, "冬天就要泡湯|暖到心裡|一起慢慢放鬆|{year} 暖呼呼",
+               "雪夜的露天溫泉：石頭圍著冒熱氣的池子，燈籠暖暖的，雪慢慢飄，照片從水裡浮上來（水面有倒影、漣漪），木框裡停一下、"
+               "木牌寫一句，再沉回水裡，小黃鴨慢慢漂過去（冬天、旅行、泡湯、家庭出遊、放鬆；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 泡湯溫泉
+def _onsen_geo(W, H):
+    """溫泉版面：水面高度 wy、照片框中心 (cx, cy)、框寬高 (pw, ph)。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    wy = H * (0.7 if land else 0.68)
+    if land:
+        ph = H * 0.46
+        pw = min(ph * 1.33, W * 0.5)
+        ph = pw / 1.33
+        cy = H * 0.4
+    else:
+        pw = W * (0.78 if H > W * 1.3 else 0.62)
+        ph = pw * 0.75
+        cy = wy - ph / 2 - S * 0.12
+    return {"S": S, "land": land, "wy": wy, "c": (W / 2, cy), "pw": pw, "ph": ph}
+
+
+@lru_cache(maxsize=4)
+def _onsen_bg(W, H):
+    """雪夜溫泉：深藍夜空＋星星、雪山、松樹剪影、木頭圍籬、溫泉水（藍綠漸層）、石頭池邊、燈籠（不透明 RGBA，快取）。"""
+    g = _onsen_geo(W, H)
+    S = g["S"]
+    wy = g["wy"]
+    im = Image.fromarray(_night_bg(W, H, (10, 16, 44), (40, 52, 86)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 5 + H * 3)
+    for _ in range(int(W * H / 7000) + 20):                              # 星星
+        px, py = rnd.random() * W, rnd.random() * wy * 0.5
+        r = S * rnd.uniform(0.0015, 0.004)
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, rnd.randint(90, 220)))
+    # 雪山（兩層）
+    bs = (0.42, 0.52) if g["land"] else (0.62, 0.72)
+    for k, (base, col, snow) in enumerate(((bs[0], (46, 58, 92), (220, 230, 245)), (bs[1], (30, 40, 66), (190, 204, 228)))):
+        pts = [(0, H)]
+        nn = 7 + k * 3
+        peaks = []
+        for j in range(nn + 1):
+            xx_ = W * j / nn
+            yy_ = wy * (base - 0.18 * abs(math.sin(j * 1.7 + k * 2.1))) - (S * 0.06 if j % 3 == 1 else 0)
+            pts.append((xx_, yy_))
+            peaks.append((xx_, yy_))
+        pts.append((W, H))
+        d.polygon(pts, fill=col + (255,))
+        for j in range(1, len(peaks) - 1):                              # 山頂的雪（沿著兩邊山坡往下一點）
+            (xa, ya), (xp, yp), (xb, yb) = peaks[j - 1], peaks[j], peaks[j + 1]
+            if yp >= ya or yp >= yb:
+                continue
+            f = 0.28
+            L = (xp + (xa - xp) * f, yp + (ya - yp) * f)
+            R = (xp + (xb - xp) * f, yp + (yb - yp) * f)
+            m1 = (L[0] + (R[0] - L[0]) * 0.33, max(L[1], R[1]) - (yb - yp + ya - yp) * 0.03)
+            m2 = (L[0] + (R[0] - L[0]) * 0.66, max(L[1], R[1]) + (yb - yp + ya - yp) * 0.02)
+            d.polygon([(xp, yp), R, m2, m1, L], fill=snow + (235,))
+    # 松樹剪影
+    for j in range(int(W / max(4, S * 0.06)) + 2):
+        tx = j * S * 0.06 + rnd.uniform(-S * 0.02, S * 0.02)
+        th = S * rnd.uniform(0.12, 0.22)
+        ty = wy - S * 0.05
+        for lv in range(4):
+            ww = th * (0.34 - lv * 0.07)
+            yy_ = ty - th * lv * 0.22
+            d.polygon([(tx - ww, yy_), (tx + ww, yy_), (tx, yy_ - th * 0.34)], fill=(14, 26, 30, 255))
+            d.line([(tx - ww * 0.8, yy_ - th * 0.02), (tx, yy_ - th * 0.3)], fill=(230, 236, 246, 170), width=max(1, int(S * 0.004)))
+    # 木頭圍籬（左右兩邊）
+    fw = S * 0.035
+    for side in (0, 1):
+        for j in range(int(W * 0.22 / fw) + 1):
+            fx = j * fw if side == 0 else W - (j + 1) * fw
+            ftop = wy - S * (0.26 - 0.02 * math.sin(j * 1.3))
+            d.rectangle([int(fx), int(ftop), int(fx + fw * 0.9), int(wy)], fill=(92, 62, 40, 255))
+            d.rectangle([int(fx), int(ftop), int(fx + fw * 0.9), int(ftop + S * 0.012)], fill=(236, 240, 248, 255))
+    # 水
+    yy = np.linspace(0, 1, max(1, H - int(wy)), dtype=np.float32)[:, None, None]
+    water = np.array([70, 150, 160], np.float32) * (1 - yy) + np.array([20, 70, 90], np.float32) * yy
+    im.paste(Image.fromarray(np.broadcast_to(water, (H - int(wy), W, 3)).astype(np.uint8)).convert("RGBA"), (0, int(wy)))
+    d = ImageDraw.Draw(im, "RGBA")
+    # 前景石頭（下緣一排）＋池邊石頭（水面左右）
+    for j in range(int(W / max(4, S * 0.12)) + 2):
+        rx = j * S * 0.12 + rnd.uniform(-S * 0.03, S * 0.03)
+        rw, rh = S * rnd.uniform(0.09, 0.14), S * rnd.uniform(0.05, 0.08)
+        ry = H - rh * 0.55
+        d.ellipse([rx - rw, ry - rh, rx + rw, ry + rh], fill=(70, 70, 78, 255))
+        d.ellipse([rx - rw * 0.8, ry - rh, rx + rw * 0.5, ry - rh * 0.3], fill=(110, 110, 120, 255))
+        d.ellipse([rx - rw * 0.6, ry - rh * 1.02, rx + rw * 0.3, ry - rh * 0.7], fill=(236, 240, 248, 230))   # 石頭上的雪
+    for side in (0, 1):
+        for j in range(4):
+            rx = (S * 0.06 + j * S * 0.09) if side == 0 else W - (S * 0.06 + j * S * 0.09)
+            rw, rh = S * rnd.uniform(0.06, 0.09), S * rnd.uniform(0.035, 0.05)
+            d.ellipse([rx - rw, wy - rh, rx + rw, wy + rh], fill=(64, 64, 72, 255))
+            d.ellipse([rx - rw * 0.7, wy - rh * 1.02, rx + rw * 0.4, wy - rh * 0.4], fill=(232, 236, 246, 230))
+    # 石燈籠（左邊）＋暖光
+    lx = W * (0.12 if g["land"] else 0.14)
+    ls = S * 0.1
+    lyb = wy - S * 0.02
+    d.rectangle([int(lx - ls * 0.12), int(lyb - ls * 0.9), int(lx + ls * 0.12), int(lyb)], fill=(96, 96, 104, 255))
+    d.rectangle([int(lx - ls * 0.3), int(lyb - ls * 1.35), int(lx + ls * 0.3), int(lyb - ls * 0.9)], fill=(110, 110, 118, 255))
+    d.rectangle([int(lx - ls * 0.16), int(lyb - ls * 1.27), int(lx + ls * 0.16), int(lyb - ls * 0.98)], fill=(255, 200, 110, 255))
+    d.polygon([(lx - ls * 0.5, lyb - ls * 1.35), (lx + ls * 0.5, lyb - ls * 1.35), (lx, lyb - ls * 1.7)], fill=(90, 90, 98, 255))
+    d.polygon([(lx - ls * 0.42, lyb - ls * 1.36), (lx, lyb - ls * 1.66), (lx - ls * 0.05, lyb - ls * 1.5)], fill=(236, 240, 248, 230))
+    gl = _gsp(ls * 1.4, (255, 170, 80))
+    _ac(im, gl, int(lx - gl.width / 2), int(lyb - ls * 1.12 - gl.height / 2))
+    gl2 = _gsp(ls * 1.2, (255, 160, 70)).copy()                         # 水面的燈籠倒影
+    gl2.putalpha(gl2.getchannel("A").point(lambda v_: int(v_ * 0.5)))
+    _ac(im, gl2.resize((gl2.width, max(2, gl2.height // 3))), int(lx - gl2.width / 2), int(wy + ls * 0.2))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _onsen_frame(pw, ph):
+    """木框（RGBA，中間挖空），回傳 (圖, 邊寬)。"""
+    pw, ph = max(8, int(pw)), max(6, int(ph))
+    b = max(2, int(min(pw, ph) * 0.045))
+    im = Image.new("RGBA", (pw + b * 2, ph + b * 2), (0, 0, 0, 0))
+    wimg = Image.fromarray(_wood(pw + b * 2, ph + b * 2, 5)).convert("RGBA")
+    m = Image.new("L", im.size, 255)
+    ImageDraw.Draw(m).rectangle([b, b, b + pw - 1, b + ph - 1], fill=0)
+    im.paste(wimg, (0, 0), m)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, im.width - 1, im.height - 1], outline=(60, 36, 20, 255), width=max(1, b // 4))
+    d.rectangle([b - 1, b - 1, b + pw, b + ph], outline=(60, 36, 20, 255), width=max(1, b // 4))
+    return im, b
+
+
+@lru_cache(maxsize=8)
+def _onsen_duck(s):
+    """小黃鴨（RGBA，大小 s）。"""
+    s = max(6, int(s))
+    k = 3
+    im = Image.new("RGBA", (s * k, s * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    S_ = s * k
+    d.ellipse([S_ * 0.05, S_ * 0.45, S_ * 0.95, S_ * 0.95], fill=(255, 212, 40, 255))
+    d.ellipse([S_ * 0.45, S_ * 0.08, S_ * 0.85, S_ * 0.52], fill=(255, 220, 50, 255))
+    d.polygon([(S_ * 0.82, S_ * 0.3), (S_ * 1.0, S_ * 0.34), (S_ * 0.82, S_ * 0.4)], fill=(250, 120, 30, 255))
+    d.ellipse([S_ * 0.66, S_ * 0.2, S_ * 0.74, S_ * 0.28], fill=(20, 20, 20, 255))
+    d.ellipse([S_ * 0.2, S_ * 0.55, S_ * 0.55, S_ * 0.75], fill=(240, 190, 30, 255))
+    return im.resize((s, s), Image.LANCZOS)
+
+
+@_sc("泡湯溫泉")
+def _onsen_scene(x: Ctx):
+    """每張：照片從水裡慢慢浮上來（水面下是倒影＋波紋）→ 木框裡停住輕輕晃、木牌一句 → 沉回水裡；熱氣一直飄、雪慢慢下、小黃鴨漂過。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["泡湯溫泉"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _onsen_geo(W, H)
+    S = g["S"]
+    wy = g["wy"]
+    im = _onsen_bg(W, H).copy()
+    d = _dr(im)
+    # 水面亮線（會動）
+    for k in range(4):
+        yy_ = wy + (H - wy) * (0.1 + k * 0.19)
+        amp = S * 0.006 * (1 + k * 0.3)
+        pts = [(xx_, yy_ + math.sin(xx_ / max(1, S) * 14 + x.lt * 2.2 + k) * amp) for xx_ in range(0, W + 8, max(4, W // 40))]
+        d.line(pts, fill=(170, 230, 230, 38), width=max(1, int(S * 0.003)))
+    # 照片：浮上來 → 停 → 沉下去
+    t_up = min(1.2, seg * 0.25)
+    t_dn = min(0.9, seg * 0.18) if i < n - 1 else 0.0
+    up = _out(lt / max(0.01, t_up))
+    dn = _e((lt - (seg - t_dn)) / max(0.01, t_dn)) if t_dn > 0 else 0.0
+    cx, cy = g["c"]
+    pw, ph = g["pw"], g["ph"]
+    fr, b = _onsen_frame(int(pw), int(ph))
+    card = fr.copy()
+    if pw > 4 and ph > 4:
+        card.paste(Image.fromarray(x.img(i, int(pw), int(ph))).convert("RGBA"), (b, b))
+        card.alpha_composite(fr)
+    bob = math.sin(x.lt * 1.6) * S * 0.006
+    top_y = (wy + S * 0.02) + (cy - card.height / 2 - (wy + S * 0.02)) * (up - dn) + bob
+    vis = int(max(0, min(card.height, wy - top_y)))                    # 露出水面的高度
+    if vis > 1:
+        part = card.crop((0, 0, card.width, vis))
+        _ac(im, part, int(cx - card.width / 2), int(top_y))
+        # 倒影：上下顛倒、壓扁、變暗、一排一排左右晃
+        rh = max(1, min(int(vis * 0.55), H - int(wy) - 1))
+        if rh > 1:
+            ref = part.transpose(Image.FLIP_TOP_BOTTOM).resize((card.width, rh))
+            arr = np.asarray(ref).copy()
+            rows = np.arange(rh)
+            sh = (np.sin(rows / max(1.0, S * 0.012) + x.lt * 5) * S * 0.008 * (0.3 + rows / rh)).astype(int)
+            for r_ in range(0, rh, 2):
+                arr[r_:r_ + 2] = np.roll(arr[r_:r_ + 2], sh[r_], axis=1)
+            arr[..., :3] = (arr[..., :3].astype(np.float32) * np.array([0.55, 0.75, 0.8])).astype(np.uint8)
+            fade = (np.linspace(0.55, 0.0, rh, dtype=np.float32)[:, None] * arr[..., 3]).astype(np.uint8)
+            arr[..., 3] = fade
+            _ac(im, Image.fromarray(arr, "RGBA"), int(cx - card.width / 2), int(wy))
+    # 漣漪（浮上來、沉下去的時候）
+    rip = max(1 - abs(up - 0.5) * 2 if up < 1 else 0, 1 - abs(dn - 0.5) * 2 if 0 < dn < 1 else 0)
+    if rip > 0.02 or (0 < lt < t_up + 0.8):
+        d = _dr(im)
+        tt = lt if lt < t_up + 0.8 else lt - (seg - t_dn)
+        for k in range(3):
+            rr = (tt * 0.9 + k * 0.25) % 1.0
+            rx_ = card.width * (0.55 + rr * 0.6)
+            ry_ = S * (0.01 + rr * 0.03)
+            a = int(150 * (1 - rr) * max(0.3, rip))
+            d.ellipse([cx - rx_, wy - ry_, cx + rx_, wy + ry_], outline=(210, 245, 245, a), width=max(1, int(S * 0.003)))
+    # 木牌字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_up * 0.8) / 0.5) * (1 - dn)
+    if ta > 0.01 and vis > card.height * 0.9:
+        k_ = _k(line)
+        fs = _fit(line, k_, card.width * 0.7, S * 0.07)
+        ph_ = max(4, int(fs * 1.7))
+        tw_ = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=_font(k_, fs))
+        pw_ = max(8, min(int(tw_ + fs * 1.6), int(card.width * 0.9)))
+        wimg = Image.fromarray(_wood(pw_, ph_, 7)).convert("RGBA")
+        pl = Image.new("RGBA", (pw_, ph_), (0, 0, 0, 0))
+        mk = Image.new("L", pl.size, 0)
+        ImageDraw.Draw(mk).rounded_rectangle([0, 0, pw_ - 1, ph_ - 1], radius=int(fs * 0.35), fill=int(255 * ta))
+        pl.paste(wimg, (0, 0), mk)
+        fs = min(fs, _fit(line, k_, pw_ * 0.86, ph_ * 0.7))
+        _text(pl, (pw_ / 2, ph_ / 2), line, fs, fill=(250, 244, 230), kind=k_, shadow=False, alpha=int(255 * ta),
+              stroke=max(1, int(fs * 0.06)), stroke_fill=(70, 40, 20))
+        py_ = top_y - ph_ * 0.55 if g["land"] else top_y - ph_ * 1.1
+        py_ = max(S * 0.02, py_)
+        _ac(im, pl, int(cx - pw_ / 2), int(py_))
+    # 小黃鴨（一直慢慢漂）
+    ds = int(S * 0.07)
+    if ds > 5:
+        duck = _onsen_duck(ds)
+        px_ = (x.lt * S * 0.05 + W * 0.15) % (W + ds * 2) - ds
+        py_ = wy + (H - wy) * 0.35 + math.sin(x.lt * 2) * S * 0.006
+        _ac(im, duck, int(px_ - ds / 2), int(py_ - ds * 0.75))
+    # 熱氣（一團一團往上飄）
+    rnd = random.Random(x.seed * 13)
+    for k in range(9):
+        ph0 = rnd.random()
+        sp = 0.12 + rnd.random() * 0.1
+        tt = (x.lt * sp + ph0) % 1.0
+        sx_ = W * rnd.random() + math.sin(x.lt * 0.7 + k) * S * 0.04
+        sy_ = wy + S * 0.02 - tt * S * 0.45
+        rr = S * (0.12 + tt * 0.16)
+        st = _gsp(rr, (236, 242, 248)).copy()
+        st.putalpha(st.getchannel("A").point(lambda v_, a_=math.sin(tt * math.pi) * 0.5: int(v_ * a_)))
+        _ac(im, st, int(sx_ - st.width / 2), int(sy_ - st.height / 2))
+    # 雪
+    d = _dr(im)
+    rnd2 = random.Random(x.seed * 7 + 1)
+    for k in range(int(W * H / 9000) + 25):
+        fx_ = rnd2.random() * W
+        sp = S * (0.05 + rnd2.random() * 0.06)
+        fy_ = (rnd2.random() * H + x.lt * sp) % H
+        fx_ += math.sin(x.lt * 1.2 + k) * S * 0.01
+        r = S * (0.002 + rnd2.random() * 0.004)
+        d.ellipse([fx_ - r, fy_ - r, fx_ + r, fy_ + r], fill=(255, 255, 255, 200))
+    return _np(im)
