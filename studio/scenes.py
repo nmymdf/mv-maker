@@ -25192,3 +25192,204 @@ def _wy_scene(x: Ctx):
         _text(im, (rx_, cy_), line, fs, fill=(255, 226, 120), kind=k_, stroke=max(1, int(fs * 0.06)),
               stroke_fill=(110, 10, 16), alpha=int(255 * ta), shadow=False)
     return _np(im)
+
+
+SCENES.update({
+    "許願繪馬": (4, "新年新希望|全家平安健康|心想事成|{year} 願望都實現",
+              "新年參拜的神社：木架上掛滿小木牌，一塊大繪馬木牌用紅繩從上面盪下來、晃一晃停住，木牌上是照片、下面毛筆字寫一句願望，"
+              "再掛回木架上變成小木牌，架子越掛越滿（新年、許願、參拜、日本旅行、考試祈福；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 許願繪馬
+def _ema_geo(W, H):
+    """許願繪馬版面：大木牌中心 (cx, cy)、寬高 (pw, ph)、上下木架 y、小木牌大小 sw、字大小 fs。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        pw = min(W * 0.5, H * 0.66 * 1.25)
+        cy = H * 0.52
+        bars = (H * 0.16, H * 0.86)
+    else:
+        pw = W * (0.84 if H > W * 1.3 else 0.7)
+        cy = H * 0.5
+        bars = (H * 0.12, H * 0.88)
+    ph = pw / 1.25
+    sw = S * 0.13
+    return {"S": S, "land": land, "c": (W / 2, cy), "pw": pw, "ph": ph, "bars": bars, "sw": sw, "fs": pw * 0.07}
+
+
+def _ema_shape(w, h):
+    """繪馬的五角形外框（上面是屋頂形）。"""
+    r = h * 0.22
+    return [(0, r), (w * 0.5, 0), (w, r), (w, h), (0, h)]
+
+
+@lru_cache(maxsize=12)
+def _ema_plate(w, h, seed=0):
+    """淺色木頭繪馬（RGBA，含屋頂形的邊、紅繩孔）；回傳 (圖, 照片框 (x, y, w, h), 字的中心 y)。"""
+    w, h = max(12, int(w)), max(10, int(h))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    rng = np.random.default_rng(seed + w)
+    grain = np.sin(yy / max(1.0, h) * 55 + np.sin(xx / max(1.0, w) * 5 + seed) * 2.2) * 0.5 + 0.5
+    grain = grain + rng.normal(0, 0.05, (h, w)).astype(np.float32)
+    c1, c2 = np.array([206, 168, 118], np.float32), np.array([232, 202, 156], np.float32)
+    arr = np.clip(c1 + (c2 - c1) * grain[:, :, None], 0, 255).astype(np.uint8)
+    im = Image.fromarray(arr).convert("RGBA")
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).polygon(_ema_shape(w - 1, h - 1), fill=255)
+    im.putalpha(m)
+    d = ImageDraw.Draw(im)
+    b = max(1, int(min(w, h) * 0.03))
+    d.line(_ema_shape(w - 1, h - 1) + [(0, h * 0.22)], fill=(150, 104, 58, 255), width=b)
+    r = h * 0.22
+    d.line([(b * 2, r + b * 2.5), (w * 0.5, b * 3.2), (w - b * 2, r + b * 2.5)], fill=(170, 120, 70, 255), width=max(1, b // 2))
+    hr = max(1, h * 0.03)                                               # 繩孔
+    d.ellipse([w * 0.5 - hr, r * 0.55 - hr, w * 0.5 + hr, r * 0.55 + hr], fill=(90, 60, 30, 255))
+    px0, py0 = int(w * 0.1), int(r + h * 0.08)
+    pw_, ph_ = int(w * 0.8), int(h * 0.52)
+    return im, (px0, py0, pw_, ph_), py0 + ph_ + (h - py0 - ph_) * 0.48
+
+
+@lru_cache(maxsize=4)
+def _ema_bg(W, H):
+    """神社：天空、遠方紅色鳥居、木架（兩根柱子、上下橫桿），橫桿上掛滿空白小繪馬（不透明 RGBA，快取）。"""
+    g = _ema_geo(W, H)
+    S = g["S"]
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([150, 196, 236], np.float32) * (1 - y) + np.array([250, 236, 214], np.float32) * y
+    im = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 遠方樹林＋鳥居
+    rnd = random.Random(W * 7 + H)
+    hz = H * 0.6
+    for k in range(int(W / (S * 0.05)) + 2):
+        tx = k * S * 0.05 + rnd.random() * S * 0.03
+        tr = S * (0.05 + rnd.random() * 0.04)
+        d.ellipse([tx - tr, hz - tr * 1.6, tx + tr, hz + tr], fill=(78, 120, 80, 255))
+    d.rectangle([0, int(hz), W, H], fill=(214, 200, 176, 255))
+    for k in range(int(W / max(4, S * 0.06)) + 1):                     # 石子地
+        d.line([(k * S * 0.06, hz), (k * S * 0.06 - S * 0.2, H)], fill=(200, 186, 160, 255), width=1)
+    tw = S * 0.42
+    tx0 = W * (0.78 if g["land"] else 0.5) - tw / 2
+    ty0 = hz - S * 0.36
+    col = (206, 52, 40, 220)
+    lw = max(2, int(S * 0.022))
+    d.rectangle([int(tx0 + tw * 0.18), int(ty0), int(tx0 + tw * 0.18 + lw), int(hz)], fill=col)
+    d.rectangle([int(tx0 + tw * 0.82 - lw), int(ty0), int(tx0 + tw * 0.82), int(hz)], fill=col)
+    d.polygon([(tx0, ty0), (tx0 + tw, ty0), (tx0 + tw * 0.97, ty0 + lw * 1.2), (tx0 + tw * 0.03, ty0 + lw * 1.2)], fill=(40, 30, 30, 220))
+    d.rectangle([int(tx0 + tw * 0.08), int(ty0 + lw * 1.2), int(tx0 + tw * 0.92), int(ty0 + lw * 2.0)], fill=col)
+    d.rectangle([int(tx0 + tw * 0.12), int(ty0 + lw * 3.2), int(tx0 + tw * 0.88), int(ty0 + lw * 3.9)], fill=col)
+    # 木架
+    y0b, y1b = g["bars"]
+    post = max(3, int(S * 0.03))
+    dark = (96, 62, 36, 255)
+    for px in (W * 0.03, W * 0.97 - post):
+        d.rectangle([int(px), int(y0b - S * 0.04), int(px + post), H], fill=dark)
+    bh = max(2, int(S * 0.018))
+    for yb in (y0b, y1b):
+        d.rectangle([0, int(yb - bh / 2), W, int(yb + bh / 2)], fill=(120, 80, 46, 255))
+    d.rectangle([0, int(y0b - S * 0.05), W, int(y0b - S * 0.04)], fill=(70, 44, 26, 255))
+    # 空白小繪馬（掛在兩根橫桿下）
+    sw = g["sw"]
+    for yb, ofs in ((y0b, 0.0), (y1b, 0.5)):
+        k = 0
+        xx_ = sw * (0.7 + ofs)
+        while xx_ < W - sw * 0.5:
+            pl, _b, _c = _ema_plate(int(sw), int(sw / 1.25), k % 5)
+            ang = ((k * 37 + int(yb)) % 13) - 6
+            pr = pl.rotate(ang, resample=Image.BICUBIC, expand=True)
+            d.line([(xx_, yb), (xx_, yb + sw * 0.08)], fill=(200, 40, 40, 255), width=max(1, int(S * 0.003)))
+            im.alpha_composite(pr, (int(xx_ - pr.width / 2), int(yb + sw * 0.04)))
+            xx_ += sw * 1.12
+            k += 1
+    return im
+
+
+def _ema_slots(W, H, n):
+    """小木牌在上面橫桿的位置（掛回去用；跟背景空白木牌錯開，蓋在上面）。"""
+    g = _ema_geo(W, H)
+    sw = g["sw"]
+    xs = []
+    xx_ = sw * 0.7
+    while xx_ < W - sw * 0.5:
+        xs.append(xx_)
+        xx_ += sw * 1.12
+    if not xs:
+        xs = [W / 2]
+    mid = len(xs) // 2
+    order = sorted(range(len(xs)), key=lambda k: (abs(k - mid), k))
+    return [(xs[order[j % len(order)]], g["bars"][0]) for j in range(n)]
+
+
+@_sc("許願繪馬")
+def _ema_scene(x: Ctx):
+    """每張：大繪馬用紅繩從上面盪下來（像鐘擺慢慢停）→ 照片＋毛筆字願望 → 縮小掛回上面木架。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["許願繪馬"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _ema_geo(W, H)
+    S = g["S"]
+    im = _ema_bg(W, H).copy()
+    d = _dr(im)
+    slots = _ema_slots(W, H, n)
+    sw = g["sw"]
+    t_in = min(0.8, seg * 0.2)
+    t_out = seg - min(0.6, seg * 0.15) if i < n - 1 else seg + 1
+    # 之前掛上去的（小木牌上有照片）
+    for j in range(i):
+        sx, sy = slots[j]
+        pl, (bx, by, bw_, bh_), _ty = _ema_plate(int(sw), int(sw / 1.25), 7)
+        pl = pl.copy()
+        if bw_ > 2 and bh_ > 2:
+            pl.paste(Image.fromarray(x.img(j, bw_, bh_)).convert("RGBA"), (bx, by))
+        ang = math.sin(x.lt * 1.3 + j) * 3
+        pr = pl.rotate(ang, resample=Image.BICUBIC, expand=True)
+        _ac(im, pr, int(sx - pr.width / 2), int(sy + sw * 0.04))
+    # 大木牌：從上面盪下來（鐘擺），最後縮小飛到木架
+    cx, cy = g["c"]
+    pw, ph = g["pw"], g["ph"]
+    fin = _out(lt / max(0.01, t_in))
+    swing = 14 * math.exp(-max(0.0, lt - t_in * 0.6) * 1.5) * math.cos(max(0.0, lt - t_in * 0.6) * 4.2) if lt > t_in * 0.6 else 14 * (1 - fin)
+    yy = -ph + (cy + ph) * fin
+    sc_ = 1.0
+    px_ = cx
+    mv = 0.0
+    if lt >= t_out:
+        mv = _e((lt - t_out) / max(0.01, min(0.6, seg * 0.15)))
+        sx, sy = slots[min(i, len(slots) - 1)]
+        sc_ = 1 - (1 - sw / pw) * mv
+        px_ = cx + (sx - cx) * mv
+        yy = cy + (sy + sw * 0.04 + sw / 1.25 / 2 - cy) * mv
+        swing *= (1 - mv)
+    w_, h_ = max(12, int(pw * sc_)), max(10, int(ph * sc_))
+    pl, (bx, by, bw_, bh_), ty = _ema_plate(int(pw), int(ph), 3)
+    pl = pl.copy()
+    if bw_ > 2 and bh_ > 2:
+        pc = Image.fromarray(x.img(i, bw_, bh_)).convert("RGBA")
+        pl.paste(pc, (bx, by))
+        ImageDraw.Draw(pl).rectangle([bx - 1, by - 1, bx + bw_, by + bh_], outline=(150, 104, 58, 255), width=max(1, int(ph * 0.01)))
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    k_ = _k(line, "hand")
+    fs = min(_fit(line, k_, pw * 0.78, ph * 0.16), int(g["fs"] * 1.4))
+    ta = _out((lt - t_in * 0.8) / 0.5)
+    if ta > 0.01:
+        _text(pl, (pl.width / 2, ty), line, fs, fill=(40, 26, 16), kind=k_, shadow=False, alpha=int(255 * ta))
+    if sc_ < 0.999:
+        pl = pl.resize((w_, h_), Image.LANCZOS)
+    # 紅繩（從畫面上方掛下來）
+    top_y = yy - h_ / 2
+    if mv < 0.5:
+        rope_x = px_ + math.sin(math.radians(swing)) * h_ * 0.5
+        d.line([(px_ - math.sin(math.radians(swing)) * (top_y + 10), -10), (rope_x, top_y + h_ * 0.1)], fill=(206, 36, 36, 255),
+               width=max(1, int(S * 0.006)))
+    pr = pl.rotate(swing, resample=Image.BICUBIC, expand=True, center=(pl.width / 2, 0)) if abs(swing) > 0.2 else pl
+    sh = _gsp(max(w_, h_) * 0.42, (0, 0, 0)).copy().resize((int(w_ * 1.1) + 2, int(h_ * 1.1) + 2))
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.3)))
+    _ac(im, sh, int(px_ - sh.width / 2 + S * 0.012), int(yy - sh.height / 2 + S * 0.02))
+    _ac(im, pr, int(px_ - pr.width / 2), int(yy - pr.height / 2))
+    return _np(im)

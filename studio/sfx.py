@@ -2325,6 +2325,28 @@ def _抽獎機():
     x *= np.minimum(1.0, (d - t) / 0.12)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _神社參拜():
+    """神社參拜：搖鈴「鈴鈴鈴」（很多小鈴鐺）→ 拍手兩下「啪、啪」。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(1750)
+    for k in range(26):                                                  # 鈴鐺：亂數時間的高音小鈴
+        j = int((0.02 + k * 0.034 + rnd.uniform(0, 0.02)) * SR)
+        f = rnd.uniform(2600, 4200)
+        mm = min(n - j, int(0.35 * SR))
+        tt = t[:mm]
+        a = 0.22 * (1 - k / 32)
+        x[j:j + mm] += (np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * 2.76 * tt)) * np.exp(-tt / 0.09) * a
+    for b in (1.25, 1.55):                                               # 拍手
+        j = int(b * SR)
+        mm = int(0.12 * SR)
+        x[j:j + mm] += _bp_fast(_noise(0.12, int(b * 100))[:mm], 700, 4500) * np.exp(-t[:mm] / 0.018) * 0.8
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

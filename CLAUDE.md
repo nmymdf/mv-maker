@@ -290,3 +290,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   音樂切成兩段(第二段 _remix_of),剩不到 2 小節:最後是照片就拉長(_remix_ext),不然淡出;再按接回);smoke s_v348~s_v351。
 - v3.52.0(dev,12/15 已發 2 版,下次跟 v3.48~v3.51 一起發布):Ctrl+Shift+L app_edit.level_horizon_toggle(tilt_angle 霍夫找長橫線、透視不算、0.5~4.5° 才轉;level_zoom 放大不露黑邊;Clip._level 再按改回);
   scenes 尾牙抽獎(_wy_geo/_wy_bg/_wy_drum)共 181;hot 尾牙抽獎(節日祝福,223 款);sfx 抽獎機(144);_style_for 尾牙/春酒→新春喜氣;smoke s_v352。
+- v3.53.0(dev,下次跟 v3.48~v3.52 一起發布):scenes 許願繪馬(_ema_geo/_ema_plate/_ema_bg/_ema_slots)共 182;hot 許願繪馬(節日祝福,224 款);sfx 神社參拜(145);_style_for 繪馬/神社→東方古風;smoke s_v353。
