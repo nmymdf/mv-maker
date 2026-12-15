@@ -2298,6 +2298,33 @@ def _釣魚上鉤():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _抽獎機():
+    """尾牙抽獎：木頭抽獎機「喀啦喀啦」先快後慢轉幾圈 → 金球掉出來「叮～」滾進盤子。"""
+    d = 2.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    tc, k = 0.0, 0
+    while tc < 1.2:                                                     # 木頭喀啦聲，間隔越來越大
+        j = int(tc * SR)
+        mm = int(0.03 * SR)
+        if j + mm < n:
+            x[j:j + mm] += _bp_fast(_noise(0.04, 1700 + k)[:mm], 900 + (k % 3) * 300, 3500) * np.exp(-t[:mm] / 0.006) * 0.45
+            x[j:j + mm] += np.sin(2 * np.pi * (420 + (k % 4) * 40) * t[:mm]) * np.exp(-t[:mm] / 0.01) * 0.2
+        tc += 0.045 + 0.11 * (tc / 1.2) ** 2
+        k += 1
+    j = int(1.45 * SR)                                                  # 叮～（金球）
+    tt = t[:n - j]
+    env = np.exp(-tt / 0.45) * np.minimum(1.0, tt / 0.004)
+    x[j:] += (np.sin(2 * np.pi * 1568 * tt) * 0.5 + np.sin(2 * np.pi * 2349 * tt) * 0.25 + np.sin(2 * np.pi * 3136 * tt) * 0.12) * env * 0.6
+    for b, a in ((1.62, 0.25), (1.74, 0.15), (1.82, 0.08)):             # 在盤子裡彈幾下
+        jj = int(b * SR)
+        mm = int(0.05 * SR)
+        x[jj:jj + mm] += np.sin(2 * np.pi * 1200 * t[:mm]) * np.exp(-t[:mm] / 0.012) * a
+    x *= np.minimum(1.0, (d - t) / 0.12)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

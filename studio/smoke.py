@@ -5173,7 +5173,7 @@ def run_smoke(app, w):
             from .music import Music as _Mu
             import numpy as _np51
             a_ = _sx.SFX["釣魚上鉤"][1]()
-            if _np51.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "釣魚上鉤":
+            if _np51.isnan(a_).any() or abs(a_).max() < 0.05 or "釣魚上鉤" not in _sx.SFX:
                 bad.append("sfx")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
             for nm_ in (1, 3, 7):
@@ -5241,6 +5241,87 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v351")
 
+    def s_v352():
+        """v3.52：尾牙抽獎場景（各種比例、張數、時間點）、範本＋自動音效、配樂風格、新音效；Ctrl+Shift+L 拍歪的照片自動轉正。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for as _sf52
+            from .app_edit import tilt_angle as _ta, level_zoom as _lz
+            import numpy as _np52, math as _m52, tempfile as _tf52
+            from PIL import Image as _I52
+            a_ = _sx.SFX["抽獎機"][1]()
+            if _np52.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "抽獎機":
+                bad.append("sfx")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24)):
+                    for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 3.8, 4.4, 7.9):
+                        o_ = _scn._FX["尾牙抽獎"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["尾牙抽獎"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            t_ = _hot.HOT.get("尾牙抽獎")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf52(t_) != "新春喜氣":
+                bad.append("hot")
+            pz_ = Project.new("9:16")
+            _bp(pz_, "尾牙抽獎", phs_ * 3, None, "測試")
+            if "音效：抽獎機" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            # 歪掉的照片：做一張海平面斜 3 度的圖
+            def _mk(a, Wd=960, Hd=640):
+                yy, xx = _np52.mgrid[0:Hd, 0:Wd]
+                im = _np52.zeros((Hd, Wd, 3), _np52.uint8)
+                im[:] = (120, 170, 230)
+                im[yy > Hd * 0.55 + _m52.tan(_m52.radians(a)) * (xx - Wd / 2)] = (30, 60, 110)
+                return im
+            for a0_, want_ in ((0.0, None), (3.0, 3.0), (-2.0, -2.0), (12.0, None)):
+                r_ = _ta(_mk(a0_))
+                if (want_ is None) != (r_ is None) or (r_ is not None and abs(r_ - want_) > 0.4):
+                    bad.append(f"tilt {a0_} {r_}")
+            if abs(_lz(0, 16, 9) - 1) > 1e-6 or not (1.08 < _lz(3, 16, 9) < 1.1):
+                bad.append("zoom")
+            td_ = _tf52.mkdtemp(prefix="avtilt_")
+            pth_ = os.path.join(td_, "tilt.jpg")
+            _I52.fromarray(_mk(3.0)).save(pth_, quality=92)
+            vt_ = [t for t in w.p.tracks if t.kind == "video"][0].id
+            end_ = max([c_.end for c_ in w.p.clips] + [0.0])
+            cl_ = Clip("photo", vt_, end_ + 1, 3, pth_, name="tilt.jpg")
+            w.p.clips.append(cl_)
+            w.select([cl_.id])
+            w.level_horizon_toggle()
+            if not getattr(cl_, "_level", None) or abs(cl_.rotation + 3.0) > 0.4 or cl_.scale < 1.05:
+                bad.append(f"level {cl_.rotation} {cl_.scale}")
+            else:
+                pq_ = Project.new("16:9")
+                pq_.clips = [Clip("photo", pq_.tracks[0].id, 0, 3, pth_, rotation=cl_.rotation, scale=cl_.scale)]
+                e_ = _Eg(pq_, 480, 270, 30, False)
+                try:
+                    fr_ = e_.frame(1.0)
+                    if _ta(fr_) is not None:
+                        bad.append(f"still tilted {_ta(fr_)}")
+                    if fr_[:3, :3].max() < 40 or fr_[-3:, -3:].max() < 20:    # 四個角不能露黑邊
+                        bad.append("black corner")
+                finally:
+                    e_.close()
+            w.level_horizon_toggle()
+            if getattr(cl_, "_level", None) or abs(cl_.rotation) > 1e-6 or abs(cl_.scale - 1) > 1e-3:
+                bad.append("level undo")
+            w.p.clips = [c_ for c_ in w.p.clips if c_ is not cl_]
+            w.select([])
+            w.after_edit()
+            try:
+                import shutil as _sh52
+                _sh52.rmtree(td_, ignore_errors=True)
+            except Exception:
+                pass
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v352 bad={bad}")
+        if bad:
+            report.append("FAIL v352")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5255,7 +5336,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

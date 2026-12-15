@@ -33,6 +33,58 @@ def blur_ratio(img) -> float:
         return 1.0
     return a / b
 
+
+def tilt_angle(img):
+    """照片歪了幾度（AI 找地平線、海平面、桌面、屋簷這種長的橫線）：回傳度數（正 = 右邊往下斜），
+    找不到夠長、方向又一致的橫線，或本來就很正（< 0.5°）、斜太多（> 4.5°，大概是透視或故意的）→ None。img 是 RGB。"""
+    import cv2
+    import numpy as np
+    g = cv2.cvtColor(np.ascontiguousarray(img[:, :, :3]), cv2.COLOR_RGB2GRAY)
+    h, w = g.shape
+    s = 640 / max(h, w)
+    if s < 1:
+        g = cv2.resize(g, (max(2, int(w * s)), max(2, int(h * s))), interpolation=cv2.INTER_AREA)
+    h, w = g.shape
+    if min(h, w) < 40:
+        return None
+    g = cv2.GaussianBlur(g, (0, 0), 1.2)
+    ed = cv2.Canny(g, 40, 120)
+    ls = cv2.HoughLinesP(ed, 1, np.pi / 720, threshold=max(30, int(w * 0.12)), minLineLength=w * 0.3, maxLineGap=w * 0.03)
+    if ls is None:
+        return None
+    angs, lens = [], []
+    for x1, y1, x2, y2 in np.asarray(ls).reshape(-1, 4):
+        dx, dy = float(x2 - x1), float(y2 - y1)
+        if dx < 0:
+            dx, dy = -dx, -dy
+        a = math.degrees(math.atan2(dy, dx))
+        if abs(a) <= 10.0:
+            angs.append(a)
+            lens.append(math.hypot(dx, dy))
+    if not angs:
+        return None
+    angs, lens = np.array(angs), np.array(lens)
+    o = np.argsort(angs)
+    cum = np.cumsum(lens[o])
+    med = float(angs[o][int(np.searchsorted(cum, cum[-1] / 2))])        # 依長度加權的中位數
+    sd = float(np.sqrt(np.average((angs - med) ** 2, weights=lens)))
+    if sd > 1.3:                                   # 橫線方向不一致 → 是透視（往遠處收）不是拍歪
+        return None
+    near = np.abs(angs - med) <= 1.0
+    if lens[near].max() < w * 0.4 or lens[near].sum() < w * 0.9 or lens[near].sum() < lens.sum() * 0.6:
+        return None
+    a = float(np.average(angs[near], weights=lens[near]))
+    if abs(a) < 0.5 or abs(a) > 4.5:
+        return None
+    return a
+
+
+def level_zoom(angle, W, H):
+    """照片轉 angle 度後要放大多少倍，四個角才不會露出黑邊（畫面 W×H、照片原本剛好填滿）。"""
+    t = math.radians(abs(angle))
+    r = max(W / max(1, H), H / max(1, W))
+    return math.cos(t) + r * math.sin(t)
+
 class EditActions:
     # ------------------------------------------------------------ 素材：插入 / 覆蓋 / 加到最後 / 新軌道
     def _media_clips(self, paths, t, track_id):
@@ -1833,6 +1885,69 @@ class EditActions:
         if best is None:
             return None
         return round(best[1], 3), round(best[2], 3), round(max(0.0, best[3]), 3)
+
+    # ---------------------------------------------------------------- v3.52：歪掉的照片自動轉正
+    def level_horizon_toggle(self):
+        """Ctrl+Shift+L：照片拍歪了（海平面、地平線、桌面斜斜的）→ AI 找出畫面裡長的橫線，自動轉正並放大一點點（不露黑邊）。
+        有選片段就只看選取的，沒選就看全部照片／影片；全部都轉正過 → 再按一次改回原本。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind in ("photo", "video") and c.track not in locked
+                and c.scene in ("", "無") and c.path and os.path.exists(c.path)]
+        done = [c for c in cand if getattr(c, "_level", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                d, k = c._level
+                c.rotation = round(c.rotation - d, 3)
+                c.scale = round(c.scale / k, 4)
+                for kf in (c.keyframes or []):
+                    if "rotation" in kf:
+                        kf["rotation"] = round(kf["rotation"] - d, 3)
+                    if "scale" in kf:
+                        kf["scale"] = round(kf["scale"] / k, 4)
+                c._level = None
+            self.after_edit()
+            self.say(f"{len(done)} 個片段改回原本的角度", "ok")
+            return
+        cache = getattr(self, "_tilt_cache", None)
+        if cache is None:
+            cache = self._tilt_cache = {}
+        W, H = p.size(360)
+        todo = []
+        for c in cand:
+            if abs(c.rotation) > 0.01:                   # 自己轉過的不動
+                continue
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 720) if c.kind == "video" \
+                        else load_picture(c.path, 720)
+                    cache[key] = tilt_angle(img)
+                except Exception:
+                    cache[key] = None
+            a = cache[key]
+            if a is not None:
+                todo.append((c, a))
+        if not todo:
+            self.say(f"檢查了 {len(cand)} 個片段，都很正，不用轉", "ok")
+            return
+        self.checkpoint()
+        for c, a in todo:
+            d = round(-a, 3)
+            k = round(level_zoom(a, W, H) if (c.fit or "填滿") == "填滿" else 1.0, 4)
+            c.rotation = round(c.rotation + d, 3)
+            c.scale = round(c.scale * k, 4)
+            for kf in (c.keyframes or []):
+                if "rotation" in kf:
+                    kf["rotation"] = round(kf["rotation"] + d, 3)
+                if "scale" in kf:
+                    kf["scale"] = round(kf["scale"] * k, 4)
+            c._level = (d, k)
+        self.after_edit()
+        self.say(f"{len(todo)} 個拍歪的片段自動轉正了（再按一次改回原本）", "ok")
 
     def music_remix_toggle(self):
         """Ctrl+Shift+E：音樂長度自動配影片（像 Filmora 的音樂自動重組）—— 歌比影片長時，AI 在歌的中間挑小節接得最順的地方，

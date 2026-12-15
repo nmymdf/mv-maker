@@ -73,7 +73,7 @@ def _style_for(t: dict) -> str:
     name_desc = desc + t.get("sfx_set", "")
     if "聖誕" in name_desc:
         return "聖誕鈴聲"
-    if any(k in name_desc for k in ("新春", "過年", "拜年", "紅包", "恭喜發財")):
+    if any(k in name_desc for k in ("新春", "過年", "拜年", "紅包", "恭喜發財", "尾牙", "春酒")):
         return "新春喜氣"
     if "音樂盒" in desc:
         return "懷舊華爾茲"

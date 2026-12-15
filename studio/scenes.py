@@ -24933,3 +24933,262 @@ def _fsh_scene(x: Ctx):
         _text(im, (cx, g["cap"]), line, fs, fill=(255, 248, 230), kind=k_, stroke=max(1, int(fs * 0.08)),
               stroke_fill=(30, 52, 66), alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "尾牙抽獎": (4, "抽獎開始囉|恭喜中大獎|今年最幸運|{year} 好運旺旺來",
+             "尾牙舞台：紅布幕金色流蘇，木頭八角抽獎機「喀啦喀啦」轉幾圈，掉出一顆金球滾進紅盤子，金球飛起來發光、"
+             "「砰」一聲變成金框得獎照片＋彩紙金光，下面紅布條寫一句（尾牙、春酒、抽獎、公司聚餐、家族聚會；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 尾牙抽獎
+def _wy_geo(W, H):
+    """尾牙抽獎版面：抽獎機中心 drum (x, y, 半徑)、地面 floor、盤子 tray、得獎照片框 card (中心 x, 中心 y, 寬, 高)、字 cap、字大小 fs。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        wide = W >= H * 1.5
+        r = S * (0.2 if wide else 0.16)
+        dx, dy = W * (0.27 if wide else 0.24), H * 0.55
+        cw = W * (0.4 if wide else 0.5)
+        ch = min(cw * 0.75, H * 0.56)
+        cw = ch / 0.75
+        ccx, ccy = W * (0.68 if wide else 0.7), H * 0.46
+        cap = ccy + ch / 2 + S * 0.11
+        fs = S * 0.075
+    else:
+        r = S * (0.2 if H > W * 1.3 else 0.15)
+        dx = W * 0.5
+        dy = H - r * 1.45 - H * 0.04
+        cw = W * 0.76
+        fs = S * 0.075
+        top = H * (0.13 if H > W * 1.3 else 0.08)
+        bot = dy - r * 1.12
+        ch = min(cw * 0.95, bot - top - fs * 2.0)
+        cw = min(cw, ch / 0.75)
+        ccx = W * 0.5
+        ccy = top + max(0.0, (bot - top) - (ch + fs * 2.0)) * 0.5 + ch / 2
+        cap = ccy + ch / 2 + fs * 0.95
+    floor = dy + r * 1.3
+    tray = (dx + r * 1.32, floor - S * 0.012)
+    return {"S": S, "land": land, "drum": (dx, dy, r), "floor": floor, "tray": tray,
+            "card": (ccx, ccy, cw, ch), "cap": cap, "fs": fs}
+
+
+@lru_cache(maxsize=4)
+def _wy_bg(W, H):
+    """紅色舞台：布幕直條紋、上面金色流蘇帷幔、深色木地板、舞台中間光（不透明 RGBA，快取）。"""
+    g = _wy_geo(W, H)
+    S = g["S"]
+    fl = int(g["floor"])
+    xs = np.arange(W, dtype=np.float32)
+    fold = 0.82 + 0.18 * np.cos(xs / max(8.0, S * 0.045) * math.pi) ** 2           # 布幕的皺褶
+    ys = np.arange(H, dtype=np.float32)[:, None]
+    shade = (0.55 + 0.45 * np.clip(1 - ys / max(1, fl), 0, 1) * 0.6 + 0.2)[:, :, None]
+    base = np.array([150, 18, 26], np.float32)
+    arr = np.clip(base[None, None, :] * fold[None, :, None] * shade, 0, 255)
+    # 舞台中間的暖光
+    cx_, cy_ = g["card"][0], g["card"][1]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dd = ((xx - cx_) / (W * 0.55)) ** 2 + ((yy - cy_) / (H * 0.6)) ** 2
+    arr = arr + (np.exp(-dd * 2.2)[:, :, None] * np.array([90, 50, 10], np.float32))
+    # 木地板
+    if fl < H:
+        fy = ys[fl:] - fl
+        wood = np.array([88, 48, 26], np.float32)[None, None, :] * (0.75 + 0.25 * (fy / max(1, H - fl)))[:, :, None]
+        plank = (np.floor((xx[fl:] + fy * 0.6) / max(6, S * 0.09)) % 2)[:, :, None] * 10
+        arr[fl:] = np.clip(wood + plank + 0, 0, 255)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    if fl < H:
+        d.rectangle([0, fl, W, int(fl + max(2, S * 0.012))], fill=(214, 170, 70, 255))      # 舞台金邊
+    # 上面帷幔＋金流蘇
+    vh = H * 0.07
+    n = max(4, int(W / (S * 0.16)))
+    sw = W / n
+    for k in range(n):
+        x0 = k * sw
+        d.pieslice([x0 - sw * 0.02, -vh, x0 + sw * 1.02, vh * 1.1], 0, 180, fill=(120, 10, 20, 255))
+        d.arc([x0, -vh, x0 + sw, vh * 1.1], 0, 180, fill=(230, 186, 80, 255), width=max(2, int(S * 0.008)))
+        for j in range(7):                                                 # 流蘇
+            fx_ = x0 + sw * (j + 0.5) / 7
+            ty = vh * 0.55 + math.sin((j + 0.5) / 7 * math.pi) * vh * 0.5
+            d.line([(fx_, ty), (fx_, ty + S * 0.03)], fill=(240, 200, 96, 255), width=max(1, int(S * 0.004)))
+    d.rectangle([0, 0, W, int(vh * 0.35)], fill=(110, 8, 18, 255))
+    d.rectangle([0, int(vh * 0.35), W, int(vh * 0.35 + max(2, S * 0.008))], fill=(230, 186, 80, 255))
+    # 兩邊掛燈籠
+    for sx in (W * 0.06, W * 0.94):
+        lr = S * 0.05
+        ly = H * 0.2
+        d.line([(sx, vh * 0.4), (sx, ly - lr)], fill=(230, 186, 80, 255), width=max(1, int(S * 0.004)))
+        d.ellipse([sx - lr * 1.1, ly - lr, sx + lr * 1.1, ly + lr], fill=(220, 30, 30, 255), outline=(255, 200, 80, 255),
+                  width=max(1, int(S * 0.004)))
+        d.rectangle([int(sx - lr * 0.5), int(ly - lr - S * 0.008), int(sx + lr * 0.5), int(ly - lr + S * 0.004)], fill=(230, 186, 80, 255))
+        d.rectangle([int(sx - lr * 0.5), int(ly + lr - S * 0.004), int(sx + lr * 0.5), int(ly + lr + S * 0.008)], fill=(230, 186, 80, 255))
+        _text(im, (sx, ly), "福", int(lr * 1.1), fill=(255, 220, 110), kind="title", shadow=False)
+    # 抽獎機的腳架＋盤子（不會動）
+    dx, dy, r = g["drum"]
+    lw = max(3, int(S * 0.02))
+    for sx in (-1, 1):
+        d.line([(dx, dy), (dx + sx * r * 0.75, g["floor"])], fill=(110, 66, 34, 255), width=lw)
+    d.rectangle([int(dx - r * 0.95), int(g["floor"] - S * 0.012), int(dx + r * 0.95), int(g["floor"] + S * 0.012)], fill=(96, 56, 28, 255))
+    tx, ty = g["tray"]
+    tr_ = r * 0.42
+    d.ellipse([tx - tr_, ty - tr_ * 0.32, tx + tr_, ty + tr_ * 0.32], fill=(200, 24, 30, 255), outline=(240, 196, 90, 255),
+              width=max(1, int(S * 0.005)))
+    d.ellipse([tx - tr_ * 0.75, ty - tr_ * 0.22, tx + tr_ * 0.75, ty + tr_ * 0.18], fill=(150, 14, 22, 255))
+    return im
+
+
+@lru_cache(maxsize=96)
+def _wy_drum(r, a10):
+    """木頭八角抽獎機（RGBA，轉了 a10/10 度），中心在圖的中心。"""
+    r = max(4, int(r))
+    sz = int(r * 2.5)
+    im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = sz / 2
+    a0 = math.radians(a10 / 10.0)
+    pts = [(c + r * math.cos(a0 + k * math.pi / 4 + math.pi / 8), c + r * math.sin(a0 + k * math.pi / 4 + math.pi / 8)) for k in range(8)]
+    for k in range(8):                                                   # 每一面不同深淺 → 立體
+        p1, p2 = pts[k], pts[(k + 1) % 8]
+        mx = (p1[0] + p2[0]) / 2 - c
+        my = (p1[1] + p2[1]) / 2 - c
+        lit = 0.78 + 0.22 * (-(mx + my) / (r * 1.3))
+        col = tuple(int(v * max(0.55, min(1.12, lit))) for v in (196, 134, 72))
+        d.polygon([(c, c), p1, p2], fill=col + (255,))
+    d.polygon(pts, outline=(92, 52, 22, 255), width=max(2, int(r * 0.05)))
+    ri = r * 0.72
+    pin = [(c + ri * math.cos(a0 + k * math.pi / 4 + math.pi / 8), c + ri * math.sin(a0 + k * math.pi / 4 + math.pi / 8)) for k in range(8)]
+    d.polygon(pin, outline=(140, 86, 40, 255), width=max(1, int(r * 0.035)))
+    for k in range(8):                                                   # 角上的金釘
+        px, py = pts[k]
+        q = r * 0.045
+        d.ellipse([px - q, py - q, px + q, py + q], fill=(240, 200, 90, 255))
+        d.line([pin[k], pts[k]], fill=(150, 94, 44, 255), width=max(1, int(r * 0.02)))
+    # 正面紅色圓牌「福」由外面的程式寫字
+    d.ellipse([c - r * 0.42, c - r * 0.42, c + r * 0.42, c + r * 0.42], fill=(200, 26, 32, 255), outline=(240, 200, 90, 255),
+              width=max(1, int(r * 0.04)))
+    # 搖桿（跟著轉）
+    ha = a0 + math.pi * 0.25
+    hx, hy = c + r * 0.95 * math.cos(ha), c + r * 0.95 * math.sin(ha)
+    d.line([(c, c), (hx, hy)], fill=(70, 70, 76, 255), width=max(2, int(r * 0.07)))
+    q = r * 0.11
+    d.ellipse([hx - q, hy - q, hx + q, hy + q], fill=(30, 30, 30, 255))
+    q = r * 0.08
+    d.ellipse([c - q, c - q, c + q, c + q], fill=(240, 200, 90, 255), outline=(120, 80, 30, 255))
+    return im
+
+
+@_sc("尾牙抽獎")
+def _wy_scene(x: Ctx):
+    """每張：抽獎機轉幾圈 → 掉出金球滾到盤子 → 金球飛起來發光 → 「砰」變成金框得獎照片＋彩紙 → 紅布條寫一句 → 照片往旁邊收走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["尾牙抽獎"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _wy_geo(W, H)
+    S = g["S"]
+    im = _wy_bg(W, H).copy()
+    d = _dr(im)
+    dx, dy, r = g["drum"]
+    ccx, ccy, cw, ch = g["card"]
+    t_spin = min(1.4, seg * 0.3)
+    t_drop = t_spin + min(0.5, seg * 0.1)
+    t_rev = t_drop + min(0.45, seg * 0.09)
+    t_out = seg - min(0.45, seg * 0.1) if i < n - 1 else seg + 1
+    # 照片後面的金色放射光（揭曉後亮起來）
+    glow = _out((lt - t_rev) / 0.4) * (1.0 if lt < t_out else max(0.0, 1 - (lt - t_out) / 0.3))
+    if glow > 0.01:
+        rays = 16
+        L = max(cw, ch) * 0.95
+        rot = lt * 0.25
+        for k in range(rays):
+            a1 = rot + k * 2 * math.pi / rays
+            a2 = a1 + math.pi / rays * 0.55
+            d.polygon([(ccx, ccy), (ccx + L * math.cos(a1), ccy + L * math.sin(a1)), (ccx + L * math.cos(a2), ccy + L * math.sin(a2))],
+                      fill=(255, 214, 110, int(70 * glow)))
+    # 抽獎機：轉的時候先快後慢、搖晃一點
+    sp = _out(lt / max(0.01, t_spin))
+    ang = (i * 77 + sp * 540) % 360 if lt < t_spin else (i * 77 + 540) % 360
+    shake = math.sin(lt * 40) * S * 0.004 * (1 - sp) if lt < t_spin else 0.0
+    dr_ = _wy_drum(int(r), int(round(ang / 3.0)) * 30)
+    _ac(im, dr_, int(dx - dr_.width / 2 + shake), int(dy - dr_.height / 2))
+    _text(im, (dx + shake, dy), "福", int(r * 0.5), fill=(255, 222, 120), kind="title", shadow=False)
+    # 金球：從機器下面掉出來 → 滾進盤子 → 飛起來變大 → 砰
+    br = r * 0.13
+    tx, ty = g["tray"]
+    if t_spin - 0.05 <= lt < t_rev:
+        if lt < t_drop:
+            f = max(0.0, (lt - t_spin + 0.05) / max(0.01, t_drop - t_spin + 0.05))
+            x0b, y0b = dx + r * 0.55, dy + r * 0.85
+            bx = x0b + (tx - x0b) * f
+            by = y0b + (ty - br * 0.6 - y0b) * (f * f) - math.sin(f * math.pi) * r * 0.25 * (1 - f)
+            bs = 1.0
+        else:
+            f = _e((lt - t_drop) / max(0.01, t_rev - t_drop))
+            bx = tx + (ccx - tx) * f
+            by = ty - br * 0.6 + (ccy - ty + br * 0.6) * f - math.sin(f * math.pi) * S * 0.15
+            bs = 1.0 + f * 2.2
+        rr = br * bs
+        gl = _gsp(rr * 2.4, (255, 220, 120))
+        _ac(im, gl, int(bx - gl.width / 2), int(by - gl.height / 2))
+        d.ellipse([bx - rr, by - rr, bx + rr, by + rr], fill=(232, 176, 40, 255), outline=(170, 110, 20, 255),
+                  width=max(1, int(rr * 0.1)))
+        d.ellipse([bx - rr * 0.55, by - rr * 0.65, bx - rr * 0.05, by - rr * 0.2], fill=(255, 246, 200, 200))
+    # 得獎照片
+    if lt >= t_rev and (i == n - 1 or lt < t_out + min(0.45, seg * 0.1)):
+        pop = _back((lt - t_rev) / 0.35, 2.0)
+        mv = 0.0
+        if lt >= t_out:
+            mv = _e((lt - t_out) / max(0.01, min(0.45, seg * 0.1)))
+        sc_ = max(0.05, 0.2 + 0.8 * pop) * (1 - 0.6 * mv)
+        fw, fh = max(28, int(cw * sc_)), max(28, int(ch * sc_))
+        fr, (px0, py0, pw, ph) = _gold_frame(fw, fh)
+        if pw > 2 and ph > 2:
+            pic = Image.fromarray(x.img(i, pw, ph)).convert("RGBA")
+            fr.paste(pic, (px0, py0))
+        if mv > 0:
+            fr.putalpha(fr.getchannel("A").point(lambda v_, a=1 - mv: int(v_ * a)))
+        ox = ccx + (W * 0.6 if g["land"] else W * 0.7) * mv
+        oy = ccy - S * 0.1 * mv
+        ang2 = -12 * mv
+        if abs(ang2) > 0.2:
+            fr = fr.rotate(ang2, resample=Image.BICUBIC, expand=True)
+        _ac(im, fr, int(ox - fr.width / 2), int(oy - fr.height / 2))
+        # 砰：白光一閃＋彩紙
+        fl_ = max(0.0, 1 - (lt - t_rev) / 0.25)
+        if fl_ > 0:
+            gl = _gsp(max(cw, ch) * 0.5, (255, 250, 230))
+            gl = gl.copy()
+            gl.putalpha(gl.getchannel("A").point(lambda v_, a=fl_: int(v_ * a)))
+            _ac(im, gl, int(ccx - gl.width / 2), int(ccy - gl.height / 2))
+        ct = lt - t_rev
+        if 0 <= ct < 1.6:
+            _confetti(d, W, H, ct * 0.8, 3100 + i, ccx, ccy, a=max(0.0, 1 - ct / 1.6), n=40)
+    # 字：紅布條
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_rev - 0.2) / 0.4) * (1.0 if lt < t_out else max(0.0, 1 - (lt - t_out) / 0.25))
+    if ta > 0.01:
+        k_ = _k(line, "title")
+        mw = cw * 0.92
+        fs = min(_fit(line, k_, mw * 0.86, g["fs"] * 1.2), int(g["fs"]))
+        bw = min(W * 0.9 - fs * 1.5, max(cw * 0.7, fs * len(line) * (0.62 if _latin(line) else 1.05) + fs * 1.6))
+        bh = fs * 1.5
+        cy_ = g["cap"]
+        lay = Image.new("RGBA", (int(bw + bh), int(bh) + 2), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        e_ = bh * 0.5
+        ld.polygon([(0, 0), (bw + bh, 0), (bw + bh - e_, bh / 2), (bw + bh, bh), (0, bh), (e_, bh / 2)], fill=(196, 20, 30, 255))
+        ld.line([(e_ * 0.9, bh * 0.12), (bw + bh - e_ * 0.9, bh * 0.12)], fill=(240, 196, 90, 255), width=max(1, int(fs * 0.05)))
+        ld.line([(e_ * 0.9, bh * 0.88), (bw + bh - e_ * 0.9, bh * 0.88)], fill=(240, 196, 90, 255), width=max(1, int(fs * 0.05)))
+        lay.putalpha(lay.getchannel("A").point(lambda v_, a=ta: int(v_ * a)))
+        rx_ = min(max(ccx, lay.width / 2 + W * 0.01), W - lay.width / 2 - W * 0.01) if lay.width < W * 0.98 else W / 2
+        _ac(im, lay, int(rx_ - lay.width / 2), int(cy_ - bh / 2))
+        _text(im, (rx_, cy_), line, fs, fill=(255, 226, 120), kind=k_, stroke=max(1, int(fs * 0.06)),
+              stroke_fill=(110, 10, 16), alpha=int(255 * ta), shadow=False)
+    return _np(im)
