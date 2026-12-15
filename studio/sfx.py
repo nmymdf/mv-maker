@@ -2276,6 +2276,28 @@ def _壽司轉盤():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _釣魚上鉤():
+    """湖邊釣魚：浮標「咚」沉下去 → 捲線器「喀喀喀」快速收線 → 照片出水「嘩啦」水花。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.25 * SR)                                                   # 「咚」：往下滑的低音
+    tt = t[:m]
+    x[:m] += np.sin(2 * np.pi * (260 * tt - 300 * tt * tt)) * np.exp(-tt / 0.07) * 0.5
+    for k in range(14):                                                  # 捲線器
+        j = int((0.35 + k * 0.045) * SR)
+        mm = int(0.015 * SR)
+        if j + mm < n:
+            x[j:j + mm] += _bp_fast(_noise(0.02, 1601 + k)[:mm], 2500, 7000) * np.exp(-t[:mm] / 0.003) * 0.3
+    j = int(1.0 * SR)                                                    # 「嘩啦」水花
+    sp = _bp_fast(_noise(0.8, 1620)[:n - j], 500, 6000)
+    tt = t[:n - j]
+    x[j:] += sp * np.minimum(1.0, tt / 0.02) * np.exp(-tt / 0.22) * 0.6
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

@@ -5103,7 +5103,7 @@ def run_smoke(app, w):
             from .music import Music as _Mu
             import numpy as _np50
             a_ = _sx.SFX["壽司轉盤"][1]()
-            if _np50.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "壽司轉盤":
+            if _np50.isnan(a_).any() or abs(a_).max() < 0.05 or "壽司轉盤" not in _sx.SFX:
                 bad.append("sfx")
             phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
             for nm_ in (1, 3, 7):
@@ -5162,6 +5162,85 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v350")
 
+    def s_v351():
+        """v3.51：湖邊釣魚場景（各種比例、張數、時間點）、範本＋自動音效、配樂風格、新音效；Ctrl+Shift+E 音樂長度自動配影片。"""
+        bad = []
+        try:
+            from . import scenes as _scn, hot as _hot, demo as _dm, sfx as _sx
+            from .tpl2 import build_pro as _bp
+            from .engine import Engine as _Eg
+            from .app_more import _style_for as _sf51
+            from .music import Music as _Mu
+            import numpy as _np51
+            a_ = _sx.SFX["釣魚上鉤"][1]()
+            if _np51.isnan(a_).any() or abs(a_).max() < 0.05 or list(_sx.SFX)[-1] != "釣魚上鉤":
+                bad.append("sfx")
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24)):
+                    for lt_ in (0.0, 0.3, 0.7, 1.2, 1.9, 3.1, 3.8, 4.4, 7.9):
+                        o_ = _scn._FX["湖邊釣魚"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["湖邊釣魚"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            t_ = _hot.HOT.get("湖邊釣魚")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf51(t_) != "溫馨木吉他":
+                bad.append("hot")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "湖邊釣魚", phs_ * 3, None, "測試")
+            if "音效：釣魚上鉤" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            _dm.MY_MEDIA["湖邊釣魚|t"] = phs_[:5]
+            p_, t0_, t1_ = _dm.build("hotmy", "湖邊釣魚|t")
+            sc_ = [c_ for c_ in p_.clips if getattr(c_, "scene", "無") != "無"]
+            if not sc_:
+                bad.append("hotmy")
+            else:
+                for (W_, H_) in ((180, 320), (10, 18)):
+                    e_ = _Eg(p_, W_, H_, 30, False)
+                    try:
+                        fr_ = e_.frame(sc_[0].start + 2.5)
+                        if fr_.shape != (H_, W_, 3) or (W_ > 100 and fr_.std() < 6):
+                            bad.append(f"hotmy frame {W_}")
+                    finally:
+                        e_.close()
+            # 音樂接剪：假音樂 60 秒（每 2 秒一小節；前奏 0~8、主歌 8~24、副歌 24~40、主歌 40~52、尾奏 52~60）
+            sec_ = [[0, 8, "前奏", 0.3], [8, 24, "主歌", 0.5], [24, 40, "副歌", 0.9], [40, 52, "主歌", 0.5], [52, 60, "尾奏", 0.3]]
+            en_ = [next(e for a, b, _l, e in sec_ if a <= k * 2.0 < b) for k in range(30)]
+            mu_ = _Mu(bpm=120, beats=[k * 0.5 for k in range(120)], downbeats=[k * 2.0 for k in range(30)],
+                      bars=[k * 2.0 for k in range(30)], energy=en_, sections=sec_, drops=[24.0], duration=60)
+            cut_ = w._remix_cut(mu_, 0.0, 60.0, 44.0)
+            if not cut_ or cut_[0] >= cut_[1] or cut_[0] < 4 or cut_[1] > 54 or not (0 <= cut_[2] < 4.01) \
+                    or abs((60 - (cut_[1] - cut_[0])) - 44.0 - cut_[2]) > 0.01:
+                bad.append(f"remix cut {cut_}")
+            if w._remix_cut(mu_, 0.0, 60.0, 59.8) is not None:
+                bad.append("remix tiny")
+            # 實際按：音樂比影片長才會動
+            snap_ = w.p.to_json() if hasattr(w.p, "to_json") else None
+            n0_ = len(w.p.clips)
+            mus_ = [c_ for c_ in w.p.clips if c_.kind == "audio" and c_.dur >= 8]
+            vis_ = [c_ for c_ in w.p.clips if c_.is_visual() and c_.kind in ("photo", "video")]
+            if mus_ and vis_:
+                mc_ = max(mus_, key=lambda c_: c_.dur)
+                vend_ = max(c_.end for c_ in vis_)
+                if mc_.end > vend_ + 3 and mc_.start < vend_ - 6:
+                    w.music_remix_toggle()
+                    heads_ = [c_ for c_ in w.p.clips if getattr(c_, "_remix", None)]
+                    if not heads_:
+                        bad.append("remix none")
+                    else:
+                        ends_ = max(c_.end for c_ in w.p.clips if c_.kind == "audio" and (c_ is heads_[0] or getattr(c_, "_remix_of", None)))
+                        vend2_ = max(c_.end for c_ in w.p.clips if c_.is_visual() and c_.kind in ("photo", "video"))
+                        if abs(ends_ - vend2_) > 0.1:
+                            bad.append(f"remix end {ends_} {vend2_}")
+                    w.music_remix_toggle()
+                    if any(getattr(c_, "_remix", None) or getattr(c_, "_remix_of", None) for c_ in w.p.clips) or len(w.p.clips) != n0_:
+                        bad.append("remix undo")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v351 bad={bad}")
+        if bad:
+            report.append("FAIL v351")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -5176,7 +5255,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

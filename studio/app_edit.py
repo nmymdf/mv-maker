@@ -1793,6 +1793,145 @@ class EditActions:
         nd = sum(1 for _, a in pts if a >= 1.0)
         self.say(f"副歌和爆點加了 {len(pts)} 個卡點閃光（{nd} 個爆點最亮；在「卡點閃光」軌。再按 Ctrl+Shift+H 拿掉，Ctrl+Z 復原）", "ok")
 
+    REMIX_TAG = "音樂接剪"
+
+    @staticmethod
+    def _remix_cut(m, s0, s1, need):
+        """音樂自動接剪：在音樂 [s0, s1]（音樂秒）中間拿掉整數小節，讓剩下的長度 ≥ need 且最接近，
+        頭 4 秒、尾 6 秒（歌的結尾）一定留著。接的地方挑：剪點在段落開頭、前後段落一樣、力度接近。
+        回傳 (a, b, 剩多出來的秒數) —— 保留 [s0, a) + [b, s1]；找不到回 None。"""
+        bars = [b for b in (m.bars or []) if s0 + 4.0 <= b <= s1 - 6.0]
+        if len(bars) < 2:
+            return None
+        excess = (s1 - s0) - need
+        if excess < 0.5:
+            return None
+        bar_len = (bars[-1] - bars[0]) / max(1, len(bars) - 1)
+        starts = [a for a, _b, _l, _e in (m.sections or [])]
+        near_sec = lambda t: min((abs(t - s) for s in starts), default=99.0) < bar_len * 0.5
+        chs = [(max(s0, a_), min(s1, b_)) for a_, b_, l_, _e in (m.sections or []) if l_ == "副歌" and b_ > s0 and a_ < s1]
+        ch_all = sum(b_ - a_ for a_, b_ in chs)
+
+        def ch_left(a, b):                                       # 拿掉 [a, b) 之後還剩多少副歌
+            return ch_all - sum(max(0.0, min(b, y) - max(a, x_)) for x_, y in chs)
+
+        best = None
+        for i, a in enumerate(bars):
+            for b in bars[i + 1:]:
+                L = b - a
+                if L > excess + 0.05:
+                    break
+                left = excess - L
+                sc = left / max(0.3, bar_len) * 1.2
+                sc += abs(m.energy_at(a - 0.3) - m.energy_at(b + 0.3)) * 3.0
+                sc += 0.0 if m.section_at(a - 0.3) == m.section_at(b - 0.3) else 0.6
+                sc += (0.0 if near_sec(a) else 0.5) + (0.0 if near_sec(b) else 0.5)
+                if ch_all > 1.0 and ch_left(a, b) < 1.0:              # 副歌全部被拿掉 → 很不好
+                    sc += 3.0
+                if best is None or sc < best[0]:
+                    best = (sc, a, b, left)
+        if best is None:
+            return None
+        return round(best[1], 3), round(best[2], 3), round(max(0.0, best[3]), 3)
+
+    def music_remix_toggle(self):
+        """Ctrl+Shift+E：音樂長度自動配影片（像 Filmora 的音樂自動重組）—— 歌比影片長時，AI 在歌的中間挑小節接得最順的地方，
+        拿掉整數小節，讓歌「自然的結尾」剛好在影片結束時唱完，不用硬生生淡出。剩下不到 2 小節的差：最後一張是照片就拉長，
+        不然在影片結束時淡出。再按一次接回原本整首。一次復原。"""
+        p = self.p
+        parts = [c for c in p.clips if getattr(c, "_remix_of", None)]
+        heads = [c for c in p.clips if getattr(c, "_remix", None)]
+        if heads:
+            self.checkpoint()
+            rm = {c.id for c in parts}
+            p.clips = [c for c in p.clips if c.id not in rm]
+            for c in heads:
+                c.src_in, c.dur, c.fade_in, c.fade_out = c._remix
+                c._remix = None
+            for c in p.clips:
+                if getattr(c, "_remix_ext", None):
+                    self._set_dur_ripple(c, c._remix_ext, {c.id})
+                    c._remix_ext = None
+            self.after_edit()
+            self.say("音樂接回原本整首（再按 Ctrl+Shift+E 重新配長度）", "ok")
+            return
+        vis = [c for c in p.clips if c.is_visual() and c.kind in ("photo", "video")]
+        if not vis:
+            self.say("時間軸上還沒有照片或影片", "warn")
+            return
+        mus = [x for x in p.clips if x.kind == "audio" and x.dur >= 8.0 and x.path and os.path.exists(x.path) and not x.mute]
+        mus = [x for x in mus if not any(k in (p.track(x.track).name if p.track(x.track) else "")
+                                         for k in ("旁白", "音效", "配音"))]
+        if not mus:
+            self.say("時間軸上沒有音樂（8 秒以上的聲音片段），先把歌放到音樂軌", "warn")
+            return
+        mc = max(mus, key=lambda x: x.dur)
+        vend = max(c.end for c in vis)
+        if mc.end <= vend + 0.3:
+            self.say("音樂沒有比影片長，不用剪（音樂太短的話可以按 Ctrl+Alt+E 讓照片配合音樂）", "warn")
+            return
+        if mc.start >= vend - 4.0:
+            self.say("音樂開始得太晚，沒辦法配影片長度", "warn")
+            return
+        try:
+            from .music import analyze
+            m = analyze(mc.path)
+        except Exception as e:
+            self.say(f"音樂分析失敗：{e}", "err")
+            return
+        sp = mc.speed or 1.0
+        s0, s1 = mc.src_in, mc.src_in + mc.dur * sp
+        need = (vend - mc.start) * sp
+        cut = self._remix_cut(m, s0, s1, need) if (m.bars and not mc.reverse and not mc.speed_curve) else None
+        self.checkpoint()
+        old = (mc.src_in, mc.dur, mc.fade_in, mc.fade_out)
+        ext = None
+        if cut is None:
+            mc.dur = round(vend - mc.start, 3)
+            mc.fade_out = round(min(2.0, mc.dur / 3), 3)
+            mc._remix = old
+            how = "找不到好接的小節，改在影片結束時淡出"
+        else:
+            a, b, left = cut
+            d1 = round((a - s0) / sp, 3)
+            import copy as _cp
+            from .model import new_id
+            tail = _cp.deepcopy(mc)
+            tail.id = new_id()
+            tail.keyframes = []
+            tail.start = round(mc.start + d1, 3)
+            tail.dur = round((s1 - b) / sp, 3)
+            tail.src_in = round(b, 3)
+            tail.fade_in = 0.04
+            tail.fade_out = old[3]
+            tail._remix_of = mc.id
+            mc.dur = d1
+            mc.fade_out = 0.04
+            mc._remix = old
+            p.clips.append(tail)
+            over = round(tail.end - vend, 3)
+            mt = p.main_track()
+            last = max((c for c in vis if mt is None or c.track == mt.id), key=lambda c: c.end, default=None)
+            if over > 0.05 and last is not None and last.kind == "photo" and abs(last.end - vend) < 0.05:
+                ext = last.dur
+                self._set_dur_ripple(last, round(last.dur + over, 3), {last.id})
+                last._remix_ext = ext
+                how = f"最後一張照片拉長 {over:.1f} 秒等歌唱完"
+            elif over > 0.05:
+                tail.dur = round(max(0.5, tail.dur - over), 3)
+                tail.fade_out = round(min(2.0, max(0.5, tail.dur / 3)), 3)
+                how = f"結尾差 {over:.1f} 秒，在影片結束時淡出"
+            else:
+                how = "歌剛好唱完"
+            how = f"中間拿掉 {(b - a) / sp:.1f} 秒（{self._fmt_t(a)}→{self._fmt_t(b)} 接起來），" + how
+        self.after_edit()
+        self.say(f"音樂配好影片長度：{how}（再按 Ctrl+Shift+E 接回整首，Ctrl+Z 復原）", "ok")
+
+    @staticmethod
+    def _fmt_t(s):
+        s = max(0.0, float(s))
+        return f"{int(s // 60)}:{int(s % 60):02d}"
+
     def nudge_track(self, n):
         """Alt+↑ / Alt+↓：選取的片段移到上一軌 / 下一軌。"""
         cs = self.selected_clips()

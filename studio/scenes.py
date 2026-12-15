@@ -24652,3 +24652,284 @@ def _sus_scene(x: Ctx):
             _ac(im, lay, bx0, by0)
         _text(im, (cx, g["cap"]), line, fs, fill=(70, 36, 16), kind=k_, shadow=False, alpha=int(255 * ta))
     return _np(im)
+
+
+SCENES.update({
+    "湖邊釣魚": (4, "今天收穫滿滿|釣到一份幸福|這條最大|{year} 滿載而歸",
+             "清晨湖邊，釣竿垂下的浮標在水面一上一下，魚一咬「咚」地沉下去，用力一拉，照片從水裡被釣上來、水花四濺，"
+             "掛在釣線上晃一晃、下面寫一句，再收進右下角的竹簍裡，竹簍越裝越滿（釣魚、露營、爸爸、爺爺、湖邊旅行；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 湖邊釣魚
+def _fsh_geo(W, H):
+    """湖邊釣魚版面：水面 wy、竿尖 tip、釣上來的照片框 card、字的位置 cap、竹簍 bsk（中心 x、底 y、寬）。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    wy = H * (0.70 if land else 0.66)
+    fs = int(max(8, S * (0.085 if land else 0.08)))
+    top = H * (0.13 if land else 0.16)
+    bot = wy - S * 0.04
+    ch = max(8.0, bot - top)
+    cw = ch * 4 / 3
+    if cw > W * (0.62 if land else 0.84):
+        cw = W * (0.62 if land else 0.84)
+        ch = cw * 3 / 4
+    cy = top + (bot - top - ch) / 2
+    tip = (W / 2, max(2.0, cy - S * 0.07))
+    bw = S * (0.2 if land else 0.24)
+    bsk = (W - bw * 0.62 - S * 0.03, H - S * 0.02, bw)
+    cap = wy + (H - wy) * (0.42 if land else 0.36)
+    return dict(S=S, land=land, wy=wy, fs=fs, card=(W / 2 - cw / 2, cy, cw, ch), tip=tip, bsk=bsk, cap=cap,
+                base=(-S * 0.04, H * (0.98 if land else 0.9)))
+
+
+@lru_cache(maxsize=4)
+def _fsh_bg(W, H):
+    """清晨湖景：淡橘到藍的天、太陽光暈、遠山兩層、樹林剪影、湖水（倒影＋水平波紋）、右下木棧板（不透明 RGBA，快取）。"""
+    g = _fsh_geo(W, H)
+    S, wy = g["S"], g["wy"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    v = np.clip(yy / max(1.0, wy), 0, 1)[..., None]
+    sky = np.array((120, 172, 222), np.float32) * (1 - v) + np.array((250, 214, 170), np.float32) * v
+    sun = np.exp(-(((xx - W * 0.72) ** 2 + (yy - wy * 0.62) ** 2) / (2 * (S * 0.16) ** 2)))[..., None]
+    a = sky + sun * np.array((60, 40, 10), np.float32)
+    rnd = random.Random(907)
+    xs = np.arange(W, dtype=np.float32)
+
+    def ridge(base, amp, seed, freq):
+        r = random.Random(seed)
+        ph = [r.uniform(0, 6.28) for _ in range(3)]
+        return base - amp * (0.55 * np.sin(xs / W * freq * 6.28 + ph[0]) + 0.3 * np.sin(xs / W * freq * 13.1 + ph[1])
+                             + 0.15 * np.sin(xs / W * freq * 29.3 + ph[2]) + 1.0) / 2
+
+    for base, amp, col, seed, fq in ((wy - S * 0.08, S * 0.2, (150, 160, 190), 11, 1.2),
+                                     (wy - S * 0.03, S * 0.13, (96, 118, 140), 12, 1.9)):
+        top_ = ridge(base, amp, seed, fq)
+        m = (yy >= top_[None, :]) & (yy < wy)
+        a[m] = a[m] * 0.25 + np.array(col, np.float32) * 0.75
+    tree = ridge(wy - S * 0.005, S * 0.05, 13, 7.0) - (np.abs(np.sin(xs / max(2.0, S * 0.018))) * S * 0.025)
+    m = (yy >= tree[None, :]) & (yy < wy)
+    a[m] = np.array((44, 70, 64), np.float32)
+    # 湖水：上下顛倒的倒影（壓暗、偏藍）＋水平波紋扭曲
+    hw = H - int(wy)
+    if hw > 0:
+        src_y = np.clip(2 * wy - yy[int(wy):] - 1, 0, H - 1)
+        wob = np.sin(yy[int(wy):] / max(1.5, S * 0.006) + xx[int(wy):] / max(2.0, S * 0.11)) * S * 0.006
+        sx = np.clip(xx[int(wy):] + wob, 0, W - 1).astype(np.int32)
+        refl = a[src_y.astype(np.int32), sx]
+        dep = ((yy[int(wy):] - wy) / max(1.0, H - wy))[..., None]
+        water = np.array((52, 104, 128), np.float32)
+        a[int(wy):] = refl * (0.5 - 0.25 * dep) + water * (0.5 + 0.25 * dep)
+        dz = yy[int(wy):] - wy
+        stripe = (np.sin(dz * dz / max(1.0, S * 0.9) + xx[int(wy):] / max(2.0, S * 0.5)) > 0.94).astype(np.float32)
+        a[int(wy):] += stripe[..., None] * 10
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    d.line([(0, int(wy)), (W, int(wy))], fill=(255, 240, 220, 90), width=max(1, int(S * 0.003)))
+    # 右下木棧板（竹簍放在上面）
+    bx, by, bw = g["bsk"]
+    dk = by - bw * 0.25
+    x0 = int(bx - bw * 1.1)
+    if x0 < W:
+        for k in range(4):
+            yk0 = int(dk + k * bw * 0.09)
+            yk1 = int(dk + (k + 1) * bw * 0.09) - 1
+            if yk1 >= yk0:
+                c_ = 132 + rnd.randint(-12, 12)
+                d.rectangle([max(0, x0), yk0, W - 1, min(H - 1, yk1)], fill=(c_, int(c_ * 0.72), int(c_ * 0.48), 255))
+        if int(dk) < H - 1:
+            d.rectangle([max(0, x0), int(dk), W - 1, min(H - 1, H)], outline=None)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _fsh_water(W, H):
+    """蓋在水面以下的水（半透明），照片還在水裡時看起來藍藍霧霧的。"""
+    g = _fsh_geo(W, H)
+    wy = int(g["wy"])
+    bg = _fsh_bg(W, H)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    if wy < H:
+        part = bg.crop((0, wy, W, H)).copy()
+        part.putalpha(205)
+        lay.paste(part, (0, wy))
+    return lay
+
+
+@lru_cache(maxsize=4)
+def _fsh_basket(bw):
+    """竹簍（編織紋、提把），前面一半另外畫（照片插在中間）。回傳 (後面, 前面)。"""
+    bw = max(8, int(bw))
+    q = 2
+    w, h = bw * q, int(bw * 0.9 * q)
+    back = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    front = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    db, df = ImageDraw.Draw(back), ImageDraw.Draw(front)
+    rim = h * 0.38
+    db.ellipse([w * 0.04, rim - h * 0.07, w * 0.96, rim + h * 0.07], fill=(92, 62, 30, 255))
+    db.arc([w * 0.2, h * 0.02, w * 0.8, rim * 1.9], 180, 360, fill=(150, 108, 56, 255), width=max(2, int(w * 0.035)))
+    poly = [(w * 0.04, rim), (w * 0.96, rim), (w * 0.86, h * 0.97), (w * 0.14, h * 0.97)]
+    df.polygon(poly, fill=(186, 140, 78, 255))
+    lw = max(1, int(w * 0.012))
+    for k in range(1, 7):                                              # 橫的竹條
+        y_ = rim + (h * 0.97 - rim) * k / 7
+        inset = w * 0.04 + (w * 0.1) * k / 7
+        df.line([(inset, y_), (w - inset, y_)], fill=(130, 92, 44, 255), width=lw)
+    for k in range(1, 10):                                             # 直的竹條
+        xt = w * 0.04 + (w * 0.92) * k / 10
+        xb = w * 0.14 + (w * 0.72) * k / 10
+        df.line([(xt, rim), (xb, h * 0.97)], fill=(150, 108, 56, 255), width=lw)
+    df.ellipse([w * 0.04, rim - h * 0.05, w * 0.96, rim + h * 0.05], outline=(120, 82, 38, 255), width=max(2, int(w * 0.02)))
+    sz = (bw, max(2, int(h / q)))
+    return back.resize(sz, Image.LANCZOS), front.resize(sz, Image.LANCZOS)
+
+
+def _fsh_rod(d, base, tip, bend, S):
+    """釣竿：竿底（軟木握把）到竿尖，bend 越大往下彎越多（二次曲線）。"""
+    (x0, y0), (x1, y1) = base, tip
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    nx, ny = (y1 - y0), -(x1 - x0)                                    # 法線（往右上外側）
+    ln = math.hypot(nx, ny) or 1.0
+    cx_, cy_ = mx - nx / ln * S * 0.04 * (0.4 + bend), my - ny / ln * S * 0.04 * (0.4 + bend)
+    pts = []
+    for k in range(25):
+        t = k / 24
+        pts.append(((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx_ + t * t * x1,
+                    (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy_ + t * t * y1))
+    for k in range(24):
+        wdt = max(1, int(S * (0.016 - 0.012 * k / 24)))
+        d.line([pts[k], pts[k + 1]], fill=(40, 36, 34, 255), width=wdt)
+    d.line([pts[0], pts[4]], fill=(176, 132, 84, 255), width=max(2, int(S * 0.026)))     # 軟木握把
+    rr = S * 0.018                                                    # 捲線器
+    rx, ry = pts[5]
+    d.ellipse([rx - rr, ry - rr * 0.2, rx + rr, ry + rr * 1.8], fill=(150, 154, 160, 255), outline=(70, 72, 76, 255))
+    return pts
+
+
+@_sc("湖邊釣魚")
+def _fsh_scene(x: Ctx):
+    """每張：浮標在水面晃 → 一咬沉下去 → 拉竿、照片從水裡被釣上來（水花）→ 掛著晃、寫一句 → 收進竹簍。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["湖邊釣魚"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _fsh_geo(W, H)
+    S, wy = g["S"], g["wy"]
+    bx, by_, cw, ch = g["card"]
+    im = _fsh_bg(W, H).copy()
+    d = ImageDraw.Draw(im, "RGBA")
+    cx = W / 2
+    t_bite = min(1.0, seg * 0.22)                                      # 浮標晃到被咬
+    t_pull = t_bite + min(0.7, seg * 0.16)                             # 照片拉出水面
+    t_out = seg - min(0.6, seg * 0.15) if i < n - 1 else seg + 1       # 收進竹簍
+    # 竹簍（後面）＋已經釣到的照片
+    kx, ky, kw = g["bsk"]
+    kb, kf = _fsh_basket(int(kw))
+    kx0, ky0 = int(kx - kb.width / 2), int(ky - kb.height)
+    _ac(im, kb, kx0, ky0)
+    got = i + (1 if lt >= t_out + min(0.6, seg * 0.15) * 0.85 else 0)
+    for j in range(min(got, n)):
+        tw_ = max(4, int(kw * 0.46))
+        th_ = max(3, int(tw_ * 0.75))
+        pc = Image.fromarray(x.img(j, tw_, th_)).convert("RGBA")
+        fr = Image.new("RGBA", (tw_ + 4, th_ + 4), (255, 255, 255, 255))
+        fr.paste(pc, (2, 2))
+        ang = ((j * 37) % 50) - 25
+        fr = fr.rotate(ang, resample=Image.BICUBIC, expand=True)
+        ox = kx + (((j * 53) % 5) - 2) * kw * 0.09
+        _ac(im, fr, int(ox - fr.width / 2), int(ky0 + kb.height * 0.36 - fr.height * 0.72))
+    _ac(im, kf, kx0, ky0)
+    # 釣竿（拉的時候竿尖往上抬、彎）
+    pull = _out((lt - t_bite) / max(0.01, t_pull - t_bite))
+    after = lt > t_out
+    bend = 0.25 + 0.9 * (pull if lt < t_pull + 0.3 else max(0.0, 1 - (lt - t_pull - 0.3) / 0.5) * 1.0)
+    tip = (g["tip"][0] - S * 0.02 * (1 - pull), g["tip"][1] + S * 0.06 * (1 - pull))
+    pts = _fsh_rod(d, g["base"], tip, bend, S)
+    tip = pts[-1]
+    lw = max(1, int(S * 0.003))
+    # 浮標＋漣漪（還沒拉起來）
+    if lt < t_bite + 0.15:
+        bob = math.sin(lt * 5.0) * S * 0.006
+        dip = 0.0
+        if lt > t_bite - min(0.45, seg * 0.1):
+            ph_ = (lt - (t_bite - min(0.45, seg * 0.1))) / max(0.01, min(0.45, seg * 0.1))
+            dip = abs(math.sin(ph_ * math.pi * 1.5)) * S * 0.03
+        fy = wy + bob + dip
+        d.line([tip, (cx, fy)], fill=(245, 245, 245, 200), width=lw)
+        for r_k in range(3):                                           # 漣漪
+            rr = ((lt * 0.6 + r_k / 3) % 1.0)
+            rad = S * (0.02 + 0.12 * rr)
+            al = int(150 * (1 - rr))
+            d.ellipse([cx - rad, wy - rad * 0.22, cx + rad, wy + rad * 0.22], outline=(255, 255, 255, al), width=lw)
+        br = S * 0.016
+        d.pieslice([cx - br, fy - br, cx + br, fy + br], 180, 360, fill=(230, 40, 36, 255))
+        d.pieslice([cx - br, fy - br, cx + br, fy + br], 0, 180, fill=(250, 250, 250, 255))
+        d.line([(cx, fy - br * 2.2), (cx, fy - br)], fill=(30, 30, 30, 255), width=lw)
+        if dip > S * 0.01:                                             # 「!」
+            _text(im, (cx + S * 0.07, wy - S * 0.1), "!", int(S * 0.09), fill=(255, 220, 60), kind="title")
+    # 照片：從水裡拉起來 → 晃 → 收進竹簍
+    if lt >= t_bite:
+        y_hid = wy + S * 0.02                                          # 一開始照片頂端在水面下
+        py = y_hid + (by_ - y_hid) * pull
+        sw = math.sin((lt - t_pull) * 6.0) * math.exp(-max(0.0, lt - t_pull) * 1.6) * 7.0 if lt > t_pull * 0.8 else 0.0
+        sc_ = 1.0
+        px = cx
+        if after:                                                      # 甩到竹簍、縮小
+            po = _e((lt - t_out) / max(0.01, min(0.6, seg * 0.15)))
+            px = cx + (kx - cx) * po
+            py = py + (ky0 + kb.height * 0.2 - ch * 0.15 - py) * po
+            sc_ = 1 - 0.85 * po
+            sw = -20 * po
+        rw, rh = max(4, int(cw * sc_)), max(4, int(ch * sc_))
+        bd_ = max(2, int(S * 0.012 * sc_ + 1))
+        pic = Image.fromarray(x.img(i, rw, rh)).convert("RGBA")
+        fr = Image.new("RGBA", (rw + 2 * bd_, rh + 2 * bd_), (252, 250, 244, 255))
+        fr.paste(pic, (bd_, bd_))
+        hook = (px, py - S * 0.02)
+        if not after or sc_ > 0.5:
+            d.line([tip, hook], fill=(245, 245, 245, 220), width=lw)
+            d.arc([px - S * 0.012, py - S * 0.035, px + S * 0.012, py - S * 0.005], 0, 300, fill=(200, 204, 210, 255), width=lw + 1)
+        if abs(sw) > 0.2:
+            fr = fr.rotate(sw, resample=Image.BICUBIC, expand=True)
+        ox, oy = int(px - fr.width / 2), int(py - bd_ - (fr.height - rh - 2 * bd_) / 2)
+        sh = _gsp(max(rw, rh) * 0.4, (0, 0, 0)).copy().resize((int(rw * 1.12) + 2, int(rh * 1.12) + 2))
+        sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.35)))
+        _ac(im, sh, int(px - sh.width / 2), int(oy + fr.height / 2 - sh.height / 2 + S * 0.02))
+        _ac(im, fr, ox, oy)
+        if pull < 0.999:                                               # 還有一部分在水裡
+            wl = _fsh_water(W, H)
+            y0w = int(wy)
+            box = (max(0, ox - 2), max(y0w, oy), min(W, ox + fr.width + 2), min(H, oy + fr.height + 2))
+            if box[2] > box[0] and box[3] > box[1]:
+                im.alpha_composite(wl.crop(box), (box[0], box[1]))
+        # 水花：照片底部離開水面那一下
+        t_sp = t_bite + (t_pull - t_bite) * 0.45
+        if t_sp - 0.05 < lt < t_sp + 0.75:
+            k_ = (lt - t_sp + 0.05) / 0.8
+            rnd = random.Random(i * 97 + 5)
+            for _ in range(26):
+                vx = rnd.uniform(-1, 1) * cw * 0.55
+                vy = -rnd.uniform(0.3, 1.0) * S * 0.45
+                xx_ = cx + vx * k_ * 1.4
+                yy_ = wy + vy * k_ + S * 0.9 * k_ * k_
+                if yy_ > wy + S * 0.01:
+                    continue
+                r_ = S * rnd.uniform(0.004, 0.011) * (1.2 - k_)
+                d.ellipse([xx_ - r_, yy_ - r_, xx_ + r_, yy_ + r_], fill=(235, 246, 252, int(230 * (1 - k_))))
+            rad = cw * (0.4 + 0.4 * k_)
+            d.ellipse([cx - rad, wy - rad * 0.08, cx + rad, wy + rad * 0.08], outline=(255, 255, 255, int(200 * (1 - k_))),
+                      width=max(1, int(S * 0.005)))
+    # 字
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - t_pull - 0.1) / 0.45) * (0.0 if after else 1.0)
+    if ta > 0:
+        k_ = _k(line, "title")
+        mw = W * (0.6 if g["land"] else 0.74)
+        fs = min(_fit(line, k_, mw, g["fs"] * 1.2), g["fs"])
+        _text(im, (cx, g["cap"]), line, fs, fill=(255, 248, 230), kind=k_, stroke=max(1, int(fs * 0.08)),
+              stroke_fill=(30, 52, 66), alpha=int(255 * ta))
+    return _np(im)

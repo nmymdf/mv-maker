@@ -284,3 +284,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   sfx 火鍋滾滾/音樂盒旋律(141,舊的「音樂盒」不動);_style_for 音樂盒→懷舊華爾茲;smoke s_v348/s_v349。
 - v3.50.0(dev,12/15 已發 2 版,下次跟 v3.48/v3.49 一起發布):Ctrl+Shift+H app_edit.flash_beats_toggle(副歌/爆點強拍白光閃,_flash_points,「卡點閃光」軌 auto="卡點閃光",再按拿掉);
   scenes 迴轉壽司(_sus_geo/_sus_bg/_sus_plate/_sus_rice/_sus_topping)共 179;hot 迴轉壽司(生活 Vlog,221 款);sfx 壽司轉盤(142);_style_for 壽司→溫馨木吉他;smoke s_v350。
+- v3.48.0~v3.51.0(dev,12/15 已發 2 版,下次發布):scenes 圍爐火鍋(_hpt_*)/音樂盒(_mbx2_*)/迴轉壽司(_sus_*)/湖邊釣魚(_fsh_geo/_fsh_bg 湖景倒影/_fsh_water 水下半透明/_fsh_basket 竹簍前後兩半/_fsh_rod 二次曲線彎竿;浮標→咬→拉起水花→晃→收進竹簍)共 180;
+  hot 222 款;sfx 火鍋滾滾/音樂盒旋律/壽司轉盤/釣魚上鉤(143);Ctrl+Shift+H app_edit.flash_beats_toggle(卡點閃光);
+  Ctrl+Shift+E app_edit.music_remix_toggle(_remix_cut:在音樂中間拿掉整數小節,頭 4 秒尾 6 秒保留,挑段落邊界/同段落/力度接近、不把副歌全拿掉;
+  音樂切成兩段(第二段 _remix_of),剩不到 2 小節:最後是照片就拉長(_remix_ext),不然淡出;再按接回);smoke s_v348~s_v351。
