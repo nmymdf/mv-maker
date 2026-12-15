@@ -2445,6 +2445,33 @@ def _新幹線進站():
     pan = np.clip(0.5 + 0.5 * np.cos(np.pi * np.clip((t - 0.9) / 1.8, 0, 1)), 0, 1)   # 右 → 左
     return np.stack([x * (1 - pan * 0.6), x * (0.4 + pan * 0.6)], 1).astype(np.float32)
 
+@_s("生活")
+def _搖籤筒():
+    """求籤：竹籤在木筒裡「喀啦喀啦」搖 → 掉出一支「喀」落在木台上 → 紙打開「沙」。"""
+    d = 2.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(4801)
+    for k in range(40):                                                  # 搖：很多短短的竹子碰撞
+        b = rnd.uniform(0.0, 0.95) + 0.04 * np.sin(k)
+        j = int(max(0.0, b) * SR)
+        mm = min(n - j, int(0.03 * SR))
+        tt = t[:mm]
+        f = rnd.uniform(900, 2200)
+        x[j:j + mm] += np.sin(2 * np.pi * f * tt) * np.exp(-tt / 0.006) * rnd.uniform(0.15, 0.35)
+    shake = 0.6 + 0.4 * np.sin(2 * np.pi * 4.1 * t)                      # 一下一下的搖
+    x[:int(SR)] *= shake[:int(SR)]
+    j = int(1.25 * SR)                                                   # 掉出來「喀」
+    mm = int(0.12 * SR)
+    x[j:j + mm] += np.sin(2 * np.pi * 620 * t[:mm]) * np.exp(-t[:mm] / 0.02) * 0.7
+    x[j:j + mm] += _bp_fast(_noise(0.12, 4802)[:mm], 800, 4000) * np.exp(-t[:mm] / 0.01) * 0.5
+    j = int(1.6 * SR)                                                    # 紙打開「沙」
+    mm = int(0.35 * SR)
+    x[j:j + mm] += _bp_fast(_noise(0.35, 4803)[:mm], 2000, 8000) * np.sin(np.pi * t[:mm] / 0.35) * 0.18
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

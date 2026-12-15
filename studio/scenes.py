@@ -26373,3 +26373,237 @@ def _skn_scene(x: Ctx):
             card.paste(Image.fromarray(x.img(i, w_, h_)).convert("RGBA"), (bw, bw))
             _drop(im, card, sx0 + (cx - sx0) * zoom, sy0 + (cy - sy0) * zoom, 0, shadow=0.4 * zoom)
     return _np(im)
+
+
+SCENES.update({
+    "神社求籤": (4, "新年好運到|心想事成|平安喜樂|{year} 萬事如意",
+             "神社的籤筒搖一搖、倒過來掉出一支籤，白色籤紙打開：上面紅字「大吉」、中間是照片、下面寫一句，"
+             "再折起來綁在上面的繩子上，繩子越綁越多（新年、日本旅行、神社參拜、許願、祈福；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 神社求籤
+_OMK_RANK = ["大吉", "中吉", "吉", "小吉", "末吉", "大吉"]
+
+
+def _omk_geo(W, H):
+    """求籤版面：籤筒中心與大小、籤紙中心與寬高、上面綁籤的繩子高度。橫式籤筒在左、籤紙在右；直式籤筒在上、籤紙在下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        bh = H * 0.46
+        box = (W * 0.2, H * 0.82 - bh / 2)
+        pw = min(W * 0.5, H * 0.95)
+        pc = (W * 0.62, H * 0.55)
+    else:
+        bh = min(H * 0.24, W * 0.5)
+        box = (W * 0.5, H * 0.43 - bh / 2)
+        pw = W * 0.84
+        pc = (W * 0.5, H * 0.65)
+    ph = pw * 0.78
+    if land and ph > H * 0.8:
+        ph = H * 0.8
+        pw = ph / 0.78
+    if not land and pc[1] + ph / 2 > H * 0.97:
+        ph = (H * 0.97 - pc[1]) * 2
+        pw = ph / 0.78
+    return {"S": S, "land": land, "box": box, "bh": bh, "bw": bh * 0.42, "pc": pc, "pw": pw, "ph": ph, "rope": H * 0.07}
+
+
+@lru_cache(maxsize=4)
+def _omk_bg(W, H):
+    """神社：朱紅柱子、白牆、木頭台面、上面一條粗繩（注連繩）掛白色紙垂（不透明 RGBA，快取）。"""
+    g = _omk_geo(W, H)
+    S = g["S"]
+    y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    wall = np.array([244, 238, 226], np.float32) * (1 - y * 0.25)
+    im = Image.fromarray(np.broadcast_to(wall, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    pw_ = max(4, int(S * 0.08))
+    for px in (0, W - pw_):                                              # 朱紅柱子
+        d.rectangle([px, 0, px + pw_, H], fill=(196, 48, 36, 255))
+        d.rectangle([px + int(pw_ * 0.7), 0, px + pw_, H], fill=(160, 36, 28, 255))
+    cell = max(6, int(S * 0.09))                                         # 淡淡的障子格線
+    for xx in range(pw_ + cell, W - pw_, cell):
+        d.line([(xx, 0), (xx, H)], fill=(214, 204, 186, 255), width=max(1, int(S * 0.004)))
+    for yy in range(cell, H, int(cell * 1.4)):
+        d.line([(pw_, yy), (W - pw_, yy)], fill=(214, 204, 186, 255), width=max(1, int(S * 0.004)))
+    beam = int(S * 0.035)
+    d.rectangle([0, 0, W, beam], fill=(170, 40, 30, 255))
+    # 木頭台面
+    ty = int(H * (0.82 if g["land"] else 0.43))
+    bdh = max(4, int(S * 0.1))                                           # 一條一條木板（紋路大小固定）
+    for k, yb in enumerate(range(ty, H, bdh)):
+        hb = min(bdh, H - yb)
+        wd = _wood(W, bdh, 9 + k % 3)[:hb].astype(np.float32) * (1.0 + 0.08 * ((k * 7) % 3 - 1))
+        im.paste(Image.fromarray(np.clip(wd, 0, 255).astype(np.uint8)).convert("RGBA"), (0, yb))
+    d = ImageDraw.Draw(im, "RGBA")
+    for yb in range(ty + bdh, H, bdh):
+        d.line([(0, yb), (W, yb)], fill=(50, 30, 18, 255), width=max(1, int(S * 0.003)))
+    d.rectangle([0, ty, W, ty + max(1, int(S * 0.01))], fill=(70, 44, 26, 255))
+    if not g["land"]:                                                    # 直式：台面往前延伸（下面越來越暗）
+        yy = np.linspace(0, 1, H - ty, dtype=np.float32)[:, None, None]
+        arr = np.asarray(im)[ty:].astype(np.float32)
+        arr[..., :3] *= (1.0 - 0.3 * yy)
+        im.paste(Image.fromarray(arr.astype(np.uint8), "RGBA"), (0, ty))
+        d = ImageDraw.Draw(im, "RGBA")
+    # 注連繩＋紙垂
+    ry = g["rope"]
+    pts = [(xx, ry + math.sin(xx / max(1, W) * math.pi) * S * 0.03) for xx in range(0, W + 8, max(4, W // 60))]
+    d.line(pts, fill=(190, 160, 90, 255), width=max(2, int(S * 0.022)))
+    for k in range(0, len(pts) - 1, 2):
+        d.line([pts[k], pts[k + 1]], fill=(150, 120, 60, 255), width=max(1, int(S * 0.008)))
+    for k in range(5):                                                   # 白色鋸齒紙垂
+        sx = W * (0.15 + k * 0.175)
+        sy = ry + math.sin(sx / max(1, W) * math.pi) * S * 0.03
+        zw, zh = S * 0.03, S * 0.035
+        zz = [(sx, sy), (sx + zw, sy), (sx + zw * 0.4, sy + zh), (sx + zw * 1.4, sy + zh), (sx + zw * 0.8, sy + zh * 2),
+              (sx + zw * 1.8, sy + zh * 2), (sx + zw * 1.2, sy + zh * 3), (sx + zw * 0.2, sy + zh * 3), (sx + zw * 0.8, sy + zh * 2) ,
+              (sx - zw * 0.2, sy + zh * 2), (sx + zw * 0.4, sy + zh), (sx - zw * 0.6, sy + zh)]
+        d.polygon(zz, fill=(252, 252, 250, 255), outline=(200, 200, 196, 255))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _omk_box(h):
+    """六角木頭籤筒（RGBA，高 h）：三面木紋（中間亮、兩邊暗）、白色標籤寫「御神籤」、上面的小洞。"""
+    h = max(12, int(h))
+    w = max(6, int(h * 0.42))
+    im = Image.fromarray(_wood(w, h, 11)).convert("RGBA")
+    arr = np.asarray(im).astype(np.float32)
+    xs = np.linspace(-1, 1, w, dtype=np.float32)[None, :, None]
+    shade = np.where(np.abs(xs) > 0.55, 0.62, 1.0) * (1.05 - 0.1 * np.abs(xs))
+    arr[..., :3] = np.clip(arr[..., :3] * 1.55 * shade, 0, 255)
+    im = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im)
+    for xx in (int(w * 0.225), int(w * 0.775)):
+        d.line([(xx, 0), (xx, h)], fill=(80, 50, 30, 255), width=max(1, w // 40))
+    d.rectangle([0, 0, w - 1, max(1, int(h * 0.04))], fill=(90, 56, 30, 255))
+    d.rectangle([0, h - max(1, int(h * 0.05)), w - 1, h - 1], fill=(90, 56, 30, 255))
+    lx0, lx1 = int(w * 0.3), int(w * 0.7)
+    d.rectangle([lx0, int(h * 0.14), lx1, int(h * 0.8)], fill=(250, 248, 240, 255))
+    _vert_text(im, w / 2, h * 0.47, "御神籤", h * 0.6, (lx1 - lx0), (180, 30, 30))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _omk_stick(L, num):
+    """竹籤（RGBA，長 L，水平，數字在右端）。"""
+    L = max(10, int(L))
+    w = max(4, int(L * 0.09))
+    im = Image.new("RGBA", (L, w), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, L - 1, w - 1], radius=w // 2, fill=(226, 196, 130, 255), outline=(170, 136, 70, 255))
+    d.rectangle([int(L * 0.62), 0, L - 1, w - 1], fill=(200, 40, 36, 255))
+    if w >= 8:
+        _text(im, (L * 0.8, w / 2), f"第{num}番", int(w * 0.8), fill=(255, 255, 255), kind="title", shadow=False)
+    return im
+
+
+@lru_cache(maxsize=8)
+def _omk_paper(pw, ph, rank):
+    """籤紙底（RGBA）：米白紙、紅框、上面紅字吉凶＋印章圈；回傳 (圖, 照片框 (x, y, w, h), 字的中心 y)。"""
+    pw, ph = max(16, int(pw)), max(12, int(ph))
+    im = Image.fromarray(_paper(pw, ph, (250, 246, 236), 3, 5)).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    b = max(2, int(pw * 0.02))
+    d.rectangle([b, b, pw - 1 - b, ph - 1 - b], outline=(190, 40, 36, 255), width=max(1, b // 2))
+    hh = ph * 0.2
+    d.line([(b, hh), (pw - 1 - b, hh)], fill=(190, 40, 36, 255), width=max(1, b // 2))
+    fs = int(hh * 0.62)
+    _text(im, (pw / 2, hh / 2 + b / 2), rank, fs, fill=(196, 30, 30), kind="serif", shadow=False)
+    _text(im, (pw * 0.16, hh / 2 + b / 2), "御神籤", int(hh * 0.22), fill=(150, 60, 50), kind="serif", shadow=False)
+    px0 = int(pw * 0.08)
+    py0 = int(hh + ph * 0.04)
+    phh = int(ph * 0.58)
+    return im, (px0, py0, pw - px0 * 2, phh), py0 + phh + (ph - b - py0 - phh) / 2
+
+
+@_sc("神社求籤")
+def _omk_scene(x: Ctx):
+    """每張：籤筒搖一搖、倒過來掉出一支籤 → 籤紙從細長折著的樣子打開（吉凶＋照片＋一句）→ 折起來綁到上面的繩子。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["神社求籤"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _omk_geo(W, H)
+    S = g["S"]
+    im = _omk_bg(W, H).copy()
+    # 之前綁上去的籤（繩子上的小白結）
+    d = _dr(im)
+    for j in range(i):
+        kx = W * (0.24 + (j % 6) * 0.11) + (j // 6) * S * 0.02
+        ky = g["rope"] + math.sin(kx / max(1, W) * math.pi) * S * 0.03
+        kw, kh = S * 0.03, S * 0.07
+        d.rectangle([int(kx - kw / 2), int(ky), int(kx + kw / 2), int(ky + kh)], fill=(252, 250, 244, 255), outline=(200, 196, 186, 255))
+        d.rectangle([int(kx - kw * 0.7), int(ky + kh * 0.05), int(kx + kw * 0.7), int(ky + kh * 0.25)], fill=(246, 242, 232, 255),
+                    outline=(190, 186, 176, 255))
+    # 籤筒：搖（左右擺）→ 倒過來 → 回正
+    t_shake = min(1.0, seg * 0.22)
+    t_tilt = t_shake + min(0.45, seg * 0.1)
+    t_open = t_tilt + min(0.35, seg * 0.08)
+    if lt < t_shake:
+        ang = math.sin(lt * 26) * 14 * min(1.0, lt / 0.15)
+    elif lt < t_tilt:
+        ang = 180 * _e((lt - t_shake) / (t_tilt - t_shake))
+    elif lt < t_tilt + 0.6:
+        ang = 180 * (1 - _e((lt - t_tilt) / 0.6))
+    else:
+        ang = 0.0
+    bx, by = g["box"]
+    box = _omk_box(int(g["bh"]))
+    br = box.rotate(ang, resample=Image.BICUBIC, expand=True)
+    _ac(im, br, int(bx - br.width / 2), int(by - br.height / 2))
+    # 籤：倒過來時從洞口掉出來，落在台面上
+    if lt >= t_tilt - 0.05:
+        L = int(g["bh"] * 0.75)
+        st = _omk_stick(L, (i * 37 + x.seed) % 98 + 1)
+        fall = _out((lt - t_tilt + 0.05) / 0.4)
+        sx0, sy0 = bx, by + g["bh"] * 0.5
+        sx1 = bx + (g["bw"] * 0.4 if g["land"] else -g["bw"] * 1.6)
+        sy1 = by + g["bh"] * 0.62 if g["land"] else by + g["bh"] * 0.52
+        stx = sx0 + (sx1 - sx0) * fall
+        sty = sy0 + (sy1 - sy0) * fall
+        sr = st.rotate(90 * (1 - fall) + (-8 if g["land"] else 6) * fall, resample=Image.BICUBIC, expand=True)
+        _ac(im, sr, int(stx - sr.width / 2), int(sty - sr.height / 2))
+    # 籤紙：打開 → 停 → 折起來飛到繩子
+    pa = _out((lt - t_open) / 0.55)
+    t_back = seg - min(0.7, seg * 0.16) if i < n - 1 else seg + 1
+    back = _e((lt - t_back) / max(0.01, min(0.7, seg * 0.16)))
+    if pa > 0.01 and g["pw"] > 10:
+        rank = _OMK_RANK[i % len(_OMK_RANK)]
+        pap, (fx, fy, fw, fh), ty = _omk_paper(int(g["pw"]), int(g["ph"]), rank)
+        pap = pap.copy()
+        if fw > 2 and fh > 2:
+            pap.paste(Image.fromarray(x.img(i, fw, fh)).convert("RGBA"), (fx, fy))
+            ImageDraw.Draw(pap).rectangle([fx - 1, fy - 1, fx + fw, fy + fh], outline=(190, 40, 36, 255), width=max(1, int(g["pw"] * 0.006)))
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        k_ = _k(line)
+        fs = _fit(line, k_, fw * 0.92, (g["ph"] - (fy + fh)) * 0.6)
+        _text(pap, (pap.width / 2, ty), line, fs, fill=(40, 30, 24), kind=k_, shadow=False)
+        # 紅色印章（打開後蓋下去）
+        sa = _back(min(1.0, max(0.0, (lt - t_open - 0.5) / 0.3)))
+        if sa > 0.01:
+            rr = g["pw"] * 0.075 * (2 - sa)
+            cx_, cy_ = pap.width * 0.86, g["ph"] * 0.2 * 0.5
+            stamp = Image.new("RGBA", (int(rr * 2) + 4, int(rr * 2) + 4), (0, 0, 0, 0))
+            ds = ImageDraw.Draw(stamp)
+            ds.ellipse([2, 2, rr * 2 + 2, rr * 2 + 2], outline=(200, 30, 30, int(220 * min(1, sa))), width=max(1, int(rr * 0.12)))
+            _text(stamp, (rr + 2, rr + 2), "吉", int(rr * 1.1), fill=(200, 30, 30), kind="serif", shadow=False, alpha=int(220 * min(1, sa)))
+            pap.alpha_composite(stamp, (int(cx_ - rr - 2), int(max(0, cy_ - rr - 2))))
+        # 打開：從上下壓扁（折著）慢慢拉開；回去：縮小飛到繩子
+        cx, cy = g["pc"]
+        sy_ = max(0.04, pa)
+        sc_ = 1 - back * 0.9
+        w_ = max(4, int(pap.width * sc_ * (1 - back * 0.4)))
+        h_ = max(4, int(pap.height * sy_ * sc_))
+        pr = pap.resize((w_, h_), Image.BILINEAR)
+        tx = W * (0.24 + (i % 6) * 0.11) + (i // 6) * S * 0.02
+        tyy = g["rope"] + S * 0.04
+        px_ = cx + (tx - cx) * back
+        py_ = cy + (tyy - cy) * back
+        _drop(im, pr, px_, py_, (1 - pa) * 6 + back * 10, shadow=0.35 * (1 - back))
+    return _np(im)
