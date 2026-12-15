@@ -306,3 +306,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.62.0(dev):Ctrl+Shift+J app_edit.smart_transitions(trans_feature/pick_transition:換一天黑場、相似疊影、亮暗差閃白、接影片縮放模糊);smoke s_v362。
 - v3.63.0(dev):scenes 拉麵店(_rmn_geo/_rmn_bg/_rmn_bowl)共 191;hot 拉麵店(生活 Vlog,233 款);sfx 吸麵條(153);_style_for 拉麵→日本和風;smoke s_v363。
 - v3.64.0(12/16 第 2 版,含 v3.62/v3.63):scenes 聖誕花圈(_wrt_geo/_wrt_bg 雙開紅門+壁燈+積雪/_wrt_ring 松枝花圈+蝴蝶結快取,翻一圈換照片、小燈閃、金緞帶字、飄雪)共 192;hot 聖誕花圈(節日祝福,234 款,HOLIDAY_TPL 聖誕,音效用「門鈴」);smoke s_v364。
+- v3.65.0(dev,12/16 已發 2 版,下次發布):Ctrl+Shift+A app_edit.backlight_fix_toggle(AI 補光:light_info/light_plan 逆光/太暗/過曝 → 暗部/亮部/亮度,Clip._light 再按拿掉);
+  scenes 老照相館(_phs_geo/_phs_bg/_phs_card/_phs_shadow/_phs_sepia/_phs_put_card)共 193;hot 老照相館(節日祝福,235 款,HOLIDAY_TPL 新春);sfx 鎂光燈(154);_style_for 照相館→懷舊華爾茲;smoke s_v365。
+- v3.66.0(dev,12/16 已發 2 版,下次跟 v3.65 一起發布):scenes 珍珠奶茶(_bbt_geo/_bbt_bg/_bbt_cup/_bbt_straw/_bbt_put_cup)共 194;hot 來杯珍奶(生活 Vlog,236 款);sfx 珍奶戳吸管(155);_style_for 手搖飲→輕快流行;smoke s_v366。

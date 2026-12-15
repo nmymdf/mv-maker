@@ -1722,6 +1722,119 @@ class EditActions:
         kinds = len(set(names))
         self.say(f"{len(targets)} 個片段加了 {kinds} 種不同的轉場（再按 Ctrl+Alt+Y 換一組，Ctrl+Z 復原）", "ok")
 
+    @staticmethod
+    def light_info(img, face=None):
+        """看一張畫面的光線：回傳 (平均亮度, 太暗的比例, 過曝的比例, 主角亮度, 背景亮度)，都是 0~1。
+        主角 = 人臉範圍（face 0~1 的 (左, 上, 右, 下)），沒有人臉就用畫面中間偏下；背景 = 上面 1/4。"""
+        import cv2
+        import numpy as np
+        sm = cv2.resize(img[:, :, :3], (96, 96), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        lum = sm.mean(axis=2)
+        mean = float(lum.mean())
+        dark = float((lum < 0.16).mean())
+        hot = float((lum > 0.94).mean())
+        if face:
+            x0, y0, x1, y1 = [int(max(0, min(96, v * 96))) for v in face]
+            if x1 - x0 < 3 or y1 - y0 < 3:
+                face = None
+        if face:
+            subj = float(lum[y0:y1, x0:x1].mean())
+        else:
+            subj = float(lum[38:84, 24:72].mean())
+        back = float(lum[:24].mean())
+        return mean, dark, hot, subj, back
+
+    @staticmethod
+    def light_plan(info, has_face=False):
+        """依 light_info 決定要怎麼補光：回傳 (暗部, 亮部, 亮度) 的調整量；不用調回 None。
+        逆光（主角比天空暗很多）→ 暗部大提亮＋壓亮部；整張太暗 → 暗部＋亮度；天空過曝 → 壓亮部。"""
+        mean, dark, hot, subj, back = info
+        dsh = dhi = dbr = 0.0
+        ratio = subj / max(0.02, back)
+        if back > 0.5 and subj < 0.42 and ratio < (0.72 if has_face else 0.6):
+            k = min(1.0, (0.72 - ratio) / 0.4 + 0.3)
+            dsh = 0.4 + 0.4 * k
+            dhi = -(0.15 + 0.15 * k)
+        elif mean < 0.3 or dark > 0.35:
+            dsh = min(0.5, 0.2 + (0.3 - mean) * 1.2 + max(0.0, dark - 0.35))
+            dbr = min(0.1, max(0.03, (0.36 - mean) * 0.3))
+        if hot > 0.08 and dhi == 0:
+            dhi = -min(0.35, 0.12 + hot)
+        if abs(dsh) < 0.05 and abs(dhi) < 0.05 and abs(dbr) < 0.02:
+            return None
+        return round(dsh, 3), round(dhi, 3), round(dbr, 3)
+
+    def backlight_fix_toggle(self):
+        """Ctrl+Shift+A：AI 補光——選取的照片／影片（沒選 = 全部）看光線：逆光人臉變暗、整張太暗、天空過曝，
+        自動調「暗部／亮部／亮度」。記在片段上 _light，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以補光", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_light", None)]
+        if done:                                            # 有補過光的 → 這次是拿掉
+            self.checkpoint()
+            for c in done:
+                dsh, dhi, dbr = c._light
+                c.shadows = round(c.shadows - dsh, 3)
+                c.highlights = round(c.highlights - dhi, 3)
+                c.brightness = round(c.brightness - dbr, 3)
+                c._light = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 補光（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_LIGHT_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_LIGHT_CACHE", cache)
+        plans = {}
+        nb = nd = nh = 0
+        for c in sel:
+            if getattr(c, "_light", None):
+                continue
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    if c.kind == "video":
+                        img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.3), 2), 200)
+                        face = None
+                    else:
+                        img = load_picture(c.path, 200)
+                        face = self._face_box(c.path)
+                    cache[key] = self.light_plan(self.light_info(img, face), bool(face))
+                except Exception:
+                    cache[key] = None
+            pl = cache[key]
+            if pl:
+                plans[c.id] = pl
+        if not plans:
+            self.say("選取的畫面光線都正常，不用補光", "ok")
+            return
+        self.checkpoint()
+        for c in sel:
+            pl = plans.get(c.id)
+            if not pl:
+                continue
+            dsh, dhi, dbr = pl
+            c.shadows = round(max(-1.0, min(1.0, c.shadows + dsh)), 3)
+            c.highlights = round(max(-1.0, min(1.0, c.highlights + dhi)), 3)
+            c.brightness = round(max(-1.0, min(1.0, c.brightness + dbr)), 3)
+            c._light = pl
+            if dsh >= 0.4 and dhi < 0:
+                nb += 1
+            elif dsh > 0:
+                nd += 1
+            else:
+                nh += 1
+        self.after_edit(audio=False)
+        parts = [s for s, k in (("逆光 %d" % nb, nb), ("太暗 %d" % nd, nd), ("過曝 %d" % nh, nh)) if k]
+        self.say(f"AI 補光 {len(plans)} 個片段（{'、'.join(parts)}；再按 Ctrl+Shift+A 拿掉，Ctrl+Z 復原）", "ok")
+
     def smart_transitions(self):
         """Ctrl+Shift+J：AI 依前後兩段畫面挑轉場（不是亂配）：換一天 → 黑場過渡（像換章節）、
         幾乎一樣的兩張 → 疊影溶解、亮暗差很多 → 閃白、接到影片 → 縮放模糊、其他 → 推移／亮度溶解／光暈輪流。

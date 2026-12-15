@@ -27546,3 +27546,499 @@ def _wrt_scene(x: Ctx):
     d = _dr(im)
     _snowfall(d, W, H, x.lt, x.seed * 3 + 11, n=int(40 * max(1.0, W / S * 0.8)), scale=0.9)
     return _np(im)
+
+
+SCENES.update({
+    "老照相館": (4, "全家福|笑一個|咔嚓！好看|{year} 珍藏",
+             "老派照相館：布幕背景、兩邊紅絨布簾，木頭老相機（黃銅鏡頭、風箱）在腳架上；"
+             "鎂光燈「噗」一閃冒煙，照片在奶油色相紙卡的橢圓框裡從泛黃慢慢顯出顏色，下面寫一句（全家福、過年、畢業、紀念日；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 老照相館
+def _phs_geo(W, H):
+    """照相館版面：相紙卡（直立）位置大小、相機位置大小、閃光燈點。橫式相機在左、卡在右；直式卡在上、相機在下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    fy = int(H * 0.9)                                      # 地板線
+    if land:
+        ch = H * 0.8
+        cw = ch * 0.74
+        cw = min(cw, W * 0.46)
+        ch = cw / 0.74
+        cc = (W * 0.63, H * 0.47)
+        kw = min(W * 0.2, S * 0.36)
+        kc = (W * 0.2, H * 0.52)
+    else:
+        cw = W * 0.74
+        ch = min(cw / 0.74, H * 0.6)
+        cw = ch * 0.74
+        cc = (W / 2, H * 0.36)
+        kw = min(W * 0.34, H * 0.2)
+        kc = (W * 0.5, H * 0.8)
+    kh = kw * 0.78
+    flash = (kc[0] + kw * 0.6, kc[1] - kh * 0.5 - kw * 0.38)
+    return {"S": S, "land": land, "fy": fy, "cw": max(8, int(cw)), "ch": max(10, int(ch)), "cc": cc,
+            "kw": max(6, int(kw)), "kh": max(5, int(kh)), "kc": kc, "flash": flash}
+
+
+@lru_cache(maxsize=4)
+def _phs_bg(W, H):
+    """照相館：灰藍斑駁布幕（中間亮四周暗）、兩邊紅絨布簾（綁起來）、木地板、木頭相機在三腳架上＋鎂光燈架（不透明 RGBA，快取）。"""
+    g = _phs_geo(W, H)
+    S = g["S"]
+    rng = np.random.default_rng(W * 5 + H)
+    n = rng.normal(0, 1, (H // 40 + 3, W // 40 + 3)).astype(np.float32)
+    n = cv2.GaussianBlur(cv2.resize(n, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), max(1.0, min(W, H) * 0.02))
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx_, cy_ = g["cc"]
+    rr = ((xx - cx_) / max(1, W)) ** 2 * 2.4 + ((yy - cy_) / max(1, H)) ** 2 * 2.4
+    lit = np.clip(1.2 - rr * 1.4, 0.45, 1.2)
+    base = np.array([108, 116, 124], np.float32)
+    arr = base[None, None, :] * (lit + n * 0.08)[:, :, None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    fy = g["fy"]
+    # 木地板
+    if fy < H:
+        fl = Image.fromarray(_wood(W, max(1, H - fy), 41)).convert("RGBA")
+        im.paste(fl, (0, fy))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([0, fy, W, fy + max(1, int(S * 0.008))], fill=(40, 26, 18, 255))
+    # 兩邊紅絨布簾（直條皺褶、中間綁起來）
+    cwid = int(W * (0.1 if g["land"] else 0.12))
+    for side in (0, 1):
+        x0 = 0 if side == 0 else W - cwid
+        cur = np.zeros((fy, max(1, cwid), 3), np.float32)
+        xs = np.arange(cwid, dtype=np.float32)
+        fold = 0.6 + 0.4 * np.cos(xs / max(1, cwid) * math.pi * 5) ** 2
+        cur[:] = (np.array([150, 22, 34], np.float32)[None, :] * fold[:, None])[None, :, :]
+        cl = Image.fromarray(np.clip(cur, 0, 255).astype(np.uint8)).convert("RGBA")
+        mk = Image.new("L", cl.size, 0)
+        md = ImageDraw.Draw(mk)
+        ty = int(fy * 0.55)
+        inner = cwid if side == 0 else 0
+        outer = 0 if side == 0 else cwid
+        md.polygon([(outer, 0), (inner, 0), (int(inner * 0.45 + outer * 0.55), ty), (inner, fy), (outer, fy)], fill=255)
+        cl.putalpha(mk)
+        im.alpha_composite(cl, (x0, 0))
+        d = ImageDraw.Draw(im, "RGBA")
+        bx = int(x0 + cwid * (0.42 if side == 0 else 0.58))
+        bw = max(2, int(S * 0.015))
+        tw_ = int(cwid * 0.28)
+        d.rounded_rectangle([bx - tw_, ty - bw, bx + tw_, ty + bw], radius=bw, fill=(214, 172, 80, 255))
+    # 頂上的布簾帷幔
+    vh = int(S * 0.06)
+    for k in range(int(W / max(1, S * 0.12)) + 2):
+        x_ = k * S * 0.12
+        d.chord([int(x_ - S * 0.07), -vh, int(x_ + S * 0.07), vh], 0, 180, fill=(128, 16, 28, 255))
+    d.rectangle([0, 0, W, max(1, int(vh * 0.35))], fill=(110, 12, 22, 255))
+    # 相機＋三腳架＋鎂光燈架
+    kx, ky = g["kc"]
+    kw, kh = g["kw"], g["kh"]
+    lw_ = max(1, int(S * 0.01))
+    by = ky + kh / 2
+    for dx in (-0.42, 0.0, 0.42):
+        d.line([(kx, by), (kx + kw * dx * 1.3, fy + S * 0.03)], fill=(70, 46, 28, 255), width=lw_ + 1)
+    bx0, by0 = int(kx - kw / 2), int(ky - kh / 2)
+    box = Image.fromarray(_wood(max(2, kw), max(2, kh), 17)).convert("RGBA")
+    bm = Image.new("L", box.size, 0)
+    ImageDraw.Draw(bm).rounded_rectangle([0, 0, box.width - 1, box.height - 1], radius=max(1, int(kw * 0.06)), fill=255)
+    box.putalpha(bm)
+    im.alpha_composite(box, (max(0, bx0), max(0, by0))) if bx0 >= 0 and by0 >= 0 else _ac(im, box, bx0, by0)
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rounded_rectangle([bx0, by0, bx0 + kw, by0 + kh], radius=max(1, int(kw * 0.06)), outline=(52, 32, 18, 255), width=lw_)
+    # 風箱（黑色一層層）
+    for k in range(4):
+        f_ = 0.82 - k * 0.1
+        x0_, y0_ = int(kx - kw * f_ / 2), int(ky - kh * f_ / 2)
+        x1_, y1_ = int(kx + kw * f_ / 2), int(ky + kh * f_ / 2)
+        if x1_ > x0_ and y1_ > y0_:
+            d.rectangle([x0_, y0_, x1_, y1_], fill=(30 + k * 6, 26 + k * 5, 24 + k * 5, 255), outline=(12, 10, 10, 255))
+    # 黃銅鏡頭
+    lr = kw * 0.22
+    for (f_, col) in ((1.0, (196, 150, 64)), (0.84, (150, 108, 40)), (0.72, (20, 18, 22)), (0.52, (40, 56, 80))):
+        r_ = lr * f_
+        d.ellipse([kx - r_, ky - r_, kx + r_, ky + r_], fill=col + (255,))
+    d.ellipse([kx - lr * 0.32, ky - lr * 0.36, kx - lr * 0.08, ky - lr * 0.14], fill=(200, 220, 240, 200))
+    # 上面黃銅小飾條
+    d.rectangle([int(kx - kw * 0.3), by0 - max(1, int(kh * 0.06)), int(kx + kw * 0.3), by0], fill=(196, 150, 64, 255))
+    # 鎂光燈：從相機右上伸出的桿子＋上面的 T 形燈槽
+    fx_, fy_ = g["flash"]
+    d.line([(bx0 + kw * 0.92, by0 + kh * 0.1), (fx_, fy_ + kw * 0.06)], fill=(186, 146, 70, 255), width=lw_ + 1)
+    tw = kw * 0.34
+    d.polygon([(fx_ - tw / 2, fy_), (fx_ + tw / 2, fy_), (fx_ + tw * 0.4, fy_ + kw * 0.07), (fx_ - tw * 0.4, fy_ + kw * 0.07)],
+              fill=(150, 150, 156, 255), outline=(60, 60, 66, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _phs_card(cw, ch):
+    """奶油色相紙卡（RGBA）：金色雙線框、中間橢圓窗（照片放這裡）、下面「PORTRAIT STUDIO」燙金小字。回傳 (卡片, 橢圓遮罩, 窗位置)。"""
+    card = Image.new("RGBA", (cw, ch), (238, 228, 204, 255))
+    d = ImageDraw.Draw(card)
+    rng = np.random.default_rng(cw + ch)
+    nz = rng.normal(0, 4, (ch // 3 + 1, cw // 3 + 1)).astype(np.float32)
+    nz = cv2.resize(nz, (cw, ch))
+    a = np.asarray(card).astype(np.float32)
+    a[..., :3] += nz[..., None]
+    card = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(card)
+    m1 = max(2, int(cw * 0.035))
+    m2 = max(3, int(cw * 0.05))
+    if cw - m1 * 2 > 4 and ch - m1 * 2 > 4:
+        d.rectangle([m1, m1, cw - 1 - m1, ch - 1 - m1], outline=(176, 136, 62, 255), width=max(1, int(cw * 0.008)))
+    if cw - m2 * 2 > 4 and ch - m2 * 2 > 4:
+        d.rectangle([m2, m2, cw - 1 - m2, ch - 1 - m2], outline=(196, 160, 80, 255), width=max(1, int(cw * 0.004)))
+    ox0, oy0 = int(cw * 0.12), int(ch * 0.08)
+    ow, oh = max(4, int(cw * 0.76)), max(4, int(ch * 0.68))
+    mk = Image.new("L", (ow * 2, oh * 2), 0)
+    ImageDraw.Draw(mk).ellipse([0, 0, ow * 2 - 1, oh * 2 - 1], fill=255)
+    mk = mk.resize((ow, oh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(max(1, ow * 0.012)))
+    # 橢圓窗的金邊（壓印）
+    d.ellipse([ox0 - max(1, int(cw * 0.012)), oy0 - max(1, int(cw * 0.012)), ox0 + ow + max(1, int(cw * 0.012)),
+               oy0 + oh + max(1, int(cw * 0.012))], outline=(184, 146, 70, 255), width=max(1, int(cw * 0.008)))
+    if cw > 60:
+        fs = _fit("PORTRAIT STUDIO", "serif", cw * 0.36, ch * 0.026)
+        _text(card, (cw / 2, ch * 0.905), "PORTRAIT STUDIO", fs, fill=(176, 136, 62), kind="serif", shadow=False)
+    return card, mk, (ox0, oy0, ow, oh)
+
+
+@lru_cache(maxsize=4)
+def _phs_shadow(cw, ch):
+    pad = max(2, int(min(cw, ch) * 0.06))
+    sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
+    ImageDraw.Draw(sh).rectangle([pad, pad, pad + cw - 1, pad + ch - 1], fill=130)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, pad * 0.5)))
+    out = Image.new("RGBA", sh.size, (0, 0, 0, 0))
+    out.putalpha(sh)
+    return out, pad
+
+
+def _phs_sepia(img, k):
+    """k=1 全部泛黃（老照片）、k=0 原本顏色。"""
+    if k <= 0.01:
+        return img
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)[:, :, None]
+    sp = g * np.array([1.07, 0.9, 0.68], np.float32) + np.array([22, 12, 0], np.float32)
+    out = img.astype(np.float32) * (1 - k) + sp * k
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _phs_put_card(x, im, g, i, st, out_k, ps, n):
+    """把第 i 張相紙卡畫上去：st = 閃光後過了幾秒（顯影、寫字用），out_k = 滑走多少（0~1）。"""
+    W, H, S = x.W, x.H, g["S"]
+    cw, ch = g["cw"], g["ch"]
+    cx, cy = g["cc"]
+    in_k = _out(st / 0.3)
+    if in_k <= 0.01 or out_k >= 0.99 or cw <= 8:
+        return
+    card, mk, (ox0, oy0, ow, oh) = _phs_card(cw, ch)
+    card = card.copy()
+    dev = _e((st - 0.25) / 1.6)
+    pic = _phs_sepia(x.img(i, ow, oh), 1.0 - dev * 0.85)
+    if dev < 1:                                             # 剛出來的時候偏亮偏白（還在顯影）
+        pic = _flash(pic, 0.45 * (1 - dev) ** 2)
+    pl = Image.fromarray(pic).convert("RGBA")
+    pl.putalpha(mk)
+    card.alpha_composite(pl, (ox0, oy0))
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((st - 0.6) / 0.5)
+    if ta > 0.01 and cw > 40:
+        k_ = _k(line, "serif")
+        fs = _fit(line, k_, cw * 0.72, ch * 0.07)
+        _text(card, (cw / 2, oy0 + oh + (ch * 0.87 - oy0 - oh) / 2), line, fs, fill=(92, 56, 30), kind=k_, shadow=False,
+              alpha=int(255 * ta))
+    sc_ = 0.9 + 0.1 * in_k
+    a_ = in_k * (1 - out_k)
+    if abs(sc_ - 1) > 0.002:
+        card = card.resize((max(2, int(cw * sc_)), max(2, int(ch * sc_))), Image.BILINEAR)
+    if a_ < 0.999:
+        card.putalpha(card.getchannel("A").point(lambda v_: int(v_ * a_)))
+    if g["land"]:
+        px_, py_ = cx + out_k * W * 0.45, cy + out_k * H * 0.05
+    else:
+        px_, py_ = cx + out_k * W * 0.2, cy - out_k * H * 0.45
+    ang = -8 * out_k
+    if abs(ang) > 0.2:
+        card = card.rotate(ang, expand=True, resample=Image.BILINEAR)
+    sh, pad = _phs_shadow(card.width, card.height)
+    if a_ < 0.999:
+        sh = sh.copy()
+        sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * a_)))
+    _ac(im, sh, int(px_ - card.width / 2 - pad + S * 0.012), int(py_ - card.height / 2 - pad + S * 0.018))
+    _ac(im, card, int(px_ - card.width / 2), int(py_ - card.height / 2))
+
+
+@_sc("老照相館")
+def _photo_studio(x: Ctx):
+    """每張：鎂光燈「噗」閃白＋冒煙 → 相紙卡出現，照片從泛黃慢慢顯出顏色 → 下面寫一句。
+    下一張開頭上一張卡片往旁邊滑走，同時閃下一次光（不會有空白）。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["老照相館"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _phs_geo(W, H)
+    S = g["S"]
+    im = _phs_bg(W, H).copy()
+    t_fl = min(0.45, seg * 0.15) if i == 0 else min(0.3, seg * 0.1)
+    if i > 0 and lt < t_fl + 0.35:                          # 上一張滑走
+        _phs_put_card(x, im, g, i - 1, 9.0, _e(lt / (t_fl + 0.35)), ps, n)
+    _phs_put_card(x, im, g, i, lt - t_fl, 0.0, ps, n)
+    # 鎂光燈的煙（閃完往上飄散）
+    fx_, fy_ = g["flash"]
+    st = lt - t_fl
+    if 0 < st < 3.0 and S > 40:
+        for k in range(6):
+            p_ = st / 3.0
+            r_ = S * (0.04 + 0.06 * p_ + 0.012 * k)
+            ox_ = fx_ + math.sin(k * 2.1 + st * 0.8) * S * 0.04 * (1 + p_ * 2)
+            oy_ = fy_ - S * 0.02 - st * S * 0.06 - k * S * 0.02
+            al = (1 - p_) ** 1.5 * 0.55 * min(1.0, st / 0.15)
+            sp = _gsp(r_, (210, 206, 200)).copy()
+            sp.putalpha(sp.getchannel("A").point(lambda v_, al=al: int(v_ * al)))
+            _ac(im, sp, int(ox_ - sp.width / 2), int(oy_ - sp.height / 2))
+    # 閃光：燈槽上一團亮光＋整個畫面閃白
+    fa = 0.0
+    if -0.06 < st:
+        fa = min(1.0, (st + 0.06) / 0.06) * math.exp(-max(0.0, st) / 0.16)
+    if fa > 0.02 and S > 20:
+        gl = _gsp(S * 0.3, (255, 250, 230)).copy()
+        gl.putalpha(gl.getchannel("A").point(lambda v_: int(v_ * min(1.0, fa * 1.3))))
+        _ac(im, gl, int(fx_ - gl.width / 2), int(fy_ - gl.height / 2))
+    out = _np(im)
+    if fa > 0.02:
+        out = _flash(out, fa * 0.85)
+    return out
+
+
+SCENES.update({
+    "珍珠奶茶": (4, "來一杯珍奶|全糖去冰|甜甜的回憶|{year} 乾杯",
+             "手搖飲料店櫃台：一杯杯珍珠奶茶滑進來，杯子上的貼紙是照片，粗吸管「啵」一聲戳進封膜，"
+             "珍珠彈一下，旁邊小黑板寫一句，再滑走換下一杯（台灣、朋友、下午茶、逛街；字：一杯一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 珍珠奶茶
+def _bbt_geo(W, H):
+    """杯子大小與位置、櫃台高度、小黑板位置。橫式黑板在右、杯子在左中；直式黑板在上、杯子在下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    ty = int(H * (0.86 if land else 0.88))                  # 櫃台面
+    if land:
+        ch = H * 0.72
+        cw = ch * 0.62
+        cx = W * 0.36
+        bd = (int(W * 0.6), int(H * 0.16), int(W * 0.92), int(H * 0.56))
+    else:
+        cw = min(W * 0.62, H * 0.36)
+        ch = cw / 0.62
+        cx = W * 0.5
+        bd = (int(W * 0.1), int(H * 0.06), int(W * 0.9), int(H * 0.26))
+    return {"S": S, "land": land, "ty": ty, "cw": max(8, int(cw)), "ch": max(12, int(ch)), "cx": cx, "board": bd}
+
+
+@lru_cache(maxsize=4)
+def _bbt_bg(W, H):
+    """飲料店：薄荷綠磁磚牆、上面一排暖色吊燈、木頭櫃台、小黑板（不透明 RGBA，快取）。"""
+    g = _bbt_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    arr = np.array([176, 222, 206], np.float32) * (1.02 - 0.12 * yy) * np.ones((1, W, 1), np.float32)
+    tl = max(4, int(S * 0.07))
+    xs = (np.arange(W) % tl) < max(1, tl // 14)
+    ys = (np.arange(H) % tl) < max(1, tl // 14)
+    arr[ys, :, :] *= 0.9
+    arr[:, xs, :] *= 0.9
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 吊燈
+    nl = 3 if g["land"] else 2
+    for k in range(nl):
+        lx = W * (k + 0.5) / nl
+        ly = S * 0.09
+        d.line([(lx, 0), (lx, ly)], fill=(60, 50, 40, 255), width=max(1, int(S * 0.004)))
+        gl = _gsp(S * 0.16, (255, 214, 150)).copy()
+        gl.putalpha(gl.getchannel("A").point(lambda v_: int(v_ * 0.5)))
+        _ac(im, gl, int(lx - gl.width / 2), int(ly + S * 0.02 - gl.height / 2))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.chord([int(lx - S * 0.045), int(ly - S * 0.02), int(lx + S * 0.045), int(ly + S * 0.05)], 180, 360, fill=(60, 64, 58, 255))
+        d.ellipse([int(lx - S * 0.012), int(ly + S * 0.006), int(lx + S * 0.012), int(ly + S * 0.03)], fill=(255, 236, 180, 255))
+    # 小黑板
+    x0, y0, x1, y1 = g["board"]
+    if x1 - x0 > 8 and y1 - y0 > 8:
+        fw = max(2, int(S * 0.016))
+        d.rounded_rectangle([x0 - fw, y0 - fw, x1 + fw, y1 + fw], radius=fw, fill=(150, 100, 58, 255))
+        d.rectangle([x0, y0, x1, y1], fill=(40, 48, 44, 255))
+        d = _dr(im)
+        rng = random.Random(W + H)
+        for _ in range(6):
+            ex, ey = rng.uniform(x0, x1), rng.uniform(y0, y1)
+            er = (x1 - x0) * rng.uniform(0.1, 0.25)
+            d.ellipse([int(ex - er), int(ey - er * 0.3), int(ex + er), int(ey + er * 0.3)], fill=(255, 255, 255, 10))
+        d.rectangle([x0, y0, x1, y1], outline=(30, 36, 32, 255), width=1)
+    # 櫃台
+    ty = g["ty"]
+    if ty < H:
+        im.paste(Image.fromarray(_wood(W, H - ty, 52)).convert("RGBA"), (0, ty))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([0, ty, W, ty + max(1, int(S * 0.018))], fill=(214, 176, 120, 255))
+        d.rectangle([0, ty + max(1, int(S * 0.018)), W, ty + max(2, int(S * 0.024))], fill=(90, 60, 36, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _bbt_cup(cw, ch):
+    """一杯珍奶（RGBA）：上寬下窄的透明杯、奶茶漸層、底下一堆黑珍珠（亮點）、封膜。回傳 (杯子, 貼紙範圍, 封膜中心 y)。"""
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    top_y = int(ch * 0.06)
+    bw = cw * 0.78
+    poly = [(0, top_y), (cw - 1, top_y), (cw / 2 + bw / 2, ch - 1), (cw / 2 - bw / 2, ch - 1)]
+    mk = Image.new("L", (cw * 2, ch * 2), 0)
+    ImageDraw.Draw(mk).polygon([(px * 2, py * 2) for px, py in poly], fill=255)
+    mk = mk.resize((cw, ch), Image.LANCZOS)
+    yy = np.linspace(0, 1, ch, dtype=np.float32)[:, None, None]
+    tea = np.array([214, 172, 128], np.float32) * (1 - 0.1 * yy) + np.array([0, 0, 0], np.float32)
+    arr = (tea * np.ones((1, cw, 1), np.float32))
+    xx = np.linspace(-1, 1, cw, dtype=np.float32)[None, :, None]
+    arr *= (1 - 0.15 * xx ** 2)
+    a = np.clip(arr, 0, 255).astype(np.uint8)
+    body = Image.fromarray(a).convert("RGBA")
+    body.putalpha(mk)
+    im.alpha_composite(body)
+    d = ImageDraw.Draw(im)
+    # 珍珠（底下 28%）
+    rng = random.Random(cw * 3 + ch)
+    pr = max(1.5, cw * 0.042)
+    y_lo = ch * 0.7
+    for k in range(int(cw / pr * 5)):
+        py = rng.uniform(y_lo, ch - pr * 1.1)
+        f_ = (py - top_y) / max(1, ch - top_y)
+        half = (cw / 2) * (1 - f_) + (bw / 2) * f_ - pr * 1.1
+        px = cw / 2 + rng.uniform(-half, half)
+        d.ellipse([px - pr, py - pr, px + pr, py + pr], fill=(40, 22, 14, 255))
+        d.ellipse([px - pr * 0.5, py - pr * 0.6, px - pr * 0.1, py - pr * 0.25], fill=(150, 110, 90, 255))
+    # 杯子反光＋杯緣
+    hl = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    ImageDraw.Draw(hl).polygon([(cw * 0.1, top_y + ch * 0.04), (cw * 0.16, top_y + ch * 0.04), (cw * 0.2, ch * 0.92), (cw * 0.15, ch * 0.92)],
+                               fill=(255, 255, 255, 70))
+    im.alpha_composite(hl)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, top_y - max(1, int(ch * 0.02)), cw - 1, top_y + max(1, int(ch * 0.01))], fill=(236, 240, 244, 255))
+    # 封膜（上面一層淡粉紅）
+    d.rectangle([0, top_y - max(2, int(ch * 0.03)), cw - 1, top_y - max(1, int(ch * 0.02))], fill=(250, 214, 224, 255))
+    # 貼紙（照片）位置：杯子中間偏上
+    lw = int(cw * 0.66)
+    lh = int(ch * 0.42)
+    lx = int(cw / 2 - lw / 2)
+    ly = int(ch * 0.2)
+    return im, (lx, ly, max(4, lw), max(4, lh)), top_y
+
+
+@lru_cache(maxsize=4)
+def _bbt_straw(sw, sl):
+    """粗吸管（RGBA，直的，之後再轉角度）：粉紅色＋白色反光，下面斜口。"""
+    im = Image.new("RGBA", (sw, sl), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.polygon([(0, 0), (sw - 1, 0), (sw - 1, sl - 1 - sw * 0.6), (0, sl - 1)], fill=(236, 120, 150, 255))
+    d.rectangle([int(sw * 0.2), 0, int(sw * 0.36), int(sl - sw)], fill=(255, 200, 214, 255))
+    return im
+
+
+def _bbt_put_cup(x, im, g, i, lt, slide, ps, n, show_text):
+    """畫第 i 杯：slide = 杯子水平位移（像素），lt = 這杯出場後幾秒（吸管、珍珠彈、黑板字用）。"""
+    W, H, S = x.W, x.H, g["S"]
+    cw, ch = g["cw"], g["ch"]
+    cup, (lx, ly, lw, lh), top_y = _bbt_cup(cw, ch)
+    # 貼紙（照片，白邊圓角）：吸管在杯子裡的那段要在貼紙後面，所以貼紙最後才貼
+    pic = _round_img(x.img(i, lw, lh), max(2, lw * 0.06))
+    bd_ = max(2, int(lw * 0.04))
+    st = Image.new("RGBA", (lw + bd_ * 2, lh + bd_ * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(st).rounded_rectangle([0, 0, st.width - 1, st.height - 1], radius=max(2, int(lw * 0.08)), fill=(255, 252, 246, 255))
+    st.alpha_composite(pic, (bd_, bd_))
+    # 珍珠彈一下（戳下去之後）
+    cx = g["cx"] + slide
+    cy_b = g["ty"] + S * 0.01                         # 杯底貼在櫃台
+    ox, oy = int(cx - cw / 2), int(cy_b - ch)
+    pk = 1.25
+    hop = 0.0
+    if lt > pk:
+        hop = abs(math.sin((lt - pk) * 9)) * math.exp(-(lt - pk) * 3.5) * S * 0.012
+    sh = _gsp(cw * 0.6, (0, 0, 0)).copy()
+    sh = sh.resize((max(2, int(cw * 1.3)), max(2, int(cw * 0.25))))
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.35)))
+    _ac(im, sh, int(cx - sh.width / 2), int(cy_b - sh.height / 2))
+    oyh = int(oy - hop)
+    _ac(im, cup, ox, oyh)
+    # 吸管：從上面落下、在 pk 秒戳進去（封膜以下那段隔著奶茶看起來淡淡的）
+    sw = max(3, int(cw * 0.12))
+    sl = max(8, int(ch * 0.8))
+    straw = _bbt_straw(sw, sl)
+    drop = _e((lt - 0.55) / max(0.05, pk - 0.55))
+    seal = oyh + top_y
+    sx_ = cx + cw * 0.12
+    rs = None
+    if lt > 0.45:
+        tip_y = (oy + top_y - ch * 0.75) + (ch * 0.75 + ch * 0.5) * drop - hop
+        rs = straw.rotate(-8, expand=True, resample=Image.BILINEAR)
+        a_ = _out((lt - 0.45) / 0.15)
+        if a_ < 0.999:
+            rs = rs.copy()
+            rs.putalpha(rs.getchannel("A").point(lambda v_: int(v_ * a_)))
+        rx_, ry_ = int(sx_ - rs.width / 2), int(tip_y - rs.height)
+        cut = seal - ry_
+        if cut < rs.height:
+            inn = rs.crop((0, max(0, cut), rs.width, rs.height))
+            inn.putalpha(inn.getchannel("A").point(lambda v_: int(v_ * 0.35)))
+            _ac(im, inn, rx_, ry_ + max(0, cut))
+    _ac(im, st, ox + lx - bd_, oyh + ly - bd_)
+    if rs is not None:
+        if cut > 0:
+            _ac(im, rs.crop((0, 0, rs.width, min(rs.height, cut))), rx_, ry_)
+        if pk < lt < pk + 0.35:                       # 「啵」小水花
+            d = _dr(im)
+            p_ = (lt - pk) / 0.35
+            for k in range(7):
+                an = -math.pi / 2 + (k - 3) * 0.35
+                rr_ = S * 0.06 * p_
+                px_, py_ = sx_ + math.cos(an) * rr_, oy + top_y - math.sin(-an) * rr_ * 1.2 + S * 0.05 * p_ * p_
+                r_ = max(1.0, S * 0.007 * (1 - p_))
+                d.ellipse([px_ - r_, py_ - r_, px_ + r_, py_ + r_], fill=(220, 180, 140, int(230 * (1 - p_))))
+    # 小黑板寫一句
+    if show_text:
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - pk - 0.1) / 0.5)
+        x0, y0, x1, y1 = g["board"]
+        if ta > 0.01 and x1 - x0 > 30:
+            fs = _fit(line, "hand", (x1 - x0) * 0.86, (y1 - y0) * (0.36 if g["land"] else 0.4))
+            _chalk_text(im, ((x0 + x1) / 2 - ImageDraw.Draw(Image.new("L", (4, 4))).textlength(line, font=_font("hand", fs)) / 2,
+                             (y0 + y1) / 2 + (y1 - y0) * (0.1 if g["land"] else 0.14)), line, fs, (250, 248, 236), alpha=int(255 * ta))
+
+
+@_sc("珍珠奶茶")
+def _bubble_tea(x: Ctx):
+    """每杯：從右邊滑進來 → 吸管落下「啵」戳進封膜、珍珠彈一下 → 黑板寫一句 → 下一杯進來時往左滑走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["珍珠奶茶"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _bbt_geo(W, H)
+    S = g["S"]
+    im = _bbt_bg(W, H).copy()
+    # 黑板上面的店名
+    x0, y0, x1, y1 = g["board"]
+    if x1 - x0 > 30:
+        fs0 = _fit("TODAY'S TEA", "marker", (x1 - x0) * 0.6, (y1 - y0) * (0.14 if g["land"] else 0.2))
+        _text(im, ((x0 + x1) / 2, y0 + (y1 - y0) * (0.18 if g["land"] else 0.2)), "TODAY'S TEA", fs0, fill=(250, 214, 120), kind="marker", shadow=False)
+    t_in = 0.5
+    far = W * 0.5 + g["cw"]
+    if i > 0 and lt < t_in:                             # 上一杯往左滑走
+        _bbt_put_cup(x, im, g, i - 1, 9.0, -far * _e(lt / t_in), ps, n, False)
+    _bbt_put_cup(x, im, g, i, lt, far * (1 - _out(lt / t_in)), ps, n, True)
+    return _np(im)

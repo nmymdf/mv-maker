@@ -2543,6 +2543,56 @@ def _吸麵條():
     x *= np.minimum(1.0, (d - t) / 0.12)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _鎂光燈():
+    """老照相館：快門「喀」→ 鎂光粉「噗！」一閃（低沉爆氣＋亮的嘶聲）→ 煙散開的「嘶～」慢慢消失。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    mm = int(0.04 * SR)                                                  # 喀（快門）
+    x[:mm] += (np.sin(2 * np.pi * 1800 * t[:mm]) * 0.5 + _bp_fast(_noise(0.04, 5201)[:mm], 1500, 6000)) * np.exp(-t[:mm] / 0.006) * 0.5
+    j = int(0.12 * SR)
+    mm = int(0.5 * SR)
+    tt = t[:mm]
+    boom = _bp_fast(_noise(0.5, 5202)[:mm], 60, 700) * np.exp(-tt / 0.07) * 1.0    # 噗
+    boom += np.sin(2 * np.pi * (70 + 60 * np.exp(-tt / 0.05)) * tt) * np.exp(-tt / 0.09) * 0.6
+    x[j:j + mm] += boom
+    j2 = int(0.14 * SR)
+    mm2 = n - j2
+    tt2 = t[:mm2]
+    hiss = _bp_fast(_noise(d, 5203)[:mm2], 2500, 9000) * (np.exp(-tt2 / 0.05) * 0.5 + np.exp(-tt2 / 0.45) * 0.18)
+    x[j2:] += hiss
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.55))
+
+@_s("生活")
+def _珍奶戳吸管():
+    """手搖飲：杯子放到桌上「叩」→ 吸管戳破封膜「啵！」→ 吸一口「咻嚕嚕」（珍珠滑上來）。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    mm = int(0.12 * SR)                                                  # 叩（杯子放下）
+    x[:mm] += (np.sin(2 * np.pi * 180 * t[:mm]) + _bp_fast(_noise(0.12, 5301)[:mm], 300, 2000) * 0.5) * np.exp(-t[:mm] / 0.02) * 0.6
+    j = int(0.55 * SR)                                                   # 啵（戳破封膜）
+    mm = int(0.15 * SR)
+    ph = 2 * np.pi * np.cumsum(900 - 500 * np.minimum(1.0, t[:mm] / 0.03)) / SR
+    x[j:j + mm] += (np.sin(ph) * 0.8 + _bp_fast(_noise(0.15, 5302)[:mm], 1000, 6000) * 0.5) * np.exp(-t[:mm] / 0.018)
+    j = int(0.85 * SR)                                                   # 咻嚕嚕（吸）
+    mm = int(0.8 * SR)
+    tt = t[:mm]
+    env = np.sin(np.pi * tt / 0.8) ** 0.8
+    sip = _bp_fast(_noise(0.8, 5303)[:mm], 800, 4000) * env * 0.35
+    for k in range(5):                                                   # 珍珠「嚕」一顆顆
+        jj = int((0.1 + k * 0.13) * SR)
+        m2 = int(0.06 * SR)
+        if jj + m2 <= mm:
+            sip[jj:jj + m2] += np.sin(2 * np.pi * (260 + 40 * k) * t[:m2]) * np.exp(-t[:m2] / 0.015) * 0.35
+    x[j:j + mm] += sip
+    x *= np.minimum(1.0, (d - t) / 0.12)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
