@@ -23,7 +23,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "拉鍊拉開",                                           # v3.67
                 "花瓣飄過",                                           # v3.68
                 "泡泡升起",                                           # v3.69
-                "摺紙對摺"]                                           # v3.70
+                "摺紙對摺",                                           # v3.70
+                "熱氣蒸散"]                                           # v3.78
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -796,3 +797,49 @@ def _paper_fold(A, aA, B, aB, p, W, H):
         seg = rgb[:, x0:hw].astype(np.float32)
         rgb[:, x0:hw] = np.clip(seg * d[:, -seg.shape[1]:], 0, 255).astype(np.uint8)
     return rgb, al
+
+
+@lru_cache(maxsize=4)
+def _steam_field(W, H):
+    """熱氣轉場用：直的長條霧（0~1，往上拉長的雜訊），高度兩倍好往上捲（快取、唯讀）。"""
+    rng = np.random.default_rng(78)
+    H2 = H * 2
+    f = np.zeros((H2, W), np.float32)
+    amp = 1.0
+    for cx, cy in ((5, 3), (10, 5), (20, 9), (40, 16)):
+        g = rng.random((cy + 2, cx + 2)).astype(np.float32)
+        f += cv2.resize(g, (W, H2), interpolation=cv2.INTER_CUBIC) * amp
+        amp *= 0.5
+    f = (f - f.min()) / max(1e-6, f.max() - f.min())
+    f.setflags(write=False)
+    return f
+
+
+@_t("熱氣蒸散")
+def _steam_rise(A, aA, B, aB, p, W, H):
+    """像熱可可的熱氣：畫面先像熱空氣一樣波動扭曲，暖白色的蒸氣從下面往上冒、蓋住中間，散開時露出下一段（下一段的波動慢慢停）。"""
+    s = float(np.sin(np.pi * p))
+    S = max(1, min(W, H))
+    gx, gy = _grid(H, W)
+    amp = S * 0.018 * s
+    dx = np.sin(gy * 26 + p * 14) * amp + np.sin(gy * 9 - p * 6) * amp * 0.5
+    dy = np.sin(gx * 18 + p * 10) * amp * 0.35
+    mx = (gx * max(1, W - 1) + dx).astype(np.float32)
+    my = (gy * max(1, H - 1) + dy).astype(np.float32)
+    m = np.full((H, W), _ease((p - 0.4) / 0.2), np.float32)
+    rgb, al = _mix(A, aA, B, aB, m)
+    r = cv2.remap(rgb, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    ra = cv2.remap(al, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    f = _steam_field(W, H)
+    off = int(min(1.0, p) * H)                                           # 蒸氣往上捲
+    fv = f[H - off: 2 * H - off]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+    rise = np.clip((yy - (1 - p * 1.6)) / 0.5, 0, 1)                     # 從下面冒上來
+    cov = np.clip((s * 1.15 * (0.5 + 0.5 * rise) - (1 - fv)) / 0.65, 0, 1) * 0.88
+    k = int(S * 0.03 * s) | 1                                           # 霧裡面的畫面也變朦朧
+    if k >= 3:
+        r = cv2.blur(r, (k, k))
+    c3 = cov[:, :, None]
+    out = r.astype(np.float32) * (1 - c3) + np.float32((255, 246, 234)) * c3
+    al2 = np.maximum(ra.astype(np.float32), cov * 255)
+    return np.clip(out, 0, 255).astype(np.uint8), al2.astype(np.uint8)

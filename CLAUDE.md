@@ -327,3 +327,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.76.0(dev,12/17 已發 2 版,下次發布):scenes 衝浪板(_srf_geo/_srf_bg 夕陽海灘/_srf_mask/_srf_board/_srf_put 插沙+沙堆影子)共 204;hot 衝浪假期(旅行回憶,246 款);sfx 衝浪板(165);
   musicgen 雷鬼假期(drums="reggae" One Drop/副歌每拍大鼓、timbre "organ" 風琴、主旋律用 accordion 當口風琴,共 22);_style_for 衝浪/雷鬼/海島→雷鬼假期;smoke s_v376。
 - v3.77.0(dev):Ctrl+Shift+Y app_edit.text_beat_toggle(snap_text_times:文字開始/結束對齊 timeline.beat_marks ±0.35 秒、強拍優先,字幕/倒數軌不動,Clip._tbeat 再按改回);smoke s_v377。
+- v3.78.0(dev,12/17 已發 2 版,下次跟 v3.76/v3.77 一起發布):scenes 熱可可(_hcc_geo/_hcc_bg 下雪窗+木桌/_hcc_mug 杯把在左/_hcc_wisp 熱氣/_hcc_card/_hcc_put)共 205;hot 暖暖熱可可(生活 Vlog,247 款);sfx 熱可可(166);fx4 熱氣蒸散(_steam_field,轉場 101);smoke s_v378。
+- v3.79.0(dev,下次跟 v3.76~v3.78 一起發布):scenes 雨中撐傘(_umb_geo/_umb_bg 雨夜街頭光點倒影/_umb_mask 花邊傘面/_umb_canopy 照片+分片明暗+傘骨/_umb_draw J 形把手)共 206;hot 雨中撐傘(生活 Vlog,248 款);sfx 撐傘(167);smoke s_v379。

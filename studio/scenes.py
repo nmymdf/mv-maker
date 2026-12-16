@@ -30523,3 +30523,517 @@ def _surfboards(x: Ctx):
         _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
               stroke_fill=(30, 110, 130), shadow=True, alpha=int(255 * a))
     return _np(im)
+
+
+SCENES.update({
+    "熱可可": (4, "下雪了|來杯熱可可|暖暖的|{year} 冬天的味道",
+            "下雪的窗邊，木桌上一杯冒著熱氣的熱可可，棉花糖「咚」掉進杯子裡，照片跟著熱氣從杯子裡飄上來變成拍立得，"
+            "窗上的小燈一閃一閃，上一張像熱氣一樣往上飄走，旁邊寫一句（冬天、聖誕、家人、下午茶；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 熱可可
+def _hcc_geo(W, H):
+    """杯子、照片卡、窗戶、字的位置。橫式：杯子左、照片右、字在照片下面（桌上）；直式：照片上、字中間、杯子下。
+    杯把在左邊，所以橫式右邊的字不會碰到杯把。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        table = H * 0.7
+        mw = min(W * 0.24, H * 0.36)
+        mcx, mbase = W * 0.27, H * 0.88
+        pw = min(H * 0.56, W * 0.42)
+        pcx, pcy = W * 0.66, H * 0.38
+        tx, ty, tw = pcx, H * 0.86, W * 0.5
+        win = (W * 0.05, H * 0.07, W * 0.47, table - H * 0.05)
+        fs = S * 0.1
+    else:
+        table = H * 0.72
+        mw = min(W * 0.42, H * 0.2)
+        mcx, mbase = W / 2, H * 0.9
+        pw = min(W * 0.76, H * 0.34)
+        pcx, pcy = W / 2, H * 0.29
+        tx, ty, tw = W / 2, H * 0.565, W * 0.86
+        win = (W * 0.08, H * 0.05, W * 0.92, H * 0.5)
+        fs = S * 0.1
+    mh = mw * 0.95
+    return {"S": S, "land": land, "table": table, "mw": mw, "mh": mh, "mcx": mcx, "mbase": mbase, "mtop": mbase - mh,
+            "pw": pw, "pcx": pcx, "pcy": pcy, "tx": tx, "ty": ty, "tw": tw, "fs": fs, "win": win}
+
+
+@lru_cache(maxsize=4)
+def _hcc_bg(W, H):
+    """暖色牆、下雪的夜晚窗戶（木框、十字窗格、窗台積雪）、木桌（不透明 RGBA，快取）。"""
+    g = _hcc_geo(W, H)
+    S = max(1, g["S"])
+    tb = int(g["table"])
+    wall = _night_bg(W, max(1, tb), (120, 74, 52), (86, 50, 36)).astype(np.float32)
+    rng = np.random.default_rng(W * 7 + H)
+    wall += rng.normal(0, 3, wall.shape[:2])[..., None].astype(np.float32)
+    th = max(1, H - tb)
+    ys = np.linspace(0, 1, th, dtype=np.float32)[:, None]
+    xs = np.linspace(0, 1, W, dtype=np.float32)[None, :]
+    grain = (np.sin(xs * 60 + np.sin(ys * 9) * 2) * 0.5 + 0.5) * 10 + rng.normal(0, 4, (th, W))
+    tab = np.array([150, 96, 60], np.float32) * (0.82 + 0.25 * ys[..., None]) + grain[..., None]
+    arr = np.concatenate([wall, tab], 0)[:H]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    pl = max(1, int(S * 0.004))
+    for k in range(1, 4):                                # 木桌縫
+        yy = tb + th * (k / 4) ** 1.4
+        d.line([(0, yy), (W, yy)], fill=(96, 58, 34, 160), width=pl)
+    d.line([(0, tb), (W, tb)], fill=(200, 140, 96, 200), width=max(1, int(S * 0.006)))
+    x0, y0, x1, y1 = [int(v) for v in g["win"]]
+    if x1 - x0 > 4 and y1 - y0 > 4:
+        sky = _night_bg(x1 - x0, y1 - y0, (18, 30, 62), (52, 70, 110))
+        im.paste(Image.fromarray(sky).convert("RGBA"), (x0, y0))
+        hill = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        hd = ImageDraw.Draw(hill)
+        hw, hh = x1 - x0, y1 - y0
+        hd.polygon([(0, hh * 0.78)] + [(xx, hh * (0.74 + 0.05 * math.sin(xx / max(1, hw) * 7))) for xx in range(0, hw + 6, 6)] + [(hw, hh), (0, hh)],
+                   fill=(226, 232, 244, 255))
+        for k in range(5):                               # 遠處小房子的窗燈
+            hx = hw * (0.12 + 0.19 * k)
+            hy = hh * (0.74 + 0.05 * math.sin(hx / max(1, hw) * 7)) - hh * 0.03
+            r = max(1, int(S * 0.006))
+            hd.rectangle([int(hx - r), int(hy - r), int(hx + r), int(hy + r)], fill=(255, 206, 120, 255))
+        im.alpha_composite(hill, (x0, y0))
+        fw = max(2, int(S * 0.022))
+        wood = (110, 70, 44, 255)
+        d = _dr(im)
+        d.rectangle([x0 - fw, y0 - fw, x1 + fw, y0], fill=wood)
+        d.rectangle([x0 - fw, y1, x1 + fw, y1 + fw], fill=wood)
+        d.rectangle([x0 - fw, y0, x0, y1], fill=wood)
+        d.rectangle([x1, y0, x1 + fw, y1], fill=wood)
+        mx, my = (x0 + x1) // 2, (y0 + y1) // 2
+        d.rectangle([mx - fw // 3, y0, mx + fw // 3, y1], fill=wood)
+        d.rectangle([x0, my - fw // 3, x1, my + fw // 3], fill=wood)
+        d.ellipse([x0 - fw, y1 - fw * 0.8, x1 + fw, y1 + fw * 0.7], fill=(244, 246, 252, 255))   # 窗台積雪
+    lamp = _glow_sprite(int(S * 0.5), (255, 190, 110))  # 屋裡暖光
+    lamp.putalpha(lamp.getchannel("A").point(lambda v: v * 0.35))
+    _ac(im, lamp, int(g["mcx"] - lamp.width / 2), int(g["mtop"] - lamp.height * 0.55))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _hcc_mug(mw):
+    """紅色馬克杯（杯把在左、白色雪花圖案、杯口熱可可＋鮮奶油圈＋棉花糖），RGBA 快取。回傳 (圖, 杯口中心 y, 杯身左邊 x)。"""
+    mw = max(8, int(mw))
+    k = 2
+    W2 = mw * k
+    mh = int(mw * 0.95) * k
+    eh = int(W2 * 0.26)
+    hw = int(W2 * 0.36)                                  # 杯把寬
+    w_all, h_all = W2 + hw, mh + eh
+    ox = hw                                              # 杯身左邊
+    body = np.zeros((h_all, w_all), np.float32)
+    yy, xx = np.mgrid[0:h_all, 0:w_all].astype(np.float32)
+    cy0 = eh / 2
+    rb = W2 * 0.12
+    inside = (xx >= ox) & (xx < ox + W2) & (yy >= cy0) & (yy < h_all - rb)
+    bot = ((xx - (ox + W2 / 2)) / (W2 / 2)) ** 2 + ((yy - (h_all - rb)) / rb) ** 2 <= 1
+    top = ((xx - (ox + W2 / 2)) / (W2 / 2)) ** 2 + ((yy - cy0) / (eh / 2)) ** 2 <= 1
+    m = (inside | (bot & (yy >= h_all - rb)) | top).astype(np.float32)
+    u = np.clip((xx - ox) / W2, 0, 1)
+    shade = 0.62 + 0.5 * np.sin(np.pi * np.clip(u * 0.9 + 0.05, 0, 1)) ** 0.8 + 0.25 * np.exp(-((u - 0.68) / 0.06) ** 2)
+    rgb = np.stack([200 * shade, 36 * shade, 44 * shade], -1)
+    out = np.zeros((h_all, w_all, 4), np.float32)
+    out[..., :3] = rgb
+    out[..., 3] = m * 255
+    im = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    lw = max(2, int(W2 * 0.09))                          # 杯把
+    d.ellipse([ox - hw * 0.95, cy0 + mh * 0.18, ox + hw * 0.6, cy0 + mh * 0.68], outline=(176, 30, 38, 255), width=lw)
+    d.arc([ox - hw * 0.95 + lw * 0.3, cy0 + mh * 0.18 + lw * 0.3, ox + hw * 0.6, cy0 + mh * 0.68], 120, 220,
+          fill=(236, 110, 110, 200), width=max(1, lw // 4))
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))   # 杯把在杯身後面：杯身再貼一次
+    sh.alpha_composite(im)
+    bodyim = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGBA")
+    sh.alpha_composite(bodyim)
+    im = sh
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(mw)
+    for j, (fu, fv) in enumerate(((0.22, 0.22), (0.5, 0.3), (0.78, 0.2), (0.34, 0.62), (0.66, 0.58), (0.84, 0.78), (0.16, 0.84))):
+        fx = ox + W2 * fu                                # 白色雪花圖案（散開）
+        fy = cy0 + eh * 0.5 + (mh - eh * 0.5 - rb) * fv
+        r = W2 * rnd.uniform(0.05, 0.075)
+        for a in range(3):
+            ang = math.pi / 3 * a
+            d.line([(fx - math.cos(ang) * r, fy - math.sin(ang) * r), (fx + math.cos(ang) * r, fy + math.sin(ang) * r)],
+                   fill=(255, 244, 240, 220), width=max(1, int(W2 * 0.012)))
+    d.ellipse([ox, 0, ox + W2, eh], fill=(226, 70, 76, 255))                  # 杯緣
+    ix = W2 * 0.06
+    d.ellipse([ox + ix, eh * 0.14, ox + W2 - ix, eh * 0.9], fill=(236, 214, 190, 255))   # 鮮奶油圈
+    d.ellipse([ox + ix * 2.2, eh * 0.26, ox + W2 - ix * 2.2, eh * 0.84], fill=(104, 58, 36, 255))   # 熱可可
+    for j in range(3):                                   # 棉花糖
+        bx = ox + W2 * (0.34 + 0.16 * j)
+        by = eh * (0.48 + 0.1 * ((j * 7) % 3 - 1))
+        s = W2 * 0.07
+        d.rounded_rectangle([bx - s, by - s * 0.7, bx + s, by + s * 0.7], radius=s * 0.4, fill=(252, 248, 244, 255),
+                            outline=(226, 210, 200, 255), width=max(1, int(W2 * 0.006)))
+    im = im.resize((max(2, w_all // k), max(2, h_all // k)), Image.LANCZOS)
+    return im, eh / 2 / k, hw / k
+
+
+@lru_cache(maxsize=4)
+def _hcc_wisp(w, h, ph):
+    """一縷熱氣（L，比要顯示的高一倍，往上捲著顯示）。"""
+    w, h = max(4, int(w)), max(8, int(h))
+    yy, xx = np.mgrid[0:h * 2, 0:w].astype(np.float32)
+    cx = w / 2 + np.sin(yy / max(1, h) * 5.5 + ph) * w * 0.22 + np.sin(yy / max(1, h) * 13 + ph * 2) * w * 0.05
+    wid = w * (0.07 + 0.06 * (np.sin(yy / max(1, h) * 3 + ph) * 0.5 + 0.5))
+    a = np.exp(-((xx - cx) / np.maximum(1, wid)) ** 2) * 150
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "L")
+
+
+def _hcc_card(x: Ctx, i, pw):
+    """拍立得照片卡（白邊、下面比較寬）。"""
+    pw = max(6, int(pw))
+    ph = max(4, int(pw * 0.75))
+    b = max(1, int(pw * 0.05))
+    card = Image.new("RGBA", (pw + b * 2, ph + b * 5), (253, 250, 244, 255))
+    card.paste(Image.fromarray(x.img(i, pw, ph)), (b, b))
+    ImageDraw.Draw(card).rectangle([0, 0, card.width - 1, card.height - 1], outline=(220, 210, 196, 255), width=1)
+    return card
+
+
+def _hcc_put(im, card, cx, cy, sc, ang, alpha):
+    if sc <= 0.01 or alpha <= 0.01:
+        return
+    c = card if abs(sc - 1) < 0.005 else card.resize((max(2, int(card.width * sc)), max(2, int(card.height * sc))), Image.BILINEAR)
+    if alpha < 0.999:
+        c = c.copy()
+        c.putalpha(c.getchannel("A").point(lambda v: int(v * alpha)))
+    sh = Image.new("RGBA", (c.width + 8, c.height + 8), (0, 0, 0, 0))
+    sh.putalpha(Image.new("L", sh.size, 0))
+    shm = Image.new("L", sh.size, 0)
+    ImageDraw.Draw(shm).rectangle([4, 4, c.width + 3, c.height + 3], fill=int(90 * alpha))
+    sh.putalpha(shm.filter(ImageFilter.GaussianBlur(max(1, c.width * 0.025))))
+    r = c.rotate(ang, expand=True, resample=Image.BICUBIC)
+    rs = sh.rotate(ang, expand=True, resample=Image.BILINEAR)
+    off = max(1, int(c.width * 0.02))
+    _ac(im, rs, int(cx - rs.width / 2 + off), int(cy - rs.height / 2 + off * 1.5))
+    _ac(im, r, int(cx - r.width / 2), int(cy - r.height / 2))
+
+
+@_sc("熱可可")
+def _hot_cocoa(x: Ctx):
+    """一張一段：棉花糖掉進杯子（濺起來）→ 照片跟著熱氣從杯口飄上來變大成拍立得、輕輕晃；上一張往上飄走變淡；窗外下雪、小燈閃。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _hcc_geo(W, H)
+    S = max(1, g["S"])
+    im = _hcc_bg(W, H).copy()
+    d = _dr(im)
+    x0, y0, x1, y1 = g["win"]
+    rnd = random.Random(x.seed * 13 + 5)
+    if x1 - x0 > 4 and y1 - y0 > 4:
+        for k in range(46):                              # 窗外下雪
+            sx = x0 + rnd.random() * (x1 - x0)
+            sp = rnd.uniform(0.04, 0.1)
+            sy = y0 + ((rnd.random() + x.lt * sp) % 1.0) * (y1 - y0)
+            sx += math.sin(x.lt * 1.3 + k) * S * 0.006
+            r = max(1.0, S * rnd.uniform(0.0025, 0.006))
+            d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 255, 255, 220))
+        nb = 9                                           # 窗上小燈串
+        bulb = _glow_sprite(max(2, int(S * 0.026)), (255, 214, 120))
+        for k in range(nb):
+            u = (k + 0.5) / nb
+            bx = x0 + (x1 - x0) * u
+            by = y0 + S * 0.02 + math.sin(u * math.pi) * S * 0.03
+            on = 0.45 + 0.55 * (math.sin(x.lt * 3 + k * 1.9) * 0.5 + 0.5)
+            if k:
+                pu = (k - 0.5) / nb
+                d.line([(x0 + (x1 - x0) * pu, y0 + S * 0.02 + math.sin(pu * math.pi) * S * 0.03), (bx, by)],
+                       fill=(60, 50, 40, 200), width=max(1, int(S * 0.003)))
+            b2 = bulb if on > 0.98 else bulb.copy()
+            if on <= 0.98:
+                b2.putalpha(b2.getchannel("A").point(lambda v, o=on: int(v * o)))
+            _ac(im, b2, int(bx - b2.width / 2), int(by - b2.height / 2))
+            cr = max(1.0, S * 0.005)
+            col = [(255, 90, 80), (255, 210, 90), (120, 220, 120), (110, 170, 255)][k % 4]
+            d.ellipse([bx - cr, by - cr, bx + cr, by + cr], fill=col + (255,))
+    mug, rim_y, hx = _hcc_mug(g["mw"])
+    mx = int(g["mcx"] - hx - g["mw"] / 2)
+    my = int(g["mbase"] - mug.height)
+    sh = Image.new("L", (int(g["mw"] * 1.5) + 8, int(g["mw"] * 0.3) + 8), 0)   # 杯子影子
+    ImageDraw.Draw(sh).ellipse([4, 4, sh.width - 4, sh.height - 4], fill=110)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, g["mw"] * 0.05)))
+    shl = Image.new("RGBA", sh.size, (50, 26, 14, 0))
+    shl.putalpha(sh)
+    _ac(im, shl, int(g["mcx"] - sh.width / 2 + g["mw"] * 0.08), int(g["mbase"] - sh.height * 0.55))
+    _ac(im, mug, mx, my)
+    rx, ry = g["mcx"], my + rim_y                         # 杯口中心
+    ww, wh = max(4, int(g["mw"] * 0.5)), max(8, int(g["mw"] * 1.3))   # 熱氣
+    for k in range(3):
+        wsp = _hcc_wisp(ww, wh, k * 2.1)
+        off = int(((x.lt * 0.35 + k * 0.33) % 1.0) * wh)
+        cut = wsp.crop((0, wh - off, ww, wh * 2 - off))
+        fade = np.linspace(0, 1, wh, dtype=np.float32) ** 1.3
+        fade = np.minimum(fade, np.clip((1 - np.linspace(0, 1, wh, dtype=np.float32)) * 6, 0, 1))
+        a = (np.asarray(cut, np.float32) * fade[:, None] * 0.8).astype(np.uint8)
+        lay = Image.new("RGBA", (ww, wh), (255, 248, 240, 0))
+        lay.putalpha(Image.fromarray(a, "L"))
+        _ac(im, lay, int(rx - ww / 2 + (k - 1) * g["mw"] * 0.18), int(ry - wh - g["mw"] * 0.02))
+    d = _dr(im)
+    t_drop = min(0.45, seg * 0.22)                       # 棉花糖掉下去
+    ms = g["mw"] * 0.075
+    mxo = rx + g["mw"] * (0.12 * ((i * 5) % 3 - 1))
+    if lt < t_drop:
+        p = lt / t_drop
+        my_ = ry - S * 0.35 * (1 - p * p)
+        a_ = math.radians(lt * 400)
+        pts = [(mxo + math.cos(a_ + k * math.pi / 2 + math.pi / 4) * ms * 1.2, my_ + math.sin(a_ + k * math.pi / 2 + math.pi / 4) * ms * 1.0)
+               for k in range(4)]
+        d.polygon(pts, fill=(252, 248, 244, 255), outline=(220, 206, 196, 255))
+    else:
+        v = lt - t_drop
+        bob = math.sin(v * 4) * ms * 0.12
+        d.rounded_rectangle([mxo - ms, ry - ms * 0.6 + bob, mxo + ms, ry + ms * 0.6 + bob], radius=ms * 0.4,
+                            fill=(252, 248, 244, 255), outline=(220, 206, 196, 255), width=1)
+        if v < 0.5:                                      # 濺起來的小水滴＋漣漪
+            p = v / 0.5
+            for k in range(8):
+                ang = math.pi * (0.1 + 0.8 * k / 7)
+                sp = g["mw"] * 0.28 * _out(p)
+                px_ = mxo + math.cos(ang) * sp
+                py_ = ry - math.sin(ang) * sp * 1.2 + g["mw"] * 0.5 * p * p
+                rr = max(1.0, g["mw"] * 0.018 * (1 - p * 0.5))
+                d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], fill=(110, 62, 38, int(255 * (1 - p))))
+            er = g["mw"] * (0.1 + 0.2 * p)
+            d.ellipse([mxo - er, ry - er * 0.28, mxo + er, ry + er * 0.28], outline=(150, 100, 70, int(200 * (1 - p))),
+                      width=max(1, int(S * 0.003)))
+    t_in = min(1.0, seg * 0.4)
+    if i > 0 and lt < t_in:                              # 上一張往上飄走
+        p = _e(lt / t_in)
+        prev = _hcc_card(x, i - 1, g["pw"])
+        _hcc_put(im, prev, g["pcx"] + math.sin(p * 3) * S * 0.03, g["pcy"] - p * H * 0.5, 1 - p * 0.25,
+                 (((i - 1) * 7) % 9 - 4) + p * 8, 1 - p)
+    card = _hcc_card(x, i, g["pw"])
+    rise = (lt - t_drop * 0.6) / max(0.05, t_in)
+    if rise > 0:
+        p = _out(min(1.0, rise))
+        sc = 0.08 + 0.92 * _back(min(1.0, rise), 1.1)
+        cx = rx + (g["pcx"] - rx) * p + math.sin(p * math.pi) * S * 0.04
+        cy = ry + (g["pcy"] - ry) * p
+        rest = max(0.0, lt - t_drop * 0.6 - t_in)
+        ang = ((i * 7) % 9 - 4) * p + math.sin(rest * 1.6) * 1.2 * p
+        alpha = min(1.0, rise * 2.5)
+        _hcc_put(im, card, cx, cy + math.sin(rest * 1.3) * S * 0.006, sc, ang, alpha)
+    ps = _parts(x.text, SCENES["熱可可"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t_drop - t_in * 0.8) / 0.35))
+    if i < n - 1 and seg > 1.2:
+        a *= max(0.0, min(1.0, (seg - lt) / 0.25))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 246, 232), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(110, 50, 30), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "雨中撐傘": (4, "下雨天|陪你撐傘|雨停了就有彩虹|{year} 一起走過",
+             "下雨的夜晚街頭，一把傘「啪」地撐開，傘面就是照片（一片片傘骨、花邊），雨滴打在傘上濺起來，"
+             "下一張時舊的傘被風吹走、新的傘再撐開，地上有倒影，旁邊寫一句（情侶、家人、雨天、城市；字：一把一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 雨中撐傘
+_UMB_TRIM = [(230, 70, 80), (250, 190, 60), (70, 170, 200), (120, 190, 110), (200, 110, 210), (250, 140, 70)]
+
+
+def _umb_geo(W, H):
+    """傘面大小、傘尖、傘把、字。橫式傘在左、字在右；直式傘在上、字在下。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        cw = min(W * 0.54, H * 1.2)
+        cx, top = W * 0.36, H * 0.1
+        tx, ty, tw = W * 0.82, H * 0.42, W * 0.3
+        fs = S * 0.11
+    else:
+        cw = min(W * 0.92, H * 0.52)
+        cx, top = W / 2, H * 0.2
+        tx, ty, tw = W / 2, H * 0.84, W * 0.86
+        fs = S * 0.13
+    ch = cw * 0.5
+    hb = H * (0.86 if land else 0.72)
+    return {"S": S, "land": land, "cw": cw, "ch": ch, "cx": cx, "top": top, "hb": hb,
+            "tx": tx, "ty": ty, "tw": tw, "fs": fs, "ground": H * 0.8}
+
+
+@lru_cache(maxsize=4)
+def _umb_bg(W, H):
+    """下雨的夜晚街頭：深藍漸層、模糊的街燈／招牌光點、濕濕的地面倒影（不透明 RGBA，快取）。"""
+    g = _umb_geo(W, H)
+    S = max(1, g["S"])
+    gy = int(g["ground"])
+    arr = _night_bg(W, H, (14, 22, 44), (40, 52, 80)).astype(np.float32)
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 5 + H)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cols = [(255, 190, 110), (255, 120, 140), (120, 200, 255), (255, 230, 150), (170, 140, 255)]
+    for k in range(26):                                  # 遠處模糊光點
+        bx = rnd.random() * W
+        by = gy * rnd.uniform(0.25, 0.95)
+        r = S * rnd.uniform(0.02, 0.06)
+        spr = _glow_sprite(max(2, int(r)), cols[k % len(cols)])
+        spr.putalpha(spr.getchannel("A").point(lambda v, a=rnd.uniform(0.4, 0.9): int(v * a)))
+        _ac(lay, spr, int(bx - spr.width / 2), int(by - spr.height / 2))
+        if by > gy * 0.55:                               # 地上倒影（拉長）
+            rf = spr.resize((spr.width, max(2, int(spr.height * 1.8))))
+            rf.putalpha(rf.getchannel("A").point(lambda v: int(v * 0.45)))
+            _ac(lay, rf, int(bx - rf.width / 2), int(gy + (gy - by) * 0.4))
+    im.alpha_composite(lay)
+    d = _dr(im)
+    d.rectangle([0, gy, W, H], fill=(10, 14, 26, 110))
+    d.line([(0, gy), (W, gy)], fill=(90, 110, 150, 140), width=max(1, int(S * 0.003)))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _umb_mask(cw, ch, nr):
+    """傘面形狀（L）：上半橢圓，下緣一段一段往上彎的花邊（nr 片）。2 倍畫再縮小。"""
+    cw, ch = max(8, int(cw)), max(6, int(ch))
+    k = 2
+    w2, h2 = cw * k, int(ch * 1.12) * k
+    yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float32)
+    rx, ry = w2 / 2, ch * k
+    dome = ((xx - rx) / rx) ** 2 + ((yy - ry) / ry) ** 2 <= 1
+    dome &= yy <= ry
+    u = xx / w2 * nr
+    sc = ry - np.abs(np.sin(np.pi * u)) * ry * 0.07         # 花邊：每片中間往上彎
+    m = (dome & (yy <= sc)).astype(np.uint8) * 255
+    return Image.fromarray(m, "L").resize((cw, max(2, int(ch * 1.12))), Image.LANCZOS)
+
+
+def _umb_canopy(x: Ctx, i, cw, ch):
+    """一把傘的傘面（RGBA）：照片＋一片一片明暗、傘骨、花邊。"""
+    cw, ch = max(8, int(cw)), max(6, int(ch))
+    nr = 8
+    m = _umb_mask(cw, ch, nr)
+    hh = m.height
+    ph = x.img(i, cw, hh).astype(np.float32)
+    yy, xx = np.mgrid[0:hh, 0:cw].astype(np.float32)
+    ang = np.arctan2(xx - cw / 2, np.maximum(1, ch - yy + ch * 0.05))
+    gore = (np.floor((ang / (np.pi / 2) * 0.5 + 0.5) * nr).astype(np.int32) % 2)
+    shade = 1.0 - 0.12 * gore - 0.18 * np.clip((yy / max(1, ch)) - 0.6, 0, 1) + 0.12 * np.exp(-(((xx / cw) - 0.38) / 0.12) ** 2 - ((yy / ch - 0.3) / 0.25) ** 2)
+    ph = np.clip(ph * shade[..., None], 0, 255).astype(np.uint8)
+    out = Image.fromarray(ph).convert("RGBA")
+    out.putalpha(m)
+    d = ImageDraw.Draw(out, "RGBA")
+    lw = max(1, int(cw * 0.006))
+    for j in range(nr + 1):                              # 傘骨（從傘尖彎到花邊的尖角）
+        tx_ = cw * j / nr
+        pts = []
+        for s in range(13):
+            t = s / 12
+            px_ = cw / 2 + (tx_ - cw / 2) * math.sin(t * math.pi / 2)
+            py_ = ch * (1 - math.cos(t * math.pi / 2)) * 1.0
+            pts.append((px_, py_))
+        d.line(pts, fill=(20, 16, 24, 38), width=lw)
+    col = _UMB_TRIM[i % len(_UMB_TRIM)]
+    trim = Image.new("RGBA", (cw, hh), col + (255,))
+    inner = m.filter(ImageFilter.MinFilter(max(3, (int(cw * 0.018) // 2) * 2 + 1)))
+    edge = ImageChops.subtract(m, inner)
+    out.alpha_composite(Image.merge("RGBA", trim.split()[:3] + (edge,)))
+    return out
+
+
+def _umb_draw(im, canopy, cx, top, hb, sx, sy, ang, col, S):
+    """畫一把傘：傘把（J 形）、傘面（sx、sy 縮放；ang 傾斜）、傘尖。"""
+    cw, chh = canopy.size
+    w2, h2 = max(2, int(cw * sx)), max(2, int(chh * sy))
+    c = canopy if (w2, h2) == (cw, chh) else canopy.resize((w2, h2), Image.BILINEAR)
+    lay = Image.new("RGBA", (int(max(w2, S * 0.2)) + 8, int(hb - top + h2 * 0.2) + 8), (0, 0, 0, 0))
+    lx = lay.width / 2
+    d = ImageDraw.Draw(lay, "RGBA")
+    pw_ = max(2, int(S * 0.009))
+    shaft_end = lay.height - 6 - S * 0.05
+    d.line([(lx, 4), (lx, shaft_end)], fill=(70, 70, 80, 255), width=pw_)
+    hr = S * 0.035                                       # J 形把手
+    d.arc([lx - hr * 2, shaft_end - hr, lx, shaft_end + hr], 0, 180, fill=(120, 70, 40, 255), width=max(2, int(pw_ * 1.6)))
+    lay.alpha_composite(c, (int(lx - w2 / 2), 4))
+    tip = max(2, int(S * 0.012))
+    d = ImageDraw.Draw(lay, "RGBA")
+    d.line([(lx, 4), (lx, 4 - tip)], fill=(60, 60, 70, 255), width=max(1, pw_ // 2 + 1))
+    d.ellipse([lx - tip * 0.5, 4 - tip * 0.6, lx + tip * 0.5, 4 + tip * 0.4], fill=col + (255,))
+    r = lay.rotate(ang, expand=True, resample=Image.BICUBIC, center=(lx, lay.height * 0.55))
+    _ac(im, r, int(cx - r.width / 2), int(top - 4 + (lay.height * 0.55) - r.height / 2 - (lay.height * 0.55 - lay.height / 2)))
+
+
+@_sc("雨中撐傘")
+def _rain_umbrella(x: Ctx):
+    """一把一張：收起來的傘往上「啪」撐開（橫向 _back 彈開），雨滴打在傘上濺起來；下一張時舊的傘被風吹走；旁邊寫一句。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _umb_geo(W, H)
+    S = max(1, g["S"])
+    im = _umb_bg(W, H).copy()
+    t_in = min(0.7, seg * 0.35)
+    if i > 0 and lt < t_in:                              # 舊的傘被風吹走
+        p = _e(lt / t_in)
+        old = _umb_canopy(x, i - 1, g["cw"], g["ch"])
+        _umb_draw(im, old, g["cx"] - p * W * 0.9, g["top"] - p * H * 0.35 + math.sin(p * 5) * S * 0.03, g["hb"],
+                  1 - p * 0.35, 1, -p * 40, _UMB_TRIM[(i - 1) % len(_UMB_TRIM)], S)
+    can = _umb_canopy(x, i, g["cw"], g["ch"])
+    o = max(0.0, lt - t_in * 0.25) / max(0.05, t_in * 0.75)
+    if lt < t_in * 0.25:                                  # 收著的傘從下面推上來
+        p = _out(lt / (t_in * 0.25))
+        _umb_draw(im, can, g["cx"], g["top"] + (1 - p) * H * 0.4, g["hb"] + (1 - p) * H * 0.4, 0.1, 1.3, 0,
+                  _UMB_TRIM[i % len(_UMB_TRIM)], S)
+    else:
+        e = _back(min(1.0, o), 1.6)
+        sx = 0.1 + 0.9 * e
+        sy = 1.3 - 0.3 * _out(min(1.0, o))
+        rest = max(0.0, lt - t_in)
+        ang = math.sin(x.lt * 1.1) * 2.5 + math.sin(rest * 6) * 3 * math.exp(-rest * 2.5)
+        _umb_draw(im, can, g["cx"], g["top"], g["hb"], sx, sy, ang, _UMB_TRIM[i % len(_UMB_TRIM)], S)
+        if o >= 1:                                       # 雨滴打在傘上濺起來
+            d = _dr(im)
+            r2 = random.Random(int(x.lt * 12) + x.seed)
+            for _ in range(10):
+                u = r2.uniform(-0.9, 0.9)
+                px_ = g["cx"] + u * g["cw"] / 2
+                py_ = g["top"] + g["ch"] * (1 - math.sqrt(max(0.0, 1 - u * u))) - S * 0.004
+                for s_ in (-1, 1):
+                    d.arc([px_ - S * 0.012 + s_ * S * 0.008, py_ - S * 0.012, px_ + S * 0.012 + s_ * S * 0.008, py_ + S * 0.004],
+                          200 if s_ < 0 else 280, 260 if s_ < 0 else 340, fill=(220, 235, 255, 200), width=max(1, int(S * 0.0025)))
+    d = _dr(im)
+    rnd = random.Random(x.seed * 7 + 1)                  # 雨絲
+    for k in range(130):
+        rx_ = rnd.random() * W * 1.2
+        sp = rnd.uniform(0.7, 1.3)
+        ry_ = ((rnd.random() + x.lt * sp * 1.6) % 1.0) * H * 1.1 - H * 0.05
+        ln = S * rnd.uniform(0.03, 0.06)
+        d.line([(rx_ - ry_ * 0.12, ry_), (rx_ - ry_ * 0.12 - ln * 0.15, ry_ + ln)], fill=(190, 210, 240, int(rnd.uniform(70, 150))),
+               width=max(1, int(S * 0.002)))
+    gy = g["ground"]
+    for k in range(6):                                   # 地上漣漪
+        ph_ = (x.lt * 0.9 + k * 0.17) % 1.0
+        rx_ = (k * 0.37 + 0.1) % 1.0 * W
+        ry_ = gy + (H - gy) * ((k * 0.53) % 1.0) * 0.8 + S * 0.01
+        rr = S * 0.05 * ph_
+        d.ellipse([rx_ - rr, ry_ - rr * 0.25, rx_ + rr, ry_ + rr * 0.25], outline=(170, 190, 230, int(160 * (1 - ph_))),
+                  width=max(1, int(S * 0.002)))
+    ps = _parts(x.text, SCENES["雨中撐傘"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t_in * 0.9) / 0.35))
+    if i < n - 1 and seg > 1.2:
+        a *= max(0.0, min(1.0, (seg - lt) / 0.25))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(240, 246, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(30, 50, 100), shadow=True, alpha=int(255 * a))
+    return _np(im)

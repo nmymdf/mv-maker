@@ -6668,6 +6668,113 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v377")
 
+    def s_v378():
+        """v3.78：熱可可場景（各比例、張數、時間點、杯子在畫面內、字不碰照片和杯子）、範本＋音效、熱氣蒸散轉場。"""
+        bad = []
+        try:
+            import numpy as _np78
+            from . import scenes as _scn, hot as _hot, sfx as _sfx78, fx as _fx78
+            from .tpl2 import build_pro as _bp
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.2, 0.5, 0.9, 1.3, 2.1, 3.1, 3.7, 4.4, 7.9):
+                        o_ = _scn._FX["熱可可"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["熱可可"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1440), (1440, 1080), (2560, 1080)):
+                g_ = _scn._hcc_geo(W_, H_)
+                mug_, _ry, hx_ = _scn._hcc_mug(g_["mw"])
+                ml_ = g_["mcx"] - hx_ - g_["mw"] / 2
+                mr_ = g_["mcx"] + g_["mw"] / 2
+                cw_, ch_ = g_["pw"] * 1.1, g_["pw"] * 1.0
+                cl_, cr_ = g_["pcx"] - cw_ / 2, g_["pcx"] + cw_ / 2
+                ct_, cb_ = g_["pcy"] - ch_ / 2, g_["pcy"] + ch_ / 2
+                if ml_ < 0 or mr_ > W_ or g_["mbase"] > H_ or g_["mtop"] < 0:
+                    bad.append(f"geo mug {W_}x{H_}")
+                if cl_ < 0 or cr_ > W_ or ct_ < 0 or cb_ > H_:
+                    bad.append(f"geo card {W_}x{H_}")
+                tl_, tr_ = g_["tx"] - g_["tw"] / 2, g_["tx"] + g_["tw"] / 2
+                tt_, tb_ = g_["ty"] - g_["fs"] * 0.6, g_["ty"] + g_["fs"] * 0.6
+                if tl_ < 0 or tr_ > W_ or tb_ > H_ or tt_ < cb_:
+                    bad.append(f"geo text {W_}x{H_}")
+                if g_["land"] and tl_ < mr_:
+                    bad.append(f"geo text-mug {W_}x{H_}")
+                if not g_["land"] and tb_ > g_["mtop"]:
+                    bad.append(f"geo text-mug {W_}x{H_}")
+            t_ = _hot.HOT.get("暖暖熱可可")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                bad.append("hot")
+            x_ = _sfx78.SFX["熱可可"][1]()
+            if _np78.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2:
+                bad.append("sfx")
+            pz_ = Project.new("9:16")
+            _bp(pz_, "暖暖熱可可", phs_ * 3, None, "測試")
+            if "音效：熱可可" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "熱可可"]:
+                bad.append("no scene clip")
+            if "熱氣蒸散" not in _fx78.TRANSITIONS or len(set(_fx78.TRANSITIONS)) != len(_fx78.TRANSITIONS):
+                bad.append("transition list")
+            for (W_, H_) in ((64, 36), (36, 64), (17, 9)):
+                A_ = _np78.random.default_rng(1).integers(0, 255, (H_, W_, 3)).astype(_np78.uint8)
+                B_ = _np78.zeros((H_, W_, 3), _np78.uint8)
+                a_ = _np78.full((H_, W_), 255, _np78.uint8)
+                for p_ in (0.0, 0.3, 0.5, 0.8, 1.0):
+                    r_ = _fx78.transition("熱氣蒸散", (A_, a_), (B_, a_), p_, W_, H_)
+                    rr_ = r_[0] if isinstance(r_, tuple) else r_
+                    if rr_ is None or rr_.shape[:2] != (H_, W_):
+                        bad.append(f"trans {W_}x{H_} {p_}")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v378 bad={bad}")
+        if bad:
+            report.append("FAIL v378")
+
+    def s_v379():
+        """v3.79：雨中撐傘場景（各比例、張數、時間點、傘在畫面內、字不碰傘）、範本＋音效。"""
+        bad = []
+        try:
+            import numpy as _np79
+            from . import scenes as _scn, hot as _hot, sfx as _sfx79
+            from .tpl2 import build_pro as _bp
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.2, 0.5, 0.9, 1.3, 2.1, 3.1, 3.7, 4.4, 7.9):
+                        o_ = _scn._FX["雨中撐傘"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["雨中撐傘"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1440), (1440, 1080), (2560, 1080)):
+                g_ = _scn._umb_geo(W_, H_)
+                l_, r_ = g_["cx"] - g_["cw"] / 2, g_["cx"] + g_["cw"] / 2
+                b_ = g_["top"] + g_["ch"] * 1.12
+                if l_ < 0 or r_ > W_ or g_["top"] < 0 or g_["hb"] > H_:
+                    bad.append(f"geo umbrella {W_}x{H_}")
+                tl_, tr_ = g_["tx"] - g_["tw"] / 2, g_["tx"] + g_["tw"] / 2
+                tt_, tb_ = g_["ty"] - g_["fs"] * 0.6, g_["ty"] + g_["fs"] * 0.6
+                if tl_ < 0 or tr_ > W_ or tb_ > H_ or tt_ < 0:
+                    bad.append(f"geo text {W_}x{H_}")
+                if (g_["land"] and tl_ < r_) or (not g_["land"] and tt_ < g_["hb"]):
+                    bad.append(f"geo text-umbrella {W_}x{H_}")
+            t_ = _hot.HOT.get("雨中撐傘")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                bad.append("hot")
+            x_ = _sfx79.SFX["撐傘"][1]()
+            if _np79.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2:
+                bad.append("sfx")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "雨中撐傘", phs_ * 3, None, "測試")
+            if "音效：撐傘" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "雨中撐傘"]:
+                bad.append("no scene clip")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v379 bad={bad}")
+        if bad:
+            report.append("FAIL v379")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -6682,7 +6789,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v377), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

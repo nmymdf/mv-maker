@@ -2833,6 +2833,51 @@ def _衝浪板():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _熱可可():
+    """熱可可：棉花糖「咚」掉進杯子（低沉水聲＋小水花），接著湯匙輕敲杯緣「叮叮」。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.25 * SR)
+    tk = t[:m]
+    f = 180 + 420 * np.exp(-tk / 0.03)                   # 咚（往上滑的水泡聲）
+    x[:m] += (np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tk / 0.07) * 0.8).astype(np.float32)
+    x[:m] += (_bp_fast(_noise(0.25, 8801)[:m], 800, 4000) * np.exp(-tk / 0.04) * 0.3).astype(np.float32)
+    for k, st in enumerate((0.55, 0.8)):                 # 叮叮
+        j = int(st * SR)
+        mm = min(n - j, int(0.7 * SR))
+        tk = t[:mm]
+        x[j:j + mm] += ((np.sin(2 * np.pi * 2350 * tk) + 0.4 * np.sin(2 * np.pi * 5870 * tk)) * np.exp(-tk / 0.18) * (0.35 - k * 0.08)).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
+@_s("自然")
+def _撐傘():
+    """撐傘：傘布「咻～啪」打開，接著雨點滴滴答答打在傘面上。"""
+    d = 2.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.25 * SR)                                   # 咻（布滑開）
+    tk = t[:m]
+    x[:m] += (_bp_fast(_noise(0.25, 9901)[:m], 1500, 6000) * np.sin(np.pi * tk / 0.25) * 0.35).astype(np.float32)
+    j = int(0.24 * SR)                                   # 啪
+    mm = int(0.12 * SR)
+    tk = t[:mm]
+    x[j:j + mm] += ((_bp_fast(_noise(0.12, 9902)[:mm], 300, 3000) * 0.9 + np.sin(2 * np.pi * 110 * tk) * 0.6) * np.exp(-tk / 0.025)).astype(np.float32)
+    rng = np.random.default_rng(9903)                    # 滴滴答答
+    for st in np.sort(rng.uniform(0.45, 2.0, 26)):
+        k = int(st * SR)
+        ml = min(n - k, int(0.04 * SR))
+        tk = t[:ml]
+        f = rng.uniform(1800, 3400)
+        x[k:k + ml] += (np.sin(2 * np.pi * f * tk) * np.exp(-tk / 0.008) * rng.uniform(0.08, 0.2)).astype(np.float32)
+    x[int(0.4 * SR):] += (_lp_fast(_noise(d - 0.4, 9904), 3000)[: n - int(0.4 * SR)] * 0.05).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
