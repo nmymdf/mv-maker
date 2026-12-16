@@ -2816,6 +2816,23 @@ def _福到了():
     x *= np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+@_s("自然")
+def _衝浪板():
+    """衝浪板：海浪「唰～」湧上來又退下（低通噪音慢慢起伏），中間板子插進沙裡「噗」一聲悶響＋沙子沙沙。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    wave = _lp_fast(_noise(d, 7701), 1400) * (np.sin(np.pi * np.clip(t / 2.2, 0, 1)) ** 2) * 0.8
+    x = wave.astype(np.float32)
+    j, m = int(0.55 * SR), int(0.2 * SR)                                 # 噗（插進沙裡）
+    tk = t[:m]
+    x[j:j + m] += ((np.sin(2 * np.pi * 75 * tk) * 0.9 + _bp_fast(_noise(0.2, 7702)[:m], 200, 1200) * 0.5) * np.exp(-tk / 0.05)).astype(np.float32)
+    j2, m2 = int(0.6 * SR), int(0.5 * SR)                                # 沙沙
+    tk = t[:m2]
+    x[j2:j2 + m2] += (_bp_fast(_noise(0.5, 7703)[:m2], 2500, 7000) * np.exp(-tk / 0.15) * 0.25).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

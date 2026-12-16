@@ -324,3 +324,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.74.0(dev):Ctrl+Shift+Q app_edit.safe_zone_toggle(safe_shift 直式字幕躲開抖音/Shorts 介面:下 23%、上 9%、右 15%;render_text alpha 框;Clip._safe 再按改回);smoke s_v374。
 - v3.75.0(12/17 第 2 版,含 v3.74):scenes 照片方塊(_cube_geo/_cube_bg/_cube_tex/_cube_lid/_cube_pts/_cube_draw 透視貼圖 warpPerspective 只算範圍內/_cube_bbox)、福到了(_fu_geo/_fu_bg 朱紅大門門釘/_fu_lantern/_fu_mask/_fu_card 倒福/_fu_photo/_fu_sparks,翻面用橫向壓扁)共 203;
   hot 照片方塊(照片牆)/福到了(節日祝福,HOLIDAY_TPL 新春)(245 款);sfx 方塊翻轉/福到了(164);_style_for 立體方塊→輕快流行、福字→新春喜氣;smoke s_v375。
+- v3.76.0(dev,12/17 已發 2 版,下次發布):scenes 衝浪板(_srf_geo/_srf_bg 夕陽海灘/_srf_mask/_srf_board/_srf_put 插沙+沙堆影子)共 204;hot 衝浪假期(旅行回憶,246 款);sfx 衝浪板(165);
+  musicgen 雷鬼假期(drums="reggae" One Drop/副歌每拍大鼓、timbre "organ" 風琴、主旋律用 accordion 當口風琴,共 22);_style_for 衝浪/雷鬼/海島→雷鬼假期;smoke s_v376。

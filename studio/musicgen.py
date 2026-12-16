@@ -41,6 +41,8 @@ STYLES = {
               "Disco：大鼓每拍、反拍開鈸「嚓」、拍手 2、4 拍、八度跳躍的貝斯，霓虹燈、保齡球、溜冰、派對、跳舞"),
     "日本和風": (88, 0, ["vi", "ii", "IV", "iii"], "taiko", "zheng",
              "琴的都節音階旋律＋太鼓「咚、咚咚」和鼓邊「咔」，日本旅行、神社、溫泉、新幹線、祭典"),
+    "雷鬼假期": (78, 7, ["I", "IV", "I", "V"], "reggae", "organ",
+             "Reggae：吉他在 2、4 拍「恰、恰」短刷、風琴反拍、口風琴主旋律、圓圓的低音，主歌 One Drop 鼓（第 3 拍才重擊）、副歌每拍大鼓，海島、度假、悠閒、衝浪"),
 }
 NAMES = list(STYLES)
 
@@ -147,6 +149,12 @@ def _note(freq, dur, timbre, rnd, vel=1.0):
     elif timbre == "pizz":            # 撥弦（短、圓、很快消失）
         t = np.arange(n, dtype=np.float32) / SR
         x = (np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)) * np.exp(-t * 7) * _env(n, 0.002, 0.03, 1.0, 0.03)
+    elif timbre == "organ":           # 風琴（幾個整數倍泛音的正弦波＋起音一點點喀聲）
+        t = np.arange(n, dtype=np.float32) / SR
+        x = sum(np.sin(2 * np.pi * freq * h * t) * a for h, a in ((0.5, 0.35), (1, 0.6), (2, 0.4), (3, 0.22), (4, 0.15)))
+        x = x * (1 + 0.06 * np.sin(2 * np.pi * 6.5 * t)) * _env(n, 0.004, 0.04, 0.9, 0.03) * 0.55
+        k = min(n, int(0.003 * SR))
+        x[:k] += np.linspace(0.25, 0, k, dtype=np.float32)
     elif timbre == "saw":
         x = _osc(freq, n, "saw", rnd) + _osc(freq * 1.005, n, "saw", rnd)
         x = _lp(x * 0.4, 3200) * _env(n, 0.005, 0.1, 0.7, 0.05)
@@ -265,7 +273,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         motifs.append(notes)
     lead_timbre = {"piano": "piano", "epiano": "epiano", "guitar": "guitar", "saw": "saw", "pad": "piano",
                    "dist": "saw", "bell": "bell", "zheng": "zheng",
-                   "marimba": "marimba", "accordion": "accordion", "strings": "strings"}.get(timbre, "pluck")
+                   "marimba": "marimba", "accordion": "accordion", "strings": "strings",
+                   "organ": "accordion"}.get(timbre, "pluck")
     for b in range(n_bars):
         t0 = b * bar
         deg = prog[b % len(prog)]
@@ -293,6 +302,17 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     continue
                 for m in ch:
                     _add(M, _note(_hz(m + 12), beat * 0.55, timbre, rnd, 0.13 * energy), t0 + i_ * beat)
+            tt = bar
+        if drums == "reggae":                                 # 雷鬼：2、4 拍吉他短刷「恰」，每拍後半風琴「啵」
+            for i_ in (1, 3):
+                if sec == "intro" and b == 0 and i_ == 1:
+                    continue
+                for m in ch:
+                    _add(M, _note(_hz(m + 12), beat * 0.2, "guitar", rnd, 0.15 * energy), t0 + i_ * beat)
+            if sec != "intro":
+                for i_ in range(4):
+                    for m in ch[1:]:
+                        _add(M, _note(_hz(m), beat * 0.3, "organ", rnd, 0.07 * energy), t0 + (i_ + 0.5) * beat)
             tt = bar
         while timbre == "dist" and tt < bar - 1e-6:          # 搖滾：八分音符悶音刷強力和弦
             if sec != "intro" or k % 4 == 0:
@@ -338,6 +358,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 tb = np.arange(int(beat * 0.45 * SR), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(bm) * tb) * np.exp(-tb * 6) * (0.46 if k8 % 2 == 0 else 0.34) * energy).astype(np.float32)
                 _add(L, bn, t0 + k8 * beat / 2)
+        elif drums == "reggae" and sec != "intro":            # 雷鬼低音：1 拍根音長、2 拍半五音、3 拍半根音高八度、4 拍三音
+            for pos, iv, ln in ((0, 0, 1.3), (1.5, 7, 0.5), (2.5, 12, 0.4), (3, 4 if _DEG[deg][1] == "maj" else 3, 0.8)):
+                tb = np.arange(int(beat * ln * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12 + iv - 12) * tb) * np.minimum(1, tb / 0.01) * np.exp(-tb * 2.2)
+                      * 0.55 * energy).astype(np.float32)
+                _add(L, bn, t0 + pos * beat)
         elif drums == "waltz":                                # 第 1 拍低音「蹦」（根音、五音輪流）
             bm = root + off - 12 + (7 if b % 2 else 0)
             tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
@@ -511,6 +537,15 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 _add(L, _hat(rng, 0.03) * 0.35, bt + sw)
                 if i_ == 3 and b % 2 == 1:
                     _add(L, _hat(rng, open_=True) * 0.5, bt + sw)
+            elif drums == "reggae":                             # 雷鬼：主歌 One Drop（第 3 拍大鼓＋鼓邊），副歌每拍大鼓；hi-hat 八分音符稍微搖擺
+                if i_ == 2 or sec == "chorus":
+                    _add(L, _kick(0.3, (0.95 if i_ == 2 else 0.7) * energy), bt)
+                if i_ == 2:
+                    _add(L, _snare(rng, 0.06, soft=True) * 0.5, bt)
+                _add(L, _hat(rng, 0.04) * 0.35, bt)
+                _add(L, _hat(rng, 0.03) * 0.25, bt + beat * 0.58)
+                if sec == "chorus" and i_ == 3 and b % 4 == 3:
+                    _add(L, _snare(rng, 0.12) * 0.4, bt + beat / 2)
             elif drums == "bossa":                              # 巴薩：鼓邊打兩小節一組的節奏、沙鈴每半拍、大鼓輕輕跟著低音
                 clave = (0, 1.5, 3) if b % 2 == 0 else (1, 2.5)
                 for cp in clave:

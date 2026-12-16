@@ -30307,3 +30307,219 @@ def _fu_daole(x: Ctx):
         _text(im, (W / 2, g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 222, 120), kind=kd, stroke=max(2, int(fs * 0.09)),
               stroke_fill=(110, 8, 12), shadow=True, alpha=int(255 * a))
     return _np(im)
+
+
+SCENES.update({
+    "衝浪板": (4, "Aloha|夏天的風|一起去衝浪|{year} 海島假期",
+            "夕陽海灘上，一塊塊衝浪板滑進來插在沙灘上，衝浪板上印的就是照片（每塊邊條顏色不同），沙子噴起來，"
+            "舊的板子往旁邊排，海面閃閃發光，旁邊寫一句（海邊、度假、夏天、衝浪；字：一塊一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 衝浪板
+_SRF_COLS = [(255, 112, 88), (40, 176, 190), (255, 196, 60), (120, 200, 110), (236, 120, 190), (90, 140, 230)]
+
+
+def _srf_geo(W, H):
+    """衝浪板大小、插沙的位置、舊板子的位置、字。橫式字在右邊；直式字在下面。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    sand = H * (0.8 if land else 0.74)                   # 沙灘上緣（海和沙的交界再下面一點）
+    if land:
+        bh = H * 0.78
+        bw = min(bh * 0.38, W * 0.24)
+        cx = W * 0.42
+        base = H * 0.92                                  # 插在沙裡的位置（板子底）
+        back = [(W * 0.2, 0.66), (W * 0.07, 0.54)]
+        lx_ = cx + bw / 2 + S * 0.04                     # 字在板子右邊
+        tx, ty, tw = (lx_ + W * 0.97) / 2, H * 0.3, W * 0.97 - lx_
+    else:
+        bw = min(W * 0.46, H * 0.2)
+        bh = bw / 0.38
+        cx = W / 2
+        base = H * 0.86
+        back = [(W * 0.14, 0.52), (W * 0.86, 0.52)]
+        tx, ty, tw = W / 2, H * 0.2, W * 0.86
+    fs = S * (0.085 if land else 0.09)
+    return {"S": S, "land": land, "bw": bw, "bh": bh, "cx": cx, "base": base, "back": back, "sand": sand,
+            "tx": tx, "ty": ty, "tw": tw, "fs": fs, "horizon": H * (0.5 if land else 0.42)}
+
+
+@lru_cache(maxsize=4)
+def _srf_bg(W, H):
+    """夕陽海灘：粉橘天空、太陽、海（太陽倒影）、濕沙和乾沙（不透明 RGBA，快取）。"""
+    g = _srf_geo(W, H)
+    S = min(W, H)
+    hz, sd = int(g["horizon"]), int(g["sand"])
+    sky = _night_bg(W, max(1, hz), (64, 92, 160), (255, 170, 120)).astype(np.float32)
+    sea = np.zeros((max(1, sd - hz), W, 3), np.float32)
+    yy = np.linspace(0, 1, sea.shape[0], dtype=np.float32)[:, None, None]
+    sea[:] = np.array([40, 92, 130], np.float32) * (1 - yy) + np.array([60, 150, 170], np.float32) * yy
+    sandh = H - sd
+    ys = np.linspace(0, 1, max(1, sandh), dtype=np.float32)[:, None, None]
+    sand = np.array([196, 160, 120], np.float32) * (1 - np.clip(ys * 3, 0, 1)) + np.array([238, 210, 168], np.float32) * np.clip(ys * 3, 0, 1)
+    sand = np.broadcast_to(sand, (max(1, sandh), W, 3)).copy()
+    rng = np.random.default_rng(W * 3 + H)
+    sand += rng.normal(0, 6, sand.shape[:2])[..., None].astype(np.float32)
+    arr = np.concatenate([sky, sea, sand], 0)[:H]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    sx, sr = W * (0.88 if g["land"] else 0.78), S * 0.09   # 太陽（一半在海平面上）
+    glow = _glow_sprite(int(sr * 3.2), (255, 200, 140))
+    _ac(im, glow, int(sx - glow.width / 2), int(hz - sr * 0.6 - glow.height / 2))
+    sun = Image.new("RGBA", (int(sr * 2) + 2, int(sr * 2) + 2), (0, 0, 0, 0))
+    ImageDraw.Draw(sun).ellipse([0, 0, int(sr * 2), int(sr * 2)], fill=(255, 226, 170, 255))
+    sun = sun.crop((0, 0, sun.width, int(sr * 1.6)))
+    _ac(im, sun, int(sx - sr), int(hz - sr * 1.6))
+    d = _dr(im)
+    rnd = random.Random(W + H)
+    for k in range(int(max(4, (sd - hz) / max(2, S * 0.012)))):        # 倒影：一條條金色短線
+        yy_ = hz + (k + 0.5) * (sd - hz) / max(1, int((sd - hz) / max(2, S * 0.012)))
+        ww = sr * (1.6 - 0.9 * (yy_ - hz) / max(1, sd - hz)) * rnd.uniform(0.6, 1.1)
+        d.line([(sx - ww, yy_), (sx + ww, yy_)], fill=(255, 214, 160, 150), width=max(1, int(S * 0.004)))
+    for k in range(3):                                   # 浪花白線
+        yy_ = sd - S * (0.006 + k * 0.012)
+        pts = [(xx_, yy_ + math.sin(xx_ / max(1, S * 0.05) + k) * S * 0.004) for xx_ in range(0, W + 8, 8)]
+        d.line(pts, fill=(250, 250, 244, 170 - k * 50), width=max(1, int(S * 0.005)))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _srf_mask(bw, bh):
+    """衝浪板形狀（上面尖、下面圓）L，2 倍畫再縮小。"""
+    bw, bh = max(6, int(bw)), max(12, int(bh))
+    k = 2
+    w2, h2 = bw * k, bh * k
+    pts = []
+    N = 80
+    for s in range(N + 1):
+        y = s / N
+        hw = (w2 / 2 - 1) * (math.sin(math.pi * (0.04 + 0.86 * y)) ** 0.6 if y < 0.62 else
+                             math.sin(math.pi * (0.04 + 0.86 * 0.62)) ** 0.6 * (1 - ((y - 0.62) / 0.38) ** 3.2) ** 0.5)
+        pts.append((w2 / 2 + hw, y * (h2 - 2) + 1))
+    right = pts
+    left = [(w2 - x_, y_) for x_, y_ in reversed(pts)]
+    m = Image.new("L", (w2, h2), 0)
+    ImageDraw.Draw(m).polygon(right + left, fill=255)
+    return m.resize((bw, bh), Image.LANCZOS)
+
+
+def _srf_board(x: Ctx, i, bw, bh):
+    """一塊衝浪板（RGBA）：照片＋彩色邊條＋中線＋亮面。"""
+    bw, bh = max(6, int(bw)), max(12, int(bh))
+    m = _srf_mask(bw, bh)
+    col = _SRF_COLS[i % len(_SRF_COLS)]
+    out = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    out.paste(Image.new("RGBA", (bw, bh), col + (255,)), (0, 0), m)
+    rim = max(2, int(bw * 0.07))
+    inner = _srf_mask(bw - rim * 2, bh - rim * 2)
+    ph = Image.fromarray(x.img(i, inner.width, inner.height)).convert("RGBA")
+    out.paste(ph, (rim, rim), inner)
+    d = _dr(out)
+    d.line([(bw / 2, rim * 1.5), (bw / 2, bh - rim * 1.5)], fill=(255, 255, 255, 70), width=max(1, int(bw * 0.012)))
+    shine = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(shine).ellipse([int(bw * 0.12), int(bh * 0.06), int(bw * 0.42), int(bh * 0.5)], fill=60)
+    shine = shine.filter(ImageFilter.GaussianBlur(max(1, bw * 0.08)))
+    shine = ImageChops.multiply(shine, m)
+    out.alpha_composite(Image.merge("RGBA", (Image.new("L", (bw, bh), 255),) * 3 + (shine,)))
+    return out
+
+
+def _srf_put(im, board, cx, base, sc, ang, sink):
+    """把板子插在沙裡：底部 sink 比例埋進沙（裁掉），轉角度後貼上，下面一點沙堆和影子。"""
+    bw, bh = board.size
+    keep = max(2, int(bh * (1 - sink)))
+    b = board.crop((0, 0, bw, keep))
+    if sc != 1:
+        b = b.resize((max(2, int(bw * sc)), max(2, int(keep * sc))), Image.BILINEAR)
+    r = b.rotate(ang, expand=True, resample=Image.BILINEAR, center=(b.width / 2, b.height))
+    mw = b.width * 0.75
+    br = max(1, b.width * 0.08)
+    pd = int(br * 3) + 2
+    ew, eh = int(mw * 2.2), int(b.width * 0.3) + 2
+    sh = Image.new("L", (ew + pd * 2, eh + pd * 2), 0)
+    ImageDraw.Draw(sh).ellipse([pd, pd, pd + ew, pd + eh], fill=70)
+    sh = sh.filter(ImageFilter.GaussianBlur(br))
+    shl = Image.new("RGBA", sh.size, (110, 70, 40, 0))
+    shl.putalpha(sh)
+    _ac(im, shl, int(cx - mw * 0.8 - pd), int(base - eh * 0.3 - pd))
+    _ac(im, r, int(cx - r.width / 2), int(base - r.height))
+    d = _dr(im)
+    d.ellipse([int(cx - mw), int(base - b.width * 0.08), int(cx + mw), int(base + b.width * 0.14)], fill=(226, 196, 150, 255))
+    d.ellipse([int(cx - mw * 0.7), int(base - b.width * 0.1), int(cx + mw * 0.7), int(base + b.width * 0.06)], fill=(236, 210, 166, 255))
+
+
+@_sc("衝浪板")
+def _surfboards(x: Ctx):
+    """一塊一張：板子從右邊滑進來、插進沙裡（沙噴起來）、輕輕晃；上一塊往旁邊排小；旁邊寫一句。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _srf_geo(W, H)
+    S, bw, bh = g["S"], g["bw"], g["bh"]
+    im = _srf_bg(W, H).copy()
+    d = _dr(im)
+    rnd = random.Random(x.seed)
+    for k in range(10):                                  # 海面閃光
+        gx = rnd.random() * W
+        gy = g["horizon"] + rnd.random() * (g["sand"] - g["horizon"]) * 0.9
+        a = max(0.0, math.sin(x.lt * 3 + k * 1.7)) ** 6
+        if a > 0.05:
+            r = S * 0.006 * (1 + a)
+            d.ellipse([gx - r, gy - r * 0.5, gx + r, gy + r * 0.5], fill=(255, 250, 230, int(220 * a)))
+    t_in = min(0.6, seg * 0.35)
+    mv = _e(lt / t_in) if i > 0 else 1.0                 # 上一塊移到旁邊
+    back_base = g["sand"] + (g["base"] - g["sand"]) * 0.25
+    olds = []
+    for j in range(max(0, i - 3), i):
+        slot = i - 1 - j                                 # 0 = 最近的一塊
+        if slot == 0:
+            fx_, fs_ = g["back"][0]
+            px = g["cx"] + (fx_ - g["cx"]) * mv
+            sc = 1 + (fs_ - 1) * mv
+            pb = g["base"] + (back_base - g["base"]) * mv
+        else:
+            fx_, fs_ = g["back"][min(slot, len(g["back"]) - 1)]
+            if slot >= len(g["back"]):
+                continue
+            px0, sc0 = g["back"][slot - 1]
+            px = px0 + (fx_ - px0) * mv
+            sc = sc0 + (fs_ - sc0) * mv
+            pb = back_base
+        olds.append((slot, j, px, sc, pb))
+    for slot, j, px, sc, pb in sorted(olds, key=lambda o: -o[0]):
+        _srf_put(im, _srf_board(x, j, bw, bh), px, pb, sc, ((j * 37) % 11 - 5), 0.12)
+    board = _srf_board(x, i, bw, bh)
+    if lt < t_in:                                        # 滑進來、插下去
+        e = _back(lt / t_in, 1.2)
+        px = W + bw - (W + bw - g["cx"]) * _out(lt / t_in)
+        ang = -22 * (1 - e)
+        pb = g["base"] - S * 0.12 * (1 - _out(lt / t_in)) * math.sin(math.pi * min(1.0, lt / t_in))
+        _srf_put(im, board, px, pb, 1.0, ang, 0.12)
+    else:
+        v = lt - t_in
+        ang = math.sin(v * 7) * 4 * math.exp(-v * 2.2) + math.sin(x.lt * 1.2) * 0.6
+        _srf_put(im, board, g["cx"], g["base"], 1.0, ang, 0.12)
+        if v < 0.7:                                      # 沙子噴起來
+            p = v / 0.7
+            r2 = random.Random(x.seed * 31 + i)
+            for _ in range(40):
+                a_ = math.pi + r2.random() * math.pi
+                sp = bw * r2.uniform(0.4, 1.3)
+                px_ = g["cx"] + math.cos(a_) * sp * _out(p)
+                py_ = g["base"] + math.sin(a_) * sp * 0.6 * _out(p) + bw * 0.8 * p * p
+                rr = max(1.0, S * 0.0045 * r2.uniform(0.5, 1.4))
+                d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], fill=(222, 190, 140, int(255 * (1 - p))))
+    ps = _parts(x.text, SCENES["衝浪板"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t_in * 0.9) / 0.35))
+    if i < n - 1 and seg > 1.2:
+        a *= max(0.0, min(1.0, (seg - lt) / 0.2))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(30, 110, 130), shadow=True, alpha=int(255 * a))
+    return _np(im)
