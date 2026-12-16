@@ -319,3 +319,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Ctrl+Shift+W app_edit.black_bars_toggle(bar_crop 成對黑邊 → crop_l/t/r/b,Clip._bars 再按改回);smoke s_v3_71(s_v371 是 v3.7.1 的,smoke 函式名別撞)。
 - v3.72.0(dev):scenes 立體賀卡(_puc_geo 橫式左右打開/很高直式 vert 上下打開 _puc_vert/_puc_bg/_puc_page/_puc_tree)共 200;hot 立體賀卡(節日祝福,242 款,HOLIDAY_TPL 聖誕);sfx 賀卡打開(161);smoke s_v372。
 - v3.73.0(dev):scenes 烤餅乾(_cky_geo/_cky_mask/_cky_edge 用 cv2.erode/_cky_cookie/_cky_bg/_cky_cutter)共 201;hot 一起烤餅乾(生活 Vlog,243 款);sfx 烤餅乾(162);_style_for 餅乾→溫馨木吉他;smoke s_v373。
+- v3.73.0(12/17 發布,含 v3.65~v3.72):Ctrl+Shift+A AI 補光、Ctrl+Shift+V 分散相似照片、Ctrl+Shift+U 曝光壞掉、Ctrl+Shift+I 無聊段落快轉、Ctrl+Shift+W 裁黑邊;
+  scenes 老照相館/珍珠奶茶/爆米花/種子開花/玩具小火車/千紙鶴/新年願望清單/立體賀卡/烤餅乾 共 201;hot 243 款;sfx 162;fx4 拉鍊拉開/花瓣飄過/泡泡升起/摺紙對摺(轉場 100)。
