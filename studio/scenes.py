@@ -28894,3 +28894,456 @@ def _toy_train(x: Ctx):
                 sp = _fade(_gsp(max(2, S * 0.016), (255, 236, 150)), a_ * (0.5 + 0.5 * math.sin(x.lt * 8 + k)))
                 _ac(im, sp, int(px - sp.width / 2), int(py - sp.height / 2))
     return _np(im)
+
+
+SCENES.update({
+    "千紙鶴": (4, "摺一隻紙鶴|許一個願望|把祝福送給你|{year} 平安喜樂",
+            "溫暖的房間掛著一串串彩色千紙鶴，一隻紙鶴拍著翅膀飛到中間、打開成一張有摺痕的紙，翻過來是照片，下面寫一句；"
+            "換下一張時照片摺回紙鶴往上飛走（祝福、生日、畢業、感謝、家人；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 千紙鶴
+_ORI_COLS = [(232, 92, 96), (246, 178, 64), (96, 176, 132), (84, 150, 220), (176, 120, 210), (240, 140, 180), (90, 196, 200)]
+
+
+def _ori_geo(W, H):
+    """照片卡大小位置、兩邊掛紙鶴的線（x 位置）、紙鶴大小。橫式照片在中間、線在兩邊；直式照片寬、線貼邊。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    if land:
+        pw = min(H * 0.58 * 4 / 3, W * 0.52)
+        cy = H * 0.43
+    else:
+        pw = W * (0.74 if H >= W * 1.5 else 0.64)
+        cy = H * (0.41 if H >= W * 1.5 else 0.42)
+    ph = pw * 0.75
+    b = max(2.0, pw * 0.04)
+    cs = S * (0.07 if land else 0.06)                    # 掛著的小紙鶴寬
+    side = (W - pw - b * 2) / 2                          # 照片卡兩邊剩下的寬
+    k = max(1, min(4, int((side - cs * 0.6) / (cs * 1.35)))) if side > cs * 1.2 else 0
+    xs = []
+    if k:
+        step = (side - cs * 0.9) / k
+        for j in range(k):
+            u = cs * 0.55 + step * (j + 0.5)
+            xs += [u, W - u]
+    ty = cy + ph / 2 + b + S * 0.085                     # 字的中心
+    # 直式下面空的地方：橫的紙鶴花串（一條或兩條）
+    gy = [H * 0.78, H * 0.91] if H >= W * 1.5 else ([H * 0.86] if H >= W * 1.25 else [])
+    gy = [y for y in gy if y > ty + S * 0.12]
+    return {"S": S, "land": land, "pw": pw, "ph": ph, "b": b, "cy": cy, "cs": cs, "xs": sorted(xs), "ty": ty, "gy": gy,
+            "fs": min(S * 0.075, (H - ty) * 1.1)}
+
+
+@lru_cache(maxsize=4)
+def _ori_bg(W, H):
+    """暖色房間：米色到杏色的漸層、斜斜的窗光、柔和光點散景、上面一根木頭橫桿（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    ys = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    xs = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    top = np.array([252, 240, 226], np.float32)
+    bot = np.array([234, 206, 186], np.float32)
+    bg = top + (bot - top) * ys
+    # 窗光：左上往右下的兩道亮帶
+    u = (xs * W - ys * H * 0.6) / S
+    beam = np.clip(1 - np.abs(((u + 0.2) % 1.1) - 0.45) / 0.18, 0, 1) ** 2 * 0.06
+    bg = bg * (1 + beam) + 8 * beam
+    # 暗角
+    r2 = ((xs - 0.5) ** 2 + (ys - 0.45) ** 2) * 2.2
+    bg = bg * (1 - 0.16 * np.clip(r2, 0, 1))
+    im = Image.fromarray(np.clip(np.broadcast_to(bg, (H, W, 3)), 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 7 + H * 3)
+    for _ in range(14):                                  # 散景光點
+        r = S * rnd.uniform(0.03, 0.08)
+        sp = _fade(_gsp(max(2, r), (255, 236, 200)), rnd.uniform(0.25, 0.55))
+        _ac(im, sp, int(rnd.random() * W - sp.width / 2), int(rnd.random() * H - sp.height / 2))
+    d = ImageDraw.Draw(im, "RGBA")
+    g = _ori_geo(W, H)
+    if g["xs"]:
+        rh = max(3, int(S * 0.018))
+        ry = int(S * 0.03)
+        for x0, x1 in ((0, int(W / 2 - g["pw"] / 2 - g["b"] - S * 0.01)), (int(W / 2 + g["pw"] / 2 + g["b"] + S * 0.01), W)):
+            if x1 - x0 < 4:
+                continue
+            d.rounded_rectangle([x0, ry, x1, ry + rh], radius=max(1, rh // 2), fill=(176, 126, 82, 255))
+            d.line([(x0, ry + rh // 3), (x1, ry + rh // 3)], fill=(204, 156, 108, 255), width=max(1, rh // 4))
+    return im
+
+
+def _ori_pts(flap):
+    """紙鶴（往左飛，嘴在左）的幾個面：(名稱, 點) ，座標 x 往右、y 往上，寬約 1。flap -0.6~1 翅膀高低。"""
+    wy = 0.55 * flap
+    return [
+        ("far", [(-0.10, 0.03), (0.12, 0.03), (-0.04, wy * 0.88)]),
+        ("tail", [(0.08, 0.02), (0.20, 0.02), (0.46, 0.36)]),
+        ("neck", [(-0.20, 0.02), (-0.09, 0.02), (-0.40, 0.40)]),
+        ("head", [(-0.40, 0.40), (-0.34, 0.35), (-0.52, 0.31)]),
+        ("body", [(-0.24, 0.03), (0.24, 0.03), (0.02, -0.12)]),
+        ("near", [(-0.12, 0.04), (0.14, 0.04), (0.04, wy)]),
+    ]
+
+
+@lru_cache(maxsize=96)
+def _ori_crane(size, ci, flap_q, flip):
+    """一隻紙鶴 RGBA（2 倍畫再縮小，快取）。flap_q = 翅膀高低 -6~10；flip = 往右飛。"""
+    size = max(6, int(size))
+    k2 = 2
+    s = size * k2
+    w, h = int(s * 1.1), int(s * 1.25)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = _ORI_COLS[ci % len(_ORI_COLS)]
+    shade = {"far": 0.70, "tail": 0.9, "neck": 0.9, "head": 0.82, "body": 1.0, "near": 1.12}
+    cx, cy = w / 2, h * 0.58
+    for name, pts in _ori_pts(flap_q / 10.0):
+        f = shade[name]
+        c = tuple(max(0, min(255, int(v * f + (14 if f > 1 else 0)))) for v in col)
+        P = [(cx + (-px if flip else px) * s, cy - py * s) for px, py in pts]
+        d.polygon(P, fill=c + (255,))
+        if name in ("near", "body"):                    # 摺線
+            d.line([P[0], P[2]] if name == "near" else [((P[0][0] + P[1][0]) / 2, P[0][1]), P[2]],
+                   fill=tuple(int(v * 0.78) for v in col) + (200,), width=max(1, int(s * 0.012)))
+    return im.resize((w // k2, h // k2), Image.LANCZOS)
+
+
+@lru_cache(maxsize=12)
+def _ori_paper(q, ci):
+    """攤開的正方形色紙（四個三角形深淺不同＋摺痕），q×q RGBA。"""
+    q = max(4, int(q))
+    im = Image.new("RGBA", (q, q), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = _ORI_COLS[ci % len(_ORI_COLS)]
+    c = (q / 2, q / 2)
+    corners = [(0, 0), (q - 1, 0), (q - 1, q - 1), (0, q - 1)]
+    for k in range(4):
+        f = (1.06, 0.94, 0.86, 1.0)[k]
+        d.polygon([corners[k], corners[(k + 1) % 4], c], fill=tuple(min(255, int(v * f)) for v in col) + (255,))
+    lw = max(1, q // 120)
+    lc = tuple(int(v * 0.75) for v in col) + (170,)
+    d.line([corners[0], corners[2]], fill=lc, width=lw)
+    d.line([corners[1], corners[3]], fill=lc, width=lw)
+    d.line([(q / 2, 0), (q / 2, q)], fill=tuple(min(255, int(v * 1.2)) for v in col) + (140,), width=lw)
+    d.line([(0, q / 2), (q, q / 2)], fill=tuple(min(255, int(v * 1.2)) for v in col) + (140,), width=lw)
+    return im
+
+
+def _ori_card(x: Ctx, i, pw, ph, b):
+    """照片卡：米白紙邊＋照片，上面淡淡的摺痕（剛攤開的紙）。"""
+    pw, ph, b = max(4, int(pw)), max(3, int(ph)), max(1, int(b))
+    cw, ch = pw + b * 2, ph + b * 2
+    card = Image.new("RGBA", (cw, ch), (252, 248, 238, 255))
+    card.paste(Image.fromarray(x.img(i, pw, ph)), (b, b))
+    lay = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    lw = max(1, cw // 400)
+    for (p0, p1) in (((0, 0), (cw, ch)), ((cw, 0), (0, ch)), ((cw / 2, 0), (cw / 2, ch)), ((0, ch / 2), (cw, ch / 2))):
+        d.line([p0, p1], fill=(255, 255, 255, 46), width=lw * 2)
+        d.line([(p0[0] + lw, p0[1] + lw), (p1[0] + lw, p1[1] + lw)], fill=(60, 40, 30, 30), width=lw)
+    card.alpha_composite(lay)
+    return card
+
+
+def _ori_put(im, card, cx, cy, sc, ang, alpha=1.0, sqx=1.0, shadow=True):
+    """把卡片縮放 sc、橫向壓扁 sqx（翻面）、轉 ang 度，貼到 (cx, cy)，可加陰影。"""
+    w = max(2, int(card.width * sc * max(0.02, sqx)))
+    h = max(2, int(card.height * sc))
+    c = card.resize((w, h), Image.BILINEAR)
+    if abs(ang) > 0.05:
+        c = c.rotate(ang, expand=True, resample=Image.BICUBIC)
+    if alpha < 0.999:
+        c = _fade(c, alpha)
+    if shadow:
+        sh = Image.new("RGBA", (c.width + 24, c.height + 24), (0, 0, 0, 0))
+        sh.paste((60, 30, 20, int(70 * alpha)), (12, 12, 12 + c.width, 12 + c.height), c.getchannel("A"))
+        sh = sh.filter(ImageFilter.GaussianBlur(max(2, min(w, h) * 0.025)))
+        off = max(2, int(min(w, h) * 0.02))
+        _ac(im, sh, int(cx - sh.width / 2 + off), int(cy - sh.height / 2 + off * 1.6))
+    _ac(im, c, int(cx - c.width / 2), int(cy - c.height / 2))
+
+
+@_sc("千紙鶴")
+def _paper_cranes(x: Ctx):
+    """紙鶴拍翅膀飛到中間 → 攤開成色紙（轉正、變大）→ 翻面是照片＋寫一句 → 段尾摺回紙鶴往上飛走。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _ori_geo(W, H)
+    S, cs = g["S"], g["cs"]
+    im = _ori_bg(W, H).copy()
+    d = ImageDraw.Draw(im, "RGBA")
+    # 兩邊一串串紙鶴（線輕輕擺）
+    ry = S * 0.03 + max(3, int(S * 0.018)) / 2
+    for j, sx in enumerate(g["xs"]):
+        sway = math.sin(x.lt * 1.3 + j * 1.7) * S * 0.012
+        L = H * (0.62 + 0.22 * ((j * 37) % 5) / 4)
+        d.line([(sx, ry), (sx + sway, ry + L)], fill=(120, 96, 80, 200), width=max(1, int(S * 0.0025)))
+        cnt = max(3, int(L / (cs * 1.15)))
+        for k in range(cnt):
+            u = (k + 0.8) / (cnt + 0.2)
+            px, py = sx + sway * u, ry + L * u
+            cr = _ori_crane(cs, j * 3 + k, 7, (j + k) % 2 == 1)
+            _ac(im, cr, int(px - cr.width / 2), int(py - cr.height * 0.42))
+            d = ImageDraw.Draw(im, "RGBA")
+            d.ellipse([int(px - S * 0.005), int(py + cs * 0.36), int(px + S * 0.005), int(py + cs * 0.36 + S * 0.01)],
+                      fill=(250, 214, 110, 255))
+    for j, y0 in enumerate(g["gy"]):                     # 橫的花串（直式下面）
+        sag = S * 0.07
+        sw_ = math.sin(x.lt * 1.1 + j * 2) * S * 0.006
+        pts = [(W * u, y0 + sag * 4 * u * (1 - u) + sw_ * math.sin(u * math.pi)) for u in [k / 40 for k in range(41)]]
+        d.line(pts, fill=(120, 96, 80, 200), width=max(1, int(S * 0.0025)))
+        cnt = max(4, int(W / (cs * 1.5)))
+        for k in range(cnt):
+            u = (k + 0.5) / cnt
+            px, py = W * u, y0 + sag * 4 * u * (1 - u) + sw_ * math.sin(u * math.pi)
+            cr = _ori_crane(cs * 1.1, j * 5 + k + 2, 7, k % 2 == 1)
+            _ac(im, cr, int(px - cr.width / 2), int(py - cr.height * 0.2))
+        d = ImageDraw.Draw(im, "RGBA")
+    ci = (i * 2 + 1) % len(_ORI_COLS)
+    cx0, cy0 = W / 2, g["cy"]
+    card = _ori_card(x, i, g["pw"], g["ph"], g["b"])
+    Q = card.height * 0.98                               # 攤開的色紙（正方形，對角線轉正後跟照片卡差不多高）
+    tf = min(1.0, seg * 0.28)                             # 飛進來
+    tu = tf + 0.45                                        # 攤開
+    tl = tu + 0.36                                        # 翻面
+    leave = i < n - 1 and seg > 1.8
+    te = seg - 0.6 if leave else seg + 1
+    big = S * 0.2
+    if lt < tf:                                           # 紙鶴飛進來
+        p = _out(lt / tf)
+        fr = i % 2 == 1                                   # 單數張從左邊飛進來（往右飛）
+        sx0 = -big if fr else W + big
+        px = sx0 + (cx0 - sx0) * p
+        py = cy0 - S * 0.25 * math.sin(math.pi * p) * (1 - p) + S * 0.05 * (1 - p)
+        fl = int(round(math.sin(x.lt * 16) * 8 + 2))
+        cr = _ori_crane(S * 0.12 + (big - S * 0.12) * p, ci, max(-6, min(10, fl)), fr)
+        _ac(im, cr, int(px - cr.width / 2), int(py - cr.height * 0.55))
+    elif lt < tu:                                         # 攤開：紙鶴淡掉、色紙從菱形轉正變大
+        v = (lt - tf) / (tu - tf)
+        e = _e(v)
+        pap = _ori_paper(Q, ci)
+        _ori_put(im, pap, cx0, cy0, 0.3 + 0.7 * e, 45 * (1 - e), alpha=min(1.0, v * 2.5))
+        if v < 0.5:
+            cr = _fade(_ori_crane(big, ci, 7, i % 2 == 1), 1 - v * 2)
+            _ac(im, cr, int(cx0 - cr.width / 2), int(cy0 - cr.height * 0.55))
+    elif lt < tl:                                         # 翻面：色紙壓扁 → 照片卡打開
+        v = (lt - tu) / (tl - tu)
+        sq = abs(math.cos(math.pi * v))
+        if v < 0.5:
+            pap = _ori_paper(Q, ci).resize((max(2, int(card.width)), max(2, int(card.height))), Image.BILINEAR)
+            _ori_put(im, pap, cx0, cy0, 1.0, 0, sqx=sq)
+        else:
+            _ori_put(im, card, cx0, cy0, 1.0, 0, sqx=sq)
+    elif lt < te:                                         # 照片＋字，輕輕晃
+        hv = lt - tl
+        ang = math.sin(x.lt * 1.1 + i) * 1.2 * min(1.0, hv / 0.6)
+        _ori_put(im, card, cx0, cy0 + math.sin(x.lt * 1.6) * S * 0.004, 1.0, ang)
+        ps = _parts(x.text, SCENES["千紙鶴"][1], 1)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        a = min(1.0, hv / 0.5)
+        if line and a > 0:
+            kd = _k(line, "hand")
+            fs = _fit(line, kd, W * 0.8, g["fs"])
+            _text(im, (W / 2, g["ty"] + (1 - _out(a)) * S * 0.02), line, fs, fill=(132, 66, 56), kind=kd, shadow=False,
+                  alpha=int(255 * a))
+        if hv < 1.1:                                      # 翻過來時一圈金色閃光
+            a_ = math.sin(hv / 1.1 * math.pi)
+            rng = random.Random(53 * i + 11)
+            for k in range(9):
+                an = rng.uniform(0, math.tau)
+                rr = (g["pw"] * 0.5 + S * 0.04) * (0.9 + 0.25 * hv) * (0.85 + 0.2 * rng.random())
+                sp = _fade(_gsp(max(2, S * 0.015), (255, 222, 130)), a_ * (0.5 + 0.5 * math.sin(x.lt * 9 + k)))
+                _ac(im, sp, int(cx0 + math.cos(an) * rr - sp.width / 2), int(cy0 + math.sin(an) * rr * 0.75 - sp.height / 2))
+    else:                                                 # 摺回紙鶴往上飛走
+        v = min(1.0, (lt - te) / 0.6)
+        if v < 0.45:
+            e = v / 0.45
+            _ori_put(im, card, cx0, cy0, 1 - 0.65 * _e(e), 45 * _e(e), alpha=1 - e)
+            pap = _ori_paper(Q, ci)
+            _ori_put(im, pap, cx0, cy0, 1 - 0.65 * _e(e), 45 * _e(e), alpha=e, shadow=False)
+        else:
+            e = (v - 0.45) / 0.55
+            fl = int(round(math.sin(x.lt * 16) * 8 + 2))
+            fr = i % 2 == 0
+            px = cx0 + (W * 0.3 if fr else -W * 0.3) * e
+            py = cy0 - (cy0 + big) * _e(e) * 1.1
+            cr = _ori_crane(big * (1 - 0.3 * e), ci, max(-6, min(10, fl)), fr)
+            _ac(im, cr, int(px - cr.width / 2), int(py - cr.height * 0.55))
+    return _np(im)
+
+
+SCENES.update({
+    "新年願望清單": (4, "{next} 願望清單|去一趟旅行|陪家人吃飯|學一樣新東西|每天都開心",
+               "木桌上一本線圈筆記本，上面寫著願望清單；一條一條打勾、螢光筆畫過去，旁邊用紙膠帶貼上一張照片，"
+               "下一條時照片換一張（跨年、新年新希望、年度回顧、目標；字：第一段是標題，後面一條一個願望）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 新年願望清單
+def _wsl_geo(W, H):
+    """筆記本紙、清單欄、照片位置。橫式：清單在左、照片在右；直式：清單在上、照片在下。"""
+    S = min(W, H)
+    land = W >= H * 1.15
+    px0, px1 = W * 0.05, W * 0.95
+    py0, py1 = H * (0.06 if land else 0.04), H * (0.95 if land else 0.965)
+    rx = px0 + S * 0.05                                  # 線圈中心
+    if land:
+        lx0, lx1 = rx + S * 0.08, W * 0.53
+        ty = py0 + (py1 - py0) * 0.12
+        ly0, ly1 = ty + S * 0.09, py1 - S * 0.06
+        pw = min(W * 0.34, (py1 - py0) * 0.6 * 4 / 3)
+        pc = (W * 0.745, (py0 + py1) / 2 + S * 0.02)
+    else:
+        lx0, lx1 = rx + S * 0.07, px1 - S * 0.05
+        ty = py0 + S * 0.08
+        ly0 = ty + S * 0.08
+        ly1 = py0 + (py1 - py0) * (0.45 if H >= W * 1.5 else 0.47)
+        room = py1 - ly1 - S * 0.06
+        pw = min(W * 0.72, room * 0.8 * 4 / 3)
+        pc = ((lx0 + px1) / 2 - S * 0.01, ly1 + room / 2 + S * 0.035)
+    return {"S": S, "land": land, "paper": (px0, py0, px1, py1), "rx": rx, "lx0": lx0, "lx1": lx1, "ty": ty,
+            "ly0": ly0, "ly1": ly1, "pw": pw, "pc": pc}
+
+
+@lru_cache(maxsize=4)
+def _wsl_bg(W, H):
+    """木桌＋線圈筆記本（橫線、紅色邊線、線圈）＋桌上一支鉛筆（不透明 RGBA，快取）。"""
+    g = _wsl_geo(W, H)
+    S = g["S"]
+    wood = _wood_c(W, H, 41).astype(np.float32) * np.array([1.45, 1.38, 1.3], np.float32)
+    im = Image.fromarray(np.clip(wood, 0, 255).astype(np.uint8)).convert("RGBA")
+    px0, py0, px1, py1 = g["paper"]
+    sh = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(sh).rectangle([int(px0 + S * 0.012), int(py0 + S * 0.018), int(px1 + S * 0.012), int(py1 + S * 0.018)], fill=120)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(2, S * 0.015)))
+    lay = Image.new("RGBA", (W, H), (30, 16, 6, 0))
+    lay.putalpha(sh)
+    im.alpha_composite(lay)
+    pap = _paper(int(px1 - px0), int(py1 - py0), (252, 250, 242), seed=8, noise=4)
+    pap = Image.fromarray(pap).convert("RGBA") if not isinstance(pap, Image.Image) else pap.convert("RGBA")
+    im.alpha_composite(pap, (int(px0), int(py0)))
+    d = ImageDraw.Draw(im, "RGBA")
+    rows = max(8, int((py1 - py0) / (S * 0.062)))
+    lh = (py1 - py0) / rows
+    for k in range(2, rows):
+        y = int(py0 + k * lh)
+        d.line([(int(px0 + S * 0.02), y), (int(px1 - S * 0.02), y)], fill=(150, 186, 220, 150), width=max(1, int(S * 0.0022)))
+    mx = int(g["rx"] + S * 0.05)
+    d.line([(mx, int(py0)), (mx, int(py1))], fill=(230, 120, 120, 170), width=max(1, int(S * 0.0025)))
+    # 線圈
+    rr = S * 0.018
+    n = max(6, int((py1 - py0) / (S * 0.055)))
+    for k in range(n):
+        y = py0 + (k + 0.5) * (py1 - py0) / n
+        d.ellipse([int(g["rx"] - rr * 0.45), int(y - rr * 0.45), int(g["rx"] + rr * 0.45), int(y + rr * 0.45)], fill=(70, 60, 50, 255))
+        d.arc([int(g["rx"] - S * 0.045), int(y - rr), int(g["rx"] + S * 0.005), int(y + rr)], 150, 330,
+              fill=(150, 150, 160, 255), width=max(2, int(S * 0.006)))
+    return im
+
+
+def _wsl_polaroid(x: Ctx, i, pw):
+    pw = max(8, int(pw))
+    ph = max(6, int(pw * 0.75))
+    b = max(1, int(pw * 0.05))
+    card = Image.new("RGBA", (pw + b * 2, ph + b * 4), (255, 254, 250, 255))
+    card.paste(Image.fromarray(x.img(i, pw, ph)), (b, b))
+    d = ImageDraw.Draw(card, "RGBA")                     # 紙膠帶（上面中間）
+    tw, th = int(pw * 0.32), max(3, int(pw * 0.08))
+    cx = card.width // 2
+    tape = Image.new("RGBA", (tw, th), (246, 196, 120, 200))
+    td = ImageDraw.Draw(tape)
+    for k in range(0, tw, max(3, th // 2)):
+        td.line([(k, 0), (k + th, th)], fill=(255, 226, 170, 160), width=max(1, th // 4))
+    full = Image.new("RGBA", (card.width, card.height + th), (0, 0, 0, 0))
+    full.alpha_composite(card, (0, th // 2))
+    full.alpha_composite(tape.rotate(-4, expand=True, resample=Image.BICUBIC), (cx - tw // 2, 0))
+    return full
+
+
+def _wsl_check(d, x0, y0, s, p, col=(220, 60, 60), w=3):
+    """打勾（p 0~1 畫到哪裡）。"""
+    if p <= 0:
+        return
+    a = (x0 + s * 0.18, y0 + s * 0.52)
+    b = (x0 + s * 0.42, y0 + s * 0.78)
+    c = (x0 + s * 0.95, y0 - s * 0.05)
+    p1 = min(1.0, p / 0.35)
+    d.line([a, (a[0] + (b[0] - a[0]) * p1, a[1] + (b[1] - a[1]) * p1)], fill=col + (255,), width=w)
+    if p > 0.35:
+        p2 = (p - 0.35) / 0.65
+        d.line([b, (b[0] + (c[0] - b[0]) * p2, b[1] + (c[1] - b[1]) * p2)], fill=col + (255,), width=w)
+
+
+@_sc("新年願望清單")
+def _wish_list(x: Ctx):
+    """標題寫好；第 i 條：打勾、螢光筆畫過去，旁邊照片用紙膠帶貼上（上一張滑走）。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _wsl_geo(W, H)
+    S = g["S"]
+    im = _wsl_bg(W, H).copy()
+    ps = _parts(x.text, SCENES["新年願望清單"][1])
+    title = ps[0]
+    items = ps[1:] or ["新的一年"]
+    lx0, lx1, ly0, ly1 = g["lx0"], g["lx1"], g["ly0"], g["ly1"]
+    rows = max(n, 4)
+    rh = (ly1 - ly0) / rows
+    # 標題（手寫、紅色、底下波浪線）
+    kd = _k(title, "hand")
+    tfs = _fit(title, kd, lx1 - lx0, S * 0.095)
+    _text(im, (lx0, g["ty"]), title, tfs, fill=(200, 60, 60), kind=kd, anchor="lm", shadow=False)
+    d = ImageDraw.Draw(im, "RGBA")
+    bw = _font(kd, tfs).getbbox(title)[2]
+    wy = g["ty"] + tfs * 0.62
+    pts = [(lx0 + u, wy + math.sin(u / max(1, S * 0.012)) * S * 0.004) for u in np.linspace(0, bw, 40)]
+    d.line(pts, fill=(200, 60, 60, 200), width=max(1, int(S * 0.004)))
+    bs = min(rh * 0.5, S * 0.05)                         # 方框大小
+    fs_max = min(rh * 0.58, S * 0.075)
+    for k in range(rows if n >= 4 else n):
+        if k >= n:
+            break
+        cy = ly0 + (k + 0.5) * rh
+        it = items[k % len(items)]
+        bx = lx0
+        tx = bx + bs * 1.6
+        ikd = _k(it, "hand")
+        fs = _fit(it, ikd, lx1 - tx, fs_max)
+        # 螢光筆（打勾以後畫過去）
+        hp = 1.0 if k < i else (_e((lt - 0.75) / 0.5) if k == i else 0.0)
+        if hp > 0:
+            tw_ = min(lx1 - tx, _font(ikd, fs).getbbox(it)[2] + fs * 0.3)
+            hl = Image.new("RGBA", (max(2, int(tw_ * hp)), max(2, int(fs * 0.62))), (255, 236, 80, 150))
+            _ac(im, hl, int(tx - fs * 0.15), int(cy - fs * 0.12))
+            d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([int(bx), int(cy - bs / 2), int(bx + bs), int(cy + bs / 2)], outline=(80, 70, 70, 255), width=max(1, int(S * 0.003)))
+        a_txt = 255 if k <= i else 150
+        _text(im, (tx, cy), it, fs, fill=(60, 56, 70), kind=ikd, anchor="lm", shadow=False, alpha=a_txt)
+        d = ImageDraw.Draw(im, "RGBA")
+        cp = 1.0 if k < i else (_out((lt - 0.2) / 0.45) if k == i else 0.0)
+        _wsl_check(d, bx, cy - bs / 2, bs * 1.05, cp, w=max(2, int(S * 0.007)))
+    # 照片（貼上去；上一張往旁邊滑走）
+    cx, cy = g["pc"]
+    ang_of = lambda j: (-4, 3, -2, 5, -3, 2)[j % 6]
+    t_in = min(0.55, seg * 0.3)
+    if i > 0 and lt < t_in:
+        pr = _fade(_wsl_polaroid(x, i - 1, g["pw"]), 1.0)
+        e = _e(lt / t_in)
+        dx, dy = (W * 0.5 * e, 0) if g["land"] else (0, H * 0.4 * e)
+        _drop(im, pr, cx + dx, cy + dy, ang_of(i - 1) - 10 * e, 0.4)
+    pr = _wsl_polaroid(x, i, g["pw"])
+    e = _back(lt / t_in, 1.2) if i > 0 or lt < t_in else 1.0
+    if i == 0:
+        e = _back(lt / t_in, 1.2)
+    sc = 1.25 - 0.25 * min(1.0, e)
+    if sc != 1.0:
+        pr = pr.resize((max(2, int(pr.width * sc)), max(2, int(pr.height * sc))), Image.BILINEAR)
+    pr = _fade(pr, min(1.0, lt / (t_in * 0.6)))
+    _drop(im, pr, cx, cy - (1 - min(1.0, e)) * S * 0.05, ang_of(i), 0.4 * min(1.0, e))
+    return _np(im)

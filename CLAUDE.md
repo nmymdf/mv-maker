@@ -313,3 +313,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   scenes 爆米花(_pop_geo/_pop_bg/_pop_kern/_pop_bucket/_pop_card)共 195;hot 電影爆米花(生活 Vlog,237 款);sfx 爆米花(156);_style_for 爆米花→輕快流行;fx4 拉鍊拉開(_zipper,轉場 97);smoke s_v367。
 - v3.68.0(dev,12/16 已發 2 版,下次跟 v3.65~v3.67 一起發布):scenes 種子開花(_sdl_geo/_sdl_bg 窗台/_sdl_pot/_sdl_flower 花瓣快取/_sdl_leaf/_sdl_plant 莖二次曲線+葉子+花苞+花心照片+木牌)共 196;hot 種子開花(寶貝成長,238 款);sfx 發芽開花(157);fx4 花瓣飄過(_petal_cloud,轉場 98);_style_for 發芽→可愛童趣;smoke s_v368。
 - v3.69.0(dev,12/16 已發 2 版,下次跟 v3.65~v3.68 一起發布):Ctrl+Shift+U app_edit.select_bad_exposure(exposure_bad 用 light_info:全黑/大半白掉才算,_expo_bad 快取);scenes 玩具小火車(_trn_geo/_trn_bg 遊戲房條紋壁紙+三角旗+木地板+木軌道/_trn_loco/_trn_wheel 輻條會轉/_trn_polaroid;車廂停中間照片跳起來放大+手寫字,煙一團一團)共 197;hot 玩具小火車(寶貝成長,239 款);sfx 玩具火車(158);fx4 泡泡升起(_bubble_set,轉場 99);_style_for 小火車→可愛童趣;smoke s_v369。
+- v3.70.0(dev):scenes 千紙鶴(_ori_geo/_ori_bg/_ori_crane 快取/_ori_paper/_ori_card/_ori_put;紙鶴飛進→攤開色紙→翻面照片+字→摺回飛走,直式下面橫花串)共 198;hot 千紙鶴祝福(節日祝福,240 款);
+  sfx 紙鶴展翅(159);fx4 摺紙對摺(轉場 100);Ctrl+Shift+I app_edit.dull_speed_toggle(dull_span 不動+安靜+沒人臉 2.5 秒以上 → span_points 3 倍速,Clip._dull 再按改回);smoke s_v370。
+- v3.71.0(dev):scenes 新年願望清單(_wsl_geo/_wsl_bg/_wsl_polaroid/_wsl_check;第一段標題,一條打勾+螢光筆+換照片)共 199;hot 新年願望清單(節日祝福,241 款,HOLIDAY_TPL 跨年);sfx 筆打勾(160);_style_for 願望清單→新年倒數;
+  Ctrl+Shift+W app_edit.black_bars_toggle(bar_crop 成對黑邊 → crop_l/t/r/b,Clip._bars 再按改回);smoke s_v3_71(s_v371 是 v3.7.1 的,smoke 函式名別撞)。

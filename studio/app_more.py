@@ -77,7 +77,7 @@ def _style_for(t: dict) -> str:
         return "新春喜氣"
     if "音樂盒" in desc or "照相館" in desc:
         return "懷舊華爾茲"
-    if "明年年份" in desc:
+    if "明年年份" in desc or "願望清單" in desc:
         return "新年倒數"
     if "行李提領" in desc or "手搖飲" in desc or "爆米花" in desc:
         return "輕快流行"
@@ -103,6 +103,8 @@ def _style_for(t: dict) -> str:
         return "輕快流行"
     if "百葉窗" in desc:
         return "溫馨木吉他"
+    if "千紙鶴" in desc:
+        return "感人鋼琴"
     if "沙漏" in desc:
         return "感人鋼琴"
     if "螢火蟲" in desc:

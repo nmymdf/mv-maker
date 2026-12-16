@@ -259,7 +259,15 @@ def ramp_points(span: float, peak: float, slow_src: float, slow: float):
         return []
     L = min(slow_src, span * 0.4)
     a = max(span * 0.08, min(span * 0.92 - L, peak - L / 2))
-    b = a + L
+    return span_points(span, a, a + L, slow)
+
+
+def span_points(span: float, a: float, b: float, slow: float):
+    """速度曲線點（輸出時間 0~1）：來源 0~a 一般速度、a~b 變成 slow 倍、b~結尾一般速度（slow > 1 = 加速）。"""
+    if span <= 0 or b <= a:
+        return []
+    a, b = max(0.0, a), min(span, b)
+    L = b - a
     d1, d2, d3 = a, L / slow, span - b
     T = d1 + d2 + d3
     e = min(0.06, d1 / T * 0.5, d3 / T * 0.5)
@@ -271,6 +279,61 @@ def ramp_points(span: float, peak: float, slow_src: float, slow: float):
             continue
         out.append([round(u, 4), v])
     return out
+
+
+def dull_span(samples, t0: float, t1: float, min_len: float = 2.5):
+    """影片來源 t0~t1 裡最長的「無聊段」：畫面幾乎沒動、沒什麼聲音、沒有人臉（等人、對著風景不動、空拍走路…）。
+    samples = autopick.analyze_detail 的取樣 (秒, 清楚, 亮度, 手震, 人臉, 變化, 聲音)。
+    回傳 (開始, 結束)（來源秒數，頭尾各留 0.6 秒不加速）或 None。"""
+    pts = [s for s in (samples or []) if t0 + 0.6 <= s[0] <= t1 - 0.6]
+    if len(pts) < 3:
+        return None
+    best, run = None, []
+    gap = max(0.4, min(1.2, (pts[-1][0] - pts[0][0]) / max(1, len(pts) - 1) * 2.5))
+    for s in pts + [None]:
+        dull = s is not None and s[5] < 3.0 and s[6] < 0.3 and s[4] == 0
+        if dull and (not run or s[0] - run[-1][0] <= gap):
+            run.append(s)
+            continue
+        if len(run) >= 2:
+            a, b = run[0][0], run[-1][0]
+            if b - a >= min_len and (best is None or b - a > best[1] - best[0]):
+                best = (a, b)
+        run = [s] if dull else []
+    return best
+
+
+def bar_crop(frames):
+    """找影片／照片四邊的黑邊（橫式影片轉直式、老電影、螢幕錄影常見）。frames = 幾張 RGB 畫面（同一支影片不同時間），
+    每一張那一邊都是黑的才算，而且要上下（左右）一對差不多寬。回傳 (左, 上, 右, 下) 比例（2%~35% 才算，不然 0），全部沒有 → None。"""
+    import numpy as np
+    res = None
+    for f in frames or []:
+        if f is None or f.ndim < 2 or f.shape[0] < 16 or f.shape[1] < 16:
+            return None
+        g = f[:, :, :3].mean(axis=2) if f.ndim == 3 else f.astype(np.float32)
+        H, W = g.shape
+
+        def run(lines):
+            k = 0
+            for ln in lines:
+                if float(ln.mean()) < 18 and float(np.percentile(ln, 97)) < 42:
+                    k += 1
+                else:
+                    break
+            return k
+        cur = (run(g[:, x] for x in range(W)) / W, run(g[y] for y in range(H)) / H,
+               run(g[:, x] for x in range(W - 1, -1, -1)) / W, run(g[y] for y in range(H - 1, -1, -1)) / H)
+        res = cur if res is None else tuple(min(a, b) for a, b in zip(res, cur))
+    if res is None:
+        return None
+    if res[0] + res[2] > 0.9 or res[1] + res[3] > 0.9:                 # 整張都黑（片頭黑畫面）不算
+        return None
+    out = [round(v + 0.004, 4) if 0.02 <= v <= 0.35 else 0.0 for v in res]
+    for a, b in ((0, 2), (1, 3)):                                        # 黑邊是上下（左右）一對、差不多寬才算（暗暗的夜空、地板不算）
+        if not (out[a] and out[b] and abs(out[a] - out[b]) < 0.05):
+            out[a] = out[b] = 0.0
+    return tuple(out) if any(out) else None
 
 
 _TRANS_ROTATE = ["向左推", "亮度溶解", "光暈過渡"]
@@ -1178,6 +1241,68 @@ class EditActions:
             return "過曝"
         return None
 
+    def black_bars_toggle(self):
+        """Ctrl+Shift+W：自動裁掉黑邊。影片或照片四邊有黑框（直式影片放進橫式、老電影上下黑邊、截圖錄影的黑邊），
+        找出來裁掉，畫面自動放大填好。有選片段就做選取的，沒選就做全部照片／影片；已經手動裁切的不動；再按一次改回。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind in ("photo", "video") and c.track not in locked and c.scene in ("", "無")]
+        done = [c for c in cand if getattr(c, "_bars", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                if (c.crop_l, c.crop_t, c.crop_r, c.crop_b) == c._bars:
+                    c.crop_l = c.crop_t = c.crop_r = c.crop_b = 0.0
+                c._bars = None
+            self.after_edit()
+            self.say(f"{len(done)} 段改回沒裁黑邊", "ok")
+            return
+        todo = [c for c in cand if not (c.crop_l or c.crop_t or c.crop_r or c.crop_b)]
+        if not todo:
+            self.say("沒有可以檢查的照片或影片（已經手動裁切過的不動）", "warn")
+            return
+        items = [(c.id, c.kind, c.path, c.src_in, c.src_span()) for c in todo]
+
+        def job(progress, cancelled, log):
+            from .engine import load_picture, frozen_frame
+            out = {}
+            for k, (cid, kind, path, t0, span) in enumerate(items):
+                if cancelled():
+                    break
+                try:
+                    if kind == "photo":
+                        fr = [load_picture(path, 480)]
+                    else:
+                        fr = [frozen_frame(path, round(t0 + span * u, 2), 480) for u in (0.2, 0.5, 0.8)]
+                    out[cid] = bar_crop(fr)
+                except Exception:
+                    out[cid] = None
+                progress((k + 1) / len(items))
+            return out
+
+        def done_(res):
+            n = self.apply_bar_crop(res)
+            if not n:
+                self.say("沒有找到有黑邊的照片或影片", "warn")
+                return
+            self.say(f"{n} 段裁掉黑邊、畫面放大填好（再按一次 Ctrl+Shift+W 改回）", "ok")
+
+        self.jobs.run("找黑邊", job, on_done=done_)
+
+    def apply_bar_crop(self, res: dict) -> int:
+        """res = {片段 id: (左, 上, 右, 下) 或 None}：設定裁切，記住（再按改回）。"""
+        todo = [(self.p.clip(cid), cr) for cid, cr in res.items() if cr]
+        todo = [(c, cr) for c, cr in todo if c is not None and not (c.crop_l or c.crop_t or c.crop_r or c.crop_b)]
+        if not todo:
+            return 0
+        self.checkpoint()
+        for c, cr in todo:
+            c.crop_l, c.crop_t, c.crop_r, c.crop_b = cr
+            c._bars = tuple(cr)
+        self.after_edit()
+        return len(todo)
+
     def select_bad_exposure(self):
         """Ctrl+Shift+U：找時間軸上曝光壞掉（幾乎全黑、大半白掉）的照片／影片畫面，選起來，可以直接按 Delete 刪掉。
         只是有點暗、有點亮的不算（那種用 Ctrl+Shift+A AI 補光就好）。只看沒鎖住的軌道。"""
@@ -1616,6 +1741,82 @@ class EditActions:
             self.say(f"{n} 段影片的精彩瞬間加了慢動作（再按一次 Ctrl+Shift+N 改回原本速度）", "ok")
 
         self.jobs.run("精彩瞬間慢動作", job, on_done=done_)
+
+    DULL_FAST = 3.0           # 無聊段加速幾倍
+
+    def dull_speed_toggle(self):
+        """Ctrl+Shift+I：影片裡無聊的地方自動快轉（剪映「智慧變速」的省時間版）。AI 找每段影片最長一段
+        畫面幾乎沒動、沒聲音、沒人臉的地方（2.5 秒以上），那段變 3 倍速、前後慢慢加減速，其他部分原速；
+        影片變短，後面片段跟著往前接。有選片段就做選取的，沒選就做主軌全部影片；再按一次改回原本。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        pool = sel or [c for c in p.clips if c.track == p.main_track().id]
+        sep = {x.linked for x in p.clips if x.linked} | {c.id for c in p.clips if c.linked and c.kind == "video"}
+        cand = [c for c in pool if c.kind == "video" and c.track not in locked and not c.reverse and c.scene in ("", "無")]
+        done = [c for c in cand if getattr(c, "_dull", None)]
+        if done:
+            self.checkpoint()
+            for c in sorted(done, key=lambda c: -c.start):
+                curve, name, dur = c._dull
+                c.speed_curve, c.curve_name = curve, name
+                self._set_dur_ripple(c, dur, {c.id})
+                c._dull = None
+            self.after_edit()
+            self.say(f"{len(done)} 段影片改回原本速度", "ok")
+            return
+        todo = [c for c in cand if not c.speed_curve and c.id not in sep and c.src_span() >= 5.0]
+        if not todo:
+            self.say("沒有可以快轉的影片（要 5 秒以上、還沒有變速曲線、聲音沒有分離出去）", "warn")
+            return
+        items = [copy.deepcopy(c) for c in todo]
+
+        def job(progress, cancelled, log):
+            from mvmaker.autopick import analyze_detail
+            out = {}
+            for i, c in enumerate(items):
+                if cancelled():
+                    break
+                log(f"找沒在動的地方：{os.path.basename(c.path)}")
+                d = analyze_detail(c.path, cancelled, lambda f, i=i: progress((i + f) / len(items)))
+                out[c.id] = dull_span(d["samples"], c.src_in, c.src_in + c.src_span())
+                progress((i + 1) / len(items))
+            return out
+
+        def done_(res):
+            n, saved = self.apply_dull_speed(res)
+            if not n:
+                self.say("影片裡沒有找到很無聊（不動又安靜）的段落，不用快轉", "warn")
+                return
+            self.say(f"{n} 段影片的無聊段落改成 {self.DULL_FAST:.0f} 倍速，少了 {saved:.1f} 秒（再按一次 Ctrl+Shift+I 改回）", "ok")
+
+        self.jobs.run("無聊段落快轉", job, on_done=done_)
+
+    def apply_dull_speed(self, res: dict):
+        """res = {片段 id: (來源開始, 來源結束) 或 None}：那段加速，記住原本的。回傳 (幾段, 少了幾秒)。"""
+        from .speed import curve_avg
+        self.checkpoint()
+        n, saved = 0, 0.0
+        for cid, ab in sorted(res.items(), key=lambda kv: -(self.p.clip(kv[0]).start if self.p.clip(kv[0]) else 0)):
+            c = self.p.clip(cid)
+            if c is None or not ab or c.speed_curve:
+                continue
+            span = c.src_span()
+            pts = span_points(span, ab[0] - c.src_in, ab[1] - c.src_in, self.DULL_FAST)
+            if not pts:
+                continue
+            old = ([], c.curve_name, c.dur)
+            c.speed_curve = pts
+            c.curve_name = "無聊段快轉"
+            nd = span / max(0.01, (c.speed or 1.0) * curve_avg(pts))
+            if self._set_dur_ripple(c, nd, {c.id}):
+                c._dull = old
+                n += 1
+                saved += old[2] - c.dur
+            else:
+                c.speed_curve, c.curve_name = [], old[1]
+        self.after_edit()
+        return n, saved
 
     def apply_slowmo(self, res: dict) -> int:
         """res = {片段 id: 最精彩那一刻的來源秒數}：套上減速再加速的曲線，來源內容不變、長度變長，記住原本的。"""

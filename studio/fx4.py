@@ -22,7 +22,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "電視關機",                                           # v3.61
                 "拉鍊拉開",                                           # v3.67
                 "花瓣飄過",                                           # v3.68
-                "泡泡升起"]                                           # v3.69
+                "泡泡升起",                                           # v3.69
+                "摺紙對摺"]                                           # v3.70
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -741,4 +742,57 @@ def _bubble_rise(A, aA, B, aB, p, W, H):
         cv2.ellipse(ov, (x, y), (int(rr * 0.78), int(rr * 0.78)), 0, 200, 250, (255, 255, 255), max(1, int(rr * 0.07)), cv2.LINE_AA)
         cv2.circle(ov, (int(x + rr * 0.4), int(y - rr * 0.45)), max(1, int(rr * 0.08)), (255, 255, 255), -1, cv2.LINE_AA)
     rgb = cv2.addWeighted(ov, 0.75 * a_, rgb, 1 - 0.75 * a_, 0)
+    return rgb, al
+
+
+
+@lru_cache(maxsize=4)
+def _fold_back(w, H):
+    """紙的背面：米白色、上面亮下面暗一點、淡淡的紙紋（唯讀快取）。"""
+    rng = np.random.default_rng(w * 3 + H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    base = np.float32((236, 232, 224)) * (1.04 - 0.1 * yy)
+    tex = rng.normal(0, 3.0, (H, w, 1)).astype(np.float32)
+    out = np.clip(base + tex, 0, 255).astype(np.uint8)
+    out.setflags(write=False)
+    return out
+
+
+@_t("摺紙對摺")
+def _paper_fold(A, aA, B, aB, p, W, H):
+    """前一段像一張紙：右半邊往左摺過來（越摺越扁、越暗，翻過去看到米白紙背），後面墊著變暗的下一段；
+    下一段從摺起來的樣子把右半邊攤開。"""
+    if p < 0.5:
+        X, aX, q = A, aA, _ease(p / 0.5)
+    else:
+        X, aX, q = B, aB, 1 - _ease((p - 0.5) / 0.5)
+    if q <= 0.0:
+        return X, aX
+    hw = W // 2
+    rw = W - hw
+    k_ = 0.4 + 0.6 * _ease(p)                                           # 後面墊著變暗的下一段（越來越亮）
+    rgb = np.clip(B.astype(np.float32) * k_, 0, 255).astype(np.uint8)
+    al = aB.copy()
+    rgb[:, :hw] = X[:, :hw]
+    al[:, :hw] = aX[:, :hw]
+    c = float(np.cos(np.pi * q))
+    w = int(round(abs(c) * rw))
+    if w >= 1:
+        if c > 0:
+            sq = cv2.resize(np.ascontiguousarray(X[:, hw:]), (w, H), interpolation=cv2.INTER_AREA)
+            sa = cv2.resize(np.ascontiguousarray(aX[:, hw:]), (w, H), interpolation=cv2.INTER_AREA)
+            sh = np.linspace(0.55 + 0.45 * c, 0.75 + 0.25 * c, w, dtype=np.float32)[None, :, None]
+            rgb[:, hw:hw + w] = np.clip(sq.astype(np.float32) * sh, 0, 255).astype(np.uint8)
+            al[:, hw:hw + w] = sa
+        else:
+            bk = _fold_back(w, H)
+            sh = np.linspace(0.72 + 0.28 * abs(c), 0.6 + 0.4 * abs(c), w, dtype=np.float32)[None, :, None]
+            rgb[:, hw - w:hw] = np.clip(bk.astype(np.float32) * sh, 0, 255).astype(np.uint8)
+            al[:, hw - w:hw] = 255
+    if hw >= 8:                                                          # 摺線上淡淡的陰影
+        k = max(2, int(min(W, H) * 0.02))
+        d = np.linspace(0.8, 1.0, k, dtype=np.float32)[None, :, None]
+        x0 = max(0, hw - k)
+        seg = rgb[:, x0:hw].astype(np.float32)
+        rgb[:, x0:hw] = np.clip(seg * d[:, -seg.shape[1]:], 0, 255).astype(np.uint8)
     return rgb, al

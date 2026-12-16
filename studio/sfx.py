@@ -2681,6 +2681,61 @@ def _玩具火車():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _紙鶴展翅():
+    """千紙鶴：紙翅膀「啪啦啪啦」拍幾下（越來越近、左右移動），攤開紙「唰～」一聲，翻過來「叮～」一聲清亮的鈴。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    xl = np.zeros(n, np.float32)
+    xr = np.zeros(n, np.float32)
+    nz = _noise(d, 7031)
+    for k in range(9):                                                   # 啪啦啪啦（紙翅膀）
+        tp = 0.04 + k * 0.105
+        j = int(tp * SR)
+        m = min(int(0.07 * SR), n - j)
+        b = _bp_fast(nz[j:j + m], 1500, 7000) * np.exp(-t[:m] / 0.018) * (0.25 + 0.06 * k)
+        pan = 0.15 + 0.7 * (k / 8)
+        xl[j:j + m] += b * (1 - pan)
+        xr[j:j + m] += b * pan
+    j0, j1 = int(1.05 * SR), int(1.5 * SR)                               # 唰～（攤開紙）
+    tk = t[:j1 - j0]
+    sw = _bp_fast(_noise(0.46, 7033)[:j1 - j0], 1200, 6000) * np.sin(np.pi * tk / 0.45) ** 1.5 * 0.35
+    xl[j0:j1] += sw
+    xr[j0:j1] += sw
+    j = int(1.62 * SR)                                                   # 叮～
+    mm = n - j
+    tk = t[:mm]
+    bell = (np.sin(2 * np.pi * 1568 * tk) + 0.4 * np.sin(2 * np.pi * 2349 * tk) * np.exp(-tk / 0.3)
+            + 0.2 * np.sin(2 * np.pi * 1568 * 2.76 * tk) * np.exp(-tk / 0.06)) * np.exp(-tk / 0.45) * 0.4
+    xl[j:] += bell
+    xr[j:] += bell
+    fade = np.minimum(1.0, (d - t) / 0.15)
+    out = np.stack([xl * fade, xr * fade], 1)
+    return (out / max(1e-6, float(np.abs(out).max())) * 0.55).astype(np.float32)
+
+@_s("生活")
+def _筆打勾():
+    """願望清單：筆尖在紙上「唰、唰～」打一個勾（短一筆、長一筆），螢光筆「嘶～」畫過去，最後「啵」蓋上筆蓋。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for a, L, g in ((0.05, 0.08, 0.5), (0.16, 0.2, 0.6)):               # 打勾兩筆
+        j, m = int(a * SR), int(L * SR)
+        tk = t[:m]
+        env = np.sin(np.pi * tk / L) ** 0.7
+        x[j:j + m] += _bp_fast(_noise(L + 0.01, 7101 + j)[:m], 2500, 9000) * env * g
+    j, m = int(0.55 * SR), int(0.55 * SR)                                # 螢光筆
+    tk = t[:m]
+    env = np.minimum(1.0, tk / 0.05) * np.minimum(1.0, (0.55 - tk) / 0.08)
+    x[j:j + m] += _bp_fast(_noise(0.56, 7111)[:m], 1200, 5000) * env * 0.3
+    j, m = int(1.25 * SR), int(0.08 * SR)                                # 啵（筆蓋）
+    tk = t[:m]
+    x[j:j + m] += (np.sin(2 * np.pi * 900 * tk) * 0.6 + _bp_fast(_noise(0.09, 7121)[:m], 1500, 6000) * 0.4) * np.exp(-tk / 0.012)
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

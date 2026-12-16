@@ -6205,6 +6205,186 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v369")
 
+    def s_v370():
+        """v3.70：摺紙對摺轉場、千紙鶴場景（各種比例、張數、時間點、版面不重疊）、範本＋音效＋配樂、Ctrl+Shift+I 無聊段落快轉。"""
+        bad = []
+        try:
+            import numpy as _np70
+            from . import scenes as _scn, hot as _hot, sfx as _sfx70
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf70
+            from .app_edit import dull_span as _ds70, span_points as _sp70
+            from .speed import curve_avg as _ca70
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.3, 0.9, 1.3, 1.7, 2.1, 3.1, 3.7, 4.4, 7.9):
+                        o_ = _scn._FX["千紙鶴"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["千紙鶴"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1440), (1440, 1080), (2560, 1080)):
+                g_ = _scn._ori_geo(W_, H_)
+                top_ = g_["cy"] - g_["ph"] / 2 - g_["b"]
+                l_, r_ = W_ / 2 - g_["pw"] / 2 - g_["b"], W_ / 2 + g_["pw"] / 2 + g_["b"]
+                if top_ < H_ * 0.03 or g_["ty"] + g_["fs"] * 0.6 > H_:
+                    bad.append(f"geo v {W_}x{H_}")
+                if any(l_ - g_["cs"] * 0.55 < x_ < r_ + g_["cs"] * 0.55 for x_ in g_["xs"]):
+                    bad.append(f"geo strings {W_}x{H_}")
+                if any(y_ < g_["ty"] + g_["fs"] for y_ in g_["gy"]):
+                    bad.append(f"geo garland {W_}x{H_}")
+            from . import fx as _fx70
+            if "摺紙對摺" not in _fx70.TRANSITIONS:
+                bad.append("fold not listed")
+            for (W_, H_) in ((320, 180), (180, 320), (17, 9)):
+                A_ = _np70.full((H_, W_, 3), 40, _np70.uint8)
+                B_ = _np70.full((H_, W_, 3), 220, _np70.uint8)
+                al_ = _np70.full((H_, W_), 255, _np70.uint8)
+                for p_ in (0.0, 0.2, 0.5, 0.8, 1.0):
+                    r_ = _fx70.transition("摺紙對摺", (A_, al_), (B_, al_), p_, W_, H_)
+                    rgb_ = r_[0] if isinstance(r_, tuple) else r_
+                    if rgb_ is None or rgb_.shape[:2] != (H_, W_):
+                        bad.append(f"fold {W_}x{H_} {p_}")
+                    elif p_ == 1.0 and abs(float(rgb_.mean()) - 220) > 1:
+                        bad.append(f"fold end {rgb_.mean()}")
+                    elif p_ == 0.0 and abs(float(rgb_.mean()) - 40) > 1:
+                        bad.append(f"fold start {rgb_.mean()}")
+            t_ = _hot.HOT.get("千紙鶴祝福")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf70(t_) != "感人鋼琴":
+                bad.append("hot")
+            x_ = _sfx70.SFX["紙鶴展翅"][1]()
+            if _np70.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2:
+                bad.append("sfx")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "千紙鶴祝福", phs_ * 3, None, "測試")
+            if "音效：紙鶴展翅" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "千紙鶴"]:
+                bad.append("no scene clip")
+            # 無聊段：取樣 (秒, 清楚, 亮度, 手震, 人臉, 變化, 聲音)
+            smp_ = [(k_ / 6, 100, 120, 0.2, 0, (1.0 if 3 <= k_ / 6 <= 7 else 12.0), (0.1 if 3 <= k_ / 6 <= 7 else 0.8)) for k_ in range(0, 61)]
+            ab_ = _ds70(smp_, 0.0, 10.0)
+            if not ab_ or abs(ab_[0] - 3) > 0.3 or abs(ab_[1] - 7) > 0.3:
+                bad.append(f"dull_span {ab_}")
+            if _ds70([(k_ / 6, 100, 120, 0.2, 0, 12.0, 0.8) for k_ in range(61)], 0.0, 10.0) is not None:
+                bad.append("dull busy")
+            if _ds70([(k_ / 6, 100, 120, 0.2, 1, 1.0, 0.1) for k_ in range(61)], 0.0, 10.0) is not None:
+                bad.append("dull face")
+            pts_ = _sp70(10.0, 3.0, 7.0, 3.0)
+            nd_ = 10.0 / _ca70(pts_)
+            if not pts_ or not (6.6 < nd_ < 8.0):
+                bad.append(f"span_points {nd_}")
+            vids_ = [m for m in w.p.media if m.lower().endswith(".mp4")]
+            if vids_:
+                from .model import History as _Hi70
+                pv_ = Project.new("16:9")
+                mt_ = pv_.main_track().id
+                cv_ = Clip("video", mt_, 0.0, 6.0, vids_[0])
+                ca_ = Clip("photo", mt_, 6.0, 2.0, phs_[0])
+                pv_.clips += [cv_, ca_]
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pv_, _Hi70()
+                try:
+                    n_, sv_ = w.apply_dull_speed({cv_.id: (cv_.src_in + 1.0, cv_.src_in + 4.5)})
+                    if n_ != 1 or not (1.5 < sv_ < 2.8) or abs(ca_.start - cv_.dur) > 0.02:
+                        bad.append(f"dull apply {n_} {sv_} {ca_.start} {cv_.dur}")
+                    w.sel = []
+                    w.dull_speed_toggle()                  # 再按改回
+                    if cv_.speed_curve or abs(cv_.dur - 6.0) > 0.02 or abs(ca_.start - 6.0) > 0.02:
+                        bad.append(f"dull undo {cv_.dur} {ca_.start}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                    w.refresh_all()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v370 bad={bad}")
+        if bad:
+            report.append("FAIL v370")
+
+    def s_v3_71():
+        """v3.71：Ctrl+Shift+W 裁黑邊、新年願望清單場景（各種比例、張數、時間點、版面不超出紙）、範本＋音效＋配樂＋跨年節日範本。"""
+        bad = []
+        try:
+            import numpy as _np71
+            from . import scenes as _scn, hot as _hot, sfx as _sfx71, autodirector as _ad71
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf71
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.2, 0.5, 0.9, 1.3, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX["新年願望清單"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["新年願望清單"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1440), (1440, 1080), (2560, 1080)):
+                g_ = _scn._wsl_geo(W_, H_)
+                px0_, py0_, px1_, py1_ = g_["paper"]
+                cx_, cy_ = g_["pc"]
+                ph_ = g_["pw"] * 0.75 + g_["pw"] * 0.25
+                if cx_ - g_["pw"] / 2 < px0_ or cx_ + g_["pw"] / 2 > px1_ or cy_ - ph_ / 2 < py0_ or cy_ + ph_ / 2 > py1_ + 2:
+                    bad.append(f"geo photo {W_}x{H_}")
+                if not g_["land"] and cy_ - ph_ / 2 < g_["ly1"] - 2:
+                    bad.append(f"geo overlap {W_}x{H_}")
+                if g_["land"] and cx_ - g_["pw"] / 2 < g_["lx1"]:
+                    bad.append(f"geo overlap {W_}x{H_}")
+            t_ = _hot.HOT.get("新年願望清單")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf71(t_) != "新年倒數":
+                bad.append("hot")
+            if "新年願望清單" not in _ad71.HOLIDAY_TPL.get("跨年", []):
+                bad.append("holiday")
+            x_ = _sfx71.SFX["筆打勾"][1]()
+            if _np71.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2:
+                bad.append("sfx")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "新年願望清單", phs_ * 3, None, "測試")
+            if "音效：筆打勾" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "新年願望清單"]:
+                bad.append("no scene clip")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        try:                                               # Ctrl+Shift+W 裁黑邊
+            import numpy as _np71b
+            from PIL import Image as _Im71
+            from .app_edit import bar_crop as _bc71
+            from .model import History as _Hi71
+            rng_ = _np71b.random.default_rng(7)
+            lb_ = rng_.integers(40, 220, (270, 480, 3)).astype(_np71b.uint8)
+            lb_[:34] = 3
+            lb_[-34:] = 5
+            pb_ = rng_.integers(40, 220, (270, 480, 3)).astype(_np71b.uint8)
+            pb_[:, :150] = 0
+            pb_[:, -150:] = 6
+            sky_ = rng_.integers(40, 220, (270, 480, 3)).astype(_np71b.uint8)
+            sky_[:60] = 4                                  # 只有上面暗（夜空）不算
+            r1_, r2_, r3_ = _bc71([lb_]), _bc71([pb_]), _bc71([sky_])
+            if not r1_ or abs(r1_[1] - 0.13) > 0.02 or r1_[0] or not r2_ or abs(r2_[0] - 0.316) > 0.02 or r3_ is not None \
+                    or _bc71([_np71b.zeros((270, 480, 3), _np71b.uint8)]) is not None:
+                bad.append(f"bar_crop {r1_} {r2_} {r3_}")
+            f_ = os.path.join(out, "bars_lb.png")
+            _Im71.fromarray(lb_).save(f_)
+            pb2_ = Project.new("16:9")
+            cb_ = Clip("photo", pb2_.main_track().id, 0.0, 2.0, f_)
+            pb2_.clips.append(cb_)
+            saved_, hist_ = w.p, w.hist
+            w.p, w.hist = pb2_, _Hi71()
+            try:
+                if w.apply_bar_crop({cb_.id: r1_}) != 1 or abs(cb_.crop_t - r1_[1]) > 1e-6:
+                    bad.append("bar apply")
+                w.sel = []
+                w.black_bars_toggle()                      # 再按改回
+                if cb_.crop_t or cb_.crop_b:
+                    bad.append("bar undo")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
+        except Exception:
+            bad.append("bars exception " + traceback.format_exc()[-400:])
+        report.append(f"v3_71 bad={bad}")
+        if bad:
+            report.append("FAIL v3_71")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -6219,7 +6399,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
