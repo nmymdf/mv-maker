@@ -6043,6 +6043,20 @@ def run_smoke(app, w):
                         o_ = _scn._FX["爆米花"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["爆米花"][1], 3))
                         if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
                             bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            from . import fx as _fx67
+            if "拉鍊拉開" not in _fx67.TRANSITIONS:
+                bad.append("zip not listed")
+            for (W_, H_) in ((320, 180), (180, 320), (17, 9)):
+                A_ = _np67.full((H_, W_, 3), 40, _np67.uint8)
+                B_ = _np67.full((H_, W_, 3), 220, _np67.uint8)
+                al_ = _np67.full((H_, W_), 255, _np67.uint8)
+                for p_ in (0.0, 0.3, 0.6, 0.99, 1.0):
+                    r_ = _fx67.transition("拉鍊拉開", (A_, al_), (B_, al_), p_, W_, H_)
+                    rgb_ = r_[0] if isinstance(r_, tuple) else r_
+                    if rgb_ is None or rgb_.shape[:2] != (H_, W_):
+                        bad.append(f"zip {W_}x{H_} {p_}")
+                    elif p_ == 1.0 and W_ > 100 and abs(float(rgb_.mean()) - 220) > 3:
+                        bad.append(f"zip end {rgb_.mean()}")
             t_ = _hot.HOT.get("電影爆米花")
             if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf67(t_) != "輕快流行":
                 bad.append("hot")

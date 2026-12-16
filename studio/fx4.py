@@ -19,7 +19,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "刮開轉場",                                           # v3.46
                 "雲朵穿越",                                           # v3.47
                 "雪花紛飛",                                           # v3.56
-                "電視關機"]                                           # v3.61
+                "電視關機",                                           # v3.61
+                "拉鍊拉開"]                                           # v3.67
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -571,3 +572,56 @@ def _crt_off(A, aA, B, aB, p, W, H):
         return np.zeros((H, W, 3), np.uint8), np.full((H, W), 255, np.uint8)
     return _crt_squash(img, al, sy, sx, glow, W, H)
 
+
+
+@_t("拉鍊拉開")
+def _zipper(A, aA, B, aB, p, W, H):
+    """拉鍊從上面拉到下面：前一段從中間裂成 V 字往左右分開（邊上一排金屬齒），露出下一段；拉到底再整個打開。"""
+    S = max(1, min(W, H))
+    k = 0.45                                                             # V 字開口斜率
+    ys = -0.08 * H + _ease(min(1.0, p / 0.72)) * 1.16 * H                 # 拉頭的位置
+    wide = _ease(max(0.0, (p - 0.62) / 0.38)) * (W / 2 + S * 0.05)         # 最後整個打開
+    y = np.arange(H, dtype=np.float32)
+    g = np.maximum(0.0, ys - y) * k + wide                               # 每一列的半寬
+    g = np.minimum(g, W / 2 + S * 0.05)
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    c = W / 2.0
+    gg = g[:, None]
+    left = xx < c
+    mx = np.where(left, xx + gg, xx - gg)
+    gap = np.abs(xx + 0.5 - c) < gg
+    my = np.broadcast_to(y[:, None], (H, W))
+    mx = np.ascontiguousarray(np.clip(mx, 0, W - 1).astype(np.float32))
+    my = np.ascontiguousarray(my.astype(np.float32))
+    ra = cv2.remap(A, mx, my, cv2.INTER_LINEAR)
+    la = cv2.remap(aA, mx, my, cv2.INTER_NEAREST)
+    show = gap.astype(np.float32)
+    rgb, al = _mix(ra, la, B, aB, show)
+    rgb = np.ascontiguousarray(rgb)
+    # 金屬齒（裂開的兩邊各一排，一上一下交錯）
+    if S >= 24 and p < 0.98:
+        st = max(3, int(S * 0.02))
+        tw, th = max(2, int(S * 0.016)), max(1, int(st * 0.45))
+        yend = int(min(H, ys))
+        for j, yy in enumerate(range(0, max(0, yend), st)):
+            gx = float(g[min(H - 1, yy)])
+            for side in (-1, 1):
+                ex = c + side * gx
+                if ex < -tw or ex > W + tw:
+                    continue
+                off = (0 if (j + (side > 0)) % 2 else th)
+                x0 = int(ex - tw) if side < 0 else int(ex)
+                cv2.rectangle(rgb, (x0, yy + off), (x0 + tw, yy + off + th), (196, 178, 120), -1)
+                cv2.rectangle(rgb, (x0, yy + off), (x0 + tw, yy + off + max(1, th // 3)), (240, 228, 180), -1)
+        # 拉頭（還沒拉出畫面時）
+        if -S * 0.1 < ys < H + S * 0.1 and wide < S * 0.02:
+            sw, sh = max(4, int(S * 0.05)), max(6, int(S * 0.08))
+            cx, cy = int(c), int(ys)
+            cv2.rectangle(rgb, (cx - sw // 2, cy - sh // 2), (cx + sw // 2, cy + sh // 2), (150, 140, 120), -1)
+            cv2.rectangle(rgb, (cx - sw // 2 + 2, cy - sh // 2 + 2), (cx - sw // 6, cy + sh // 2 - 2), (220, 214, 196), -1)
+            tl = max(3, int(S * 0.04))
+            cv2.rectangle(rgb, (cx - sw // 4, cy + sh // 2), (cx + sw // 4, cy + sh // 2 + tl), (170, 160, 140), -1)
+            cv2.circle(rgb, (cx, cy + sh // 2 + tl), max(2, sw // 3), (120, 112, 98), max(1, sw // 10))
+            al = al.copy()
+            al[max(0, cy - sh // 2):max(0, cy + sh // 2 + tl + sw // 3), max(0, cx - sw):max(0, cx + sw)] = 255
+    return rgb, al

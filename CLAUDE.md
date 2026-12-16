@@ -310,4 +310,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   scenes 老照相館(_phs_geo/_phs_bg/_phs_card/_phs_shadow/_phs_sepia/_phs_put_card)共 193;hot 老照相館(節日祝福,235 款,HOLIDAY_TPL 新春);sfx 鎂光燈(154);_style_for 照相館→懷舊華爾茲;smoke s_v365。
 - v3.66.0(dev,12/16 已發 2 版,下次跟 v3.65 一起發布):scenes 珍珠奶茶(_bbt_geo/_bbt_bg/_bbt_cup/_bbt_straw/_bbt_put_cup)共 194;hot 來杯珍奶(生活 Vlog,236 款);sfx 珍奶戳吸管(155);_style_for 手搖飲→輕快流行;smoke s_v366。
 - v3.67.0(dev,12/16 已發 2 版,下次跟 v3.65/v3.66 一起發布):Ctrl+Shift+V app_edit.spread_similar(分散相似照片:spread_info/spread_similar_plan/similar_pairs,保持原順序);
-  scenes 爆米花(_pop_geo/_pop_bg/_pop_kern/_pop_bucket/_pop_card)共 195;hot 電影爆米花(生活 Vlog,237 款);sfx 爆米花(156);_style_for 爆米花→輕快流行;smoke s_v367。
+  scenes 爆米花(_pop_geo/_pop_bg/_pop_kern/_pop_bucket/_pop_card)共 195;hot 電影爆米花(生活 Vlog,237 款);sfx 爆米花(156);_style_for 爆米花→輕快流行;fx4 拉鍊拉開(_zipper,轉場 97);smoke s_v367。
