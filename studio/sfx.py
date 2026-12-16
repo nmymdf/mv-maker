@@ -2736,6 +2736,28 @@ def _筆打勾():
     x *= np.minimum(1.0, (d - t) / 0.1)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _賀卡打開():
+    """立體賀卡：厚紙卡「沙～」翻開，立體紙片「啪」一聲立起來，接著像音樂賀卡一樣「叮鈴鈴」一小段旋律（鐘琴）。"""
+    d = 2.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.5 * SR)                                                    # 沙～（翻開）
+    tk = t[:m]
+    x[:m] += _bp_fast(_noise(0.5, 7201)[:m], 800, 5000) * np.sin(np.pi * tk / 0.5) ** 1.3 * 0.35
+    j, m2 = int(0.5 * SR), int(0.05 * SR)                                # 啪（立起來）
+    x[j:j + m2] += _bp_fast(_noise(0.06, 7203)[:m2], 600, 4000) * np.exp(-t[:m2] / 0.01) * 0.8
+    notes = [(0.7, 1568), (0.88, 1319), (1.06, 1175), (1.24, 1047), (1.5, 1175), (1.68, 1568), (1.9, 2093)]
+    for tp, fq in notes:                                                 # 叮鈴鈴（音樂卡片的旋律）
+        j = int(tp * SR)
+        mk = n - j
+        tk = t[:mk]
+        b = (np.sin(2 * np.pi * fq * tk) + 0.3 * np.sin(2 * np.pi * fq * 3 * tk) * np.exp(-tk / 0.08)) * np.exp(-tk / 0.4)
+        x[j:] += b * 0.28
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

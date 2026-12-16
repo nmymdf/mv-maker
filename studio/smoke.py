@@ -6385,6 +6385,53 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v3_71")
 
+    def s_v372():
+        """v3.72：立體賀卡場景（橫式左右打開、很高的直式上下打開；各種比例、張數、時間點、版面不超出）、範本＋音效＋聖誕節日範本。"""
+        bad = []
+        try:
+            import numpy as _np72
+            from . import scenes as _scn, hot as _hot, sfx as _sfx72, autodirector as _ad72
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf72
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.2, 0.5, 0.9, 1.3, 2.1, 3.1, 4.4, 7.9):
+                        o_ = _scn._FX["立體賀卡"](_scn.Ctx((phs_ * 7)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["立體賀卡"][1], 3))
+                        if o_.shape[:2] != (H_, W_) or (W_ > 100 and o_.std() < 6):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1440), (1440, 1080), (2560, 1080)):
+                g_ = _scn._puc_geo(W_, H_)
+                if g_["vert"]:
+                    ok_ = g_["cy"] - g_["vh"] > H_ * 0.03 and g_["vw"] < W_ and g_["ty"] + g_["fs"] * 0.6 < H_ \
+                        and g_["ph"] < g_["vh"] * 2 * 0.5
+                else:
+                    ok_ = g_["cy"] - g_["ch"] / 2 > 0 and g_["ow"] < W_ and g_["ty"] + g_["fs"] * 0.6 < H_ \
+                        and g_["pcy"] + g_["ph"] / 2 < g_["ty"] - g_["fs"] * 0.5
+                if not ok_:
+                    bad.append(f"geo {W_}x{H_}")
+            if not _scn._puc_geo(1080, 1920)["vert"] or _scn._puc_geo(1920, 1080)["vert"]:
+                bad.append("vert flag")
+            t_ = _hot.HOT.get("立體賀卡")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf72(t_) != "聖誕鈴聲":
+                bad.append("hot")
+            if "立體賀卡" not in _ad72.HOLIDAY_TPL.get("聖誕", []):
+                bad.append("holiday")
+            x_ = _sfx72.SFX["賀卡打開"][1]()
+            if _np72.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2 or _sfx72.SFX["賀卡打開"][0] not in _sfx72.CATS:
+                bad.append("sfx")
+            pz_ = Project.new("9:16")
+            _bp(pz_, "立體賀卡", phs_ * 3, None, "測試")
+            if "音效：賀卡打開" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "立體賀卡"]:
+                bad.append("no scene clip")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v372 bad={bad}")
+        if bad:
+            report.append("FAIL v372")
+
     def finish():
         open(os.path.join(out, f"report_{tag}.txt"), "w", encoding="utf-8").write("\n".join(report) or "ok")
         app.quit()
@@ -6399,7 +6446,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

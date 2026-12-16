@@ -29347,3 +29347,269 @@ def _wish_list(x: Ctx):
     pr = _fade(pr, min(1.0, lt / (t_in * 0.6)))
     _drop(im, pr, cx, cy - (1 - min(1.0, e)) * S * 0.05, ang_of(i), 0.4 * min(1.0, e))
     return _np(im)
+
+
+SCENES.update({
+    "立體賀卡": (4, "Merry Christmas|謝謝你今年的陪伴|新的一年平安喜樂|{next} 一起加油",
+             "溫暖的燈光下，一張賀卡慢慢打開，裡面的照片和小松樹、星星一起立起來（立體卡片），下面寫一句祝福；"
+             "換下一張時卡片闔上再打開另一張（聖誕、新年、生日、感謝卡；字：第一段寫在封面，後面一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 立體賀卡
+_PUC_COLS = [(176, 30, 44), (22, 92, 62), (28, 46, 98), (150, 104, 40)]
+
+
+def _puc_geo(W, H):
+    """打開的卡片（兩頁，每頁 3:4）、照片、字的位置。直式字放卡片下面。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    ow = min(W * 0.84, H * (0.8 if land else 0.6) * 1.5)
+    ch = ow / 1.5
+    cy = H * (0.5 if land else 0.44)
+    ph = ch * (0.54 if land else 0.68)
+    pw = min(ph * 4 / 3, ow * 0.62)
+    ph = pw * 0.75
+    pcy = cy - ch * (0.08 if land else 0.0)
+    ty = cy + ch * 0.36 if land else cy + ch / 2 + S * 0.1
+    fs = ch * 0.075 if land else S * 0.07
+    vert = H >= W * 1.3                                  # 很高的直式：卡片上下打開（每頁 4:3 橫的）
+    vw = vh = 0.0
+    if vert:
+        vw = min(W * 0.86, H * 0.66 / 1.5)
+        vh = vw * 0.75
+        cy = H * 0.45
+        pw = vw * 0.84
+        ph = min(pw * 0.75, vh * 2 * 0.44)
+        pw = ph * 4 / 3
+        pcy = cy
+        ty = cy + vh + S * 0.1
+        fs = S * 0.075
+    return {"S": S, "land": land, "ow": ow, "ch": ch, "cx": W / 2, "cy": cy, "pw": pw, "ph": ph, "pcy": pcy, "ty": ty, "fs": fs,
+            "vert": vert, "vw": vw, "vh": vh}
+
+
+@lru_cache(maxsize=4)
+def _puc_bg(W, H):
+    """暗紅木桌、上面暖黃散景燈（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    im = Image.fromarray(_night_bg(W, H, (40, 22, 26), (84, 44, 34)).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 5 + H)
+    for _ in range(26):
+        r = S * rnd.uniform(0.02, 0.07)
+        col = rnd.choice([(255, 214, 140), (255, 180, 110), (255, 236, 190)])
+        sp = _fade(_gsp(max(2, r), col), rnd.uniform(0.3, 0.7))
+        _ac(im, sp, int(rnd.random() * W - sp.width / 2), int(rnd.random() * H * 0.75 - sp.height / 2))
+    ty = int(H * 0.8)
+    wood = _wood_c(W, H - ty, 47).astype(np.float32) * 0.8
+    im.alpha_composite(Image.fromarray(np.clip(wood, 0, 255).astype(np.uint8)).convert("RGBA"), (0, ty))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.line([(0, ty), (W, ty)], fill=(30, 16, 10, 255), width=max(1, int(S * 0.004)))
+    return im
+
+
+@lru_cache(maxsize=8)
+def _puc_page(w, h, inside, ci, title=""):
+    """一頁：inside=True 米白內頁（淡淡金色雪花花紋＋金邊）；False 封面（卡片顏色、金框、雪花、封面字）。"""
+    w, h = max(4, int(w)), max(4, int(h))
+    col = _PUC_COLS[ci % len(_PUC_COLS)]
+    im = Image.new("RGBA", (w, h), ((250, 244, 232) if inside else col) + (255,))
+    d = ImageDraw.Draw(im, "RGBA")
+    S = min(w, h)
+    m = max(2, int(S * 0.05))
+    gold = (214, 172, 84, 255)
+    d.rectangle([m, m, w - m, h - m], outline=gold if not inside else (214, 172, 84, 160), width=max(1, int(S * 0.012)))
+    rnd = random.Random(w * 3 + h + ci * 7 + inside)
+    for _ in range(9 if inside else 14):                 # 雪花
+        cx, cy, r = rnd.uniform(m * 2, w - m * 2), rnd.uniform(m * 2, h - m * 2), S * rnd.uniform(0.02, 0.05)
+        c = (214, 172, 84, 70) if inside else (255, 255, 255, 120)
+        for k in range(3):
+            a = k * math.pi / 3
+            d.line([(cx - math.cos(a) * r, cy - math.sin(a) * r), (cx + math.cos(a) * r, cy + math.sin(a) * r)], fill=c,
+                   width=max(1, int(S * 0.006)))
+    if title and not inside:
+        kd = _k(title, "script") if _latin(title) else _k(title, "hand")
+        fs = _fit(title, kd, w * 0.8, h * 0.16)
+        _text(im, (w / 2, h * 0.5), title, fs, fill=(250, 222, 150), kind=kd, shadow=True)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _puc_tree(h):
+    """立起來的小松樹（三層三角形、雪、金星）RGBA。"""
+    h = max(8, int(h))
+    w = int(h * 0.7)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for k, (y0, y1, hw) in enumerate(((0.1, 0.45, 0.28), (0.3, 0.68, 0.38), (0.5, 0.9, 0.48))):
+        d.polygon([(w / 2, h * y0), (w / 2 - w * hw, h * y1), (w / 2 + w * hw, h * y1)], fill=(30 + k * 8, 110 + k * 10, 70, 255))
+        d.line([(w / 2 - w * hw * 0.9, h * y1 - 1), (w / 2 + w * hw * 0.9, h * y1 - 1)], fill=(250, 250, 250, 255), width=max(1, h // 40))
+    d.rectangle([int(w * 0.44), int(h * 0.9), int(w * 0.56), h - 1], fill=(110, 70, 40, 255))
+    r = h * 0.07
+    pts = [(w / 2 + math.cos(-math.pi / 2 + k * math.pi / 5) * (r if k % 2 == 0 else r * 0.45),
+            h * 0.09 + math.sin(-math.pi / 2 + k * math.pi / 5) * (r if k % 2 == 0 else r * 0.45)) for k in range(10)]
+    d.polygon(pts, fill=(250, 210, 90, 255))
+    return im
+
+
+def _puc_squash(img, w):
+    w = int(w)
+    return None if w < 1 else img.resize((w, img.height), Image.BILINEAR)
+
+
+@_sc("立體賀卡")
+def _popup_card(x: Ctx):
+    """卡片打開（封面繞中間轉過去）→ 照片、小松樹跟著立起來 → 寫一句 → 段尾闔上，下一張再打開。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _puc_geo(W, H)
+    S, ow, ch, cx, cy = g["S"], g["ow"], g["ch"], g["cx"], g["cy"]
+    hw = ow / 2
+    im = _puc_bg(W, H).copy()
+    ps = _parts(x.text, SCENES["立體賀卡"][1])
+    title = ps[0]
+    caps = ps[1:] or [title]
+    ci = i % len(_PUC_COLS)
+    t_open = min(0.9, seg * 0.25)
+    close = i < n - 1 and seg > 2.0
+    if lt < t_open:
+        th = math.pi * _e(lt / t_open)
+    elif close and lt > seg - 0.55:
+        th = math.pi * (1 - _e((lt - (seg - 0.55)) / 0.5))
+    else:
+        th = math.pi
+    c = math.cos(th)
+    if g["vert"]:
+        _puc_vert(x, im, g, i, lt, seg, th, ci, title, caps[i % len(caps)], close, t_open)
+        return _np(im)
+    x0, y0 = int(cx - hw), int(cy - ch / 2)
+    # 桌上的陰影
+    sh = Image.new("RGBA", (int(ow) + 60, int(ch) + 60), (0, 0, 0, 0))
+    sx0 = 30 + int(hw * (1 - max(0.0, -c)))
+    ImageDraw.Draw(sh).rectangle([sx0, 30, 30 + int(ow), 30 + int(ch)], fill=(10, 4, 2, 120))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(3, S * 0.02)))
+    _ac(im, sh, x0 - 30 + int(S * 0.012), y0 - 30 + int(S * 0.02))
+    # 右邊內頁
+    im.alpha_composite(_puc_page(int(hw), int(ch), True, ci), (int(cx), y0))
+    if th > math.pi / 2 - 0.01:                          # 左邊（封面背面）攤開的部分
+        back = _puc_squash(_puc_page(int(hw), int(ch), True, ci), hw * abs(c))
+        if back is not None:
+            shade = Image.new("RGBA", back.size, (0, 0, 0, int(70 * (1 - abs(c)))))
+            back.alpha_composite(shade)
+            _ac(im, back, int(cx - back.width), y0)
+    # 立體：照片、兩棵松樹跟著卡片打開立起來（V 形摺，從中間往兩邊展開）
+    of = max(0.0, -c)                                    # 跟著左頁攤開的寬度（不會超出卡片）
+    if of > 0.02:
+        ofb = of
+        tr = _puc_tree(ch * 0.42)
+        for sgn in (-1, 1):
+            tx = cx + sgn * (g["pw"] / 2 + tr.width * 0.35) * ofb
+            t_ = tr.resize((max(1, int(tr.width * of)), tr.height), Image.BILINEAR) if of < 1 else tr
+            _ac(im, t_, int(tx - t_.width / 2), int(cy + ch * 0.32 - t_.height))
+        pw_ = max(2, int(g["pw"] * ofb))
+        card = Image.new("RGBA", (pw_ + 2 * max(2, int(S * 0.012)), int(g["ph"]) + 2 * max(2, int(S * 0.012))), (255, 252, 244, 255))
+        bb = max(2, int(S * 0.012))
+        card.paste(Image.fromarray(x.img(i, int(g["pw"]), int(g["ph"]))).resize((pw_, int(g["ph"])), Image.BILINEAR), (bb, bb))
+        dd = ImageDraw.Draw(card)
+        dd.line([(card.width / 2, 0), (card.width / 2, card.height)], fill=(0, 0, 0, 40), width=max(1, bb // 2))
+        psh = Image.new("RGBA", (card.width + 40, card.height + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(psh).rectangle([20, 20, 20 + card.width, 20 + card.height], fill=(20, 8, 4, int(110 * of)))
+        psh = psh.filter(ImageFilter.GaussianBlur(max(2, S * 0.012)))
+        _ac(im, psh, int(cx - psh.width / 2 + S * 0.01), int(g["pcy"] - psh.height / 2 + S * 0.018))
+        _ac(im, card, int(cx - card.width / 2), int(g["pcy"] - card.height / 2))
+        # 金色小星星串
+        d = ImageDraw.Draw(im, "RGBA")
+        for k in range(7):
+            u = (k + 0.5) / 7
+            sx = cx + (u - 0.5) * ow * 0.8 * of
+            sy = y0 + ch * 0.1 + math.sin(u * math.pi) * ch * 0.05
+            sp = _fade(_gsp(max(2, S * 0.014), (255, 220, 130)), of * (0.6 + 0.4 * math.sin(x.lt * 5 + k)))
+            _ac(im, sp, int(sx - sp.width / 2), int(sy - sp.height / 2))
+    # 封面（還沒轉過 90 度：在右邊）
+    if th < math.pi / 2:
+        cov = _puc_squash(_puc_page(int(hw), int(ch), False, ci, title), hw * c)
+        if cov is not None:
+            if th > 0.05:
+                cov.alpha_composite(Image.new("RGBA", cov.size, (0, 0, 0, int(80 * (1 - c)))))
+            _ac(im, cov, int(cx), y0)
+    # 中間摺線
+    d = ImageDraw.Draw(im, "RGBA")
+    if th > 0.3:
+        d.line([(cx, y0), (cx, y0 + ch)], fill=(120, 90, 60, 90), width=max(1, int(S * 0.003)))
+    # 一句話
+    hold = lt - t_open
+    if th >= math.pi - 1e-6 and hold > 0.25:
+        line = caps[i % len(caps)]
+        a = min(1.0, (hold - 0.25) / 0.45)
+        if close:
+            a *= max(0.0, min(1.0, (seg - 0.55 - lt) / 0.2))
+        kd = _k(line, "script") if _latin(line) else _k(line, "hand")
+        fs = _fit(line, kd, (ow * 0.8 if g["land"] else W * 0.86), g["fs"])
+        col = (150, 40, 50) if g["land"] else (250, 226, 170)
+        _text(im, (cx, g["ty"]), line, fs, fill=col, kind=kd, shadow=not g["land"], alpha=int(255 * a))
+    return _np(im)
+
+
+def _puc_vert(x: Ctx, im, g, i, lt, seg, th, ci, title, line, close, t_open):
+    """直式：卡片上下打開（封面蓋在下半頁，繞中間橫線往上翻），照片從中間上下展開立起來。"""
+    W, H = x.W, x.H
+    S, cx, cy, vw, vh = g["S"], g["cx"], g["cy"], g["vw"], g["vh"]
+    c = math.cos(th)
+    x0 = int(cx - vw / 2)
+    of = max(0.0, -c)
+    sh = Image.new("RGBA", (int(vw) + 60, int(vh * 2) + 60), (0, 0, 0, 0))
+    sy0 = 30 + int(vh * (1 - of))
+    ImageDraw.Draw(sh).rectangle([30, sy0, 30 + int(vw), 30 + int(vh * 2)], fill=(10, 4, 2, 120))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(3, S * 0.02)))
+    _ac(im, sh, x0 - 30 + int(S * 0.012), int(cy - vh) - 30 + int(S * 0.02))
+    im.alpha_composite(_puc_page(int(vw), int(vh), True, ci), (x0, int(cy)))
+    if th > math.pi / 2 - 0.01:
+        hb = int(vh * abs(c))
+        if hb >= 1:
+            back = _puc_page(int(vw), int(vh), True, ci).resize((int(vw), hb), Image.BILINEAR)
+            back.alpha_composite(Image.new("RGBA", back.size, (0, 0, 0, int(70 * (1 - abs(c))))))
+            _ac(im, back, x0, int(cy - hb))
+    if of > 0.02:
+        tr = _puc_tree(vh * 0.42)
+        th_ = max(1, int(tr.height * of))
+        t_ = tr.resize((tr.width, th_), Image.BILINEAR) if of < 1 else tr
+        for sgn in (-1, 1):
+            _ac(im, t_, int(cx + sgn * vw * 0.36 - t_.width / 2), int(cy + vh * 0.93 - t_.height))
+        bb = max(2, int(S * 0.012))
+        ph_ = max(2, int(g["ph"] * of))
+        card = Image.new("RGBA", (int(g["pw"]) + 2 * bb, ph_ + 2 * bb), (255, 252, 244, 255))
+        card.paste(Image.fromarray(x.img(i, int(g["pw"]), int(g["ph"]))).resize((int(g["pw"]), ph_), Image.BILINEAR), (bb, bb))
+        ImageDraw.Draw(card).line([(0, card.height / 2), (card.width, card.height / 2)], fill=(0, 0, 0, 40), width=max(1, bb // 2))
+        psh = Image.new("RGBA", (card.width + 40, card.height + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(psh).rectangle([20, 20, 20 + card.width, 20 + card.height], fill=(20, 8, 4, int(110 * of)))
+        psh = psh.filter(ImageFilter.GaussianBlur(max(2, S * 0.012)))
+        _ac(im, psh, int(cx - psh.width / 2 + S * 0.01), int(cy - psh.height / 2 + S * 0.018))
+        _ac(im, card, int(cx - card.width / 2), int(cy - card.height / 2))
+        for k in range(7):
+            u = (k + 0.5) / 7
+            sx = cx + (u - 0.5) * vw * 0.8
+            sy = cy - vh * 0.86 * of + math.sin(u * math.pi) * vh * 0.06 * of
+            sp = _fade(_gsp(max(2, S * 0.016), (255, 220, 130)), of * (0.6 + 0.4 * math.sin(x.lt * 5 + k)))
+            _ac(im, sp, int(sx - sp.width / 2), int(sy - sp.height / 2))
+    if th < math.pi / 2:
+        hc = int(vh * c)
+        if hc >= 1:
+            cov = _puc_page(int(vw), int(vh), False, ci, title).resize((int(vw), hc), Image.BILINEAR)
+            if th > 0.05:
+                cov.alpha_composite(Image.new("RGBA", cov.size, (0, 0, 0, int(80 * (1 - c)))))
+            _ac(im, cov, x0, int(cy))
+    d = ImageDraw.Draw(im, "RGBA")
+    if th > 0.3:
+        d.line([(x0, cy), (x0 + vw, cy)], fill=(120, 90, 60, 90), width=max(1, int(S * 0.003)))
+    hold = lt - t_open
+    if th >= math.pi - 1e-6 and hold > 0.25 and line:
+        a = min(1.0, (hold - 0.25) / 0.45)
+        if close:
+            a *= max(0.0, min(1.0, (seg - 0.55 - lt) / 0.2))
+        kd = _k(line, "script") if _latin(line) else _k(line, "hand")
+        fs = _fit(line, kd, W * 0.86, g["fs"])
+        _text(im, (cx, g["ty"]), line, fs, fill=(250, 226, 170), kind=kd, shadow=True, alpha=int(255 * a))
