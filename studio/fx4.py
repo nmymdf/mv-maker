@@ -21,7 +21,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "雪花紛飛",                                           # v3.56
                 "電視關機",                                           # v3.61
                 "拉鍊拉開",                                           # v3.67
-                "花瓣飄過"]                                           # v3.68
+                "花瓣飄過",                                           # v3.68
+                "泡泡升起"]                                           # v3.69
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -684,3 +685,60 @@ def _petal_blow(A, aA, B, aB, p, W, H):
     al = al.copy()
     return rgb, al
 
+
+
+@lru_cache(maxsize=4)
+def _bubble_set(W, H):
+    """泡泡轉場的泡泡：(x, 出發時間 0~0.5, 最大半徑, 上升速度倍率, 左右晃的相位, 停下來的 y)，唯讀快取。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 7 + H * 13)
+    n = int(np.clip(W * H / (S * S) * 10, 10, 40))
+    x = (np.arange(n) + rng.uniform(0.1, 0.9, n)) / n * W
+    rng.shuffle(x)
+    t0 = rng.uniform(0, 0.42, n)
+    r = S * (0.12 + rng.power(1.5, n) * 0.16)
+    sp = rng.uniform(0.8, 1.25, n)
+    ph = rng.uniform(0, 6.28, n)
+    yf = rng.uniform(0.02, 0.98, n) * H                                  # 停下來的高度（整個畫面都有）
+    out = np.stack([x, t0, r, sp, ph, yf], 1)
+    out.setflags(write=False)
+    return out
+
+
+@_t("泡泡升起")
+def _bubble_rise(A, aA, B, aB, p, W, H):
+    """一顆顆泡泡從下面冒上來、邊升邊變大，泡泡裡面是下一段，最後泡泡連成一片換過去；泡泡有亮亮的邊和反光點。"""
+    S = max(1, min(W, H))
+    m = np.zeros((H, W), np.float32)
+    bb = _bubble_set(W, H)
+    q = p
+    circ = []
+    for x0, t0, r, sp, ph, yf in bb:
+        u = (q - t0) / 0.4                                              # 這顆泡泡走了多少
+        if u <= 0:
+            continue
+        uu = min(1.0, u * sp)
+        y = H + r - (H + r - yf) * (1 - (1 - uu) ** 2)                   # 浮上來、慢慢停在 yf
+        grow = 1 + max(0.0, q - 0.62) * 6.0                              # 後半段泡泡越來越大、連在一起
+        rr = r * (0.3 + 0.7 * min(1.0, u)) * grow
+        x = x0 + np.sin(ph + u * 5) * S * 0.03
+        circ.append((int(x), int(y), max(1, int(rr)), grow))
+        cv2.circle(m, (int(x), int(y)), max(1, int(rr)), 1.0, -1, cv2.LINE_AA)
+    if p > 0.85:
+        m = np.maximum(m, np.float32((p - 0.85) / 0.15))
+    rgb, al = _mix(A, aA, B, aB, m)
+    rgb = np.ascontiguousarray(rgb)
+    if S < 16 or p <= 0.0 or p >= 1.0:
+        return rgb, al
+    a_ = max(0.0, min(1.0, (0.72 - p) / 0.1 + 0.0, 1.0)) if p > 0.62 else 1.0
+    if a_ <= 0:
+        return rgb, al
+    ov = rgb.copy()
+    for x, y, rr, grow in circ:
+        if rr < 3 or grow > 1.6:                                         # 太大（已經連成一片）就不畫邊
+            continue
+        cv2.circle(ov, (x, y), rr, (235, 245, 255), max(1, int(S * 0.006)), cv2.LINE_AA)
+        cv2.ellipse(ov, (x, y), (int(rr * 0.78), int(rr * 0.78)), 0, 200, 250, (255, 255, 255), max(1, int(rr * 0.07)), cv2.LINE_AA)
+        cv2.circle(ov, (int(x + rr * 0.4), int(y - rr * 0.45)), max(1, int(rr * 0.08)), (255, 255, 255), -1, cv2.LINE_AA)
+    rgb = cv2.addWeighted(ov, 0.75 * a_, rgb, 1 - 0.75 * a_, 0)
+    return rgb, al

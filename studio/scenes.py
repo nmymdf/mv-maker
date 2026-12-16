@@ -28619,3 +28619,278 @@ def _seed_bloom(x: Ctx):
         _sdl_plant(x, im, g, i - 1, 9.0, -far * _e(lt / t_in))
     _sdl_plant(x, im, g, i, lt if i == 0 else max(0.0, lt - t_in * 0.5), far * (1 - _out(lt / t_in)) if i > 0 else 0.0)
     return _np(im)
+
+
+SCENES.update({
+    "玩具小火車": (4, "小火車出發囉|嘟嘟～下一站|每一站都是回憶|{year} 快樂長大",
+              "孩子的遊戲房：粉彩條紋壁紙、三角旗、木頭地板上一條木軌道，紅色玩具小火車拉著好幾節車廂開進來，"
+              "每節車廂載一張拍立得照片；車廂停在中間時照片跳起來放大、下面手寫一句，再放回車廂，小火車嘟嘟往下一站開（孩子、家人、玩具、成長；字：一站一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 玩具小火車
+_TRN_COLS = [(250, 196, 60), (110, 190, 120), (90, 150, 230), (250, 140, 70), (220, 110, 170), (120, 200, 210)]
+
+
+def _trn_geo(W, H):
+    """軌道高度、車廂大小、大照片（拍立得）大小位置。橫式車廂小一點；直式車廂大、軌道偏下。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    tall = H >= W * 1.5
+    ww = W * 0.2 if land else W * (0.42 if tall else 0.3)  # 一節車廂寬
+    ww = min(ww, H * 0.5)
+    wh = ww * 0.3                                         # 車廂高
+    ty = H * (0.86 if land else 0.76)                     # 軌道（車輪底）
+    gap = ww * 0.12
+    loco = ww * 1.15
+    # 車廂上的小拍立得
+    cw = ww * 0.74
+    # 大拍立得（照片 4:3，下面留白寫字）
+    if land:
+        tot_h = H * 0.62
+        pw = tot_h / 1.333 * 4 / 3
+        pw = min(pw, W * 0.6)
+        cy = H * 0.37
+    else:
+        pw = min(W * (0.78 if tall else 0.6), ty - H * 0.05 - ww * 0.45)
+        cy = min(H * 0.37, ty - ww * 0.95 - pw * 0.5) if tall else H * 0.05 + pw * 0.5
+        cy = max(H * 0.04 + pw * 0.5, cy)
+    return {"S": S, "land": land, "ww": ww, "wh": wh, "ty": ty, "gap": gap, "loco": loco, "cw": cw,
+            "pw": pw, "cy": cy, "fy": ty - S * (0.14 if land else 0.2)}
+
+
+@lru_cache(maxsize=4)
+def _trn_bg(W, H):
+    """遊戲房：粉彩條紋壁紙、三角旗串、白色踢腳板、木地板（不透明 RGBA，快取）。"""
+    g = _trn_geo(W, H)
+    S, fy, ty = g["S"], g["fy"], g["ty"]
+    xs = np.arange(W, dtype=np.float32)[None, :]
+    ys = np.arange(H, dtype=np.float32)[:, None]
+    sw = max(4.0, S * 0.06)
+    stripe = (np.floor(xs / sw) % 2)[..., None]
+    a = np.array([246, 236, 222], np.float32)
+    b = np.array([232, 240, 246], np.float32)
+    wall = a + (b - a) * stripe
+    wall = wall * (1.0 - 0.10 * (ys / max(1, fy))[..., None] ** 2)
+    wall = np.broadcast_to(wall, (H, W, 3)).copy()
+    # 木地板（橫向木紋、透視：越下面越亮）
+    fl = _wood_c(W, max(1, H - int(fy)), 21).astype(np.float32) * np.array([1.35, 1.25, 1.12], np.float32)
+    fl *= (0.82 + 0.25 * (np.arange(fl.shape[0], dtype=np.float32) / max(1, fl.shape[0]))[:, None, None])
+    wall[int(fy):] = fl[:H - int(fy)]
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 地板縫（橫線）
+    for k in range(1, 6):
+        yy = int(fy + (H - fy) * (k / 6) ** 1.4)
+        d.line([(0, yy), (W, yy)], fill=(70, 44, 26, 70), width=max(1, int(S * 0.003)))
+    # 踢腳板
+    bh = max(2, int(S * 0.035))
+    d.rectangle([0, int(fy) - bh, W, int(fy)], fill=(252, 250, 246, 255))
+    d.line([(0, int(fy) - bh), (W, int(fy) - bh)], fill=(210, 200, 190, 255), width=max(1, bh // 6))
+    d.line([(0, int(fy)), (W, int(fy))], fill=(120, 90, 66, 255), width=max(1, bh // 5))
+    # 三角旗串（兩條弧線）
+    cols = [(240, 110, 110), (250, 200, 80), (110, 190, 140), (100, 160, 230), (230, 140, 200)]
+    for row, (y0, sag) in enumerate(((S * 0.06, S * 0.07), (S * 0.15, S * 0.05))):
+        n = max(5, int(W / (S * 0.11)))
+        pts = [(W * u, y0 + sag * 4 * u * (1 - u)) for u in [k / 40 for k in range(41)]]
+        d.line(pts, fill=(150, 120, 100, 255), width=max(1, int(S * 0.004)))
+        for k in range(n):
+            u = (k + 0.5 + 0.5 * row) / (n + 0.5 * row)
+            if u >= 1:
+                continue
+            cx = W * u
+            cy = y0 + sag * 4 * u * (1 - u)
+            fw, fh = S * 0.045, S * 0.065
+            d.polygon([(cx - fw, cy), (cx + fw, cy), (cx, cy + fh)], fill=cols[(k + row * 2) % len(cols)] + (255,))
+    # 軌道（木頭兩條、中間溝）
+    rh = max(3, int(g["ww"] * 0.07))
+    d.rectangle([0, int(ty), W, int(ty) + rh], fill=(214, 172, 120, 255))
+    d.rectangle([0, int(ty) + rh, W, int(ty) + int(rh * 1.35)], fill=(150, 108, 70, 255))
+    d.line([(0, int(ty) + rh // 2), (W, int(ty) + rh // 2)], fill=(176, 132, 88, 255), width=max(1, rh // 4))
+    # 地板上的柔和陰影帶（軌道下）
+    sh = Image.new("L", (W, max(2, int(rh * 3))), 0)
+    ImageDraw.Draw(sh).rectangle([0, int(rh * 1.1), W, int(rh * 1.8)], fill=60)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, rh * 0.5)))
+    layer = Image.new("RGBA", sh.size, (40, 24, 12, 0))
+    layer.putalpha(sh)
+    _ac(im, layer, 0, int(ty))
+    return im
+
+
+@lru_cache(maxsize=6)
+def _trn_loco(L, H_):
+    """紅色火車頭（往左開，煙囪在前、駕駛室在後）RGBA，不含輪子。"""
+    L, H_ = max(8, int(L)), max(6, int(H_))
+    k2 = 2
+    w, h = L * k2, int(H_ * 2.3) * k2
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    base = h                                             # 車身底
+    bh = H_ * k2
+    # 底盤
+    d.rounded_rectangle([int(w * 0.02), int(base - bh * 0.55), int(w * 0.98), base - 1], radius=int(bh * 0.15), fill=(60, 60, 70, 255))
+    # 鍋爐（圓筒）
+    d.rounded_rectangle([int(w * 0.08), int(base - bh * 1.35), int(w * 0.66), int(base - bh * 0.45)], radius=int(bh * 0.42), fill=(214, 52, 52, 255))
+    d.rounded_rectangle([int(w * 0.08), int(base - bh * 1.35), int(w * 0.66), int(base - bh * 1.15)], radius=int(bh * 0.1), fill=(240, 96, 90, 255))
+    for u in (0.24, 0.42):                               # 金色環
+        d.rectangle([int(w * u), int(base - bh * 1.35), int(w * u + w * 0.025), int(base - bh * 0.45)], fill=(250, 204, 70, 255))
+    d.ellipse([int(w * 0.03), int(base - bh * 1.3), int(w * 0.13), int(base - bh * 0.5)], fill=(70, 70, 80, 255))   # 車頭圓蓋
+    d.ellipse([int(w * 0.05), int(base - bh * 1.02), int(w * 0.1), int(base - bh * 0.8)], fill=(255, 236, 140, 255))  # 車燈
+    # 煙囪
+    d.rectangle([int(w * 0.17), int(base - bh * 2.05), int(w * 0.27), int(base - bh * 1.3)], fill=(46, 46, 56, 255))
+    d.rounded_rectangle([int(w * 0.14), int(base - bh * 2.2), int(w * 0.30), int(base - bh * 1.95)], radius=int(bh * 0.06), fill=(36, 36, 46, 255))
+    # 駕駛室
+    d.rounded_rectangle([int(w * 0.62), int(base - bh * 1.95), int(w * 0.97), int(base - bh * 0.45)], radius=int(bh * 0.1), fill=(60, 120, 210, 255))
+    d.rounded_rectangle([int(w * 0.58), int(base - bh * 2.15), int(w * 1.0) - 1, int(base - bh * 1.9)], radius=int(bh * 0.08), fill=(250, 196, 60, 255))
+    d.rounded_rectangle([int(w * 0.69), int(base - bh * 1.75), int(w * 0.9), int(base - bh * 1.2)], radius=int(bh * 0.08), fill=(220, 240, 255, 255))
+    # 排障器（前面斜的）
+    d.polygon([(0, base - 1), (int(w * 0.08), int(base - bh * 0.5)), (int(w * 0.1), base - 1)], fill=(250, 196, 60, 255))
+    return im.resize((w // k2, h // k2), Image.LANCZOS)
+
+
+def _trn_wheel(d, cx, cy, r, ang, col=(46, 46, 56)):
+    """一個輪子（會轉的輻條）。"""
+    d.ellipse([int(cx - r), int(cy - r), int(cx + r), int(cy + r)], fill=col + (255,))
+    d.ellipse([int(cx - r * 0.72), int(cy - r * 0.72), int(cx + r * 0.72), int(cy + r * 0.72)], fill=(236, 70, 60, 255))
+    for k in range(3):
+        a = ang + k * math.pi / 3
+        dx, dy = math.cos(a) * r * 0.7, math.sin(a) * r * 0.7
+        d.line([(cx - dx, cy - dy), (cx + dx, cy + dy)], fill=(250, 220, 120, 255), width=max(1, int(r * 0.16)))
+    d.ellipse([int(cx - r * 0.2), int(cy - r * 0.2), int(cx + r * 0.2), int(cy + r * 0.2)], fill=(250, 204, 70, 255))
+
+
+def _trn_polaroid(x: Ctx, i, pw, line, alpha=1.0):
+    """拍立得（照片 4:3、下面留白寫字）RGBA。"""
+    pw = max(8, int(pw))
+    ph = max(6, int(pw * 0.75))
+    b = max(1, int(pw * 0.05))
+    bm = max(2, int(pw * 0.2))
+    cw, ch = pw + b * 2, ph + b + bm
+    card = Image.new("RGBA", (cw, ch), (255, 253, 248, 255))
+    card.paste(Image.fromarray(x.img(i, pw, ph)), (b, b))
+    if line and pw > 60:
+        kd = _k(line, "hand")
+        fs = _fit(line, kd, pw * 0.9, bm * 0.62)
+        _text(card, (cw / 2, ph + b + bm / 2), line, fs, fill=(70, 60, 60), kind=kd, shadow=False)
+    return card
+
+
+@_sc("玩具小火車")
+def _toy_train(x: Ctx):
+    """小火車拉著車廂開進來，第 i 節停在中間 → 照片跳起來放大＋手寫字 → 放回去 → 往下一站開。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _trn_geo(W, H)
+    S, ww, wh, ty, gap, loco, cw = g["S"], g["ww"], g["wh"], g["ty"], g["gap"], g["loco"], g["cw"]
+    im = _trn_bg(W, H).copy()
+    pitch = ww + gap
+    tm = min(seg * 0.32, 1.0 if i == 0 else 0.8)         # 開車時間
+    p_end = W / 2 - i * pitch
+    if i == 0:
+        p_start = W + loco + gap + ww / 2 + 4
+    else:
+        p_start = W / 2 - (i - 1) * pitch
+    mv = _e(lt / tm) if tm > 0 else 1.0
+    P = p_start + (p_end - p_start) * mv                 # 第 0 節車廂中心
+    dist = (p_start - P) + i * pitch                     # 一路開了多遠（輪子轉）
+    moving = 0.0 < lt < tm
+    bob = math.sin(lt * 26) * S * 0.003 if moving else 0.0
+    ps = _parts(x.text, SCENES["玩具小火車"][1], 1)
+    # 大照片動畫：tm+0.05 跳起來，段尾 0.45 秒放回去
+    up = _back((lt - tm - 0.05) / 0.5, 1.4)
+    dn = _e((lt - (seg - 0.5)) / 0.42) if seg > 1.6 else 0.0
+    lift = max(0.0, min(1.0, up)) * (1 - dn) if up > 0 else 0.0
+    lift_raw = up * (1 - dn)
+    d = ImageDraw.Draw(im, "RGBA")
+    r = wh * 0.32
+    wy = ty - r
+    # 車廂（從右往左畫，前面蓋後面）
+    for k in range(n - 1, -1, -1):
+        cx = P + k * pitch
+        if cx + ww < -ww or cx - ww > W + ww:
+            continue
+        col = _TRN_COLS[k % len(_TRN_COLS)]
+        x0, x1 = cx - ww / 2, cx + ww / 2
+        y1 = wy - r * 0.2 + bob
+        y0 = y1 - wh
+        # 連結器
+        d.rectangle([int(x0 - gap - 1), int(y1 - wh * 0.42), int(x0 + 1), int(y1 - wh * 0.26)], fill=(70, 70, 80, 255))
+        # 車廂上的小拍立得（被抬起來的那張不畫）
+        if not (k == i and lift_raw > 0.0):
+            card = _trn_polaroid(x, k, cw * 0.9, "")
+            card = card.rotate((k % 3 - 1) * 3, expand=True, resample=Image.BICUBIC)
+            _ac(im, card, int(cx - card.width / 2), int(y0 - card.height + wh * 0.35))
+            d = ImageDraw.Draw(im, "RGBA")
+        d.rounded_rectangle([int(x0), int(y0), int(x1), int(y1)], radius=max(1, int(wh * 0.12)), fill=col + (255,))
+        d.rectangle([int(x0), int(y0), int(x1), int(y0 + wh * 0.18)], fill=tuple(min(255, int(v * 1.15) + 10) for v in col) + (255,))
+        d.rectangle([int(x0 + ww * 0.08), int(y0 + wh * 0.38), int(x1 - ww * 0.08), int(y0 + wh * 0.62)],
+                    fill=tuple(int(v * 0.85) for v in col) + (255,))
+        for ux in (-0.3, 0.3):
+            _trn_wheel(d, cx + ww * ux, wy + bob * 0.2, r, -dist / max(1.0, r))
+    # 火車頭
+    lc = P - ww / 2 - gap - loco / 2
+    if lc + loco > 0 and lc - loco < W:
+        lo = _trn_loco(loco, wh)
+        _ac(im, lo, int(lc - lo.width / 2), int(wy - r * 0.2 + bob - lo.height))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([int(lc + loco / 2 - 1), int(wy - r * 0.2 + bob - wh * 0.42), int(lc + loco / 2 + gap + 1), int(wy - r * 0.2 + bob - wh * 0.26)],
+                    fill=(70, 70, 80, 255))
+        for ux, rr in ((-0.3, 1.0), (0.05, 1.0), (0.33, 1.35)):
+            _trn_wheel(d, lc + loco * ux, wy - r * (rr - 1), r * rr, -dist / max(1.0, r * rr))
+        # 煙（一團一團往上飄、變大變淡）
+        chx = lc - loco / 2 + loco * 0.22
+        chy = wy - r * 0.2 + bob - wh * 2.15
+        rate = 0.16 if moving else 0.4
+        k0 = int(x.lt / rate)
+        for k in range(k0 - 9, k0 + 1):
+            t0 = k * rate
+            age = x.lt - t0
+            if age < 0 or age > 2.0:
+                continue
+            ar = age / 2.0
+            rr_ = S * (0.022 + 0.05 * ar)
+            rnd = random.Random(k * 31 + 7)
+            # 開動時煙往後（右）飄
+            px = chx + (S * 0.1 * ar if moving else 0) + rnd.uniform(-1, 1) * S * 0.01 + ar * S * 0.04
+            py = chy - S * 0.22 * ar ** 0.8
+            if lc + loco < 0:
+                continue
+            sp = _gsp(max(2, rr_), (196, 198, 208))
+            sp = _fade(sp, min(1.0, (1 - ar) * 1.3))
+            _ac(im, sp, int(px - sp.width / 2), int(py - sp.height / 2))
+    # 大照片（從車廂上跳起來、轉正、放大）
+    if lift_raw > 0.0:
+        cx_small = P + i * pitch
+        y1 = wy - r * 0.2 + bob
+        sw_ = cw * 0.9
+        sy_ = y1 - wh - sw_ * 0.6 + wh * 0.35
+        s_ = max(0.0, lift_raw)
+        pw = sw_ + (g["pw"] - sw_) * s_
+        cxx = cx_small + (W / 2 - cx_small) * min(1.0, s_)
+        cyy = sy_ + (g["cy"] - sy_) * s_
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        card = _trn_polaroid(x, i, pw, line if s_ > 0.6 else "")
+        ang = (1 - min(1.0, s_)) * ((i % 3 - 1) * 3) + math.sin(x.lt * 1.3) * 1.2 * min(1.0, s_)
+        sh = Image.new("RGBA", (card.width + 40, card.height + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rectangle([20, 20, 20 + card.width, 20 + card.height], fill=(30, 20, 10, int(90 * min(1.0, s_))))
+        sh = sh.filter(ImageFilter.GaussianBlur(max(2, card.width * 0.02)))
+        sh = sh.rotate(ang, expand=True, resample=Image.BICUBIC)
+        card = card.rotate(ang, expand=True, resample=Image.BICUBIC)
+        off = S * 0.015 * s_
+        _ac(im, sh, int(cxx - sh.width / 2 + off), int(cyy - sh.height / 2 + off * 1.5))
+        _ac(im, card, int(cxx - card.width / 2), int(cyy - card.height / 2))
+        # 跳起來時一圈小星星
+        if 0.0 < lt - tm < 1.2:
+            a_ = math.sin((lt - tm) / 1.2 * math.pi)
+            rng = random.Random(97 * i + 3)
+            for k in range(8):
+                an = rng.uniform(0, math.tau)
+                rr = g["pw"] * (0.55 + 0.15 * rng.random()) * (0.8 + 0.3 * (lt - tm))
+                px, py = cxx + math.cos(an) * rr, cyy + math.sin(an) * rr * 0.8
+                sp = _fade(_gsp(max(2, S * 0.016), (255, 236, 150)), a_ * (0.5 + 0.5 * math.sin(x.lt * 8 + k)))
+                _ac(im, sp, int(px - sp.width / 2), int(py - sp.height / 2))
+    return _np(im)

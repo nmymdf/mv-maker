@@ -2649,6 +2649,38 @@ def _發芽開花():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x, 0.5))
 
+@_s("趣味")
+def _玩具火車():
+    """玩具小火車：「喀噠喀噠」越開越快的車輪聲，接著兩聲「嘟～嘟～」汽笛（兩個音一起響、有一點顫音）。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    nz = _noise(d, 6907)
+    tt = 0.0
+    k = 0
+    while tt < 1.15:                                                     # 喀噠喀噠（越來越快）
+        j = int(tt * SR)
+        m = min(int(0.06 * SR), n - j)
+        b = _bp_fast(nz[j:j + m], 900, 3500) * np.exp(-t[:m] / 0.012) * (0.55 if k % 2 else 0.35)
+        x[j:j + m] += b
+        tt += max(0.075, 0.2 - k * 0.012)
+        k += 1
+    for (a, b_) in ((1.15, 1.55), (1.75, 2.45)):                         # 嘟～嘟～
+        j0, j1 = int(a * SR), int(b_ * SR)
+        tk = t[:j1 - j0]
+        vib = 1 + 0.006 * np.sin(2 * np.pi * 5.5 * tk)
+        env = np.minimum(1.0, tk / 0.04) * np.minimum(1.0, (b_ - a - tk) / 0.08)
+        s_ = np.zeros_like(tk)
+        for f, g in ((523, 0.5), (659, 0.42), (784, 0.25)):
+            ph = 2 * np.pi * np.cumsum(f * vib) / SR
+            s_ += (np.sin(ph) + 0.3 * np.sin(ph * 2) + 0.12 * np.sin(ph * 3)) * g
+        nz2 = _bp_fast(_noise(b_ - a + 0.01, 6911), 1500, 5000)[:len(tk)]
+        s_[:len(nz2)] += nz2 * 0.08                                          # 一點氣聲
+        x[j0:j1] += s_ * env * 0.45
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
