@@ -743,6 +743,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+O", self.sort_by_time)                   # 選取的連續片段依拍攝時間排（只選一個 = 同一軌全部）
         sc("Ctrl+Alt+W", self.select_duplicates)             # 找出重複（幾乎一樣）的照片並選起來
         sc("Ctrl+Alt+J", self.select_blurry)                 # 找出拍糊（失焦、手震）的照片並選起來
+        sc("Ctrl+Shift+U", self.select_bad_exposure)         # 找出曝光壞掉（全黑、白掉）的照片並選起來
         sc("Ctrl+Alt+Q", self.blur_fill_toggle)              # 比例不合的照片改模糊背景（再按改回填滿）
         sc("Ctrl+Shift+F", self.face_crop_toggle)            # 照片填滿時對準人臉（不切到頭，再按改回置中）
         sc("Ctrl+Shift+K", self.highlight_trim_toggle)       # 長影片只留最精彩的 6 秒（再按改回）

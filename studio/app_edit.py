@@ -1167,6 +1167,57 @@ class EditActions:
         self.select(bad)
         self.say(f"找到 {len(bad)} 個拍糊（失焦或手震）的片段，已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
 
+    @staticmethod
+    def exposure_bad(info):
+        """依 light_info 判斷是不是「救不回來」的曝光：回傳 "太暗"／"過曝"，還可以用回 None。
+        太暗 = 平均很暗而且大部分是黑的（AI 補光提亮也只會一片雜訊）；過曝 = 大半張都白掉（細節已經沒有了）。"""
+        mean, dark, hot, subj, back = info
+        if mean < 0.1 and dark > 0.7:
+            return "太暗"
+        if hot > 0.5 and mean > 0.82:
+            return "過曝"
+        return None
+
+    def select_bad_exposure(self):
+        """Ctrl+Shift+U：找時間軸上曝光壞掉（幾乎全黑、大半白掉）的照片／影片畫面，選起來，可以直接按 Delete 刪掉。
+        只是有點暗、有點亮的不算（那種用 Ctrl+Shift+A AI 補光就好）。只看沒鎖住的軌道。"""
+        from .engine import load_picture, frozen_frame
+        locked = {tr.id for tr in self.p.tracks if getattr(tr, "locked", False)}
+        cs = sorted([c for c in self.p.clips if c.kind in ("photo", "video") and c.path and c.track not in locked
+                     and os.path.exists(c.path)], key=lambda c: (c.start, c.track))
+        if not cs:
+            self.say("時間軸上沒有照片／影片可以檢查", "warn")
+            return
+        cache = getattr(self, "_expo_bad", None)
+        if cache is None:
+            cache = self._expo_bad = {}
+        bad, kinds, n = [], {}, 0
+        for c in cs:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0, os.path.getmtime(c.path))
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 320) if c.kind == "video" \
+                        else load_picture(c.path, 320)
+                    cache[key] = self.exposure_bad(self.light_info(img[:, :, :3]))
+                except Exception:
+                    cache[key] = "?"
+            r = cache[key]
+            if r == "?":
+                continue
+            n += 1
+            if r:
+                bad.append(c.id)
+                kinds[r] = kinds.get(r, 0) + 1
+        if not n:
+            self.say("讀不到照片，沒辦法檢查", "warn")
+            return
+        if not bad:
+            self.say(f"檢查了 {n} 個片段，曝光都還可以（有點暗、有點亮的可以按 Ctrl+Shift+A AI 補光）", "ok")
+            return
+        self.select(bad)
+        parts = "、".join(f"{k} {v} 個" for k, v in kinds.items())
+        self.say(f"找到 {len(bad)} 個曝光壞掉的片段（{parts}），已經選起來：要刪掉就按 Delete（Shift+Delete 刪掉並接上）", "warn")
+
     def burst_best(self):
         """Ctrl+Shift+D：連拍挑最好的一張。時間軸上前後相連、幾乎一樣的照片（連拍）分成一組，
         每組留下最清楚、亮度最好、人臉最多（笑臉更好）的那張，其他的選起來，按 Shift+Delete 就刪掉並接上。

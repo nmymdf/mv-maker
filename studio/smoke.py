@@ -6127,7 +6127,7 @@ def run_smoke(app, w):
             report.append("FAIL v368")
 
     def s_v369():
-        """v3.69：玩具小火車場景（各種比例、張數、時間點）、範本＋音效＋配樂、泡泡升起轉場。"""
+        """v3.69：Ctrl+Shift+U 曝光壞掉的照片、玩具小火車場景（各種比例、張數、時間點）、範本＋音效＋配樂、泡泡升起轉場。"""
         bad = []
         try:
             import numpy as _np69
@@ -6166,6 +6166,33 @@ def run_smoke(app, w):
             x_ = _sfx69.SFX["玩具火車"][1]()
             if _np69.isnan(x_).any() or abs(x_).max() < 0.1 or x_.ndim != 2:
                 bad.append("sfx")
+            # Ctrl+Shift+U 曝光壞掉的照片
+            from .model import History as _Hi69
+            from PIL import Image as _Im69
+            fs_ = {}
+            rng_ = _np69.random.default_rng(5)
+            for k_, arr_ in (("black", rng_.integers(0, 14, (240, 320, 3)).astype(_np69.uint8)),
+                             ("white", _np69.full((240, 320, 3), 252, _np69.uint8)),
+                             ("dim", _np69.full((240, 320, 3), 45, _np69.uint8)),
+                             ("ok", rng_.integers(60, 200, (240, 320, 3)).astype(_np69.uint8))):
+                f_ = os.path.join(out, f"expo_{k_}.png")
+                _Im69.fromarray(arr_).save(f_)
+                fs_[k_] = f_
+            pe_ = Project.new("16:9")
+            mt_ = pe_.main_track().id
+            ce_ = [Clip("photo", mt_, j_ * 2.0, 2.0, fs_[k_]) for j_, k_ in enumerate(("black", "white", "dim", "ok"))]
+            pe_.clips += ce_
+            saved_, hist_ = w.p, w.hist
+            w.p, w.hist = pe_, _Hi69()
+            try:
+                w.sel = []
+                w.select_bad_exposure()
+                if sorted(w.sel) != sorted([ce_[0].id, ce_[1].id]):
+                    bad.append(f"expo sel {[c_.path[-9:] for c_ in ce_ if c_.id in w.sel]}")
+            finally:
+                w.p, w.hist = saved_, hist_
+                w.sel = []
+                w.refresh_all()
             pz_ = Project.new("16:9")
             _bp(pz_, "玩具小火車", phs_ * 3, None, "測試")
             if "音效：玩具火車" not in [c_.name for c_ in pz_.clips]:
