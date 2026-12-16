@@ -326,3 +326,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 照片方塊(照片牆)/福到了(節日祝福,HOLIDAY_TPL 新春)(245 款);sfx 方塊翻轉/福到了(164);_style_for 立體方塊→輕快流行、福字→新春喜氣;smoke s_v375。
 - v3.76.0(dev,12/17 已發 2 版,下次發布):scenes 衝浪板(_srf_geo/_srf_bg 夕陽海灘/_srf_mask/_srf_board/_srf_put 插沙+沙堆影子)共 204;hot 衝浪假期(旅行回憶,246 款);sfx 衝浪板(165);
   musicgen 雷鬼假期(drums="reggae" One Drop/副歌每拍大鼓、timbre "organ" 風琴、主旋律用 accordion 當口風琴,共 22);_style_for 衝浪/雷鬼/海島→雷鬼假期;smoke s_v376。
+- v3.77.0(dev):Ctrl+Shift+Y app_edit.text_beat_toggle(snap_text_times:文字開始/結束對齊 timeline.beat_marks ±0.35 秒、強拍優先,字幕/倒數軌不動,Clip._tbeat 再按改回);smoke s_v377。

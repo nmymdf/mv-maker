@@ -341,6 +341,22 @@ SAFE_TOP = 0.09      # 上面約 9% 是「追蹤中／為你推薦」
 SAFE_RIGHT = 0.85    # 右邊按讚、留言、分享按鈕（畫面中段以下）
 
 
+def snap_text_times(spans, beats, strong, tol=0.35, min_dur=0.4):
+    """文字卡拍子：每段 (開始, 長度) 的開始和結束都移到最近的拍子（tol 秒內；強拍優先），長度至少 min_dur。
+    回傳新的 [(開始, 長度)]；找不到拍子的那一邊不動。"""
+    def near(t):
+        c_ = [b for b in strong if abs(b - t) <= tol] or [b for b in beats if abs(b - t) <= tol]
+        return min(c_, key=lambda b: abs(b - t)) if c_ else t
+    out = []
+    for st, du in spans:
+        s2 = max(0.0, near(st))
+        e2 = near(st + du)
+        if e2 - s2 < min_dur:
+            e2 = s2 + max(min_dur, du)
+        out.append((round(s2, 4), round(e2 - s2, 4)))
+    return out
+
+
 def safe_shift(box, W, H):
     """字的範圍 box=(左, 上, 右, 下)（像素）→ 要移多少 (dx, dy) 才會避開抖音／Shorts／Reels 介面擋住的地方。
     下面、上面優先；右邊按鈕只看畫面 45% 以下。字太大放不下就盡量。不用移 → (0, 0)。"""
@@ -1324,6 +1340,45 @@ class EditActions:
             c._bars = tuple(cr)
         self.after_edit()
         return len(todo)
+
+    def text_beat_toggle(self):
+        """Ctrl+Shift+Y：文字卡拍子：標題、字卡、大字的出現和消失都對齊音樂拍子（±0.35 秒內，強拍優先）。
+        有選就做選取的文字，沒選就做全部文字（字幕表的字幕不動）；再按一次改回。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        subt = {tr.id for tr in p.tracks if tr.kind == "text" and tr.name in ("字幕", "倒數")}
+        cand = [c for c in (sel or p.clips) if c.kind == "text" and c.track not in locked and c.track not in subt
+                and c.text.strip()]
+        done = [c for c in cand if getattr(c, "_tbeat", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.start, c.dur = c._tbeat
+                c._tbeat = None
+            self.after_edit()
+            self.say(f"{len(done)} 段文字改回原本的時間", "ok")
+            return
+        if not cand:
+            self.say("時間軸上沒有標題／文字可以對齊拍子", "warn")
+            return
+        bm = self.timeline.beat_marks()
+        if len(bm) < 4:
+            self.say("時間軸上要有一段 8 秒以上的音樂，而且節拍分析好了（上面尺規出現金色小點）才能對齊", "warn")
+            return
+        beats = [t for t, _ in bm]
+        strong = [t for t, s_ in bm if s_]
+        new = snap_text_times([(c.start, c.dur) for c in cand], beats, strong)
+        ch = [(c, st, du) for c, (st, du) in zip(cand, new) if abs(st - c.start) > 0.005 or abs(du - c.dur) > 0.005]
+        if not ch:
+            self.say("文字本來就在拍子上了", "ok")
+            return
+        self.checkpoint()
+        for c, st, du in ch:
+            c._tbeat = (c.start, c.dur)
+            c.start, c.dur = st, du
+        self.after_edit()
+        self.say(f"{len(ch)} 段文字的出現和消失對齊到拍子上（再按一次 Ctrl+Shift+Y 改回）", "ok")
 
     def safe_zone_toggle(self):
         """Ctrl+Shift+Q：直式影片的字（字幕、標題）自動躲開抖音／Shorts／Reels 介面會擋住的地方
