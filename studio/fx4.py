@@ -20,7 +20,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "雲朵穿越",                                           # v3.47
                 "雪花紛飛",                                           # v3.56
                 "電視關機",                                           # v3.61
-                "拉鍊拉開"]                                           # v3.67
+                "拉鍊拉開",                                           # v3.67
+                "花瓣飄過"]                                           # v3.68
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -625,3 +626,61 @@ def _zipper(A, aA, B, aB, p, W, H):
             al = al.copy()
             al[max(0, cy - sh // 2):max(0, cy + sh // 2 + tl + sw // 3), max(0, cx - sw):max(0, cx + sw)] = 255
     return rgb, al
+
+
+@lru_cache(maxsize=4)
+def _petal_cloud(W, H):
+    """花瓣轉場用的花瓣：(離風的前緣多遠（往左）, y, 長半徑, 角度, 轉速, 顏色編號)，唯讀快取。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 17 + H * 3)
+    n = int(np.clip(W * H / 1400, 80, 1000))
+    off = np.minimum(rng.exponential(0.09, n), 0.5) * W - W * 0.07       # 大部分集中在前緣附近，一些跑在前面
+    y = rng.uniform(-0.05, 1.05, n) * H
+    r = S * (0.012 + rng.power(2, n) * 0.026)
+    an = rng.uniform(0, 180, n)
+    sp = rng.uniform(-1, 1, n) * 540
+    col = rng.integers(0, 4, n)
+    out = np.stack([off, y, r, an, sp, col], 1)
+    out.setflags(write=False)
+    return out
+
+
+_PETAL_COLS = ((236, 160, 190), (250, 200, 216), (255, 226, 234), (226, 120, 160))   # BGR 也差不多是粉紅
+
+
+@_t("花瓣飄過")
+def _petal_blow(A, aA, B, aB, p, W, H):
+    """一陣風把粉紅花瓣從左邊吹到右邊，花瓣最密的地方換成下一段（前緣有一點波浪），花瓣邊轉邊飄走。"""
+    S = max(1, min(W, H))
+    front = -0.25 * W + _ease(p) * 1.5 * W                               # 風的前緣
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    edge = front + np.sin(yy / max(1, H) * 7.0 + p * 6) * S * 0.05
+    soft = max(2.0, S * 0.06)
+    m = np.clip((edge - xx) / soft + 0.5, 0, 1).astype(np.float32)
+    rgb, al = _mix(A, aA, B, aB, m)
+    rgb = np.ascontiguousarray(rgb)
+    if S < 16 or p <= 0.0 or p >= 1.0:
+        return rgb, al
+    band = np.exp(-((xx - edge) / max(2.0, S * 0.09)) ** 2) * np.sin(np.pi * p) * 0.35   # 前緣淡淡的粉紅霧
+    rgb = np.clip(rgb.astype(np.float32) * (1 - band[:, :, None]) + np.float32((248, 214, 226)) * band[:, :, None], 0, 255).astype(np.uint8)
+    pc = _petal_cloud(W, H)
+    fade = min(1.0, p / 0.08, (1 - p) / 0.15)
+    shown = 0
+    for off, y0, r, an, sp, ci in pc:
+        x = front - off + np.sin(y0 * 0.02 + p * 8) * S * 0.02
+        y = y0 + np.sin(off * 0.01 + p * 5) * S * 0.04 - p * S * 0.08
+        if x < -r or x > W + r or y < -r or y > H + r:
+            continue
+        ax = (max(1, int(r)), max(1, int(r * 0.55)))
+        col = _PETAL_COLS[int(ci)]
+        cv2.ellipse(rgb, (int(x), int(y)), ax, float(an + sp * p), 0, 360, col, -1, cv2.LINE_AA)
+        cv2.ellipse(rgb, (int(x - r * 0.2), int(y - r * 0.1)), (max(1, ax[0] // 2), max(1, ax[1] // 2)),
+                    float(an + sp * p), 0, 360, (255, 238, 244), -1, cv2.LINE_AA)
+        shown += 1
+    if fade < 1.0 and shown:
+        base, _ = _mix(A, aA, B, aB, m)
+        rgb = cv2.addWeighted(rgb, fade, base, 1 - fade, 0)
+    al = al.copy()
+    return rgb, al
+

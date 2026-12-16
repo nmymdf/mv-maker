@@ -28319,3 +28319,303 @@ def _popcorn(x: Ctx):
                 ks.putalpha(ks.getchannel("A").point(lambda v_: int(v_ * a_)))
             _ac(im, ks, int(px - ks.width / 2), int(py - ks.height / 2))
     return _np(im)
+
+
+SCENES.update({
+    "種子開花": (4, "小小的種子|一天天長大|開出最美的花|{year} 好好長大",
+             "陽光灑進來的窗台木架上，一個陶土花盆，芽從土裡冒出來、長出兩片葉子，花苞打開變成一朵花，"
+             "花心是一張圓形照片，花盆上的小木牌寫一句；下一張時花盆往左滑走、新的一盆滑進來（孩子成長、家人、植物、春天；字：一盆一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 種子開花
+_SDL_PETAL = [((255, 150, 180), (255, 214, 226)), ((255, 200, 50), (255, 236, 140)), ((178, 140, 236), (222, 204, 255)),
+              ((255, 140, 70), (255, 200, 150)), ((232, 72, 90), (255, 160, 170)), ((110, 170, 240), (190, 220, 255))]
+
+
+def _sdl_geo(W, H):
+    """花盆、莖、花的位置大小。橫式花在中間；直式花大一點、位置偏上。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    ty = int(H * (0.9 if land else 0.86))                    # 木架面
+    if land:
+        pr = H * 0.17                                        # 花心照片半徑
+        pw = H * 0.26
+        fy = H * 0.36
+    else:
+        base = min(W, H * 0.66)
+        pr = base * 0.25
+        pw = base * 0.36
+        fy = H * 0.37
+    ph = pw * 0.82
+    pr, pw, ph = max(3, int(pr)), max(6, int(pw)), max(5, int(ph))
+    top = ty - ph                                            # 盆口
+    fy = min(fy, top - pr * 2.3)                             # 花跟盆之間至少留一段莖
+    fy = max(fy, pr * 1.68 + S * 0.03)                       # 花瓣（含彈一下）不超出畫面上面
+    return {"S": S, "land": land, "ty": ty, "pr": pr, "pw": pw, "ph": ph, "top": top, "cx": W / 2, "fy": fy}
+
+
+@lru_cache(maxsize=4)
+def _sdl_bg(W, H):
+    """窗台：奶油色牆＋左上斜斜的陽光、窗框（橫式在兩邊、直式在上面）、木架（不透明 RGBA，快取）。"""
+    g = _sdl_geo(W, H)
+    S = g["S"]
+    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    wall = np.array([246, 236, 214], np.float32) * (1.02 - 0.16 * yy) + np.array([-6, 4, 10], np.float32) * xx
+    # 斜斜的陽光（從左上照下來，幾條亮帶）
+    u = (xx * W + yy * H * 0.7) / max(1, S)
+    rays = np.clip(np.sin(u * 5.2) * 0.5 + 0.5, 0, 1) ** 6 * np.exp(-((xx - 0.2) ** 2 + (yy - 0.1) ** 2) / 0.35)
+    wall = wall * (0.9 + 0.22 * rays) + np.array([18, 12, 0], np.float32) * rays
+    im = Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    fw = max(2, int(S * 0.022))
+    # 窗戶（看出去是藍天、白雲、遠山）
+    if g["land"]:
+        wins = [(int(W * 0.04), int(H * 0.08), int(W * 0.24), int(H * 0.7)), (int(W * 0.76), int(H * 0.08), int(W * 0.96), int(H * 0.7))]
+    else:
+        wins = [(int(W * 0.1), int(H * 0.04), int(W * 0.9), int(H * 0.17))]
+    for (x0, y0, x1, y1) in wins:
+        if x1 - x0 < 10 or y1 - y0 < 8:
+            continue
+        ww, wh = x1 - x0, y1 - y0
+        sy = np.linspace(0, 1, wh, dtype=np.float32)[:, None, None]
+        sky = np.array([120, 180, 236], np.float32) * (1 - sy) + np.array([206, 230, 248], np.float32) * sy
+        sky = np.broadcast_to(sky, (wh, ww, 3)).copy()
+        sim = Image.fromarray(sky.astype(np.uint8)).convert("RGBA")
+        sd = ImageDraw.Draw(sim)
+        hy = int(wh * 0.78)
+        sd.polygon([(0, wh), (0, hy), (ww * 0.3, hy - wh * 0.08), (ww * 0.62, hy + wh * 0.02), (ww, hy - wh * 0.06), (ww, wh)],
+                   fill=(126, 182, 120, 255))
+        sd.polygon([(0, wh), (0, hy + wh * 0.08), (ww * 0.5, hy + wh * 0.04), (ww, hy + wh * 0.1), (ww, wh)], fill=(96, 158, 96, 255))
+        cr = max(2, int(min(ww, wh) * 0.09))
+        for (fx_, fy_) in ((0.3, 0.25), (0.7, 0.42)):
+            for (ox, oy, rr) in ((-1.0, 0.2, 0.8), (0, 0, 1.0), (1.0, 0.25, 0.75)):
+                px, py = ww * fx_ + ox * cr, wh * fy_ + oy * cr
+                sd.ellipse([int(px - cr * rr), int(py - cr * rr * 0.75), int(px + cr * rr), int(py + cr * rr * 0.75)], fill=(255, 255, 255, 235))
+        im.paste(sim, (x0, y0))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([x0 - fw, y0 - fw, x1 + fw, y1 + fw], outline=(255, 252, 244, 255), width=fw)
+        d.rectangle([x0 - fw, y0 - fw, x1 + fw, y1 + fw], outline=(200, 186, 160, 255), width=1)
+        mx, my = (x0 + x1) // 2, (y0 + y1) // 2
+        lw_ = max(1, fw // 2)
+        if g["land"]:
+            d.rectangle([x0, my - lw_, x1, my + lw_], fill=(255, 252, 244, 255))
+        else:
+            d.rectangle([mx - lw_, y0, mx + lw_, y1], fill=(255, 252, 244, 255))
+    # 木架
+    ty = g["ty"]
+    if ty < H:
+        im.paste(Image.fromarray(_wood(W, H - ty, 47)).convert("RGBA"), (0, ty))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([0, ty, W, ty + max(1, int(S * 0.012))], fill=(196, 150, 100, 255))
+        d.rectangle([0, max(0, ty - max(1, int(S * 0.006))), W, ty], fill=(120, 84, 50, 80))
+    # 橫式：兩邊小多肉盆栽
+    if g["land"] and W > 200:
+        for sx in (W * 0.14, W * 0.86):
+            pw_, ph_ = S * 0.11, S * 0.08
+            x0_, y0_ = sx - pw_ / 2, ty - ph_
+            d.polygon([(x0_, y0_), (x0_ + pw_, y0_), (x0_ + pw_ * 0.86, ty), (x0_ + pw_ * 0.14, ty)], fill=(236, 236, 230, 255))
+            d.rectangle([int(x0_), int(y0_), int(x0_ + pw_), int(y0_ + ph_ * 0.14)], fill=(214, 214, 206, 255))
+            for k in range(7):
+                an = -math.pi / 2 + (k - 3) * 0.42
+                lx, ly = sx + math.cos(an) * pw_ * 0.32, y0_ + math.sin(an) * pw_ * 0.3
+                r_ = pw_ * 0.17
+                d.ellipse([int(lx - r_ * 0.6), int(ly - r_), int(lx + r_ * 0.6), int(ly + r_)], fill=(110, 170, 120, 255) if k % 2 else (140, 196, 140, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _sdl_pot(pw, ph):
+    """陶土花盆（上寬下窄、盆緣、圓筒明暗、盆口一圈黑土）RGBA。"""
+    k2 = 2
+    W2, H2 = pw * k2, ph * k2
+    im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rim = int(H2 * 0.2)
+    bot = W2 * 0.72
+    d.polygon([(W2 * 0.06, rim), (W2 * 0.94, rim), ((W2 + bot) / 2, H2 - 1), ((W2 - bot) / 2, H2 - 1)], fill=(198, 104, 64, 255))
+    d.rounded_rectangle([0, 0, W2 - 1, rim], radius=max(1, rim // 4), fill=(214, 120, 76, 255))
+    d.ellipse([int(W2 * 0.05), -int(rim * 0.35), int(W2 * 0.95), int(rim * 0.55)], fill=(78, 52, 36, 255))   # 土
+    im = im.resize((pw, ph), Image.LANCZOS)
+    arr = np.asarray(im).astype(np.float32)
+    xs = np.linspace(-1, 1, pw, dtype=np.float32)[None, :, None]
+    arr[:, :, :3] *= (1.0 - 0.3 * xs ** 2 + 0.1 * np.exp(-((xs + 0.4) ** 2) / 0.03))
+    ys = np.linspace(0, 1, ph, dtype=np.float32)[:, None, None]
+    arr[:, :, :3] *= np.where(ys > 0.2, 1.0 - 0.08 * (ys - 0.2), 1.0)
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
+@lru_cache(maxsize=16)
+def _sdl_flower(pr, kind):
+    """全開的花瓣（中間空著放照片）RGBA，2 倍畫再縮小。kind 換顏色和花瓣數。"""
+    R = int(pr * 1.5)
+    k2 = 2
+    s = (R * 2 + 4) * k2
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = s / 2
+    dark, light = _SDL_PETAL[kind % len(_SDL_PETAL)]
+    npet = (10, 14, 8, 12, 9, 11)[kind % 6]
+    for layer, (rad, col, off) in enumerate(((R * 1.0, dark, 0.0), (R * 0.88, light, 0.5))):
+        rad *= k2
+        for k in range(npet):
+            an = (k + off) / npet * math.tau
+            pts = []
+            for j in range(17):
+                u = j / 16
+                w_ = math.sin(u * math.pi) ** 0.8 * rad * (math.pi / npet) * 0.95
+                rr = pr * k2 * 0.6 + (rad - pr * k2 * 0.6) * u
+                px = c + math.cos(an) * rr - math.sin(an) * w_
+                py = c + math.sin(an) * rr + math.cos(an) * w_
+                pts.append((px, py))
+            for j in range(16, -1, -1):
+                u = j / 16
+                w_ = math.sin(u * math.pi) ** 0.8 * rad * (math.pi / npet) * 0.95
+                rr = pr * k2 * 0.6 + (rad - pr * k2 * 0.6) * u
+                pts.append((c + math.cos(an) * rr + math.sin(an) * w_, c + math.sin(an) * rr - math.cos(an) * w_))
+            d.polygon(pts, fill=col + (255,))
+            # 花瓣中線
+            d.line([(c + math.cos(an) * pr * k2 * 0.9, c + math.sin(an) * pr * k2 * 0.9),
+                    (c + math.cos(an) * rad * 0.8, c + math.sin(an) * rad * 0.8)],
+                   fill=tuple(int(v * 0.88) for v in col) + (255,), width=max(1, k2))
+    return im.resize((s // k2, s // k2), Image.LANCZOS)
+
+
+@lru_cache(maxsize=8)
+def _sdl_leaf(L, flip):
+    """一片葉子（中間葉脈）RGBA，葉柄在左邊中間；flip=往左長。"""
+    L = max(4, int(L))
+    h = max(3, int(L * 0.46))
+    im = Image.new("RGBA", (L * 2, h * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pts = [(2 * L * u, h + math.sin(u * math.pi) ** 0.9 * h * 0.95 * (1 - 0.3 * u)) for u in [j / 16 for j in range(17)]]
+    pts += [(2 * L * u, h - math.sin(u * math.pi) ** 0.9 * h * 0.95 * (1 - 0.3 * u)) for u in [j / 16 for j in range(16, -1, -1)]]
+    d.polygon(pts, fill=(96, 176, 84, 255))
+    d.polygon(pts[:17] + [(2 * L, h), (0, h)], fill=(78, 150, 70, 255))
+    d.line([(0, h), (2 * L * 0.95, h)], fill=(160, 214, 130, 255), width=2)
+    im = im.resize((L, h), Image.LANCZOS)
+    return im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im
+
+
+def _sdl_plant(x: Ctx, im, g, i, lt, dx):
+    """畫第 i 盆（往右偏 dx）：土裡冒芽 → 莖長高 → 兩片葉子 → 花苞打開、花心照片 → 輕輕晃；木牌字。"""
+    S, W, H = g["S"], x.W, x.H
+    cx = g["cx"] + dx
+    top, fy, pr = g["top"], g["fy"], g["pr"]
+    grow = _e(max(0.0, min(1.0, (lt - 0.3) / 1.0)))          # 莖長高
+    bloom = _back((lt - 1.15) / 0.75, 1.3)                   # 花打開
+    sway = math.sin(lt * 1.6) * (0.035 if lt > 1.6 else 0.0) * min(1.0, max(0.0, lt - 1.6))
+    # 莖：從土裡到花（二次曲線，彎一點、跟著晃）
+    sx, sy = cx, top + g["ph"] * 0.04
+    hgt = (sy - fy) * grow
+    ex = cx + math.sin(sway) * (sy - fy) * grow
+    ey = sy - hgt
+    mx = cx + (S * 0.05 if i % 2 else -S * 0.05) * grow
+    my = sy - hgt * 0.5
+    d = ImageDraw.Draw(im)
+    if hgt > 1:
+        pts = []
+        for k in range(21):
+            u = k / 20
+            pts.append(((1 - u) ** 2 * sx + 2 * u * (1 - u) * mx + u * u * ex, (1 - u) ** 2 * sy + 2 * u * (1 - u) * my + u * u * ey))
+        lw_ = max(2, int(pr * 0.12))
+        d.line(pts, fill=(70, 140, 60, 255), width=lw_, joint="curve")
+        d.line([(p[0] - lw_ * 0.25, p[1]) for p in pts], fill=(120, 190, 100, 255), width=max(1, lw_ // 3))
+        # 葉子（莖的 35%、60% 位置，左右各一片，長出來慢慢變大）
+        for (u, flip, t0) in ((0.35, i % 2 == 0, 0.65), (0.6, i % 2 == 1, 0.85)):
+            lg = _e(max(0.0, min(1.0, (lt - t0) / 0.6)))
+            if lg <= 0.02:
+                continue
+            px = (1 - u) ** 2 * sx + 2 * u * (1 - u) * mx + u * u * ex
+            py = (1 - u) ** 2 * sy + 2 * u * (1 - u) * my + u * u * ey
+            L = int(pr * 1.05 * lg)
+            if L < 4:
+                continue
+            lf = _sdl_leaf(L, flip).rotate(-28 if flip else 28, expand=True, resample=Image.BICUBIC)
+            ax = px - lf.width if flip else px
+            _ac(im, lf, int(ax + (lw_ * 0.3 if flip else -lw_ * 0.3)), int(py - lf.height * 0.62))
+    # 花：花苞（綠色小橢圓）→ 花瓣張開＋照片
+    if grow > 0.98:
+        if bloom <= 0.02:
+            br = max(2, int(pr * 0.35 * min(1.0, (lt - 1.0) / 0.2 + 0.4)))
+            d = ImageDraw.Draw(im)
+            d.ellipse([int(ex - br * 0.7), int(ey - br * 1.1), int(ex + br * 0.7), int(ey + br * 0.4)], fill=(96, 170, 80, 255))
+            d.ellipse([int(ex - br * 0.35), int(ey - br * 1.05), int(ex + br * 0.35), int(ey - br * 0.2)], fill=_SDL_PETAL[i % 6][0] + (255,))
+        else:
+            fl = _sdl_flower(pr, i % 6)
+            sc = max(0.05, bloom)
+            fs_ = max(2, int(fl.width * sc))
+            fl2 = fl.resize((fs_, fs_), Image.BILINEAR) if fs_ != fl.width else fl
+            fl2 = fl2.rotate(math.degrees(sway) * 1.5 + (1 - min(1.0, bloom)) * 40, resample=Image.BICUBIC)
+            _ac(im, fl2, int(ex - fl2.width / 2), int(ey - fl2.height / 2))
+            cr_ = max(2, int(pr * 0.66 * sc))                # 花心（黃色，照片從這裡長出來）
+            d = ImageDraw.Draw(im)
+            d.ellipse([int(ex - cr_), int(ey - cr_), int(ex + cr_), int(ey + cr_)], fill=(250, 200, 70, 255))
+            d.ellipse([int(ex - cr_ * 0.7), int(ey - cr_ * 0.7), int(ex + cr_ * 0.7), int(ey + cr_ * 0.7)], fill=(236, 170, 50, 255))
+            ps_ = _e(max(0.0, min(1.0, (lt - 1.3) / 0.5)))
+            if ps_ > 0.02:
+                r_ = max(2, int(pr * (0.6 + 0.4 * ps_)))
+                ring = max(1, int(r_ * 0.07))
+                pic = _circle_img(x.img(i, r_ * 2, r_ * 2))
+                d = ImageDraw.Draw(im)
+                d.ellipse([int(ex - r_ - ring), int(ey - r_ - ring), int(ex + r_ + ring), int(ey + r_ + ring)], fill=(255, 226, 110, 255))
+                _ac(im, pic, int(ex - r_), int(ey - r_))
+    # 花盆
+    pot = _sdl_pot(g["pw"], g["ph"])
+    sh = _gsp(max(2, g["pw"] * 0.4), (0, 0, 0)).resize((max(2, int(g["pw"] * 1.1)), max(2, int(g["pw"] * 0.16))))
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.4)))
+    _ac(im, sh, int(cx - sh.width / 2), int(g["ty"] - sh.height / 2))
+    _ac(im, pot, int(cx - g["pw"] / 2), int(top))
+    # 小木牌（插在盆前面）＋字
+    ps = _parts(x.text, SCENES["種子開花"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    ta = _out((lt - 1.7) / 0.4)
+    bw_ = int(g["pw"] * (1.15 if g["land"] else 1.0))
+    bh_ = int(g["ph"] * 0.42)
+    if ta > 0.01 and bw_ > 20 and bh_ > 8:
+        by_ = top + g["ph"] * 0.32
+        x0, y0 = int(cx - bw_ / 2), int(by_)
+        x1, y1 = x0 + bw_, y0 + bh_
+        sg = Image.new("RGBA", (bw_ + 2, bh_ + 2), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sg)
+        sd.rounded_rectangle([0, 0, bw_, bh_], radius=max(2, bh_ // 5), fill=(250, 238, 206, 255), outline=(150, 104, 60, 255), width=max(1, bh_ // 14))
+        if ta < 0.99:
+            sg.putalpha(sg.getchannel("A").point(lambda v_: int(v_ * ta)))
+        _ac(im, sg, x0, y0 - int((1 - ta) * bh_ * 0.4))
+        kd = _k(line, "title")
+        fs = _fit(line, kd, bw_ * 0.86, bh_ * 0.62)
+        _text(im, ((x0 + x1) / 2, (y0 + y1) / 2 - (1 - ta) * bh_ * 0.4), line, fs, fill=(110, 70, 36), kind=kd, shadow=False, alpha=int(255 * ta))
+    # 開花時一圈小亮點
+    if 1.2 < lt < 2.6:
+        a_ = math.sin((lt - 1.2) / 1.4 * math.pi)
+        rng = random.Random(311 * i + 5)
+        sp = _gsp(max(2, S * 0.018), (255, 244, 170))
+        for k in range(10):
+            an = rng.uniform(0, math.tau) + lt * 0.6
+            rr = pr * (1.55 + 0.5 * rng.random()) * (0.7 + 0.3 * min(1.0, (lt - 1.2) / 0.6))
+            px, py = ex + math.cos(an) * rr, ey + math.sin(an) * rr
+            s2 = sp.copy()
+            f_ = a_ * (0.5 + 0.5 * math.sin(lt * 9 + k))
+            s2.putalpha(s2.getchannel("A").point(lambda v_: int(v_ * f_)))
+            _ac(im, s2, int(px - s2.width / 2), int(py - s2.height / 2))
+
+
+@_sc("種子開花")
+def _seed_bloom(x: Ctx):
+    """每盆：芽冒出來、莖長高、兩片葉子、花苞打開，花心是圓形照片，木牌寫一句；下一盆時上一盆往左滑走。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _sdl_geo(W, H)
+    im = _sdl_bg(W, H).copy()
+    t_in = 0.45
+    far = W * 0.5 + g["pr"] * 1.6
+    if i > 0 and lt < t_in:                              # 上一盆往左滑走（已經開好的花）
+        _sdl_plant(x, im, g, i - 1, 9.0, -far * _e(lt / t_in))
+    _sdl_plant(x, im, g, i, lt if i == 0 else max(0.0, lt - t_in * 0.5), far * (1 - _out(lt / t_in)) if i > 0 else 0.0)
+    return _np(im)

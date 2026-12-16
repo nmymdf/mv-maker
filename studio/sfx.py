@@ -2622,6 +2622,33 @@ def _爆米花():
     out = np.stack([xl * fade, xr * fade], 1)
     return (out / max(1e-6, float(np.abs(out).max())) * 0.55).astype(np.float32)
 
+@_s("生活")
+def _發芽開花():
+    """種子開花：小芽「咻～」往上長（滑音越來越高，有一點顫音），開花時一串「叮鈴鈴」鈴聲往上跳，最後一點閃亮。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    mm = int(1.0 * SR)                                                   # 咻～（往上長）
+    tt = t[:mm]
+    f = 300 * (4.0 ** (tt / 1.0)) * (1 + 0.012 * np.sin(2 * np.pi * 6 * tt))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    env = np.minimum(1.0, tt / 0.15) * np.exp(-np.maximum(0, tt - 0.7) / 0.12)
+    x[:mm] += (np.sin(ph) * 0.5 + np.sin(ph * 2) * 0.12) * env * 0.5
+    notes = [1047, 1319, 1568, 2093, 2637]                               # 叮鈴鈴（C 大調往上）
+    m2 = int(0.9 * SR)
+    for k, fq in enumerate(notes):
+        j = int((0.95 + k * 0.09) * SR)
+        mmk = min(m2, n - j)
+        tk = t[:mmk]
+        b = (np.sin(2 * np.pi * fq * tk) + 0.35 * np.sin(2 * np.pi * fq * 2.76 * tk) * np.exp(-tk / 0.05)) * np.exp(-tk / 0.35)
+        x[j:j + mmk] += b * 0.32
+    j = int(1.55 * SR)                                                   # 閃亮（高頻沙沙）
+    m3 = int(0.6 * SR)
+    x[j:j + m3] += _bp_fast(_noise(0.6, 5501)[:m3], 6000, 12000) * np.sin(np.pi * t[:m3] / 0.6) * 0.12
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
