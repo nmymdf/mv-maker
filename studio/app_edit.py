@@ -113,6 +113,62 @@ def burst_same(a: dict, b: dict, loose=False) -> bool:
     return float(abs(a["col"] - b["col"]).mean()) < (0.2 if loose else 0.16)
 
 
+_SPREAD_CACHE: dict = {}
+
+
+def spread_info(path):
+    """分散相似照片用的指紋：明暗結構 dhash＋亮度正規化的 8×8 色塊（快取，跟檔案修改時間綁在一起）。讀不到回 None。"""
+    import cv2
+    import numpy as np
+    from mvmaker.autopick import _dhash
+    from .scenes import _raw
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        return None
+    if key in _SPREAD_CACHE:
+        return _SPREAD_CACHE[key]
+    try:
+        img = np.ascontiguousarray(_raw(path, 160)[:, :, :3])
+        small = cv2.resize(img, (8, 8), interpolation=cv2.INTER_AREA).astype(np.float32)
+        d = {"hash": _dhash(img), "col": small / max(1.0, float(small.mean()))}
+    except Exception:
+        d = None
+    if len(_SPREAD_CACHE) > 600:
+        _SPREAD_CACHE.clear()
+    _SPREAD_CACHE[key] = d
+    return d
+
+
+def spread_similar_plan(infos: list) -> list:
+    """infos = 每個片段的指紋（None = 不比，例如字卡）。回傳新順序（索引）：
+    盡量照原本順序，但相鄰兩個不要太像（同一場景連拍、同一個地方拍好幾張）。
+    做法：每次從還沒放的裡面，挑「最前面、而且跟上一個不像」的；找不到就放最前面那個。"""
+    def like(a, b):
+        if a is None or b is None:
+            return False
+        return burst_same(a, b, loose=True)
+    rest = list(range(len(infos)))
+    out = []
+    while rest:
+        pick = rest[0]
+        if out:
+            for j in rest[:12]:                     # 只往後看 12 個，順序不會被打得太亂
+                if not like(infos[out[-1]], infos[j]):
+                    pick = j
+                    break
+        out.append(pick)
+        rest.remove(pick)
+    return out
+
+
+def similar_pairs(infos: list, order=None) -> int:
+    """依順序相鄰的片段裡，有幾對太像。"""
+    order = order if order is not None else list(range(len(infos)))
+    return sum(1 for a, b in zip(order, order[1:])
+               if infos[a] is not None and infos[b] is not None and burst_same(infos[a], infos[b], loose=True))
+
+
 def burst_rank(infos: list) -> list:
     """一組連拍裡每張的分數：清楚度（跟這組最清楚的比）、亮度接近適中、人臉數、笑臉。"""
     import math
@@ -960,6 +1016,30 @@ class EditActions:
             return
         self._reorder(seq, order)
         self.say(f"{len(seq)} 個片段依顏色排成彩虹（紅→橙→黃→綠→藍→紫；Ctrl+Z 復原）", "ok")
+
+    def spread_similar(self):
+        """Ctrl+Shift+V：同一軌選取的連續片段（只選一個 = 同一軌全部），太像的照片（同一個地方連拍好幾張）不要排在一起，
+        盡量保持原本的先後順序。空白、轉場留在原位，分離的聲音跟著；一次復原。"""
+        c = self.primary_clip()
+        if c is not None and len([x for x in self.selected_clips() if x.track == c.track]) == 1:
+            cs = self.p.track_clips(c.track)
+            if len(cs) >= 2:
+                self.sel = [x.id for x in cs]
+        seq = self._sel_run()
+        if not seq:
+            return
+        infos = [spread_info(x.path) if x.kind == "photo" and x.path and os.path.exists(x.path) else None for x in seq]
+        before = similar_pairs(infos)
+        if not before:
+            self.say("沒有太像的照片排在一起", "ok")
+            return
+        order_i = spread_similar_plan(infos)
+        after = similar_pairs(infos, order_i)
+        if after >= before or order_i == list(range(len(seq))):
+            self.say(f"有 {before} 對很像的照片相鄰，但照片太少分不開（可以刪掉幾張連拍，Ctrl+Shift+D 挑最好的）", "warn")
+            return
+        self._reorder(seq, [seq[k] for k in order_i])
+        self.say(f"很像的照片分開了：相鄰太像的從 {before} 對變 {after} 對（Ctrl+Z 復原）", "ok")
 
     def fit_to_music(self):
         """Ctrl+Alt+E：同一軌選取的連續片段（只選一個 = 同一軌全部）裡的照片／字卡等平均拉長或縮短，

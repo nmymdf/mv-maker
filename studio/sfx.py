@@ -2593,6 +2593,35 @@ def _珍奶戳吸管():
     x *= np.minimum(1.0, (d - t) / 0.12)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _爆米花():
+    """電影院爆米花：一開始「砰！」一大聲，接著「啪啪啪」越來越密再變稀，每顆高低不同，左右散開。"""
+    d = 1.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    xl = np.zeros(n, np.float32)
+    xr = np.zeros(n, np.float32)
+    rng = np.random.default_rng(5401)
+    mm = int(0.2 * SR)                                                   # 砰（第一顆大的）
+    big = _bp_fast(_noise(0.2, 5402)[:mm], 200, 3000) * np.exp(-t[:mm] / 0.025)
+    big += np.sin(2 * np.pi * 150 * t[:mm]) * np.exp(-t[:mm] / 0.04) * 0.5
+    xl[:mm] += big
+    xr[:mm] += big
+    pops = np.sort(np.concatenate([rng.normal(0.45, 0.22, 34)]))
+    pops = pops[(pops > 0.05) & (pops < d - 0.1)]
+    m2 = int(0.035 * SR)
+    for k, tp in enumerate(pops):
+        j = int(tp * SR)
+        f0 = rng.uniform(900, 2600)
+        p_ = (np.sin(2 * np.pi * f0 * t[:m2]) * 0.4 + _bp_fast(_noise(0.035, 5410 + k)[:m2], 800, 7000)) * np.exp(-t[:m2] / 0.006)
+        p_ *= rng.uniform(0.35, 0.8)
+        pan = rng.uniform(0.2, 0.8)
+        xl[j:j + m2] += p_[:n - j] * (1 - pan)
+        xr[j:j + m2] += p_[:n - j] * pan
+    fade = np.minimum(1.0, (d - t) / 0.12)
+    out = np.stack([xl * fade, xr * fade], 1)
+    return (out / max(1e-6, float(np.abs(out).max())) * 0.55).astype(np.float32)
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

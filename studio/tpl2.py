@@ -1388,6 +1388,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             for k in range(n_):
                 t_ = min(0.45, seg_ * 0.15) if k == 0 else min(0.3, seg_ * 0.1)
                 ev.append((c.start + max(0.0, seg_ * k + t_ - 0.12), "鎂光燈"))
+        elif sc == "爆米花":                             # 每張「砰砰砰」爆米花
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + max(0.0, seg_ * k + 0.05), "爆米花"))
         elif sc == "珍珠奶茶":                           # 每杯「叩～啵！咻嚕嚕」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

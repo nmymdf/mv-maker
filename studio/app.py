@@ -756,6 +756,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+N", self.slowmo_peak_toggle)          # 影片最精彩的一刻自動慢動作（再按改回）
         sc("Ctrl+Shift+J", self.smart_transitions)           # AI 依前後畫面挑轉場（換一天黑場、相似疊影、亮暗差閃白…）
         sc("Ctrl+Shift+A", self.backlight_fix_toggle)        # AI 補光：逆光人臉、太暗、天空過曝（再按拿掉）
+        sc("Ctrl+Shift+V", self.spread_similar)              # 很像的照片（同地方連拍）不要排在一起，盡量保持原本順序
         sc("Ctrl+Alt+Z", self.date_place_toggle)             # 照片上方加「拍攝日期 · 城市」小字（再按拿掉）
         sc("Ctrl+Alt+E", self.fit_to_music)                  # 選取的照片拉長／縮短到剛好在音樂結束時結束
         sc("Ctrl+Alt+T", self.transition_to_all)             # 第一個有轉場的那一種套到其他選取的（或同一軌全部）

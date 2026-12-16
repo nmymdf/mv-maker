@@ -28042,3 +28042,280 @@ def _bubble_tea(x: Ctx):
         _bbt_put_cup(x, im, g, i - 1, 9.0, -far * _e(lt / t_in), ps, n, False)
     _bbt_put_cup(x, im, g, i, lt, far * (1 - _out(lt / t_in)), ps, n, True)
     return _np(im)
+
+
+SCENES.update({
+    "爆米花": (4, "今晚看電影|爆米花準備好|最好看的一幕|{year} 首映",
+            "電影院大廳：紅絨布幕、上面一塊跑馬燈招牌（燈泡一圈一圈跑），中間一桶紅白條紋爆米花，"
+            "「砰砰」爆米花噴出來、照片卡從爆米花堆裡彈出來，招牌上寫一句；下一張時上一張往上飛走（電影、約會、朋友、週末；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 爆米花
+def _pop_geo(W, H):
+    """招牌、爆米花桶、照片卡的大小和位置。橫式卡片在中間偏上；直式卡片大一點。"""
+    S = min(W, H)
+    land = W >= H * 1.05
+    ty = int(H * (0.9 if land else 0.88))                    # 櫃台面
+    if land:
+        bw = H * 0.4
+        bh = H * 0.28
+        ch = H * 0.47
+        cw = ch * 1.35
+        mq = (int(W * 0.24), int(H * 0.03), int(W * 0.76), int(H * 0.19))
+    else:
+        base = min(W, H * 0.62)                              # 方形、3:4 不要大到超出畫面
+        bw = base * 0.6
+        bh = bw * 0.75
+        cw = base * 0.72
+        ch = cw * 1.15
+        mq = (int(W * 0.08), int(H * 0.04), int(W * 0.92), int(H * 0.17))
+    bw, bh = max(8, int(bw)), max(6, int(bh))
+    cw, ch = max(6, int(cw)), max(6, int(ch))
+    top = ty - bh                                            # 桶口
+    cy = top - ch * 0.5 + ch * 0.18                          # 照片卡停的位置（下緣藏在爆米花裡）
+    cy = max(cy, mq[3] + ch * 0.5 + S * 0.02)
+    # 招牌邊的燈泡
+    x0, y0, x1, y1 = mq
+    bulbs = []
+    step = max(4.0, S * 0.04)
+    nx = max(2, int((x1 - x0) / step))
+    ny = max(1, int((y1 - y0) / step))
+    for k in range(nx + 1):
+        bulbs.append((x0 + (x1 - x0) * k / nx, y0))
+    for k in range(1, ny + 1):
+        bulbs.append((x1, y0 + (y1 - y0) * k / ny))
+    for k in range(nx - 1, -1, -1):
+        bulbs.append((x0 + (x1 - x0) * k / nx, y1))
+    for k in range(ny - 1, 0, -1):
+        bulbs.append((x0, y0 + (y1 - y0) * k / ny))
+    return {"S": S, "land": land, "ty": ty, "bw": bw, "bh": bh, "cw": cw, "ch": ch, "top": top,
+            "cx": W / 2, "cy": cy, "mq": mq, "bulbs": bulbs}
+
+
+@lru_cache(maxsize=4)
+def _pop_bg(W, H):
+    """電影院大廳：深紅絨布牆（直條皺褶）、兩邊布幕、跑馬燈招牌（燈泡暗的）、木頭櫃台（不透明 RGBA，快取）。"""
+    g = _pop_geo(W, H)
+    S = g["S"]
+    xx = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    fold = 0.82 + 0.18 * np.sin(xx * np.pi * max(6, W / max(1, S) * 14)) ** 2
+    arr = np.array([120, 18, 30], np.float32) * fold * (1.05 - 0.35 * yy)
+    # 中間比較亮（聚光）
+    arr *= (0.75 + 0.35 * np.exp(-((xx - 0.5) ** 2) / 0.08))
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    # 兩邊布幕（深一點、繩子綁起來的弧形）
+    dw = int(W * (0.12 if g["land"] else 0.07))
+    if dw > 2:
+        for side in (0, 1):
+            pts = []
+            for k in range(21):
+                f_ = k / 20
+                w_ = dw * (1.0 - 0.45 * math.sin(f_ * math.pi) ** 2 * (f_ > 0.45))
+                pts.append((w_ if side == 0 else W - w_, H * f_))
+            poly = ([(0, 0)] + pts + [(0, H)]) if side == 0 else ([(W, 0)] + pts + [(W, H)])
+            d.polygon(poly, fill=(86, 8, 20, 255))
+            for k in range(3):
+                lx = dw * (0.25 + 0.25 * k)
+                lx = lx if side == 0 else W - lx
+                d.line([(lx, 0), (lx, H * 0.5)], fill=(60, 4, 14, 255), width=max(1, int(S * 0.006)))
+            ry = int(H * 0.56)
+            rx = dw * 0.55 if side == 0 else W - dw * 0.55
+            r_ = max(1, int(S * 0.012))
+            d.ellipse([int(rx - r_), ry - r_, int(rx + r_), ry + r_], fill=(212, 170, 70, 255))
+    # 招牌
+    x0, y0, x1, y1 = g["mq"]
+    if x1 - x0 > 8 and y1 - y0 > 6:
+        fw = max(2, int(S * 0.018))
+        d.rounded_rectangle([x0 - fw, y0 - fw, x1 + fw, y1 + fw], radius=fw, fill=(214, 168, 64, 255))
+        d.rounded_rectangle([x0 - fw // 2, y0 - fw // 2, x1 + fw // 2, y1 + fw // 2], radius=fw, fill=(150, 108, 36, 255))
+        d.rectangle([x0, y0, x1, y1], fill=(22, 16, 20, 255))
+        br = max(1, int(S * 0.008))
+        for (bx, by) in g["bulbs"]:
+            d.ellipse([int(bx - br), int(by - br), int(bx + br), int(by + br)], fill=(120, 96, 60, 255))
+    # 櫃台
+    ty = g["ty"]
+    if ty < H:
+        im.paste(Image.fromarray(_wood(W, H - ty, 61)).convert("RGBA"), (0, ty))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([0, ty, W, ty + max(1, int(S * 0.014))], fill=(180, 132, 80, 255))
+    return im
+
+
+@lru_cache(maxsize=16)
+def _pop_kern(r, v):
+    """一顆爆米花（RGBA）：幾個奶油色小圓擠在一起，邊上一點黃。v = 第幾種形狀。"""
+    r = max(1, int(r))
+    s = r * 3
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rng = random.Random(v * 7 + r)
+    c = s / 2
+    for k in range(5):
+        an = rng.uniform(0, math.tau)
+        dd = r * (0 if k == 0 else rng.uniform(0.45, 0.75))
+        rr = r * rng.uniform(0.5, 0.72)
+        px, py = c + math.cos(an) * dd, c + math.sin(an) * dd
+        col = (250, 240, 214) if k else (236, 200, 120)
+        d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=col + (255,))
+    for k in range(3):
+        an = rng.uniform(0, math.tau)
+        px, py = c + math.cos(an) * r * 0.4, c + math.sin(an) * r * 0.4
+        rr = r * 0.32
+        d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=(255, 252, 240, 255))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _pop_bucket(bw, bh):
+    """紅白條紋爆米花桶（上寬下窄）＋桶口上面滿出來的爆米花堆（RGBA）。回傳 (圖, 桶口 y)。"""
+    hh = max(2, int(bh * 0.24))                              # 爆米花堆高度
+    im = Image.new("RGBA", (bw, bh + hh), (0, 0, 0, 0))
+    bot = bw * 0.74
+    # 條紋桶身（2 倍大再縮小，邊比較平滑）
+    k2 = 2
+    body = Image.new("RGBA", (bw * k2, bh * k2), (0, 0, 0, 0))
+    db = ImageDraw.Draw(body)
+    nst = 7
+    for s_ in range(nst):
+        a0, a1 = s_ / nst, (s_ + 1) / nst
+        tx0, tx1 = a0 * bw * k2, a1 * bw * k2
+        bx0 = (bw - bot) / 2 * k2 + a0 * bot * k2
+        bx1 = (bw - bot) / 2 * k2 + a1 * bot * k2
+        db.polygon([(tx0, 0), (tx1, 0), (bx1, bh * k2 - 1), (bx0, bh * k2 - 1)],
+                   fill=(214, 36, 46, 255) if s_ % 2 == 0 else (250, 246, 240, 255))
+    body = body.resize((bw, bh), Image.LANCZOS)
+    # 圓筒明暗（左右暗、偏左亮）
+    arr = np.asarray(body).astype(np.float32)
+    xs = np.linspace(-1, 1, bw, dtype=np.float32)[None, :, None]
+    arr[:, :, :3] *= (1.0 - 0.28 * xs ** 2 + 0.08 * np.exp(-((xs + 0.35) ** 2) / 0.02))
+    body = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    im.alpha_composite(body, (0, hh))
+    d = ImageDraw.Draw(im)
+    rim = max(2, int(bh * 0.06))
+    d.rectangle([0, hh, bw - 1, hh + rim], fill=(250, 246, 240, 255))
+    d.line([(0, hh + rim), (bw - 1, hh + rim)], fill=(200, 190, 180, 255), width=1)
+    # 中間圓形標誌（黃底紅字 POPCORN）
+    lr = int(min(bw * 0.24, bh * 0.3))
+    lx, ly = bw // 2, hh + int(bh * 0.52)
+    if lr > 4:
+        d.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=(255, 206, 60, 255), outline=(150, 20, 30, 255), width=max(1, lr // 10))
+        f_ = _fit("POPCORN", "latin", lr * 1.6, lr * 0.7)
+        d.text((lx, ly), "POPCORN", font=_font("latin", f_), fill=(170, 20, 30, 255), anchor="mm")
+    # 爆米花堆（後排比較暗，前排亮）
+    rng = random.Random(bw * 5 + bh)
+    kr = max(1.5, bw * 0.045)
+    for row in range(3):
+        cnt = int(bw / kr * 0.9) + 2
+        for k in range(cnt):
+            f_ = (k + rng.uniform(-0.3, 0.3)) / max(1, cnt - 1)
+            px = bw * 0.04 + f_ * bw * 0.92
+            mound = math.sin(max(0.0, min(1.0, f_)) * math.pi)
+            py = hh + rim * 0.5 - (hh * 0.85) * mound * (1 - row * 0.3) + rng.uniform(-kr * 0.3, kr * 0.3)
+            ks = _pop_kern(int(kr * (0.85 + rng.random() * 0.3)), rng.randrange(6))
+            if row == 0:
+                ks = ks.copy()
+                a_ = np.asarray(ks).astype(np.float32)
+                a_[:, :, :3] *= 0.8
+                ks = Image.fromarray(a_.astype(np.uint8))
+            _ac(im, ks, int(px - ks.width / 2), int(py - ks.height / 2))
+    return im, hh
+
+
+def _pop_card(x, i, cw, ch):
+    """照片卡：白邊圓角、下面寬一點（像電影票）。"""
+    bd = max(2, int(cw * 0.04))
+    pw, ph = max(2, cw - bd * 2), max(2, ch - bd * 3)
+    card = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, cw - 1, ch - 1], radius=max(2, int(cw * 0.04)), fill=(255, 251, 240, 255))
+    card.alpha_composite(_round_img(x.img(i, pw, ph), max(1, int(cw * 0.025))), (bd, bd))
+    return card
+
+
+@_sc("爆米花")
+def _popcorn(x: Ctx):
+    """每張：爆米花「砰砰」噴出來、照片卡從爆米花堆裡彈出來（輕輕晃）→ 招牌寫一句；下一張時上一張往上飛走。"""
+    W, H = x.W, x.H
+    ps = _parts(x.text, SCENES["爆米花"][1], 1)
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _pop_geo(W, H)
+    S = g["S"]
+    im = _pop_bg(W, H).copy()
+    # 招牌燈泡跑馬燈（一個隔一個亮）
+    ph_ = int(x.lt * 5)
+    br = max(1, int(S * 0.008))
+    glow = _gsp(max(2, S * 0.022), (255, 214, 120))
+    d = ImageDraw.Draw(im)
+    for k, (bx, by) in enumerate(g["bulbs"]):
+        if (k + ph_) % 2 == 0:
+            _ac(im, glow, int(bx - glow.width / 2), int(by - glow.height / 2))
+            d = ImageDraw.Draw(im)
+            d.ellipse([int(bx - br), int(by - br), int(bx + br), int(by + br)], fill=(255, 244, 200, 255))
+    # 招牌字：上面一行小字 NOW SHOWING，中間這張的一句
+    x0, y0, x1, y1 = g["mq"]
+    if x1 - x0 > 30 and y1 - y0 > 12:
+        fs0 = _fit("NOW SHOWING", "latin", (x1 - x0) * 0.4, (y1 - y0) * 0.2)
+        _text(im, ((x0 + x1) / 2, y0 + (y1 - y0) * 0.24), "NOW SHOWING", fs0, fill=(255, 120, 110), kind="latin", shadow=False)
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        ta = _out((lt - 0.55) / 0.45)
+        if ta > 0.01:
+            kd = _k(line, "title")
+            fs = _fit(line, kd, (x1 - x0) * 0.86, (y1 - y0) * 0.46)
+            _text(im, ((x0 + x1) / 2, y0 + (y1 - y0) * 0.64), line, fs, fill=(255, 226, 120), kind=kd, shadow=False, alpha=int(255 * ta))
+    bucket, hh = _pop_bucket(g["bw"], g["bh"])
+    cx, cy = g["cx"], g["cy"]
+    cw, ch = g["cw"], g["ch"]
+    # 上一張往上飛走
+    if i > 0 and lt < 0.35:
+        p_ = _e(lt / 0.35)
+        cy_ = cy - (cy + ch) * p_
+        _drop(im, _pop_card(x, i - 1, cw, ch), cx + S * 0.1 * p_, cy_, (3 if (i - 1) % 2 else -3) + 18 * p_, shadow=0.4)
+    # 這一張從桶裡彈出來
+    rise = _back((lt - 0.12) / 0.6, 1.4)
+    hidden = g["top"] + ch * 0.55                            # 藏在桶裡的位置
+    ccy = hidden + (cy - hidden) * rise
+    if lt > 0.72:
+        ccy += math.sin((lt - 0.72) * 2.2) * S * 0.006
+    ang = (3 if i % 2 else -3) + (math.sin(lt * 1.7) * 1.2 if lt > 0.72 else 0)
+    if rise > 0.001:
+        _drop(im, _pop_card(x, i, cw, ch), cx, ccy, round(ang, 1), shadow=0.4)
+    # 桶（擋住卡片下緣）＋陰影
+    bx, by = int(cx - g["bw"] / 2), int(g["top"] - hh)
+    sh = _gsp(max(2, g["bw"] * 0.4), (0, 0, 0)).resize((max(2, int(g["bw"] * 1.2)), max(2, int(g["bw"] * 0.18))))
+    sh.putalpha(sh.getchannel("A").point(lambda v_: int(v_ * 0.45)))
+    _ac(im, sh, int(cx - sh.width / 2), int(g["ty"] - sh.height / 2))
+    sq = 1.0 - 0.05 * math.exp(-max(0.0, lt - 0.12) * 9) * (lt > 0.12)   # 「砰」桶子壓一下
+    if sq < 0.999:
+        b2 = bucket.resize((bucket.width, max(2, int(bucket.height * sq))), Image.BILINEAR)
+        _ac(im, b2, bx, by + bucket.height - b2.height)
+    else:
+        _ac(im, bucket, bx, by)
+    # 噴出來的爆米花（拋物線、轉、慢慢淡掉）
+    if lt < 2.2:
+        rng = random.Random(1009 * i + 7)
+        kr = max(1.5, g["bw"] * 0.05)
+        for k in range(16):
+            t0 = 0.08 + rng.uniform(0, 0.5)
+            tt = lt - t0
+            if tt <= 0:
+                continue
+            vx = rng.uniform(-1, 1) * S * 0.5
+            vy = -rng.uniform(0.7, 1.15) * S * 1.6
+            gr = S * 3.2
+            px = cx + rng.uniform(-0.3, 0.3) * g["bw"] + vx * tt
+            py = g["top"] - hh * 0.5 + vy * tt + gr * tt * tt / 2
+            if py > g["ty"] or py < -S:
+                continue
+            a_ = max(0.0, min(1.0, 1.6 - tt))
+            ks = _pop_kern(int(kr * rng.uniform(0.8, 1.2)), rng.randrange(6)).rotate(int(tt * 400 * (1 if k % 2 else -1)) % 360)
+            if a_ < 0.99:
+                ks = ks.copy()
+                ks.putalpha(ks.getchannel("A").point(lambda v_: int(v_ * a_)))
+            _ac(im, ks, int(px - ks.width / 2), int(py - ks.height / 2))
+    return _np(im)
