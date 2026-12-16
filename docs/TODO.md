@@ -475,6 +475,8 @@
 - [x] F103a（dev，v3.73）爆款場景「烤餅乾」（_cky_geo 方形以上餅乾左盤子右／直式盤子在下/_cky_mask 心星樹圓/_cky_edge cv2.erode 邊（PIL MinFilter 太慢）/_cky_cookie 照片＋烤色邊＋糖霜依角度畫出/
   _cky_bg 木砧板麵粉麵團白盤/_cky_cutter；模子壓下→拿起麵團變照片→糖霜一圈＋字→縮小放到盤子）共 201；hot「一起烤餅乾」（生活 Vlog，243 款）；音效「烤餅乾」（162）；
   _style_for 餅乾/烘焙→溫馨木吉他；smoke s_v373
+- [x] F104a（dev，v3.74）快速鍵 Ctrl+Shift+Q 直式字幕躲開手機介面（app_edit.safe_shift：下 23%（SAFE_BOTTOM 0.77）、上 9%、右邊 15%（畫面 45% 以下）；
+  safe_zone_toggle 用 text.render_text 的 alpha 範圍×scale 算字的框，橫式不動、有關鍵影格不動，Clip._safe 再按改回）；smoke s_v374
 - [ ] F79 下一輪：時間軸效率、穩定度、更多生活場景（想到再加）
 - 字卡「新年快樂」「聖誕快樂」原本就有（祝福賀卡）
 - [ ] F11 想到再加
@@ -484,6 +486,7 @@
 - [ ] D2 顯示卡加速請爸爸在自己電腦跑一次回報（說明視窗最下面）
 
 ## 完成紀錄
+- v3.74.0（dev，12/17 已發 1 版）：F104a
 - v3.73.0（12/17 發布，含 v3.65~v3.72）：F103a
 - v3.72.0（dev）：F102a
 - v3.71.0（dev）：F101a~F101b

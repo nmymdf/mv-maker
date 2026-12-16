@@ -745,6 +745,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Alt+J", self.select_blurry)                 # 找出拍糊（失焦、手震）的照片並選起來
         sc("Ctrl+Shift+I", self.dull_speed_toggle)           # 影片裡不動又安靜的無聊段落自動 3 倍速（再按改回）
         sc("Ctrl+Shift+W", self.black_bars_toggle)           # 自動裁掉影片／照片的黑邊（再按改回）
+        sc("Ctrl+Shift+Q", self.safe_zone_toggle)            # 直式影片的字躲開抖音／Shorts 介面擋住的地方（再按改回）
         sc("Ctrl+Shift+U", self.select_bad_exposure)         # 找出曝光壞掉（全黑、白掉）的照片並選起來
         sc("Ctrl+Alt+Q", self.blur_fill_toggle)              # 比例不合的照片改模糊背景（再按改回填滿）
         sc("Ctrl+Shift+F", self.face_crop_toggle)            # 照片填滿時對準人臉（不切到頭，再按改回置中）

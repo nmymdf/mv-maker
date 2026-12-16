@@ -321,3 +321,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.73.0(dev):scenes 烤餅乾(_cky_geo/_cky_mask/_cky_edge 用 cv2.erode/_cky_cookie/_cky_bg/_cky_cutter)共 201;hot 一起烤餅乾(生活 Vlog,243 款);sfx 烤餅乾(162);_style_for 餅乾→溫馨木吉他;smoke s_v373。
 - v3.73.0(12/17 發布,含 v3.65~v3.72):Ctrl+Shift+A AI 補光、Ctrl+Shift+V 分散相似照片、Ctrl+Shift+U 曝光壞掉、Ctrl+Shift+I 無聊段落快轉、Ctrl+Shift+W 裁黑邊;
   scenes 老照相館/珍珠奶茶/爆米花/種子開花/玩具小火車/千紙鶴/新年願望清單/立體賀卡/烤餅乾 共 201;hot 243 款;sfx 162;fx4 拉鍊拉開/花瓣飄過/泡泡升起/摺紙對摺(轉場 100)。
+- v3.74.0(dev):Ctrl+Shift+Q app_edit.safe_zone_toggle(safe_shift 直式字幕躲開抖音/Shorts 介面:下 23%、上 9%、右 15%;render_text alpha 框;Clip._safe 再按改回);smoke s_v374。

@@ -336,6 +336,28 @@ def bar_crop(frames):
     return tuple(out) if any(out) else None
 
 
+SAFE_BOTTOM = 0.77   # 直式短影音：下面約 23% 被說明文字、音樂名稱擋住
+SAFE_TOP = 0.09      # 上面約 9% 是「追蹤中／為你推薦」
+SAFE_RIGHT = 0.85    # 右邊按讚、留言、分享按鈕（畫面中段以下）
+
+
+def safe_shift(box, W, H):
+    """字的範圍 box=(左, 上, 右, 下)（像素）→ 要移多少 (dx, dy) 才會避開抖音／Shorts／Reels 介面擋住的地方。
+    下面、上面優先；右邊按鈕只看畫面 45% 以下。字太大放不下就盡量。不用移 → (0, 0)。"""
+    l, t, r, b = box
+    dx = dy = 0.0
+    hgt = b - t
+    if b > H * SAFE_BOTTOM:
+        dy = H * SAFE_BOTTOM - b
+    if t + dy < H * SAFE_TOP:
+        dy = H * SAFE_TOP - t if hgt < H * (SAFE_BOTTOM - SAFE_TOP) else dy
+    if r > W * SAFE_RIGHT and b + dy > H * 0.45:
+        dx = W * SAFE_RIGHT - r
+        if l + dx < W * 0.03:
+            dx = min(0.0, W * 0.03 - l)
+    return dx, dy
+
+
 _TRANS_ROTATE = ["向左推", "亮度溶解", "光暈過渡"]
 
 
@@ -1302,6 +1324,57 @@ class EditActions:
             c._bars = tuple(cr)
         self.after_edit()
         return len(todo)
+
+    def safe_zone_toggle(self):
+        """Ctrl+Shift+Q：直式影片的字（字幕、標題）自動躲開抖音／Shorts／Reels 介面會擋住的地方
+        （下面說明文字、右邊按讚按鈕、上面標籤）。有選片段就做選取的，沒選就做全部文字；有關鍵影格的不動；再按一次改回。一次復原。"""
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        cand = [c for c in (sel or p.clips) if c.kind == "text" and c.track not in locked and not c.keyframes and c.text.strip()]
+        done = [c for c in cand if getattr(c, "_safe", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.x, c.y = c._safe
+                c._safe = None
+            self.after_edit()
+            self.say(f"{len(done)} 段文字改回原本位置", "ok")
+            return
+        W, H = p.size(540)
+        if H < W * 1.3:
+            self.say("這個功能是給直式（9:16）影片用的：橫式影片不會被手機介面擋住", "warn")
+            return
+        import numpy as np
+        from .text import render_text
+        moves = []
+        for c in cand:
+            try:
+                src = render_text(c, min(W, H))
+            except Exception:
+                continue
+            if src is None or src.ndim != 3 or src.shape[2] < 4:
+                continue
+            ys, xs = np.nonzero(src[:, :, 3] > 24)
+            if not len(xs):
+                continue
+            s_ = c.scale or 1.0
+            h, w = src.shape[:2]
+            cx, cy = W / 2 + c.x * W, H / 2 + c.y * H
+            box = (cx + (xs.min() - w / 2) * s_, cy + (ys.min() - h / 2) * s_, cx + (xs.max() - w / 2) * s_, cy + (ys.max() - h / 2) * s_)
+            dx, dy = safe_shift(box, W, H)
+            if abs(dx) > 1 or abs(dy) > 1:
+                moves.append((c, dx / W, dy / H))
+        if not moves:
+            self.say("文字都在安全範圍內，不會被手機介面擋住", "ok")
+            return
+        self.checkpoint()
+        for c, ddx, ddy in moves:
+            c._safe = (c.x, c.y)
+            c.x = round(c.x + ddx, 4)
+            c.y = round(c.y + ddy, 4)
+        self.after_edit()
+        self.say(f"{len(moves)} 段文字移到手機介面不會擋住的地方（再按一次 Ctrl+Shift+Q 改回）", "ok")
 
     def select_bad_exposure(self):
         """Ctrl+Shift+U：找時間軸上曝光壞掉（幾乎全黑、大半白掉）的照片／影片畫面，選起來，可以直接按 Delete 刪掉。
