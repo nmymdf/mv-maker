@@ -2778,6 +2778,44 @@ def _烤餅乾():
     x *= np.minimum(1.0, (d - t) / 0.15)
     return _stereo(_norm(x, 0.5))
 
+@_s("轉場")
+def _方塊翻轉():
+    """方塊翻轉：「咻～」一聲風切（濾波噪音、音高往上再往下），轉到定位「咯」一聲木頭小敲擊＋一點點回彈。"""
+    d = 1.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.6 * SR)
+    tk = t[:m]
+    env = np.sin(np.pi * np.clip(tk / 0.6, 0, 1)) ** 1.5
+    x[:m] += (_bp_fast(_noise(0.6, 7501)[:m], 700, 3200) * env * 0.7).astype(np.float32)
+    for j0, a0 in ((0.6, 0.8), (0.72, 0.3)):                            # 咯（定位）＋小回彈
+        j, m2 = int(j0 * SR), int(0.08 * SR)
+        tk = t[:m2]
+        x[j:j + m2] += ((np.sin(2 * np.pi * 820 * tk) + 0.6 * np.sin(2 * np.pi * 1730 * tk)) * np.exp(-tk / 0.012) * a0).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.1)
+    return _stereo(_norm(x, 0.5))
+
+@_s("生活")
+def _福到了():
+    """福到了：紙張翻面「啪」一聲，接著一串往上的金色鈴聲（五聲音階）和小鑼「鏘～」。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.12 * SR)                                                   # 啪（紙翻面）
+    x[:m] += (_bp_fast(_noise(0.12, 7601)[:m], 900, 5000) * np.exp(-t[:m] / 0.03) * 0.9).astype(np.float32)
+    for k, f in enumerate((1047, 1175, 1319, 1568, 1760, 2093)):         # 叮叮叮（五聲音階往上）
+        j = int((0.12 + k * 0.07) * SR)
+        tk = t[:n - j]
+        x[j:] += (np.sin(2 * np.pi * f * tk) * np.exp(-tk / 0.35) * 0.18).astype(np.float32)
+    j = int(0.6 * SR)                                                    # 鏘（小鑼：幾個不整數倍的泛音）
+    tk = t[:n - j]
+    gong = sum(np.sin(2 * np.pi * f * tk + ph) * a for f, a, ph in ((620, 0.5, 0), (933, 0.35, 1), (1411, 0.25, 2), (2140, 0.15, 3)))
+    x[j:] += (gong * np.exp(-tk / 0.45) * (1 + 0.15 * np.sin(2 * np.pi * 5 * tk)) * 0.5).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

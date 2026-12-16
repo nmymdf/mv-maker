@@ -322,3 +322,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.73.0(12/17 發布,含 v3.65~v3.72):Ctrl+Shift+A AI 補光、Ctrl+Shift+V 分散相似照片、Ctrl+Shift+U 曝光壞掉、Ctrl+Shift+I 無聊段落快轉、Ctrl+Shift+W 裁黑邊;
   scenes 老照相館/珍珠奶茶/爆米花/種子開花/玩具小火車/千紙鶴/新年願望清單/立體賀卡/烤餅乾 共 201;hot 243 款;sfx 162;fx4 拉鍊拉開/花瓣飄過/泡泡升起/摺紙對摺(轉場 100)。
 - v3.74.0(dev):Ctrl+Shift+Q app_edit.safe_zone_toggle(safe_shift 直式字幕躲開抖音/Shorts 介面:下 23%、上 9%、右 15%;render_text alpha 框;Clip._safe 再按改回);smoke s_v374。
+- v3.75.0(12/17 第 2 版,含 v3.74):scenes 照片方塊(_cube_geo/_cube_bg/_cube_tex/_cube_lid/_cube_pts/_cube_draw 透視貼圖 warpPerspective 只算範圍內/_cube_bbox)、福到了(_fu_geo/_fu_bg 朱紅大門門釘/_fu_lantern/_fu_mask/_fu_card 倒福/_fu_photo/_fu_sparks,翻面用橫向壓扁)共 203;
+  hot 照片方塊(照片牆)/福到了(節日祝福,HOLIDAY_TPL 新春)(245 款);sfx 方塊翻轉/福到了(164);_style_for 立體方塊→輕快流行、福字→新春喜氣;smoke s_v375。

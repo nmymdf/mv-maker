@@ -29833,3 +29833,477 @@ def _bake_cookies(x: Ctx):
         ck = _cky_cookie(x, i, sz, kind)
         _drop(im, ck, cx + (tx - cx) * e, cy + (ty - cy) * e - math.sin(math.pi * e) * S * 0.06, (i * 37 % 21 - 10) * e, 0.4)
     return _np(im)
+
+
+SCENES.update({
+    "照片方塊": (4, "轉一下|換一面|每一面都是你|{year} 的四個角落",
+             "柔和散景的攝影棚裡，一顆照片做成的立體方塊浮在半空中，每一面貼一張照片，一張播完方塊就轉 90 度換下一面，"
+             "上面是金框奶油色的蓋子，下面有影子跟著上下飄（照片牆、朋友、生活、商品；字：一面一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 照片方塊
+def _cube_geo(W, H):
+    """方塊中心、邊長、透視距離、字的位置。橫式方塊在中間偏上、字在下面；直式一樣但方塊用寬度算。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        L = min(H * 0.44, W * 0.3)
+        c = (W / 2, H * 0.43)
+    else:
+        L = min(W * 0.6, H * 0.34)
+        c = (W / 2, H * 0.42)
+    ty = c[1] + L * 0.9 + S * 0.07
+    fs = S * (0.075 if land else 0.085)
+    if ty + fs * 0.6 > H * 0.97:                         # 很扁的畫面：字往上收
+        ty = H * 0.97 - fs * 0.6
+    return {"S": S, "land": land, "L": L, "c": c, "dist": L * 3.4, "tilt": math.radians(19), "ty": ty, "fs": fs}
+
+
+@lru_cache(maxsize=4)
+def _cube_bg(W, H):
+    """奶油粉色漸層攝影棚＋大顆柔和散景＋地板光（不透明 RGBA，快取）。"""
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    top = np.array([236, 214, 220], np.float32)
+    bot = np.array([250, 236, 222], np.float32)
+    bg = top * (1 - yy) + bot * yy
+    bg = np.broadcast_to(bg, (H, W, 3)).copy()
+    xx = np.linspace(-1, 1, W, dtype=np.float32)[None, :, None]
+    bg *= 1 - 0.16 * (xx ** 2) - 0.1 * ((yy - 0.45) ** 2)
+    im = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W * 13 + H)
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for _ in range(14):
+        r = S * rnd.uniform(0.04, 0.12)
+        col = rnd.choice([(255, 246, 230), (255, 222, 232), (246, 230, 255), (255, 236, 200)])
+        g = _glow_sprite(r, col)
+        a = g.getchannel("A").point(lambda v: int(v * rnd.uniform(0.35, 0.7)))
+        g.putalpha(a)
+        _ac(lay, g, int(rnd.random() * W - r), int(rnd.random() * H * 0.75 - r))
+    im.alpha_composite(lay)
+    return im
+
+
+def _cube_tex(x: Ctx, i, T):
+    """方塊一面：白邊照片（RGBA T×T，外圈 2 像素透明讓邊比較平滑）。"""
+    T = max(12, int(T))
+    p = 2
+    b = max(2, int(T * 0.045))
+    out = Image.new("RGBA", (T, T), (0, 0, 0, 0))
+    ImageDraw.Draw(out).rectangle([p, p, T - p - 1, T - p - 1], fill=(252, 250, 246, 255))
+    w = T - 2 * (p + b)
+    if w > 2:
+        out.paste(Image.fromarray(x.img(i, w, w)).convert("RGBA"), (p + b, p + b))
+    return out
+
+
+@lru_cache(maxsize=6)
+def _cube_lid(T):
+    """方塊上面：奶油色紙＋金色雙框＋中間金色愛心。"""
+    T = max(12, int(T))
+    p = 2
+    out = Image.new("RGBA", (T, T), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    d.rectangle([p, p, T - p - 1, T - p - 1], fill=(250, 240, 222, 255))
+    for k, w in ((0.06, 0.03), (0.11, 0.012)):
+        o = int(T * k)
+        d.rectangle([o, o, T - o - 1, T - o - 1], outline=(206, 162, 76, 255), width=max(1, int(T * w)))
+    r = T * 0.13
+    pts = []
+    for k in range(60):
+        t = k / 60 * math.tau
+        hx = 16 * math.sin(t) ** 3
+        hy = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((T / 2 + hx / 17 * r, T / 2 - hy / 17 * r))
+    d.polygon(pts, fill=(214, 168, 80, 255))
+    return out
+
+
+def _cube_pts(g, yaw, bob=0.0, scale=1.0):
+    """方塊 8 個角投影到畫面。回傳 (畫面座標 dict, 面的法向量 dict)。y 往下是正。"""
+    L = g["L"] * scale
+    cy_, sy_ = math.cos(yaw), math.sin(yaw)
+    ct, st = math.cos(g["tilt"]), math.sin(g["tilt"])
+
+    def rot(v):
+        x_, y_, z_ = v
+        x2, z2 = x_ * cy_ + z_ * sy_, -x_ * sy_ + z_ * cy_
+        y3, z3 = y_ * ct - z2 * st, y_ * st + z2 * ct
+        return x2, y3, z3
+
+    def proj(v):
+        X, Y, Z = rot(v)
+        Z = Z * L + g["dist"]
+        f = g["dist"]
+        return (g["c"][0] + f * X * L / Z, g["c"][1] + bob + f * Y * L / Z)
+    return rot, proj
+
+
+def _cube_face_quad(k):
+    """第 k 面（0~3 側面，4 上面）的中心、右、上（y 往下，所以「上」是 -y）。"""
+    if k == 4:
+        return (0, -0.5, 0), (1, 0, 0), (0, 0, 1), (0, -1, 0)
+    a = k * math.pi / 2
+    n = (math.sin(a), 0, -math.cos(a))
+    c = (n[0] * 0.5, 0, n[2] * 0.5)
+    r = (math.cos(a), 0, math.sin(a))
+    return c, r, (0, -1, 0), n
+
+
+def _cube_draw(im, g, yaw, texs, bob=0.0, scale=1.0, alpha=1.0):
+    """畫方塊：看得到的面（法向量朝鏡頭）用透視貼圖，照亮度打光。texs: {面: RGBA}。"""
+    rot, proj = _cube_pts(g, yaw, bob, scale)
+    L = g["L"] * scale
+    light = np.array([-0.3, -0.35, -0.89])              # 指向光源（左上、靠鏡頭）
+    light /= np.linalg.norm(light)
+    faces = []
+    for k in (0, 1, 2, 3, 4):
+        c, r, u, n = _cube_face_quad(k)
+        nr = np.array(rot(n))
+        cr = np.array(rot(c))
+        cam = cr * L + np.array([0, 0, g["dist"]])       # 面中心在相機座標（相機在原點往 +z 看）
+        if float(np.dot(nr, cam)) >= -1e-6:
+            continue
+        corners = []
+        for sx, sy in ((-0.5, 0.5), (0.5, 0.5), (0.5, -0.5), (-0.5, -0.5)):   # 左上、右上、右下、左下（u 是往上）
+            v = (c[0] + r[0] * sx + u[0] * sy, c[1] + r[1] * sx + u[1] * sy, c[2] + r[2] * sx + u[2] * sy)
+            corners.append(proj(v))
+        shade = 0.7 + 0.3 * max(0.0, float(np.dot(nr, light)))
+        faces.append((cam[2], k, corners, shade))
+    faces.sort(key=lambda f: -f[0])                      # 遠的先畫
+    W, H = im.size
+    for _, k, q, shade in faces:
+        tex = texs.get(k)
+        if tex is None:
+            continue
+        T = tex.width
+        p = 2
+        src = np.float32([[p, p], [T - p, p], [T - p, T - p], [p, T - p]])
+        dst = np.float32(q)
+        x0, y0 = int(max(0, math.floor(dst[:, 0].min()) - 2)), int(max(0, math.floor(dst[:, 1].min()) - 2))
+        x1, y1 = int(min(W, math.ceil(dst[:, 0].max()) + 2)), int(min(H, math.ceil(dst[:, 1].max()) + 2))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        M = cv2.getPerspectiveTransform(src, dst - np.float32([x0, y0]))
+        arr = np.asarray(tex).astype(np.float32)
+        arr[..., :3] *= shade
+        if alpha < 1:
+            arr[..., 3] *= alpha
+        wp = cv2.warpPerspective(arr, M, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                                 borderValue=(0, 0, 0, 0))
+        im.alpha_composite(Image.fromarray(np.clip(wp, 0, 255).astype(np.uint8), "RGBA"), (x0, y0))
+
+
+def _cube_bbox(g, yaw, scale=1.0):
+    """方塊在畫面上的範圍（smoke 檢查用）。"""
+    _, proj = _cube_pts(g, yaw, 0, scale)
+    ps = [proj((sx, sy, sz)) for sx in (-0.5, 0.5) for sy in (-0.5, 0.5) for sz in (-0.5, 0.5)]
+    xs, ys = [p[0] for p in ps], [p[1] for p in ps]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+@_sc("照片方塊")
+def _photo_cube(x: Ctx):
+    """一張一面：段頭轉 90 度換到下一面（第一張從小變大轉進來），停住時慢慢晃、上下飄，下面寫一句。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _cube_geo(W, H)
+    S, L = g["S"], g["L"]
+    im = _cube_bg(W, H).copy()
+    t_rot = min(0.8, seg * 0.4)
+    if i == 0:
+        e = _out(min(1.0, lt / max(0.05, t_rot)))
+        yaw = -math.radians(70) * (1 - e)
+        scale = 0.55 + 0.45 * e
+        al = min(1.0, lt / 0.25)
+    else:
+        e = _e(lt / t_rot)
+        yaw = (i - 1 + e) * math.pi / 2
+        scale = 1 - 0.06 * math.sin(math.pi * min(1.0, lt / t_rot))
+        al = 1.0
+    yaw += math.sin(x.lt * 1.1) * math.radians(4)
+    bob = math.sin(x.lt * 1.6) * S * 0.008
+    # 影子（跟著飄：方塊高時影子小一點淡一點）
+    shw = L * 1.2 * (1 + bob / (S * 0.06)) * scale
+    shy = g["c"][1] + L * 0.8
+    pd = int(shw * 0.15) + 4
+    sh = Image.new("L", (int(shw) + pd * 2, int(shw * 0.16) + pd * 2), 0)
+    ImageDraw.Draw(sh).ellipse([pd, pd, pd + int(shw), pd + int(shw * 0.16)], fill=int(110 * al))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, shw * 0.05)))
+    shl = Image.new("RGBA", sh.size, (90, 50, 60, 0))
+    shl.putalpha(sh)
+    _ac(im, shl, int(g["c"][0] - sh.width / 2), int(shy - sh.height / 2))
+    T = int(max(16, min(1400, L * 1.15)))
+    texs = {4: _cube_lid(T)}
+    for k in range(4):
+        d = (k - i) % 4                                  # 第 k 面放哪一張：現在這張附近
+        j = i + (d if d <= 2 else d - 4)
+        if 0 <= j < n:
+            texs[k] = _cube_tex(x, j, T)
+        else:
+            texs[k] = _cube_tex(x, j % max(1, len(x.media)), T)
+    _cube_draw(im, g, yaw, texs, bob, scale, al)
+    ps = _parts(x.text, SCENES["照片方塊"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t_rot * 0.8) / 0.35))
+    if i < n - 1 and seg > 1.2:
+        a *= max(0.0, min(1.0, (seg - lt) / 0.2))
+    if a > 0 and line:
+        kd = _k(line, "hand")
+        fs = _fit(line, kd, W * (0.7 if g["land"] else 0.86), g["fs"])
+        _text(im, (W / 2, g["ty"]), line, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.1)),
+              stroke_fill=(150, 90, 110), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "福到了": (4, "福到了|新年快樂|闔家平安|{year} 好運旺旺來",
+            "紅色大門上貼著倒過來的菱形「福」字，兩邊掛著紅燈籠，福字一翻面就變成照片（金邊菱形），金粉灑出來、寫一句，"
+            "再翻回福字換下一張（過年、新春、拜年、尾牙；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 福到了
+def _fu_geo(W, H):
+    """菱形（福字／照片）中心與大小、燈籠、字。菱形的寬高都是 D。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        D = min(H * 0.66, W * 0.42)
+        c = (W / 2, H * 0.44)
+    else:
+        D = min(W * 0.86, H * 0.48)
+        c = (W / 2, H * 0.45)
+    fs = S * (0.08 if land else 0.09)
+    ty = min(c[1] + D * 0.5 + S * 0.035 + fs * 0.6, H - fs * 0.75)
+    lr = S * (0.075 if land else 0.085)                  # 燈籠半徑
+    lx = min(W * 0.14, (W / 2 - D / 2) / 2) if land else W * 0.14
+    lx = max(lx, lr * 1.15)
+    return {"S": S, "land": land, "D": D, "c": c, "fs": fs, "ty": ty, "lr": lr, "lx": lx, "ly": lr * 1.9}
+
+
+@lru_cache(maxsize=4)
+def _fu_bg(W, H):
+    """朱紅大門：兩扇門、金色門釘、中間門縫、上面門楣，左右上角掛紅燈籠（不透明 RGBA，快取）。"""
+    g = _fu_geo(W, H)
+    S = min(W, H)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    xx = np.linspace(-1, 1, W, dtype=np.float32)[None, :, None]
+    base = np.array([176, 26, 30], np.float32) * (1.0 - 0.22 * yy) * (1 - 0.18 * xx ** 2)
+    grain = np.random.default_rng(W + H).normal(0, 1, (H, 1, 1)).astype(np.float32)
+    grain = cv2.GaussianBlur(grain, (1, 0), sigmaX=0, sigmaY=max(1.0, S * 0.004)).reshape(H, 1, 1) if H > 3 else grain
+    arr = np.broadcast_to(base, (H, W, 3)) + grain * 5
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    top = int(S * 0.08)
+    d.rectangle([0, 0, W - 1, top], fill=(110, 16, 18, 255))                      # 門楣
+    d.rectangle([0, top, W - 1, top + max(2, int(S * 0.012))], fill=(214, 168, 72, 255))
+    sw = max(2, int(S * 0.01))
+    d.rectangle([int(W / 2 - sw / 2), top, int(W / 2 + sw / 2), H - 1], fill=(92, 12, 14, 255))   # 門縫
+    st = S * 0.15                                        # 門釘（每扇門左右置中）
+    r = S * 0.015
+    stud = _glow_sprite(int(r * 1.6), (255, 210, 110))
+    stud.putalpha(stud.getchannel("A").point(lambda v: int(v * 0.5)))
+    ny = int((H - top) / st)
+    half = W / 2
+    nx = max(1, int(half / st))
+    x0 = (half - (nx - 1) * st) / 2
+    for side in (-1, 1):
+        for a in range(nx):
+            for b in range(ny):
+                px = (x0 + a * st) if side < 0 else (half + x0 + a * st)
+                py = top + st * 0.7 + b * st
+                if py > H - st * 0.3:
+                    continue
+                _ac(im, stud, int(px - stud.width / 2 + r * 0.3), int(py - stud.height / 2 + r * 0.4))
+                d.ellipse([int(px - r), int(py - r), int(px + r), int(py + r)], fill=(206, 156, 60, 255))
+                d.ellipse([int(px - r * 0.6), int(py - r * 0.75), int(px + r * 0.2), int(py - r * 0.05)], fill=(250, 220, 140, 255))
+    # 暗角
+    a = np.asarray(im).astype(np.float32)
+    vy = np.linspace(-1, 1, H, dtype=np.float32)[:, None]
+    vx = np.linspace(-1, 1, W, dtype=np.float32)[None, :]
+    v = 1 - 0.28 * np.clip(vx ** 2 + vy ** 2 - 0.3, 0, 1)
+    a[..., :3] *= v[..., None]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    return im
+
+
+@lru_cache(maxsize=6)
+def _fu_lantern(r):
+    """紅燈籠（RGBA）：上下金蓋、橢圓燈身直條紋、中間「春」、下面流蘇。中心在燈身中心，回傳 (圖, 繩子頂端到中心的 y)。"""
+    r = max(6, int(r))
+    w, h = int(r * 2.6), int(r * 4.2)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    glow = _glow_sprite(int(r * 1.3), (255, 120, 60))
+    glow.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.6)))
+    cx, cy = w / 2, r * 1.5
+    _ac(im, glow, int(cx - glow.width / 2), int(cy - glow.height / 2))
+    d = _dr(im)
+    d.line([(cx, 0), (cx, cy - r * 0.95)], fill=(60, 20, 10, 255), width=max(1, int(r * 0.05)))
+    d.ellipse([int(cx - r * 1.15), int(cy - r * 0.92), int(cx + r * 1.15), int(cy + r * 0.92)], fill=(220, 34, 30, 255))
+    for k in (-0.75, -0.4, 0, 0.4, 0.75):                # 直條紋（橢圓弧）
+        ww = abs(k) * r * 1.15
+        if ww < 1:
+            d.line([(cx, cy - r * 0.9), (cx, cy + r * 0.9)], fill=(170, 18, 20, 255), width=max(1, int(r * 0.04)))
+        else:
+            box = [int(cx - ww), int(cy - r * 0.92), int(cx + ww), int(cy + r * 0.92)]
+            st_, en_ = (-90, 90) if k > 0 else (90, 270)
+            d.arc(box, st_, en_, fill=(170, 18, 20, 255), width=max(1, int(r * 0.04)))
+    for yy_ in (cy - r * 0.92, cy + r * 0.92):
+        d.rounded_rectangle([int(cx - r * 0.5), int(yy_ - r * 0.12), int(cx + r * 0.5), int(yy_ + r * 0.12)],
+                            radius=max(1, int(r * 0.06)), fill=(222, 172, 70, 255))
+    f = _font("hand", int(r * 0.95))
+    d.text((cx, cy), "春", font=f, fill=(250, 214, 110, 255), anchor="mm")
+    for k in range(7):                                   # 流蘇
+        tx = cx - r * 0.3 + k * r * 0.1
+        d.line([(tx, cy + r * 1.04), (tx, cy + r * 1.9)], fill=(214, 40, 34, 255), width=max(1, int(r * 0.05)))
+    d.rounded_rectangle([int(cx - r * 0.12), int(cy + r * 1.0), int(cx + r * 0.12), int(cy + r * 1.22)],
+                        radius=max(1, int(r * 0.05)), fill=(222, 172, 70, 255))
+    return im, cy
+
+
+@lru_cache(maxsize=4)
+def _fu_mask(D):
+    """菱形遮罩（2 倍畫再縮小，邊比較平滑）。"""
+    D = max(8, int(D))
+    s = D * 2
+    m = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(m).polygon([(s / 2, 1), (s - 2, s / 2), (s / 2, s - 2), (1, s / 2)], fill=255)
+    return m.resize((D, D), Image.LANCZOS)
+
+
+@lru_cache(maxsize=4)
+def _fu_card(D):
+    """福字那一面：紅紙灑金、金邊、倒過來的黑金「福」（RGBA D×D）。"""
+    D = max(8, int(D))
+    m = _fu_mask(D)
+    paper = Image.new("RGBA", (D, D), (204, 26, 32, 255))
+    d = ImageDraw.Draw(paper)
+    rnd = random.Random(D)
+    for _ in range(int(D * D / 700) + 8):
+        px, py, r = rnd.random() * D, rnd.random() * D, max(1.0, D * 0.006 * rnd.random())
+        d.ellipse([px - r, py - r, px + r, py + r], fill=(236, 186, 84, 255))
+    inner = _fu_mask(int(D * 0.88))
+    border = Image.new("L", (D, D), 0)
+    border.paste(m, (0, 0))
+    off = (D - inner.width) // 2
+    hole = Image.new("L", (D, D), 0)
+    hole.paste(inner, (off, off))
+    ring = ImageChops.subtract(border, hole)
+    inner2 = _fu_mask(int(D * 0.84))
+    hole2 = Image.new("L", (D, D), 0)
+    off2 = (D - inner2.width) // 2
+    hole2.paste(inner2, (off2, off2))
+    paper.paste(Image.new("RGBA", (D, D), (232, 184, 80, 255)), (0, 0), ring)
+    paper.paste(Image.new("RGBA", (D, D), (232, 184, 80, 255)), (0, 0), ImageChops.subtract(hole, _fu_dilate(hole2, D)))
+    fs = int(D * 0.5)
+    ch = Image.new("L", (D, D), 0)
+    ImageDraw.Draw(ch).text((D / 2, D / 2), "福", font=_font("hand", fs), fill=255, anchor="mm")
+    ch = ch.rotate(180)
+    sh = ch.filter(ImageFilter.GaussianBlur(max(1, D * 0.008)))
+    paper.paste(Image.new("RGBA", (D, D), (120, 70, 10, 255)), (int(D * 0.006), int(D * 0.01)), sh)
+    paper.paste(Image.new("RGBA", (D, D), (24, 16, 14, 255)), (0, 0), ch)
+    edge = ch.filter(ImageFilter.FIND_EDGES).point(lambda v: 255 if v > 60 else 0)
+    paper.paste(Image.new("RGBA", (D, D), (226, 178, 74, 255)), (0, 0), edge)
+    out = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    out.paste(paper, (0, 0), m)
+    return out
+
+
+def _fu_dilate(m, D):
+    """菱形遮罩往外長一點點（細金線用）。"""
+    k = max(3, int(D * 0.008) * 2 + 1)
+    return Image.fromarray(cv2.dilate(np.asarray(m), np.ones((k, k), np.uint8)))
+
+
+def _fu_photo(x: Ctx, i, D):
+    """照片那一面：菱形照片＋金邊（RGBA D×D）。"""
+    D = max(8, int(D))
+    m = _fu_mask(D)
+    out = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    out.paste(Image.new("RGBA", (D, D), (232, 186, 82, 255)), (0, 0), m)
+    inner = _fu_mask(int(D * 0.92))
+    ph = Image.fromarray(x.img(i, inner.width, inner.height)).convert("RGBA")
+    off = (D - inner.width) // 2
+    out.paste(ph, (off, off), inner)
+    return out
+
+
+def _fu_sparks(im, cx, cy, D, p, seed):
+    """翻面時灑出來的金粉（p 0~1）。"""
+    if p <= 0 or p >= 1:
+        return
+    d = _dr(im)
+    rnd = random.Random(seed)
+    for _ in range(36):
+        a = rnd.random() * math.tau
+        sp = D * rnd.uniform(0.45, 0.85)
+        r0 = max(1.0, D * rnd.uniform(0.006, 0.014)) * (1 - p * 0.6)
+        px = cx + math.cos(a) * sp * _out(p)
+        py = cy + math.sin(a) * sp * _out(p) + D * 0.25 * p * p
+        al = int(255 * (1 - p))
+        d.ellipse([px - r0, py - r0, px + r0, py + r0], fill=(255, rnd.randint(200, 236), 120, al))
+
+
+@_sc("福到了")
+def _fu_daole(x: Ctx):
+    """福字（倒貼）晃一晃 → 翻面變照片＋金粉 → 寫一句 → 段尾翻回福字（最後一張不翻回）。第一張從上面盪進來。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _fu_geo(W, H)
+    S, D = g["S"], g["D"]
+    cx, cy = g["c"]
+    im = _fu_bg(W, H).copy()
+    # 燈籠（輕輕晃）
+    lan, lcy = _fu_lantern(g["lr"])
+    for side in (-1, 1):
+        ang = math.sin(x.lt * 1.3 + side) * 4
+        r_ = lan.rotate(ang, resample=Image.BILINEAR, center=(lan.width / 2, 0))
+        lx = g["lx"] if side < 0 else W - g["lx"]
+        _ac(im, r_, int(lx - r_.width / 2), int(S * 0.08))
+    t_f0 = 0.35 if i > 0 else 0.6                        # 開始翻
+    t_f1 = t_f0 + 0.45
+    t_back = seg - 0.45 if (i < n - 1 and seg > 2.0) else seg + 9
+    if lt < t_f0:
+        side, sx = "fu", 1.0
+    elif lt < t_f1:
+        p = (lt - t_f0) / (t_f1 - t_f0)
+        side, sx = ("fu" if p < 0.5 else "ph"), abs(math.cos(math.pi * _e(p)))
+    elif lt < t_back:
+        side, sx = "ph", 1.0
+    else:
+        p = min(1.0, (lt - t_back) / 0.4)
+        side, sx = ("ph" if p < 0.5 else "fu"), abs(math.cos(math.pi * _e(p)))
+    ang = math.sin(x.lt * 1.7) * (2.5 if side == "fu" else 1.2)
+    oy = 0.0
+    if i == 0 and lt < 0.6:                              # 第一張：從上面盪下來
+        e = _back(lt / 0.6, 1.4)
+        oy = -(1 - e) * (cy + D)
+        ang += (1 - min(1.0, lt / 0.6)) * 14
+    Dd = int(D)
+    card = _fu_card(Dd) if side == "fu" else _fu_photo(x, i, Dd)
+    if sx < 0.999:
+        wq = max(2, int(Dd * max(0.02, sx)))
+        card = card.resize((wq, Dd), Image.BILINEAR)
+    _drop(im, card, cx, cy + oy, ang, 0.5)
+    _fu_sparks(im, cx, cy, D, (lt - t_f1 + 0.15) / 0.9, x.seed + i * 7)
+    ps = _parts(x.text, SCENES["福到了"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t_f1) / 0.35))
+    if t_back < seg:
+        a *= max(0.0, min(1.0, (t_back - lt) / 0.2))
+    if a > 0 and line:
+        kd = _k(line, "title")
+        fs = _fit(line, kd, W * (0.6 if g["land"] else 0.86), g["fs"])
+        _text(im, (W / 2, g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 222, 120), kind=kd, stroke=max(2, int(fs * 0.09)),
+              stroke_fill=(110, 8, 12), shadow=True, alpha=int(255 * a))
+    return _np(im)

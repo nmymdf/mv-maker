@@ -1418,6 +1418,16 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.02, "賀卡打開"))
+        elif sc == "福到了":                             # 每張翻面「啪～叮叮叮～鏘」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + (0.6 if k == 0 else 0.35), "福到了"))
+        elif sc == "照片方塊":                           # 每面「咻～咯」
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(1, n_):
+                ev.append((c.start + seg_ * k - 0.05, "方塊翻轉"))
         elif sc == "烤餅乾":                             # 每片「咚（壓）～ 叮！」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_
