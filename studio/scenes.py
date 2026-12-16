@@ -29613,3 +29613,223 @@ def _puc_vert(x: Ctx, im, g, i, lt, seg, th, ci, title, line, close, t_open):
         kd = _k(line, "script") if _latin(line) else _k(line, "hand")
         fs = _fit(line, kd, W * 0.86, g["fs"])
         _text(im, (cx, g["ty"]), line, fs, fill=(250, 226, 170), kind=kd, shadow=True, alpha=int(255 * a))
+
+
+SCENES.update({
+    "烤餅乾": (4, "一起烤餅乾|愛心形狀的回憶|甜甜的每一天|{year} 最甜的一年",
+            "撒了麵粉的木砧板上一片麵團，餅乾模（愛心、星星、小樹、圓形）壓下去再拿起來，壓出來的餅乾裡就是照片，"
+            "白色糖霜沿著邊畫一圈、寫一句，烤好的餅乾一片片放到旁邊盤子上（烘焙、節日、親子、下午茶；字：一片一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 烤餅乾
+_CKY_SHAPES = ["心", "星", "樹", "圓"]
+
+
+def _cky_geo(W, H):
+    """餅乾（照片）中心大小、盤子位置、字。橫式盤子在右邊；直式盤子在下面。"""
+    S = min(W, H)
+    land = W >= H * 0.95                                 # 方形也用左右排（盤子才夠大）
+    if land:
+        D = min(H * 0.6, W * (0.38 if W >= H * 1.3 else 0.42))
+        c = (W * 0.36, H * 0.44)
+        rx = c[0] + D * 0.63
+        plate = (rx + (W - rx) / 2, H * 0.5, min(H * 0.28, (W - rx) * 0.38))
+        ty = H * 0.9
+    else:
+        D = min(W * 0.74, H * 0.42)
+        c = (W / 2, H * 0.36)
+        ty = c[1] + D * 0.59 + S * 0.075
+        pr = min(W * 0.26, (H - ty - S * 0.07) * 0.42)
+        plate = (W / 2, H - pr * 1.05 - S * 0.03, pr)
+    return {"S": S, "land": land, "D": D, "c": c, "plate": plate, "ty": ty, "fs": S * 0.085}
+
+
+@lru_cache(maxsize=24)
+def _cky_mask(D, kind):
+    """餅乾形狀遮罩 L（2 倍畫再縮小）。"""
+    D = max(8, int(D))
+    k2 = 2
+    s = D * k2
+    m = Image.new("L", (s, s), 0)
+    d = ImageDraw.Draw(m)
+    if kind == "心":
+        pts = []
+        for k in range(120):
+            t = k / 120 * math.tau
+            x = 16 * math.sin(t) ** 3
+            y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+            pts.append((s / 2 + x / 34 * s, s * 0.47 - y / 34 * s))
+        d.polygon(pts, fill=255)
+    elif kind == "星":
+        pts = [(s / 2 + math.cos(-math.pi / 2 + k * math.pi / 5) * (s * 0.5 if k % 2 == 0 else s * 0.24),
+                s * 0.54 + math.sin(-math.pi / 2 + k * math.pi / 5) * (s * 0.5 if k % 2 == 0 else s * 0.24)) for k in range(10)]
+        d.polygon(pts, fill=255)
+        m = m.filter(ImageFilter.GaussianBlur(s * 0.012)).point(lambda v: 255 if v > 110 else 0)
+    elif kind == "樹":
+        for y0, y1, hw in ((0.02, 0.4, 0.26), (0.2, 0.62, 0.38), (0.4, 0.86, 0.5)):
+            d.polygon([(s / 2, s * y0), (s / 2 - s * hw, s * y1), (s / 2 + s * hw, s * y1)], fill=255)
+        d.rectangle([int(s * 0.4), int(s * 0.84), int(s * 0.6), int(s * 0.99)], fill=255)
+        m = m.filter(ImageFilter.GaussianBlur(s * 0.01)).point(lambda v: 255 if v > 110 else 0)
+    else:
+        d.ellipse([s * 0.02, s * 0.02, s * 0.98, s * 0.98], fill=255)
+    return m.resize((D, D), Image.LANCZOS)
+
+
+@lru_cache(maxsize=12)
+def _cky_edge(D, kind, w):
+    """形狀的邊（往內 w 像素那一圈）L，用來畫烤色邊和糖霜。"""
+    m = _cky_mask(D, kind)
+    k = max(3, int(w) * 2 + 1)
+    inner = cv2.erode(np.asarray(m), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return ImageChops.subtract(m, Image.fromarray(inner))
+
+
+def _cky_cookie(x: Ctx, i, D, kind, icing=1.0):
+    """一片餅乾：形狀裡是照片（暖一點）＋烤得金黃的邊＋白色糖霜一圈（icing 0~1 畫到哪）。RGBA D×D。"""
+    D = max(8, int(D))
+    m = _cky_mask(D, kind)
+    ph = Image.fromarray(x.img(i, D, D)).convert("RGBA")
+    out = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    out.paste(ph, (0, 0), m)
+    bw = max(2, int(D * 0.06))
+    edge = _cky_edge(D, kind, bw)
+    rim = Image.new("RGBA", (D, D), (198, 136, 70, 255))
+    out.paste(rim, (0, 0), edge)
+    out.paste(Image.new("RGBA", (D, D), (150, 92, 44, 255)), (0, 0), _cky_edge(D, kind, max(1, bw // 3)))
+    if icing > 0:
+        ic = _cky_edge(D, kind, max(2, int(bw * 0.55)))
+        ic = ImageChops.subtract(ic, _cky_edge(D, kind, max(1, int(bw * 0.25))))
+        if icing < 1:                                    # 從上面順時針畫
+            yy, xx = np.mgrid[0:D, 0:D].astype(np.float32)
+            ang = (np.arctan2(xx - D / 2, -(yy - D / 2)) / (2 * np.pi)) % 1.0
+            gate = Image.fromarray(((ang <= icing) * 255).astype(np.uint8))
+            ic = ImageChops.multiply(ic, gate)
+        out.paste(Image.new("RGBA", (D, D), (255, 252, 246, 255)), (0, 0), ic)
+    return out
+
+
+@lru_cache(maxsize=4)
+def _cky_bg(W, H):
+    """撒了麵粉的木砧板＋一大片麵團＋旁邊的白盤子（不透明 RGBA，快取）。"""
+    g = _cky_geo(W, H)
+    S, D = g["S"], g["D"]
+    wood = _wood_c(W, H, 53).astype(np.float32)
+    wood = wood.mean(axis=2, keepdims=True) * 0.45 + wood * 0.55
+    wood = wood * np.array([1.62, 1.5, 1.4], np.float32) + 12
+    im = Image.fromarray(np.clip(wood, 0, 255).astype(np.uint8)).convert("RGBA")
+    rnd = random.Random(W + H * 7)
+    fl = Image.new("L", (W, H), 0)
+    fd = ImageDraw.Draw(fl)
+    for _ in range(int(W * H / 900)):
+        px, py, r = rnd.random() * W, rnd.random() * H, S * rnd.uniform(0.001, 0.004)
+        fd.ellipse([px - r, py - r, px + r, py + r], fill=rnd.randint(60, 160))
+    fl = fl.filter(ImageFilter.GaussianBlur(max(1, S * 0.002)))
+    im.paste(Image.new("RGBA", (W, H), (250, 246, 238, 255)), (0, 0), fl)
+    cx, cy = g["c"]
+    dw, dh = D * 1.25, D * 1.18
+    dough = Image.new("L", (int(dw), int(dh)), 0)
+    ImageDraw.Draw(dough).rounded_rectangle([0, 0, int(dw) - 1, int(dh) - 1], radius=int(D * 0.35), fill=255)
+    dough = dough.filter(ImageFilter.GaussianBlur(max(1, D * 0.01)))
+    tex = np.asarray(_paper_c(int(dw), int(dh), (236, 210, 164), 5, 6)).astype(np.uint8)
+    dl = Image.fromarray(tex).convert("RGBA")
+    dl.putalpha(dough)
+    sh = Image.new("RGBA", (int(dw) + 40, int(dh) + 40), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([20, 20, 20 + int(dw), 20 + int(dh)], radius=int(D * 0.35), fill=(60, 30, 10, 70))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(2, S * 0.012)))
+    _ac(im, sh, int(cx - dw / 2) - 20 + int(S * 0.006), int(cy - dh / 2) - 20 + int(S * 0.01))
+    _ac(im, dl, int(cx - dw / 2), int(cy - dh / 2))
+    px, py, pr = g["plate"]
+    d = ImageDraw.Draw(im, "RGBA")
+    sh = Image.new("RGBA", (int(pr * 2.3), int(pr * 2.3)), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse([int(pr * 0.15), int(pr * 0.15), int(pr * 2.15), int(pr * 2.15)], fill=(40, 20, 8, 90))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(2, pr * 0.05)))
+    _ac(im, sh, int(px - pr * 1.15 + pr * 0.04), int(py - pr * 1.15 + pr * 0.07))
+    d.ellipse([int(px - pr), int(py - pr), int(px + pr), int(py + pr)], fill=(252, 252, 250, 255))
+    d.ellipse([int(px - pr * 0.72), int(py - pr * 0.72), int(px + pr * 0.72), int(py + pr * 0.72)], fill=(244, 243, 240, 255),
+              outline=(226, 224, 220, 255), width=max(1, int(pr * 0.015)))
+    d.ellipse([int(px - pr * 0.94), int(py - pr * 0.94), int(px + pr * 0.94), int(py + pr * 0.94)], outline=(200, 60, 60, 200),
+              width=max(1, int(pr * 0.02)))
+    return im
+
+
+def _cky_cutter(D, kind):
+    """餅乾模（只有邊，金屬色）RGBA。"""
+    D = max(8, int(D))
+    e = _cky_edge(D, kind, max(2, int(D * 0.035)))
+    out = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    out.paste(Image.new("RGBA", (D, D), (196, 200, 208, 255)), (0, 0), e)
+    out.paste(Image.new("RGBA", (D, D), (238, 240, 246, 255)), (0, 0), _cky_edge(D, kind, max(1, int(D * 0.012))))
+    return out
+
+
+@_sc("烤餅乾")
+def _bake_cookies(x: Ctx):
+    """餅乾模從上面壓下來 → 拿起來 → 餅乾（照片）浮起來、糖霜畫一圈、寫一句 → 段尾縮小放到盤子上。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _cky_geo(W, H)
+    S, D = g["S"], g["D"]
+    cx, cy = g["c"]
+    px, py, pr = g["plate"]
+    im = _cky_bg(W, H).copy()
+    t_end = seg - 0.55 if seg > 1.8 else seg + 1
+    # 盤子上已經烤好的
+    def plate_pos(k):
+        if k == 0:
+            return px, py
+        a = -math.pi / 2 + (k - 1) * math.tau / 5
+        return px + math.cos(a) * pr * 0.52, py + math.sin(a) * pr * 0.52
+    small = pr * 0.62
+    done = i + (1 if lt > t_end + 0.5 else 0)
+    for k in range(min(done, 6)):
+        kx, ky = plate_pos(k)
+        ck = _cky_cookie(x, k, small, _CKY_SHAPES[k % 4])
+        _drop(im, ck, kx, ky, (k * 37 % 21) - 10, 0.35)
+    kind = _CKY_SHAPES[i % 4]
+    t_dn, t_up = 0.45, 0.8
+    if lt < t_dn:                                        # 餅乾模壓下來
+        e = _e(lt / t_dn)
+        sc = 1.35 - 0.35 * e
+        cu = _cky_cutter(D * sc, kind)
+        so = S * 0.05 * (1 - e)
+        shd = cu.getchannel("A")                         # 模子的影子
+        shd = Image.merge("RGBA", (*[Image.new("L", shd.size, 30)] * 3, shd.point(lambda a_: int(a_ * 0.3))))
+        _ac(im, shd, int(cx - shd.width / 2 + so), int(cy - shd.height / 2 + so * 1.4))
+        _ac(im, cu, int(cx - cu.width / 2), int(cy - cu.height / 2))
+    elif lt < t_end:
+        v = lt - t_dn
+        lift = _out(min(1.0, v / 0.4))
+        if v < 0.4:                                      # 餅乾模拿起來（變大、變淡）
+            cu = _fade(_cky_cutter(D * (1 + 0.3 * lift), kind), 1 - lift)
+            _ac(im, cu, int(cx - cu.width / 2 - S * 0.05 * lift), int(cy - cu.height / 2 - S * 0.08 * lift))
+        icing = max(0.0, min(1.0, (v - 0.35) / 0.7))
+        ck = _cky_cookie(x, i, D, kind, icing)
+        if v < 0.4:                                      # 剛切開：麵團色慢慢變成照片
+            dough = Image.new("RGBA", ck.size, (236, 210, 164, 255))
+            dough.putalpha(_cky_mask(D, kind).point(lambda a_: int(a_ * (1 - lift))))
+            ck.alpha_composite(dough)
+        ang = math.sin(x.lt * 1.2 + i) * 1.5 * lift
+        _drop(im, ck, cx, cy - S * 0.012 * lift, ang, 0.45 * lift)
+        ps = _parts(x.text, SCENES["烤餅乾"][1])
+        line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+        a = max(0.0, min(1.0, (v - 0.9) / 0.5))
+        if t_end < seg:
+            a *= max(0.0, min(1.0, (t_end - lt) / 0.2))
+        if a > 0 and line:
+            kd = _k(line, "hand")
+            fs = _fit(line, kd, (W * 0.55 if g["land"] else W * 0.86), g["fs"])
+            tx = cx if g["land"] else W / 2
+            _text(im, (tx, g["ty"]), line, fs, fill=(255, 252, 246), kind=kd, stroke=max(2, int(fs * 0.1)),
+                  stroke_fill=(120, 66, 30), shadow=True, alpha=int(255 * a))
+    else:                                                # 放到盤子上
+        e = _e((lt - t_end) / 0.5)
+        tx, ty = plate_pos(min(i, 5))
+        sz = D + (small - D) * e
+        ck = _cky_cookie(x, i, sz, kind)
+        _drop(im, ck, cx + (tx - cx) * e, cy + (ty - cy) * e - math.sin(math.pi * e) * S * 0.06, (i * 37 % 21 - 10) * e, 0.4)
+    return _np(im)

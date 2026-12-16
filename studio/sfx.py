@@ -2758,6 +2758,26 @@ def _賀卡打開():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _烤餅乾():
+    """烤餅乾：餅乾模壓進麵團「咚」一聲悶響，拿起來「啵」，接著烤箱計時器「叮～」（兩個泛音、慢慢消失）。"""
+    d = 2.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.15 * SR)                                                   # 咚（壓下去，悶悶的）
+    tk = t[:m]
+    x[:m] += (np.sin(2 * np.pi * 110 * tk) * 0.8 + _bp_fast(_noise(0.15, 7301)[:m], 150, 900) * 0.6) * np.exp(-tk / 0.035)
+    j, m2 = int(0.4 * SR), int(0.06 * SR)                                # 啵（拿起來）
+    tk = t[:m2]
+    f = 500 + 900 * tk / 0.06
+    x[j:j + m2] += np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tk / 0.02) * 0.5
+    j = int(0.9 * SR)                                                    # 叮～（烤箱）
+    tk = t[:n - j]
+    x[j:] += (np.sin(2 * np.pi * 2637 * tk) + 0.5 * np.sin(2 * np.pi * 3951 * tk) * np.exp(-tk / 0.25)) * np.exp(-tk / 0.5) * 0.35
+    x *= np.minimum(1.0, (d - t) / 0.15)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
