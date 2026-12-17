@@ -32950,3 +32950,121 @@ SCENES.update({
             "先模糊再對焦清楚，下面寫第幾張和一句（老照片、全家出遊、懷舊；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 形狀卡點
+_SHP_BG = [(255, 210, 63), (70, 200, 190), (255, 120, 150), (120, 110, 240), (255, 150, 70), (90, 190, 120), (240, 90, 90), (80, 170, 240)]
+_SHP_KINDS = ["圓", "愛心", "星", "六角", "圓角方", "菱形"]
+
+
+def _shp_poly(kind, cx, cy, r, rot=0.0):
+    """形狀的外框點（半徑 r 大約是外接圓）。"""
+    if kind == "愛心":
+        pts = _heart_poly(cx, cy + r * 0.08, r * 1.02, 64)
+    elif kind == "星":
+        pts = [(cx + math.cos(-math.pi / 2 + k * math.pi / 5) * (r if k % 2 == 0 else r * 0.5),
+                cy + math.sin(-math.pi / 2 + k * math.pi / 5) * (r if k % 2 == 0 else r * 0.5)) for k in range(10)]
+    elif kind == "六角":
+        pts = [(cx + math.cos(k * math.pi / 3) * r, cy + math.sin(k * math.pi / 3) * r) for k in range(6)]
+    elif kind == "菱形":
+        pts = [(cx, cy - r), (cx + r * 0.8, cy), (cx, cy + r), (cx - r * 0.8, cy)]
+    elif kind == "圓角方":
+        pts = []
+        q = r * 0.78
+        rr = r * 0.22
+        for k, (ox, oy) in enumerate(((q, q), (-q, q), (-q, -q), (q, -q))):
+            ccx, ccy = cx + ox - math.copysign(rr, ox), cy + oy - math.copysign(rr, oy)
+            a0 = k * math.pi / 2
+            pts += [(ccx + math.cos(a0 + j * math.pi / 16) * rr, ccy + math.sin(a0 + j * math.pi / 16) * rr) for j in range(9)]
+    else:
+        pts = [(cx + math.cos(k * math.tau / 72) * r, cy + math.sin(k * math.tau / 72) * r) for k in range(72)]
+    if rot:
+        ca, sa = math.cos(rot), math.sin(rot)
+        pts = [(cx + (px - cx) * ca - (py - cy) * sa, cy + (px - cx) * sa + (py - cy) * ca) for px, py in pts]
+    return pts
+
+
+@_sc("形狀卡點")
+def _shape_beat(x: Ctx):
+    """一張一段：亮色的平面背景，照片放在一個大形狀裡（圓、愛心、星星、六角、圓角方、菱形輪流），白色粗框＋錯開的彩色影子，
+    跟著拍子「蹦」一下；段落最後形狀一路放大衝滿畫面變成下一段。上面一個大字（字：一張一個字詞）。"""
+    W, H = x.W, x.H
+    n = max(1, min(8, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    S = max(1, min(W, H))
+    bg = _SHP_BG[(i + x.seed) % len(_SHP_BG)]
+    nbg = _SHP_BG[(i + 1 + x.seed) % len(_SHP_BG)]
+    kind = _SHP_KINDS[(i + x.seed) % len(_SHP_KINDS)]
+    im = Image.new("RGBA", (W, H), bg + (255,))
+    d = _dr(im)
+    rnd = random.Random(x.seed * 5 + i)
+    for k in range(14):                                      # 背景小圖形（點、圈、線）
+        px_, py_ = rnd.random() * W, rnd.random() * H
+        rr = S * rnd.uniform(0.01, 0.03)
+        py_ += math.sin(x.lt * 1.5 + k) * S * 0.01
+        col = tuple(min(255, v + 45) for v in bg) + (255,)
+        if k % 3 == 0:
+            d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], fill=col)
+        elif k % 3 == 1:
+            d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], outline=col, width=max(1, int(rr * 0.35)))
+        else:
+            d.line([(px_ - rr, py_ + rr), (px_ + rr, py_ - rr)], fill=col, width=max(1, int(rr * 0.4)))
+    tall = H > W * 1.25
+    cx, cy = W / 2, H * (0.58 if not tall else 0.43)
+    r0 = S * (0.3 if W >= H else (0.42 if tall else 0.36))
+    t_in = min(0.4, seg * 0.18)
+    t_go = 0.0 if i == n - 1 else min(0.45, seg * 0.2)
+    pin = _back(lt / t_in, 2.2) if t_in > 0 else 1.0
+    bp = (x.lt % x.beat) / x.beat
+    pulse = 1 + 0.06 * max(0.0, 1 - bp * 4)                     # 拍子上蹦一下
+    go = _e((lt - (seg - t_go)) / t_go) if t_go > 0 else 0.0
+    r = r0 * max(0.02, pin) * pulse * max(0.0, 1 - _back(go, 1.4) if go > 0 else 1.0)
+    rot = (0.12 * math.sin(x.lt * 1.3) if kind not in ("圓",) else 0.0) + (1 - min(1.0, pin)) * -0.6 + go * 1.2
+    if go > 0:                                               # 下一段的顏色從中間圓圓地擴散出來
+        R_ = math.hypot(max(cx, W - cx), max(cy, H - cy)) * _e(go) * 1.03
+        d.ellipse([cx - R_, cy - R_, cx + R_, cy + R_], fill=nbg + (255,))
+    if r < 2:
+        return _np(im)
+    pts = _shp_poly(kind, cx, cy, r, rot)
+    sh = S * 0.03
+    shadow_col = tuple(int(v * 0.55) for v in nbg)
+    d.polygon([(px_ + sh, py_ + sh) for px_, py_ in pts], fill=shadow_col + (255,))
+    # 照片放進形狀
+    xs, ys = [p_[0] for p_ in pts], [p_[1] for p_ in pts]
+    bx0, by0, bx1, by1 = max(0, int(min(xs))), max(0, int(min(ys))), min(W, int(max(xs)) + 1), min(H, int(max(ys)) + 1)
+    if bx1 - bx0 > 2 and by1 - by0 > 2:
+        full_w, full_h = int(max(xs) - min(xs)) + 1, int(max(ys) - min(ys)) + 1
+        pic = x.img(i, max(4, full_w), max(4, full_h))
+        ox, oy = int(min(xs)), int(min(ys))
+        crop = pic[by0 - oy:by1 - oy, bx0 - ox:bx1 - ox]
+        if crop.size:
+            m = Image.new("L", (bx1 - bx0, by1 - by0), 0)
+            ImageDraw.Draw(m).polygon([(px_ - bx0, py_ - by0) for px_, py_ in pts], fill=255)
+            pim = Image.fromarray(np.ascontiguousarray(crop[:, :, :3])).convert("RGBA")
+            pim = pim.resize(m.size) if pim.size != m.size else pim
+            pim.putalpha(m)
+            im.alpha_composite(pim, (bx0, by0))
+    d = _dr(im)
+    d.line(pts + [pts[0]], fill=(255, 255, 255, 255), width=max(2, int(S * 0.014 * min(1.6, 1 + go))), joint="curve")
+    # 大字
+    ps = _parts(x.text, SCENES["形狀卡點"][1])
+    word = ps[i % len(ps)]
+    a_ = _e((lt - t_in * 0.5) / 0.25) * (1 - go)
+    if word and a_ > 0.01:
+        kd = _k(word, "title")
+        ty = H * (0.13 if not tall else 0.79)
+        fs = _fit(word, kd, W * 0.86, S * (0.12 if W >= H else 0.14))
+        _text(im, (W / 2 + S * 0.008, ty + S * 0.008), word, fs, fill=shadow_col, kind=kd, shadow=False, alpha=int(255 * a_))
+        _text(im, (W / 2, ty), word, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.05)), stroke_fill=shadow_col,
+              shadow=False, alpha=int(255 * a_))
+    return _np(im)
+
+
+SCENES.update({
+    "形狀卡點": (2, "HELLO|開心|好玩|最愛|旅行|美食|週末|YEAH",
+             "亮色平面背景，照片放在大形狀裡（圓、愛心、星星、六角、圓角方、菱形輪流），白框＋彩色影子，跟著拍子蹦一下，"
+             "最後形狀放大衝滿畫面換下一段，上面一個大字（卡點、可愛、Vlog；字：一張一個字詞）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
