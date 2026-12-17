@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 
 import cv2
@@ -25,7 +26,7 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "泡泡升起",                                           # v3.69
                 "摺紙對摺",                                           # v3.70
                 "熱氣蒸散",                                           # v3.78
-                "融化滴落"]                                           # v3.80
+                "融化滴落", "燈塔光掃"]                               # v3.80、v3.83
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -886,5 +887,33 @@ def _melt_drip(A, aA, B, aB, p, W, H):
     band = np.clip(1 - np.abs(front[None, :] - yy - S * 0.012) / max(1.0, S * 0.014), 0, 1) * (1 - q) ** 0.5
     if band.max() > 0:
         out = rgb.astype(np.float32) + band[:, :, None] * 70
+        rgb = np.clip(out, 0, 255).astype(np.uint8)
+    return rgb, al
+
+
+@lru_cache(maxsize=8)
+def _beam_angle(W, H):
+    """每個像素對「畫面左邊外面的燈」的角度，換成 0（最上面）~1（最下面），快取。"""
+    px, py = -0.18 * W, 0.42 * H
+    yy, xx = np.mgrid[0:max(1, H), 0:max(1, W)].astype(np.float32)
+    th = np.arctan2(yy - py, xx - px)
+    lo, hi = float(th.min()), float(th.max())
+    return ((th - lo) / max(1e-6, hi - lo)).astype(np.float32)
+
+
+@_t("燈塔光掃")
+def _beam_sweep(A, aA, B, aB, p, W, H):
+    """像燈塔的光：一道暖黃色的光從左邊外面的燈射出來、由上往下掃過去，光掃過的地方變成下一段，光的中間最亮。"""
+    q = _ease(p)
+    th = _beam_angle(W, H)
+    a = -0.15 + q * 1.3                                                  # 光的中心角度
+    m = np.clip((a - th) / 0.06 + 0.5, 0, 1).astype(np.float32)
+    if q >= 1:
+        m[:] = 1
+    rgb, al = _mix(A, aA, B, aB, m)
+    xx = np.linspace(0, 1, max(1, W), dtype=np.float32)[None, :]
+    glow = np.exp(-((th - a) / 0.09) ** 2) * (0.55 + 0.45 * (1 - xx)) * math.sin(math.pi * min(1.0, max(0.0, p)))
+    if glow.max() > 0.01:
+        out = rgb.astype(np.float32) + glow[:, :, None] * np.float32((150, 120, 60))
         rgb = np.clip(out, 0, 255).astype(np.uint8)
     return rgb, al

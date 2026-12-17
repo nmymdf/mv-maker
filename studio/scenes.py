@@ -31559,3 +31559,192 @@ def _frozen_memory(x: Ctx):
         _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(240, 250, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
               stroke_fill=(30, 80, 140), shadow=True, alpha=int(255 * a))
     return _np(im)
+
+
+# -------- 燈塔夜航
+def _lth_geo(W, H):
+    """燈塔、照片卡、字的位置。橫式燈塔在左、照片在右上、字在照片下面的海上；直式照片在上、燈塔在左下、字在燈塔右邊。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        ch = H * 0.5
+        cw = min(ch * 4 / 3, W * 0.48)
+        ch = cw * 0.75
+        cx, cy = W * 0.62, H * 0.38
+        hy = H * 0.7
+        lx, ly, by = W * 0.14, H * 0.27, H * 0.84
+        tx, ty, tw = cx, H * 0.83, W * 0.6
+        fs = S * 0.09
+    else:
+        cw = W * 0.76
+        ch = min(cw * 1.25, H * 0.48)
+        cw = ch * 0.8
+        cx, cy = W / 2, H * 0.07 + ch / 2
+        hy = H * 0.74
+        lx, ly, by = W * 0.16, H * 0.62, H * 0.87
+        tx, ty, tw = W * 0.6, H * 0.655, W * 0.68
+        fs = S * 0.1
+    tb = S * (0.085 if land else 0.09)                    # 塔底寬
+    return {"S": S, "land": land, "cw": int(cw), "ch": int(ch), "cx": cx, "cy": cy, "hy": hy,
+            "lx": lx, "ly": ly, "by": by, "tb": tb, "tx": tx, "ty": ty, "tw": tw, "fs": fs}
+
+
+def _lth_room(g):
+    """燈室（玻璃＋屋頂）的範圍 (左, 上, 右, 下)，smoke 用來檢查不碰到照片。"""
+    S, lx, ly = g["S"], g["lx"], g["ly"]
+    rw = g["tb"] * 0.42
+    return (lx - rw * 1.3, ly - S * 0.085, lx + rw * 1.3, ly + S * 0.03)
+
+
+@lru_cache(maxsize=4)
+def _lth_bg(W, H):
+    """夜晚海邊：深藍到紫的天、星星、月亮、海面（波紋、月光倒影）、礁石、紅白條紋燈塔（燈還沒亮的燈室），不透明 RGBA，快取。"""
+    g = _lth_geo(W, H)
+    S = max(1, g["S"])
+    hy = int(g["hy"])
+    sky = _night_bg(W, max(1, hy), (8, 14, 40), (70, 50, 100)).astype(np.float32)
+    yy = np.linspace(0, 1, max(1, H - hy), dtype=np.float32)[:, None, None]
+    sea = np.array([30, 40, 80], np.float32) * (1 - yy) + np.array([6, 12, 30], np.float32) * yy
+    sea = np.broadcast_to(sea, (max(0, H - hy), W, 3))
+    arr = np.concatenate([sky, sea], 0)[:H]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 11 + H * 5)
+    for _ in range(int(110 * W / max(1, S))):              # 星星
+        px_, py_ = rnd.random() * W, rnd.random() * hy * 0.9
+        r = S * rnd.uniform(0.0015, 0.004)
+        a_ = rnd.randint(90, 230)
+        d.ellipse([px_ - r, py_ - r, px_ + r, py_ + r], fill=(255, 250, 230, a_))
+    mx, my, mr = (W * 0.86, H * 0.12, S * 0.05) if g["land"] else (W * 0.84, H * 0.74 - S * 0.012, S * 0.05)
+    _ac(im, _glow_sprite(mr * 3.2, (255, 240, 200)), int(mx - mr * 3.2), int(my - mr * 3.2))
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 246, 220, 255))
+    d.ellipse([mx - mr * 0.55, my - mr * 0.3, mx - mr * 0.25, my], fill=(230, 220, 195, 255))
+    for k in range(int(28 * (H - hy) / max(1, S) * 3) + 6):   # 月光倒影＋波紋
+        u = rnd.random()
+        py_ = hy + (H - hy) * u ** 1.3
+        ww = S * (0.02 + 0.08 * u) * rnd.uniform(0.5, 1.2)
+        px_ = mx + rnd.uniform(-1, 1) * S * (0.02 + 0.05 * u)
+        d.line([(px_ - ww, py_), (px_ + ww, py_)], fill=(255, 235, 190, int(rnd.uniform(60, 150) * (1 - u * 0.6))), width=max(1, int(S * 0.004)))
+    for k in range(int(40 * W / max(1, S))):
+        px_, py_ = rnd.random() * W, hy + (H - hy) * rnd.random() ** 1.2
+        ww = S * rnd.uniform(0.01, 0.04)
+        d.line([(px_ - ww, py_), (px_ + ww, py_)], fill=(120, 150, 210, rnd.randint(30, 80)), width=1)
+    d.line([(0, hy), (W, hy)], fill=(110, 110, 170, 120), width=max(1, int(S * 0.002)))
+    lx, ly, by, tb = g["lx"], g["ly"], g["by"], g["tb"]
+    pts = [(lx - tb * 2.4, H + 2), (lx - tb * 2.0, by - S * 0.02), (lx - tb * 1.1, by - S * 0.05), (lx - tb * 0.2, by - S * 0.035),
+           (lx + tb * 1.0, by - S * 0.055), (lx + tb * 1.9, by - S * 0.01), (lx + tb * 2.6, H + 2)]
+    d.polygon(pts, fill=(22, 22, 34, 255))                  # 礁石
+    d.line(pts[1:-1], fill=(70, 70, 100, 255), width=max(1, int(S * 0.004)))
+    top_w = tb * 0.62
+    tt = ly + S * 0.03                                      # 塔頂（燈室下面）
+    nb = 5                                                   # 紅白條紋
+    for k in range(nb):
+        y0_, y1_ = tt + (by - S * 0.04 - tt) * k / nb, tt + (by - S * 0.04 - tt) * (k + 1) / nb
+        w0_ = top_w + (tb - top_w) * k / nb
+        w1_ = top_w + (tb - top_w) * (k + 1) / nb
+        col = (200, 40, 45, 255) if k % 2 == 0 else (235, 232, 225, 255)
+        d.polygon([(lx - w0_ / 2, y0_), (lx + w0_ / 2, y0_), (lx + w1_ / 2, y1_), (lx - w1_ / 2, y1_)], fill=col)
+    d.polygon([(lx, tt), (lx + top_w / 2, tt), (lx + tb / 2, by - S * 0.04), (lx, by - S * 0.04)], fill=(0, 0, 20, 70))   # 右邊陰影
+    wy = tt + (by - tt) * 0.45                               # 小窗
+    d.rectangle([int(lx - tb * 0.07), int(wy), int(lx + tb * 0.07), int(wy + S * 0.025)], fill=(255, 200, 110, 255))
+    rw = tb * 0.42
+    d.rectangle([int(lx - rw * 1.3), int(tt - S * 0.008), int(lx + rw * 1.3), int(tt + S * 0.006)], fill=(40, 40, 50, 255))   # 欄杆平台
+    d.rectangle([int(lx - rw), int(ly - S * 0.035), int(lx + rw), int(tt - S * 0.008)], fill=(60, 70, 90, 255))           # 燈室
+    d.polygon([(lx - rw * 1.15, ly - S * 0.035), (lx + rw * 1.15, ly - S * 0.035), (lx, ly - S * 0.08)], fill=(30, 30, 40, 255))  # 屋頂
+    d.line([(lx, ly - S * 0.08), (lx, ly - S * 0.088)], fill=(30, 30, 40, 255), width=max(1, int(S * 0.004)))
+    return im
+
+
+def _lth_beam(W, H, g, phi, fade=1.0):
+    """燈塔的兩道光（RGBA 圖）：在 3D 裡繞著轉，投影到畫面：cos 決定左右長度、朝向觀眾（sin>0）比較亮比較寬。"""
+    S = max(1, g["S"])
+    lx, ly = g["lx"], g["ly"]
+    L = max(W, H) * 1.4
+    tilt = (g["cy"] - ly) / max(1.0, g["cx"] - lx)
+    lay = np.zeros((H, W), np.float32)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx, dy = xx - lx, yy - ly
+    for ph in (phi, phi + math.pi):
+        c, s = math.cos(ph), math.sin(ph)
+        if abs(c) < 0.03:
+            continue
+        ux, uy = c, tilt * abs(c)
+        nrm = math.hypot(ux, uy)
+        ux, uy = ux / nrm, uy / nrm
+        along = dx * ux + dy * uy
+        perp = np.abs(-dx * uy + dy * ux)
+        half = S * 0.02 + along * (0.08 + 0.1 * max(0.0, s))   # 越遠越寬
+        bright = (0.5 + 0.5 * max(0.0, s)) * min(1.0, abs(c) * 3)
+        reach = L * abs(c)
+        m = np.clip(1 - perp / np.maximum(half, 1), 0, 1) ** 1.6 * (along > 0) * np.clip(1 - along / reach, 0, 1) ** 0.8
+        lay = np.maximum(lay, m * bright)
+    lay *= fade
+    out = np.zeros((H, W, 4), np.uint8)
+    out[..., 0], out[..., 1], out[..., 2] = 255, 236, 170
+    out[..., 3] = np.clip(lay * 170, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+@_sc("燈塔夜航")
+def _lighthouse(x: Ctx):
+    """一張一段：海邊夜晚，燈塔的光繞著轉，掃到暗暗的照片時照片「亮」起來（暖光一閃、光暈），寫一句；
+    段落最後光轉走、照片又慢慢暗下去，換下一張。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _lth_geo(W, H)
+    S = max(1, g["S"])
+    cw, ch = max(4, g["cw"]), max(4, g["ch"])
+    im = _lth_bg(W, H).copy()
+    t_hit = min(0.7, seg * 0.25)
+    phi = math.tau * (lt - t_hit) / max(0.5, seg)            # lt = t_hit 時光正對照片（往右）
+    hit = max(0.0, math.cos(phi)) ** 8                       # 光掃過照片那一下
+    reveal = _e(max(0.0, min(1.0, (lt - t_hit * 0.8) / 0.35)))
+    if i < n - 1:
+        reveal *= max(0.0, min(1.0, (seg - lt) / min(0.45, seg * 0.2)))
+    lit = max(reveal, hit)
+    x0, y0 = int(g["cx"] - cw / 2), int(g["cy"] - ch / 2)
+    if lit > 0.05:                                          # 照片後面的暖光暈
+        gr = int(max(cw, ch) * 0.7)
+        gs = _glow_sprite(gr, (255, 220, 150))
+        gs.putalpha(gs.getchannel("A").point(lambda v: int(v * min(1.0, lit) * 0.6)))
+        _ac(im, gs, int(g["cx"] - gr), int(g["cy"] - gr))
+    ph = x.img(i, cw, ch).astype(np.float32)
+    dark = ph * 0.18 + np.array([10, 16, 40], np.float32)
+    warm = np.clip(ph * (1 + 0.25 * hit) + np.array([30, 18, 0], np.float32) * hit, 0, 255)
+    card = dark * (1 - lit) + warm * lit
+    bw = max(2, int(S * 0.012))
+    fr = Image.new("RGBA", (cw + bw * 2, ch + bw * 2), (int(60 + 180 * lit), int(55 + 160 * lit), int(70 + 100 * lit), 255))
+    fr.paste(Image.fromarray(card.astype(np.uint8)), (bw, bw))
+    _ac(im, fr, x0 - bw, y0 - bw)
+    fade = 1.0
+    im.alpha_composite(_lth_beam(W, H, g, phi, fade))
+    lx, ly = g["lx"], g["ly"]
+    rw = g["tb"] * 0.42
+    s_ = max(0.0, math.sin(phi))
+    lr = S * (0.05 + 0.07 * s_ + 0.05 * hit)                # 燈：朝向觀眾時大大的光
+    _ac(im, _glow_sprite(lr * 2.2, (255, 230, 160)), int(lx - lr * 2.2), int(ly - S * 0.015 - lr * 2.2))
+    d = _dr(im)
+    d.rectangle([int(lx - rw * 0.7), int(ly - S * 0.03), int(lx + rw * 0.7), int(ly + S * 0.015)], fill=(255, 240, 190, 255))
+    for k in (-1, 0, 1):                                    # 燈室窗框
+        xk = int(lx + k * rw * 0.35)
+        d.line([(xk, ly - S * 0.033), (xk, ly + S * 0.017)], fill=(50, 50, 60, 255), width=max(1, int(S * 0.003)))
+    ps = _parts(x.text, SCENES["燈塔夜航"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = reveal
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 236, 180), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(20, 26, 60), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "燈塔夜航": (4, "你是我的燈塔|一直照亮我|回家的路|{year} 謝謝有你",
+             "夜晚的海邊，紅白條紋的燈塔亮著，光繞著轉，掃到暗暗的照片時照片「亮」起來、暖光一閃，寫一句；"
+             "光轉走後照片慢慢暗下去換下一張（爸媽、感謝、思念、海邊旅行；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)

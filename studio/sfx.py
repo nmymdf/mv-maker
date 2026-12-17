@@ -2930,6 +2930,22 @@ def _冰塊碎裂():
     x *= np.minimum(1.0, (d - t) / 0.3)
     return _stereo(_norm(x, 0.5))
 
+@_s("自然")
+def _燈塔霧笛():
+    """燈塔霧笛：遠遠的低沉「嗚——」（兩個音疊在一起、慢慢起來慢慢收），底下是海浪沙沙。"""
+    d = 2.6
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    env = np.clip(t / 0.35, 0, 1) * np.clip((1.9 - t) / 0.6, 0, 1)
+    x = np.zeros(n, np.float32)
+    for f, a in ((110.0, 1.0), (165.0, 0.55), (220.0, 0.3), (330.0, 0.12)):
+        x += (np.sin(2 * np.pi * f * t + 0.3 * np.sin(2 * np.pi * 0.7 * t)) * a).astype(np.float32)
+    x = np.tanh(x * 1.4) * env * 0.6
+    wave = _lp_fast(_noise(d, 9311), 900)[:n] * (0.12 + 0.1 * np.sin(2 * np.pi * 0.4 * t) ** 2)
+    x = (x + wave).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.4)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
