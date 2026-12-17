@@ -1423,6 +1423,13 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.05, "撐傘"))
+        elif sc == "電影預告":                           # 每一張字卡「轟」一聲電影重低音
+            n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_ - 1 if n_ > 1 else 1):
+                ev.append((c.start + seg_ * k + 0.05, "電影重低音"))
+            if n_ > 1:
+                ev.append((c.start + seg_ * (n_ - 1) + seg_ * 0.62, "電影重低音"))
         elif sc == "形狀卡點":                           # 每個形狀彈出來「啵」
             n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

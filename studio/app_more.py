@@ -77,6 +77,8 @@ def _style_for(t: dict) -> str:
         return "新春喜氣"
     if "藍調" in desc or ("公路" in desc and "大看板" in desc):
         return "藍調搖擺"
+    if "電影預告" in desc:
+        return "電影史詩"
     if "幻燈機" in desc:
         return "懷舊華爾茲"
     if "上色" in desc and "老照片" in desc:

@@ -33068,3 +33068,82 @@ SCENES.update({
              "最後形狀放大衝滿畫面換下一段，上面一個大字（卡點、可愛、Vlog；字：一張一個字詞）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 電影預告
+@lru_cache(maxsize=4)
+def _trl_grade_lut():
+    """電影調色查表：暗部偏青、亮部偏橘、對比高一點（256×3）。"""
+    v = np.arange(256, dtype=np.float32) / 255
+    s = v + 0.12 * np.sin((v - 0.5) * math.pi) * 0.9          # S 曲線
+    r = np.clip(s + 0.05 * (s - 0.45), 0, 1)
+    gch = np.clip(s, 0, 1)
+    b = np.clip(s - 0.07 * (s - 0.4), 0, 1)
+    lut = (np.stack([r, gch, b], 1) * 255).astype(np.uint8)
+    lut.setflags(write=False)
+    return lut
+
+
+@_sc("電影預告")
+def _trailer(x: Ctx):
+    """一張一段：先黑畫面一句電影預告的大字（字距很開、慢慢放大淡入淡出），再接寬銀幕的照片（上下黑邊、慢慢推近、
+    電影調色、一道光掃過）；最後一段字幕是「敬請期待 COMING SOON」。字：一段一句，最後一句是片尾。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    S = max(1, min(W, H))
+    ps = _parts(x.text, SCENES["電影預告"][1])
+    last = i == n - 1
+    line = ps[-1] if last else ps[i % max(1, len(ps) - 1)] if len(ps) > 1 else ps[0]
+    t_card = 0.0 if (last and n > 1) else min(1.4, seg * 0.38)     # 最後一段直接接照片，再接片尾字
+    canvas = np.zeros((H, W, 3), np.uint8)
+    if lt >= t_card and not (last and lt > seg * 0.62):
+        # 寬銀幕照片
+        bar_h = int(max(0, (H - W / 2.39) / 2)) if W >= H else int(H * 0.08)
+        ih = H - bar_h * 2
+        u = (lt - t_card) / max(0.1, seg - t_card)
+        z = 1.02 + 0.08 * u
+        pw, ph_ = int(W * z), int(ih * z)
+        pic = x.img(i, pw, ph_)[:, :, :3]
+        ox, oy = (pw - W) // 2 + int((u - 0.5) * W * 0.02), (ph_ - ih) // 2
+        ox = max(0, min(pw - W, ox))
+        pic = np.ascontiguousarray(pic[oy:oy + ih, ox:ox + W])
+        pic = cv2.LUT(pic, _trl_grade_lut().reshape(256, 1, 3))
+        fade = (min(1.0, (lt - t_card) / 0.35) if t_card > 0 or i == 0 else 1.0) * \
+            (min(1.0, (seg * 0.62 - lt) / 0.3) if last else min(1.0, (seg - lt) / 0.25))
+        sweep = (lt - t_card) / 0.9                          # 一道光從左往右掃
+        if 0 < sweep < 1:
+            xx = np.arange(W, dtype=np.float32)
+            c_ = sweep * W * 1.4 - W * 0.2
+            band = np.exp(-((xx - c_) / (W * 0.08)) ** 2) * 70
+            pic = np.clip(pic.astype(np.float32) + band[None, :, None] * np.array([1.0, 0.85, 0.6], np.float32), 0, 255).astype(np.uint8)
+        canvas[bar_h:bar_h + ih] = (pic.astype(np.float32) * max(0.0, fade)).astype(np.uint8)
+        im = Image.fromarray(canvas).convert("RGBA")
+    else:
+        im = Image.fromarray(canvas).convert("RGBA")
+        if last and lt > seg * 0.62:
+            p_ = (lt - seg * 0.62) / max(0.1, seg * 0.38)
+            a_ = _e(p_ / 0.3)
+            fs = _fit(line, "serif", W * 0.8, S * 0.11)
+            _text(im, (W / 2, H * 0.46), line, int(fs * (1 + 0.04 * p_)), fill=(240, 230, 210), kind="serif", shadow=False, alpha=int(255 * a_))
+            cs = "C O M I N G   S O O N"
+            fs2 = _fit(cs, "latin", W * 0.5, S * 0.045)
+            _text(im, (W / 2, H * 0.46 + fs * 0.9), cs, fs2, fill=(200, 160, 90), kind="latin", shadow=False, alpha=int(230 * _e((p_ - 0.2) / 0.3)))
+        else:
+            p_ = lt / max(0.1, t_card)
+            a_ = _e(p_ / 0.3) * (1 - _e((p_ - 0.75) / 0.25))
+            spaced = " ".join(line) if len(line) <= 8 else line
+            kd = "serif" if not _latin(spaced) else "latin"
+            fs = _fit(spaced, kd, W * 0.82, S * 0.085)
+            _text(im, (W / 2, H / 2), spaced, int(fs * (1 + 0.06 * p_)), fill=(235, 228, 215), kind=kd, shadow=False, alpha=int(255 * a_))
+    return _np(im)
+
+
+SCENES.update({
+    "電影預告": (4, "這個夏天|一段旅程|一家人|一輩子的回憶|{year} 敬請期待",
+             "電影預告片：黑畫面一句大字（字距很開、慢慢放大），再接寬銀幕的照片（上下黑邊、慢慢推近、電影調色、一道光掃過），"
+             "最後是「敬請期待 COMING SOON」（家庭旅行、婚禮、畢業；字：一段一句，最後一句是片尾）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
