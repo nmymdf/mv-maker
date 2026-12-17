@@ -501,6 +501,9 @@
 - [x] F115b（dev，v3.85）爆款場景「單車兜風」（_byc_geo/_byc_layers 三層頭尾接得起來的背景（天空太陽雲遠山／山丘樹草地／柵欄馬路小花）/_byc_scroll PIL 裁切捲動/
   _byc_draw 側面腳踏車＋騎車的人（兩段腿 IK 踩踏板、安全帽、藤籃花）；看板跟柵欄同一層一起動，經過時停一下寫一句，輪子踏板跟著距離轉）共 211；
   hot「單車兜風」（旅行回憶，253 款）；音效「單車鈴鐺」（172）；_style_for 腳踏車/單車→輕快流行；smoke s_v385
+- [x] F116a（dev，v3.86）快速鍵 Alt+Shift+F 臉部對齊（孩子長大／一年一張影片）：mvmaker.autopick.detect_eyes（YuNet 眼睛座標）、
+  app_edit._eye_marks 快取、face_align_solve（兩眼中間放 FA_TARGET (0.5, 0.42)、轉水平、眼距用大家需要的中位數，四個角反推最小放大 smin 保證不露黑邊、
+  超過 FA_MAXZ 3 倍跳過）、face_align_toggle（只選一張 = 同一軌全部，有關鍵影格／動態／場景的不動，Clip._align 再按改回）；smoke s_v386 用 Engine 畫出來再找眼睛
 - [ ] F79 下一輪：時間軸效率、穩定度、更多生活場景（想到再加）
 - 字卡「新年快樂」「聖誕快樂」原本就有（祝福賀卡）
 - [ ] F11 想到再加

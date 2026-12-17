@@ -752,6 +752,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+F", self.face_crop_toggle)            # 照片填滿時對準人臉（不切到頭，再按改回置中）
         sc("Ctrl+Shift+K", self.highlight_trim_toggle)       # 長影片只留最精彩的 6 秒（再按改回）
         sc("Ctrl+Shift+P", self.face_push_toggle)            # 照片慢慢推近人臉（再按拿掉）
+        sc("Alt+Shift+F", self.face_align_toggle)            # 臉部對齊：每張照片兩眼在同一個位置、一樣大（孩子長大影片，再按改回）
         sc("Ctrl+Shift+T", self.rhythm_durations)            # 照片跟著音樂快慢（副歌快、前奏慢，再按回原本）
         sc("Ctrl+Shift+H", self.flash_beats_toggle)          # 副歌、爆點的強拍加白光閃（再按拿掉）
         sc("Ctrl+Shift+L", self.level_horizon_toggle)        # 拍歪的照片自動轉正（再按改回）

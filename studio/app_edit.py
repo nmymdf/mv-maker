@@ -1739,6 +1739,138 @@ class EditActions:
         self.say(f"{len(plan)} 張照片加了運鏡：{nf} 張慢慢推近人臉" + (f"，{len(plan) - nf} 張沒有人臉就一般慢推" if len(plan) > nf else "")
                  + "（再按一次 Ctrl+Shift+P 拿掉；人臉被切掉的照片先按 Ctrl+Shift+F 對準人臉）", "ok")
 
+    # ---------------------------------------------------------------- v3.86：臉部對齊（孩子長大影片）
+    FA_TARGET = (0.5, 0.42)  # 兩眼中間放在畫面的這裡（左右、上下 0~1）
+    FA_MAXZ = 3.0            # 最多放大幾倍（再大就太糊，不對齊這張）
+
+    @staticmethod
+    def _eye_marks(path):
+        """照片裡最大那張臉的兩隻眼睛，0~1 的 ((左眼 x, y), (右眼 x, y))（照片座標、左邊那隻在前）；找不到 → None。有快取。"""
+        cache = EditActions.__dict__.get("_EYE_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_EYE_CACHE", cache)
+        try:
+            key = (path, os.path.getmtime(path))
+        except Exception:
+            return None
+        if key in cache:
+            return cache[key]
+        res = None
+        try:
+            from PIL import Image as _I, ImageOps as _IO
+            import numpy as _n
+            from mvmaker.autopick import detect_eyes
+            with _I.open(path) as im:
+                im = _IO.exif_transpose(im).convert("RGB")
+                im.thumbnail((800, 800))
+                arr = _n.asarray(im)
+            e = detect_eyes(arr)
+            if e:
+                h, w = arr.shape[:2]
+                res = ((e[0][0] / w, e[0][1] / h), (e[1][0] / w, e[1][1] / h))
+        except Exception:
+            res = None
+        cache[key] = res
+        return res
+
+    @staticmethod
+    def face_align_solve(eyes, vw, vh, crop, W, H, dist=None, target=None):
+        """算一張「填滿」照片要怎麼放，兩眼中間才會在 target、兩眼水平、兩眼距離 = dist（畫面像素）。
+        回傳 (x, y, scale, rotation, 最小 scale)：最小 scale = 眼睛放在 target 又不露出黑邊最少要放大多少。
+        dist=None → 用這張不放大時的眼距。座標跟 engine 一樣：照片先依 max(W/vw, H/vh) 放大，再裁切、縮放、繞中心轉。"""
+        tx, ty = target or EditActions.FA_TARGET
+        cl, ct, cr, cb = crop
+        b = max(W / max(1, vw), H / max(1, vh))
+        Iw, Ih = vw * max(1e-3, 1 - cl - cr) * b, vh * max(1e-3, 1 - ct - cb) * b
+        (lx, ly), (rx, ry) = eyes
+        pl = ((lx - cl) * vw * b, (ly - ct) * vh * b)
+        pr = ((rx - cl) * vw * b, (ry - ct) * vh * b)
+        ex, ey = pr[0] - pl[0], pr[1] - pl[1]
+        el = max(1e-3, math.hypot(ex, ey))
+        th = math.atan2(ey, ex)
+        th = max(-0.6, min(0.6, th))
+        mx, my = (pl[0] + pr[0]) / 2, (pl[1] + pr[1]) / 2
+        T = (tx * W, ty * H)
+        ca, sa = math.cos(th), math.sin(th)
+        smin = 0.0
+        for qx, qy in ((0, 0), (W, 0), (0, H), (W, H)):       # 畫面四個角都要落在照片裡
+            dx, dy = qx - T[0], qy - T[1]
+            # R⁻¹：engine 用 getRotationMatrix2D(-rot)，rot = -θ → 轉 θ；反轉換轉 -θ
+            vx, vy = ca * dx + sa * dy, -sa * dx + ca * dy
+            for v, m_, size in ((vx, mx, Iw), (vy, my, Ih)):
+                if v > 0:
+                    smin = max(smin, v / max(1e-3, size - m_))
+                elif v < 0:
+                    smin = max(smin, -v / max(1e-3, m_))
+        sc_ = (dist / el) if dist else 1.0
+        sc_ = max(sc_, smin)
+        # 照片中心在畫面上的位置：C = T - A(m - c)，A = sc·[[cos, sin], [-sin, cos]]（OpenCV 的角度 = -rot = θ）
+        ux, uy = mx - Iw / 2, my - Ih / 2
+        Cx = T[0] - sc_ * (ca * ux + sa * uy)
+        Cy = T[1] - sc_ * (-sa * ux + ca * uy)
+        return (round((Cx - W / 2) / W, 4), round((Cy - H / 2) / H, 4), round(sc_, 4), round(-math.degrees(th), 2), smin)
+
+    def face_align_toggle(self):
+        """Alt+Shift+F：臉部對齊（孩子長大、一年一張的影片）——每張照片的兩眼放在畫面同一個地方、一樣大、轉成水平，
+        換照片時臉不會跳來跳去。選取的照片（只選一張 = 同一軌全部；沒選 = 全部）；有關鍵影格、動態、場景的不動，
+        找不到眼睛或要放大太多的跳過。照片一定蓋滿畫面不露黑邊。記在片段上 _align，再按一次改回。一次復原。"""
+        from .engine import media_dims
+        p = self.p
+        locked = {tr.id for tr in p.tracks if getattr(tr, "locked", False)}
+        sel = [c for c in p.clips if c.id in self.sel] if self.sel else []
+        if len(sel) == 1:
+            sel = [c for c in p.track_clips(sel[0].track)]
+        cand = [c for c in (sel or p.clips) if c.kind == "photo" and c.track not in locked and c.scene in ("", "無", None)
+                and c.path and os.path.exists(c.path)]
+        done = [c for c in cand if getattr(c, "_align", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.x, c.y, c.scale, c.rotation = c._align
+                c._align = None
+            self.after_edit(audio=False)
+            self.say(f"{len(done)} 張照片改回原本的位置（Ctrl+Z 復原）", "ok")
+            return
+        todo = [c for c in cand if not c.keyframes and (c.motion in ("", "無", None)) and (c.fit or "填滿") == "填滿"]
+        if not todo:
+            self.say("沒有可以對齊的照片（要「填滿」、沒有關鍵影格和動態的照片）", "warn")
+            return
+        W, H = p.size(720)
+        info = []
+        for c in todo:
+            e = self._eye_marks(c.path)
+            if not e:
+                continue
+            try:
+                vw, vh = media_dims(c)
+            except Exception:
+                continue
+            crop = (c.crop_l, c.crop_t, c.crop_r, c.crop_b)
+            x0, y0, s0, r0, smin = self.face_align_solve(e, vw, vh, crop, W, H)
+            b = max(W / max(1, vw), H / max(1, vh))
+            el = math.hypot((e[1][0] - e[0][0]) * vw * b, (e[1][1] - e[0][1]) * vh * b)
+            info.append((c, e, vw, vh, crop, el, smin))
+        if len(info) < 2:
+            self.say("找得到眼睛的照片不到兩張，沒辦法對齊（側臉、太小的臉找不到）", "warn")
+            return
+        need = sorted(el * max(1.0, smin) for (_, _, _, _, _, el, smin) in info)
+        dist = need[len(need) // 2]                          # 大部分照片都能用的眼距（中位數）
+        dist = max(dist, W * 0.06)
+        self.checkpoint()
+        n, skip = 0, len(todo) - len(info)
+        for (c, e, vw, vh, crop, el, smin) in info:
+            x_, y_, s_, r_, _ = self.face_align_solve(e, vw, vh, crop, W, H, dist=dist)
+            if s_ > self.FA_MAXZ:
+                skip += 1
+                continue
+            c._align = (c.x, c.y, c.scale, c.rotation)
+            c.x, c.y, c.scale, c.rotation = x_, y_, s_, r_
+            n += 1
+        self.after_edit(audio=False)
+        self.say(f"{n} 張照片的臉對齊了（兩眼在同一個位置、一樣大、轉正）" + (f"，{skip} 張找不到眼睛或要放大太多跳過" if skip else "")
+                 + "（再按一次 Alt+Shift+F 改回，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.46：長影片只留精華
     HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）
     HL_MIN = 9.0           # 時間軸上超過幾秒才處理

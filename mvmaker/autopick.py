@@ -60,6 +60,28 @@ def detect_faces(rgb):
     return sorted([tuple(int(v) for v in r) for r in fs], key=lambda r: -r[2] * r[3])
 
 
+def detect_eyes(rgb):
+    """最大那張臉的兩隻眼睛（畫面像素）：((左邊那隻 x, y), (右邊那隻 x, y))；要 YuNet（data/face_yunet.onnx），沒有或找不到 → None。"""
+    detect_faces(rgb[:8, :8] if rgb.ndim == 3 and rgb.shape[0] >= 8 and rgb.shape[1] >= 8 else rgb)   # 確定 YuNet 載入了
+    if not _YUNET:
+        return None
+    try:
+        if rgb.ndim == 2:
+            rgb = cv2.cvtColor(rgb, cv2.COLOR_GRAY2RGB)
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        _YUNET.setInputSize((bgr.shape[1], bgr.shape[0]))
+        _, fs = _YUNET.detect(bgr)
+        if fs is None or not len(fs):
+            return None
+        f = max(fs, key=lambda r: r[2] * r[3])
+        if f[2] < 16 or f[3] < 16:
+            return None
+        a, b = (float(f[4]), float(f[5])), (float(f[6]), float(f[7]))
+        return (a, b) if a[0] <= b[0] else (b, a)
+    except Exception:
+        return None
+
+
 def smile_detector():
     global _SMILE
     if _SMILE is None:
