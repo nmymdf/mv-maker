@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "3.86.0"
+VERSION = "3.87.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -102,6 +102,8 @@ class Clip:
     bg_remove: bool = False
     stabilized: str = ""              # 防手震後的檔案
     mosaic: bool = False
+    face_mosaic: str = "無"           # AI 人臉馬賽克：無 / 馬賽克 / 模糊（臉的位置記在 face_track）
+    face_track: list = field(default_factory=list)   # [[來源秒, [[左, 上, 寬, 高], …]], …]（0~1，整張畫面的比例）
     mask: str = "無"                  # 遮罩形狀
     mask_size: float = 0.8            # 遮罩大小（0~1.5）
     mask_feather: float = 0.15        # 邊緣羽化

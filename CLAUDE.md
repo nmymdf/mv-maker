@@ -340,3 +340,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.85.0(dev,下次跟 v3.76~v3.84 一起發布):audio.declick_edges(剪在聲音中間的頭尾 12ms 淡入淡出,連續切開的接點不加,AV_NODECLICK=1 關);
   scenes 單車兜風(_byc_geo/_byc_layers 三層可捲背景/_byc_scroll/_byc_draw 腳踏車+騎士 IK)共 211;hot 單車兜風(旅行回憶,253 款);sfx 單車鈴鐺(172);_style_for 腳踏車/單車→輕快流行;smoke s_v385。
 - v3.86.0(dev,下次跟 v3.76~v3.85 一起發布):Alt+Shift+F app_edit.face_align_toggle(臉部對齊:autopick.detect_eyes YuNet 眼睛、_eye_marks、face_align_solve 兩眼中間到 FA_TARGET、水平、眼距中位數、四角反推 smin 不露黑邊、FA_MAXZ 3,Clip._align 再按改回);smoke s_v386。
+- v3.87.0(dev,下次跟 v3.76~v3.86 一起發布):Alt+Shift+M app_edit.face_mosaic_toggle(AI 人臉馬賽克:autopick.face_track 門檻 0.72、Clip.face_mosaic/face_track 存專案、
+  engine.face_boxes_at(來源秒,倒轉換算,±0.2 秒)/apply_face_mosaic(裁切前,馬賽克/模糊),照片調色快取 key 含 face_mosaic;馬賽克→模糊→拿掉);smoke s_v387。

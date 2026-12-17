@@ -504,6 +504,9 @@
 - [x] F116a（dev，v3.86）快速鍵 Alt+Shift+F 臉部對齊（孩子長大／一年一張影片）：mvmaker.autopick.detect_eyes（YuNet 眼睛座標）、
   app_edit._eye_marks 快取、face_align_solve（兩眼中間放 FA_TARGET (0.5, 0.42)、轉水平、眼距用大家需要的中位數，四個角反推最小放大 smin 保證不露黑邊、
   超過 FA_MAXZ 3 倍跳過）、face_align_toggle（只選一張 = 同一軌全部，有關鍵影格／動態／場景的不動，Clip._align 再按改回）；smoke s_v386 用 Engine 畫出來再找眼睛
+- [x] F117a（dev，v3.87）快速鍵 Alt+Shift+M AI 人臉馬賽克（mvmaker.autopick.face_track：照片一筆、影片每秒 8 張 640 寬，YuNet 門檻暫時 0.85→0.72 寧可多蓋；
+  Clip.face_mosaic（無／馬賽克／模糊）＋face_track [[來源秒, [[左,上,寬,高]…]]] 存在專案裡（多核心輸出一致）；engine.face_boxes_at 用 src_offset/倒轉換算來源秒、前後 0.2 秒合起來；
+  apply_face_mosaic 框放大 30%、一臉約 9 格／橢圓羽化模糊，在裁切前做；照片調色快取 key 加上 face_mosaic；app_edit.face_mosaic_toggle 馬賽克→模糊→拿掉）；smoke s_v387
 - [ ] F79 下一輪：時間軸效率、穩定度、更多生活場景（想到再加）
 - 字卡「新年快樂」「聖誕快樂」原本就有（祝福賀卡）
 - [ ] F11 想到再加

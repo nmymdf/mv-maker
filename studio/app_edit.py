@@ -420,6 +420,17 @@ def level_zoom(angle, W, H):
     r = max(W / max(1, H), H / max(1, W))
     return math.cos(t) + r * math.sin(t)
 
+def source_path_of(c):
+    """影片真正讀的檔案（防手震過的用新檔；倒轉的用原檔，時間在 face_boxes_at 換算）。"""
+    if getattr(c, "reverse", False):
+        return c.path
+    try:
+        from .engine import source_path
+        return source_path(c)
+    except Exception:
+        return c.path
+
+
 class EditActions:
     # ------------------------------------------------------------ 素材：插入 / 覆蓋 / 加到最後 / 新軌道
     def _media_clips(self, paths, t, track_id):
@@ -1870,6 +1881,61 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"{n} 張照片的臉對齊了（兩眼在同一個位置、一樣大、轉正）" + (f"，{skip} 張找不到眼睛或要放大太多跳過" if skip else "")
                  + "（再按一次 Alt+Shift+F 改回，Ctrl+Z 復原）", "ok")
+
+    # ---------------------------------------------------------------- v3.87：AI 人臉馬賽克
+    def face_mosaic_toggle(self):
+        """Alt+Shift+M：選取的照片／影片自動找出所有人臉打上馬賽克（影片每秒看 8 張、臉移動也跟著蓋）；
+        臉的位置記在片段上（face_track），輸出、多核心都一樣。再按一次換成「模糊」，第三次拿掉。一次復原。"""
+        from mvmaker.autopick import face_track
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video") and c.path and os.path.exists(c.path)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("先選要打馬賽克的照片或影片（路人、小朋友的臉）", "warn")
+            return
+        on = [c for c in sel if c.face_mosaic not in ("", "無")]
+        if on and len(on) == len(sel):
+            self.checkpoint()
+            if all(c.face_mosaic == "馬賽克" for c in on):
+                for c in on:
+                    c.face_mosaic = "模糊"
+                self.after_edit(audio=False)
+                self.say(f"{len(on)} 個片段的臉改成模糊（再按一次 Alt+Shift+M 拿掉）", "ok")
+                return
+            for c in on:
+                c.face_mosaic, c.face_track = "無", []
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(on)} 個片段的人臉馬賽克（Ctrl+Z 復原）", "ok")
+            return
+        self.say("AI 正在找人臉…", "info")
+        try:
+            from PySide6.QtWidgets import QApplication
+            QApplication.processEvents()
+        except Exception:
+            pass
+        plans, nf = {}, 0
+        for c in sel:
+            if c.face_mosaic not in ("", "無"):
+                continue
+            try:
+                if c.kind == "video":
+                    tr = face_track(source_path_of(c), True, c.src_in, c.src_in + c.src_span())
+                else:
+                    tr = face_track(c.path, False)
+            except Exception:
+                tr = []
+            if any(e[1] for e in tr):
+                plans[c.id] = tr
+                nf += max(len(e[1]) for e in tr)
+        if not plans:
+            self.say("選取的片段裡找不到人臉（太小、側臉或背對鏡頭找不到）", "warn")
+            return
+        self.checkpoint()
+        for c in sel:
+            if c.id in plans:
+                c.face_track = plans[c.id]
+                c.face_mosaic = "馬賽克"
+        self.after_edit(audio=False)
+        self.say(f"{len(plans)} 個片段的人臉打上馬賽克（最多 {nf} 張臉；再按一次 Alt+Shift+M 改成模糊，第三次拿掉）", "ok")
 
     # ---------------------------------------------------------------- v3.46：長影片只留精華
     HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）

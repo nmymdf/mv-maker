@@ -6832,6 +6832,84 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v380")
 
+    def s_v387():
+        """v3.87：Alt+Shift+M AI 人臉馬賽克（face_track、face_boxes_at 時間換算、Engine 畫出來臉被蓋住、模糊、拿掉）。"""
+        bad = []
+        try:
+            import tempfile as _tf87
+            from .model import History as _Hi87
+            from .engine import Engine as _Eng87, face_boxes_at as _fb87, apply_face_mosaic as _am87
+            from mvmaker.autopick import detect_faces as _df87
+            from mvmaker.media import tool, run
+            import numpy as _np87
+            cv_ = Clip("video", "t", 0.0, 2.0, "x.mp4", src_in=1.0)
+            cv_.face_track = [[1.0, [[0.1, 0.1, 0.1, 0.1]]], [1.5, [[0.5, 0.5, 0.1, 0.1]]], [2.9, [[0.8, 0.8, 0.1, 0.1]]]]
+            if _fb87(cv_, 0.5) != [[0.5, 0.5, 0.1, 0.1]] or _fb87(cv_, 1.0) != []:
+                bad.append(f"boxes_at {_fb87(cv_, 0.5)} {_fb87(cv_, 1.0)}")
+            cv_.reverse = True                                  # 倒轉：第 0.1 秒 = 來源 2.9 秒
+            if _fb87(cv_, 0.1) != [[0.8, 0.8, 0.1, 0.1]]:
+                bad.append(f"boxes_at reverse {_fb87(cv_, 0.1)}")
+            img_ = _np87.random.RandomState(3).randint(0, 255, (100, 100, 3)).astype(_np87.uint8)
+            o_ = _am87(img_, [[0.4, 0.4, 0.2, 0.2]])
+            if o_ is img_ or not (o_[45:55, 45:55].std() < img_[45:55, 45:55].std() * 0.7) or not _np87.array_equal(o_[:20], img_[:20]):
+                bad.append("apply mosaic")
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            ph_ = os.path.join(dph_, "p_selfie_2.jpg")
+            fam_ = os.path.join(dph_, "p_family_2.jpg")
+            if os.path.exists(ph_) and os.path.exists(fam_):
+                td_ = _tf87.mkdtemp(prefix="av87_")
+                vid_ = os.path.join(td_, "facevid.mp4")
+                run([tool("ffmpeg"), "-y", "-v", "error", "-loop", "1", "-i", fam_, "-t", "3", "-vf",
+                     "scale=1280:-2,crop=960:540:'(iw-960)*t/3':0,format=yuv420p", "-r", "25", vid_], capture_output=True)
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                c1_ = Clip("photo", tid_, 0.0, 2.0, ph_)
+                c2_ = Clip("video", tid_, 2.0, 2.0, vid_, src_in=0.5)
+                pq_.clips += [c1_, c2_]
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi87()
+                try:
+                    w.sel = [c1_.id, c2_.id]
+                    w.face_mosaic_toggle()
+                    if c1_.face_mosaic != "馬賽克" or not c1_.face_track or not any(e_[1] for e_ in c2_.face_track):
+                        bad.append(f"mosaic on {c1_.face_mosaic} {len(c1_.face_track)} {len(c2_.face_track)}")
+                    W_, H_ = pq_.size(540)
+                    eng_ = _Eng87(pq_, W_, H_)
+                    try:
+                        for t_ in (1.0, 2.5, 3.6):
+                            fr_ = eng_.frame(t_)
+                            if _df87(fr_):
+                                bad.append(f"face visible {t_}")
+                    finally:
+                        eng_.close()
+                    w.face_mosaic_toggle()
+                    if c1_.face_mosaic != "模糊":
+                        bad.append("blur mode")
+                    eng_ = _Eng87(pq_, W_, H_)
+                    try:
+                        if _df87(eng_.frame(1.0)):
+                            bad.append("face visible blur")
+                    finally:
+                        eng_.close()
+                    w.face_mosaic_toggle()
+                    if c1_.face_mosaic != "無" or c1_.face_track:
+                        bad.append("mosaic off")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                try:
+                    os.remove(vid_)
+                    os.rmdir(td_)
+                except OSError:
+                    pass
+            else:
+                report.append("v387 note: 沒有示範照片，只測計算")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v387 bad={bad}")
+        if bad:
+            report.append("FAIL v387")
+
     def s_v386():
         """v3.86：Alt+Shift+F 臉部對齊（face_align_solve 數學、真的對齊：用 Engine 畫出來再找眼睛、不露黑邊、再按改回）。"""
         bad = []
@@ -7157,7 +7235,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

@@ -82,6 +82,62 @@ def detect_eyes(rgb):
         return None
 
 
+def face_track(path: str, is_video: bool, t0: float = 0.0, t1: float | None = None, fps: float = 8.0,
+               cancelled=lambda: False) -> list:
+    """找出照片／影片每個時間點的人臉（給人臉馬賽克用）：[[來源秒, [[左, 上, 寬, 高], …]], …]，0~1 比例。
+    影片在 t0~t1 每秒 fps 張（640 寬，小臉也找得到）；照片只有一筆（秒數 0）。"""
+    def boxes(rgb):
+        h, w = rgb.shape[:2]
+        return [[round(x / w, 4), round(y / h, 4), round(bw / w, 4), round(bh / h, 4)] for (x, y, bw, bh) in detect_faces(rgb)[:12]]
+    detect_faces(np.zeros((8, 8, 3), np.uint8))
+    if _YUNET:                                  # 打馬賽克寧可多蓋：低頭、側一點的臉也要找到（0.85 → 0.72）
+        try:
+            _YUNET.setScoreThreshold(0.72)
+        except Exception:
+            pass
+    try:
+        return _face_track(path, is_video, t0, t1, fps, cancelled, boxes)
+    finally:
+        if _YUNET:
+            try:
+                _YUNET.setScoreThreshold(0.85)
+            except Exception:
+                pass
+
+
+def _face_track(path, is_video, t0, t1, fps, cancelled, boxes):
+    if not is_video:
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((1000, 1000))
+            return [[0.0, boxes(np.asarray(im))]]
+    info = probe(path)
+    w, h = info["width"] or 16, info["height"] or 9
+    aw = 640 if w >= h else max(2, int(640 * w / h) // 2 * 2)
+    ah = max(2, int(aw * h / w) // 2 * 2)
+    t1 = info["duration"] if t1 is None else t1
+    dur = max(0.1, t1 - t0 + 0.3)
+    proc = popen([tool("ffmpeg"), "-v", "error", "-ss", f"{max(0.0, t0 - 0.15):.3f}", "-t", f"{dur:.3f}", "-i", path, "-an",
+                  "-vf", f"fps={fps},scale={aw}:{ah}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    out, k, n = [], 0, aw * ah * 3
+    try:
+        while not cancelled():
+            buf = proc.stdout.read(n)
+            if len(buf) < n:
+                break
+            out.append([round(max(0.0, t0 - 0.15) + k / fps, 3), boxes(np.frombuffer(buf, np.uint8).reshape(ah, aw, 3))])
+            k += 1
+    finally:
+        try:
+            proc.kill()
+            proc.wait()
+        except Exception:
+            pass
+    return out
+
+
 def smile_detector():
     global _SMILE
     if _SMILE is None:

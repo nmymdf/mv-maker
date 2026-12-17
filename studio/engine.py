@@ -217,6 +217,59 @@ class CurveSource:
 
 
 # ---------------------------------------------------------------- 引擎
+def face_boxes_at(c: Clip, lt: float) -> list:
+    """人臉馬賽克：片段第 lt 秒要蓋住的臉（0~1 的 [左, 上, 寬, 高]）。影片用來源時間找前後 0.2 秒內的紀錄合起來
+    （臉在動、偵測偶爾漏掉也蓋得住）；照片只有一筆。"""
+    tr = c.face_track
+    if not tr:
+        return []
+    if c.kind == "photo" or len(tr) == 1:
+        return list(tr[0][1])
+    from .speed import src_offset
+    from .signature import freeze_time
+    if c.freeze:
+        ts = c.src_in
+    else:
+        off = src_offset(c, freeze_time(c, lt))
+        ts = c.src_in + (c.src_span() - off if c.reverse else off)
+    import bisect
+    keys = [e[0] for e in tr]
+    i = bisect.bisect_left(keys, ts)
+    out = []
+    for j in range(max(0, i - 2), min(len(tr), i + 2)):
+        if abs(tr[j][0] - ts) <= 0.2:
+            out += tr[j][1]
+    return out
+
+
+def apply_face_mosaic(src: np.ndarray, boxes: list, mode: str = "馬賽克") -> np.ndarray:
+    """把臉蓋起來（回傳新的圖，不改原本的）。框放大 30%；馬賽克 = 一臉大約 9 格；模糊 = 很大的高斯模糊、橢圓羽化。"""
+    h, w = src.shape[:2]
+    out = src.copy()
+    for (bx, by, bw, bh) in boxes:
+        cx, cy = (bx + bw / 2) * w, (by + bh / 2) * h
+        hw, hh = bw * w * 0.65, bh * h * 0.68
+        x0, y0 = max(0, int(cx - hw)), max(0, int(cy - hh))
+        x1, y1 = min(w, int(cx + hw + 1)), min(h, int(cy + hh + 1))
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            continue
+        reg = out[y0:y1, x0:x1, :3]
+        if mode == "模糊":
+            k = max(3, int(max(x1 - x0, y1 - y0) * 0.18))
+            bl = cv2.GaussianBlur(reg, (0, 0), k)
+            m = np.zeros((y1 - y0, x1 - x0), np.float32)
+            cv2.ellipse(m, ((x1 - x0) / 2, (y1 - y0) / 2), ((x1 - x0) * 0.92, (y1 - y0) * 0.92), 0, 0, 360, 1.0, -1)
+            m = cv2.GaussianBlur(m, (0, 0), max(1, (x1 - x0) * 0.06))[..., None]
+            out[y0:y1, x0:x1, :3] = (bl * m + reg * (1 - m)).astype(np.uint8)
+        else:
+            cells = max(2, int(round(9 * (x1 - x0) / max(1.0, bw * w * 1.3))))
+            sw = max(1, cells)
+            sh = max(1, int(round(sw * (y1 - y0) / max(1, x1 - x0))))
+            small = cv2.resize(reg, (sw, sh), interpolation=cv2.INTER_AREA)
+            out[y0:y1, x0:x1, :3] = cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
+    return out
+
+
 class Engine:
     def __init__(self, project: Project, W: int, H: int, fps: int = 30, preview: bool = False):
         self.p, self.W, self.H, self.fps, self.preview = project, W, H, fps, preview
@@ -360,6 +413,10 @@ class Engine:
             src, base = self._picture(c, freeze_time(c, lt))
         if src is None:
             return None
+        if c.kind in ("video", "photo") and c.face_mosaic not in ("", "無") and c.face_track:
+            bx = face_boxes_at(c, lt)
+            if bx:
+                src = apply_face_mosaic(src, bx, c.face_mosaic)
         if c.kind in ("video", "photo", "color") and (c.anim_in != "無" or c.anim_out != "無"):
             tf, opacity, _, b2 = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
             extra_blur = max(extra_blur, b2)
@@ -400,7 +457,8 @@ class Engine:
                     not any(k_ in kf for kf in c.keyframes for k_ in _KF_COLOR):
                 ckey = (c.id, rgb.shape, repr(prm), c.sky, repr(c.curves), repr(c.hsl), repr(c.wheels), c.lut,
                         round(c.lut_amount, 3), repr(c.match), round(c.beauty_smooth, 3), round(c.beauty_white, 3),
-                        source_path(c), self.preview, c.flip_h, c.flip_v, c.crop_l, c.crop_t, c.crop_r, c.crop_b)
+                        source_path(c), self.preview, c.flip_h, c.flip_v, c.crop_l, c.crop_t, c.crop_r, c.crop_b,
+                        c.face_mosaic, len(c.face_track))
                 hit = self._grade_cache.get(c.id)
                 if hit and hit[0] == ckey:
                     rgb = hit[1]
