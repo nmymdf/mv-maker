@@ -1642,3 +1642,56 @@ def _教師節快樂(k):
     _bounce_chars(k, k.line(0), k.H * 0.62, 118 * b, (255, 255, 255), 0.9, stroke=9, stroke_col=k.acc)
     k.text(k.line(1), k.W / 2, k.H * 0.62 + 112 * k.u * b, 54 * b, (210, 245, 220), kind="round",
            alpha=k.pin(1.6, 0.5) * a, shadow=6)
+
+
+# ---------------------------------------------------------------- v3.81 冬至
+@card("祝福賀卡", "冬至快樂\n吃湯圓 好團圓", dur=5.0, accent="#D9485F")
+def _冬至快樂(k):
+    a = k.pout(0.6)
+    b = _big(k)
+    cx, cy = k.W / 2, k.H * 0.36
+    bw = 170 * k.u * b * (1.0 if k.wide else 1.2)
+    # 一碗紅豆湯（碗從下面彈上來）
+    p = k.pin(0, 0.6, _back)
+    oy = (1 - p) * 160 * k.u
+    ba = a * k.pin(0, 0.25)
+    k.shape(lambda dr, w, h, pad: dr.ellipse([pad, pad, pad + w, pad + h], fill=(255, 190, 150, 255)),
+            cx - bw * 1.1, cy + oy - bw * 0.45, cx + bw * 1.1, cy + oy + bw * 0.95, ba * 0.22, blur=30 * k.u)   # 碗後面暖暖的光
+    k.shape(lambda dr, w, h, pad: dr.pieslice([pad, pad - h, pad + w, pad + h], 0, 180, fill=(250, 246, 238, 255)),
+            cx - bw, cy + oy, cx + bw, cy + oy + bw * 0.78, ba)                     # 碗身（下半圓）
+    k.shape(lambda dr, w, h, pad: dr.pieslice([pad, pad - h, pad + w, pad + h], 0, 180, outline=(217, 72, 95, 255),
+                                              width=max(2, int(8 * k.u))),
+            cx - bw, cy + oy, cx + bw, cy + oy + bw * 0.78, ba)
+    k.rect(cx - bw * 0.3, cy + oy + bw * 0.76, cx + bw * 0.3, cy + oy + bw * 0.86, (235, 228, 218), ba, radius=6 * k.u)
+    k.shape(lambda dr, w, h, pad: dr.ellipse([pad, pad, pad + w, pad + h], fill=(150, 46, 52, 255)),
+            cx - bw * 0.96, cy + oy - bw * 0.1, cx + bw * 0.96, cy + oy + bw * 0.1, ba)   # 湯面
+    # 湯圓一顆一顆跳進碗裡
+    balls = [(-0.45, (255, 255, 255)), (0.05, (255, 196, 206)), (0.5, (255, 255, 255)), (-0.18, (255, 196, 206)), (0.28, (255, 255, 255))]
+    for j, (u, col) in enumerate(balls):
+        q = k.pin(0.45 + j * 0.16, 0.5, _back)
+        if q <= 0:
+            continue
+        r = 30 * k.u * b * (1.0 if k.wide else 1.15)
+        bx = cx + u * bw
+        by = cy + oy - r * 0.35 - (1 - q) * 260 * k.u
+        if j >= 3:
+            by -= r * 0.55
+        k.circle(bx, by, r, col, a)
+        k.circle(bx - r * 0.35, by - r * 0.35, r * 0.28, (255, 255, 255), a * 0.8)
+    # 熱氣
+    for j in range(3):
+        st = k.pin(1.3 + j * 0.2, 0.6)
+        if st <= 0:
+            continue
+        sx = cx + (j - 1) * bw * 0.35
+        top = cy + oy - bw * 0.25
+        pts = []
+        for s in range(14):
+            t = s / 13
+            pts.append((sx + math.sin(t * 6 + k.t * 2.2 + j) * 16 * k.u, top - t * bw * 0.75))
+        k.shape(lambda dr, w, h, pad, pts=pts, x0=sx - 40 * k.u, y0=top - bw * 0.8:
+                dr.line([(px - x0 + pad, py - y0 + pad) for px, py in pts], fill=(255, 255, 255, 255), width=max(2, int(9 * k.u))),
+                sx - 40 * k.u, top - bw * 0.8, sx + 40 * k.u, top + 4 * k.u, a * st * 0.55, blur=4 * k.u)
+    _bounce_chars(k, k.line(0), k.H * 0.66, 118 * b, (255, 255, 255), 1.0, stroke=9, stroke_col=k.acc)
+    k.text(k.line(1), k.W / 2, k.H * 0.66 + 112 * k.u * b, 54 * b, (255, 230, 225), kind="round",
+           alpha=k.pin(1.7, 0.5) * a, shadow=6)
