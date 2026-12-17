@@ -32636,3 +32636,159 @@ SCENES.update({
              "狀態閃「登機中」，旁邊的照片換成那個地方（旅行、出國、畢業旅行；字：一張一個目的地，照片有 GPS 會自動換成城市）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 回憶上色
+def _clr_geo(W, H):
+    """照片卡（相紙）在中間偏上，字在下面。"""
+    S = min(W, H)
+    if W >= H * 0.95:
+        ch = H * 0.7
+        cw = min(ch * 4 / 3, W * 0.8)
+        ch = cw * 0.75
+        cy = H * 0.07 + ch / 2
+        ty, fs = cy + ch / 2 + H * 0.105, S * 0.075
+    else:
+        cw = W * 0.86
+        ch = min(cw * 1.2, H * 0.6)
+        cw = ch / 1.2
+        cy = H * 0.12 + ch / 2
+        ty, fs = cy + ch / 2 + H * 0.08, S * 0.085
+    return {"S": S, "cw": int(cw), "ch": int(ch), "cx": W / 2, "cy": cy, "tx": W / 2, "ty": ty, "tw": W * 0.86, "fs": fs}
+
+
+@lru_cache(maxsize=6)
+def _clr_field(w, h):
+    """顏色擴散的順序場（0~1）：中間先、邊邊後，加上大大小小的雲狀雜訊（邊緣像墨水暈開）。唯讀快取。"""
+    rng = np.random.default_rng(w * 3 + h * 7)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.sqrt(((xx - w * 0.5) / (w * 0.5)) ** 2 + ((yy - h * 0.45) / (h * 0.5)) ** 2) / 1.42
+    nz = np.zeros((h, w), np.float32)
+    for k, a in ((6, 0.5), (14, 0.3), (34, 0.2)):
+        g = rng.random((k, max(2, int(k * w / max(1, h))))).astype(np.float32)
+        nz += cv2.resize(g, (w, h), interpolation=cv2.INTER_CUBIC) * a
+    f = r * 0.62 + nz * 0.38
+    f = (f - f.min()) / max(1e-6, f.max() - f.min())
+    f.setflags(write=False)
+    return f
+
+
+@lru_cache(maxsize=6)
+def _clr_aged(w, h, seed):
+    """老照片的痕跡：顆粒、幾條直的刮痕、四角暗、邊緣發黃（乘上去的倍率，h×w×1）。唯讀快取。"""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    m = np.clip(1.12 - d * d * 0.32, 0.55, 1.0)
+    m = m + rng.normal(0, 0.045, (h, w)).astype(np.float32)
+    for _ in range(4):
+        x0 = int(rng.uniform(0.05, 0.95) * w)
+        ww = max(1, int(w * 0.002))
+        m[:, x0:x0 + ww] += rng.uniform(0.12, 0.25)
+    for _ in range(25):                                      # 小斑點
+        cx_, cy_, rr = int(rng.random() * w), int(rng.random() * h), int(max(1, rng.uniform(0.002, 0.006) * w))
+        cv2.circle(m, (cx_, cy_), rr, float(rng.uniform(0.6, 1.25)), -1)
+    m = m[:, :, None].astype(np.float32)
+    m.setflags(write=False)
+    return m
+
+
+@lru_cache(maxsize=4)
+def _clr_bg(W, H):
+    """桌燈下的暖色背景：中間偏上亮、四周暗，加一點點紙紋。唯讀快取。"""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    S = max(1, min(W, H))
+    d = np.sqrt(((xx - W / 2) / S) ** 2 + ((yy - H * 0.42) / S) ** 2)
+    k = np.clip(1 - d * 0.95, 0, 1)[:, :, None] ** 1.4
+    c0, c1 = np.array([22, 16, 12], np.float32), np.array([112, 82, 58], np.float32)
+    out = c0 + (c1 - c0) * k
+    out += np.random.default_rng(W + H).normal(0, 2.5, (H, W, 1)).astype(np.float32)
+    out = np.clip(out, 0, 255).astype(np.uint8)
+    out.setflags(write=False)
+    return out
+
+
+def _clr_old(img, seed):
+    """照片變成泛黃老照片（褪色、對比低、顆粒、刮痕）。"""
+    h, w = img.shape[:2]
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)[:, :, None]
+    g = g * 0.82 + 30
+    sp = g * np.array([1.08, 0.92, 0.7], np.float32) + np.array([20, 10, 0], np.float32)
+    return np.clip(sp * _clr_aged(w, h, seed), 0, 255).astype(np.uint8)
+
+
+@_sc("回憶上色")
+def _colorize(x: Ctx):
+    """一張一段：泛黃的老照片（顆粒、刮痕、右下角橘色的相機日期「'86 08 15」），顏色從中間像墨水一樣暈開，
+    整張變回現在的鮮豔彩色、日期變成今年，再寫一句；下一張又從老照片開始。字：以前|現在|一張一句…"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _clr_geo(W, H)
+    S = max(1, g["S"])
+    im = Image.fromarray(_clr_bg(W, H)).convert("RGBA")
+    ps = _parts(x.text, SCENES["回憶上色"][1])
+    then = ps[0] if len(ps) > 0 else "1990"
+    now = ps[1] if len(ps) > 1 else "2026"
+    caps = ps[2:] if len(ps) > 2 else []
+    cw, ch = g["cw"], g["ch"]
+    photo = x.img(i, cw, ch)[:, :, :3]
+    old = _clr_old(photo, 7 + i)
+    t_hold = min(1.2, seg * 0.28)                            # 先看老照片
+    t_col = min(1.6, seg * 0.38)                             # 顏色暈開的時間
+    p_ = _e((lt - t_hold) / t_col)
+    if p_ <= 0:
+        pic = old
+    elif p_ >= 1:
+        pic = photo
+    else:
+        f = _clr_field(cw, ch)
+        edge = 0.08
+        m = np.clip((p_ * (1 + edge) - f) / edge, 0, 1)[:, :, None]
+        pic = (old.astype(np.float32) * (1 - m) + photo.astype(np.float32) * m).astype(np.uint8)
+        rim = np.clip(1 - np.abs(p_ * (1 + edge) - edge / 2 - f) / (edge * 0.6), 0, 1)[:, :, None]   # 暈開的邊緣亮一點
+        pic = np.clip(pic.astype(np.float32) + rim * 40, 0, 255).astype(np.uint8)
+    z = 1.0 + 0.04 * _e((lt - t_hold - t_col) / max(0.1, seg - t_hold - t_col))
+    border = max(3, int(S * 0.018))
+    card = _card_img(pic, border, color=(246, 240, 226) if p_ < 0.5 else (252, 252, 250))
+    if z > 1.001:
+        card = card.resize((int(card.width * z), int(card.height * z)), Image.BILINEAR)
+    _drop(im, card, g["cx"], g["cy"], 0.0, shadow=0.5)
+    d = _dr(im)
+    # 右下角日期：老照片是橘色的相機日期，上色後換成白色今年
+    cx0, cy0 = g["cx"] + cw * z / 2 - border, g["cy"] + ch * z / 2 - border
+    dfs = max(8, int(ch * 0.065))
+    yy_ = then[-2:] if then[-2:].isdigit() else then
+    stamp_old = f"'{yy_} 08 15" if then[-2:].isdigit() else then
+    if p_ < 0.5:
+        a_ = 1 - _e(p_ / 0.5)
+        _text(im, (cx0 - dfs * 0.4, cy0 - dfs * 0.6), stamp_old, dfs, fill=(255, 140, 40), kind="latin" if _latin(stamp_old) else "title",
+              anchor="rb", shadow=False, alpha=int(255 * max(0.0, a_)), stroke=max(1, int(dfs * 0.05)), stroke_fill=(150, 60, 10))
+    else:
+        a_ = _e((p_ - 0.5) / 0.5)
+        _text(im, (cx0 - dfs * 0.4, cy0 - dfs * 0.6), now, int(dfs * 1.1), fill=(255, 255, 255), kind=_k(now, "title"),
+              anchor="rb", shadow=True, alpha=int(255 * a_))
+    # 下面的字：以前 → 現在、之後換成這張的一句
+    a_t = _e(lt / 0.4)
+    if not (i == n - 1):
+        a_t *= 1 - _e((lt - (seg - 0.3)) / 0.25)
+    if p_ < 1 or not caps:
+        line = f"{then}  →  {now}" if p_ > 0.02 else then
+    else:
+        line = caps[i % len(caps)]
+    if line and a_t > 0:
+        kd = _k(line, "hand") if not _latin(line) else "latin"
+        fs = _fit(line, kd, g["tw"], g["fs"])
+        _text(im, (g["tx"], g["ty"]), line, fs, fill=(255, 248, 235), kind=kd, stroke=max(2, int(fs * 0.07)),
+              stroke_fill=(60, 35, 20), shadow=True, alpha=int(255 * a_t))
+    return _np(im)
+
+
+SCENES.update({
+    "回憶上色": (4, "{then}|{year}|那時候的我們|一樣的笑容|時間帶不走的|{year} 還在一起",
+             "泛黃的老照片（顆粒、刮痕、右下角橘色的相機日期），顏色從中間像墨水一樣暈開，整張變回鮮豔彩色、日期變成今年，"
+             "再寫一句（老照片、爸媽年輕時、今昔對比；字：以前|現在|一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
