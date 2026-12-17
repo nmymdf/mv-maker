@@ -356,3 +356,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.99.0(dev,下次跟 v3.76~v3.98 一起發布):elements 彩紙砲(粒子,用 fx4._confetti_set,共 131);smoke 在 s_v397 裡。
 - v3.100.0(dev,下次跟 v3.76~v3.99 一起發布):musicgen 搖籃曲(drums="lullaby" 三拍、無鼓,共 24 種);_style_for 新生兒→搖籃曲;smoke 在 s_v397 裡。
 - v3.101.0(dev,下次跟 v3.76~v3.100 一起發布):scenes 年度報告(_yrp_stats 專案照片統計 EXIF/GPS、_yrp_bg、6 張卡片)共 218;hot 年度報告(年度回顧,260 款);smoke s_v3101。
+- v4.0.0(12/18 發布,含 v3.76~v3.101):Alt+Shift+F 臉部對齊、Alt+Shift+M 人臉馬賽克、Alt+Shift+B 美顏、Alt+Shift+P 直式並排、Ctrl+Shift+Y 文字卡拍子;聲音接點去爆音;
+  scenes 共 218(+15)、hot 260、sfx 175、轉場 104、元素 131、配樂 24、places 191;說明裡【v4.0 新功能】是給一鍵更新看的總整理。示意圖 docs/mockups/ai_helpers_panel.png 等 Archie 看(F129)。
