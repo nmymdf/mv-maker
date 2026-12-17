@@ -1937,6 +1937,64 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"{len(plans)} 個片段的人臉打上馬賽克（最多 {nf} 張臉；再按一次 Alt+Shift+M 改成模糊，第三次拿掉）", "ok")
 
+    # ---------------------------------------------------------------- v3.89：人像自動美顏
+    BEAUTY = (0.4, 0.12)     # 磨皮、提亮（輕輕的，看起來自然）
+
+    def _portrait_face(self, c):
+        """片段裡最大的臉有多高（0~1）；沒有人臉 → 0。照片用 _face_box，影片看片段 30% 的那一格。"""
+        if c.kind == "photo":
+            b = self._face_box(c.path)
+            return (b[3] - b[1]) if b else 0.0
+        cache = EditActions.__dict__.get("_PFACE_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_PFACE_CACHE", cache)
+        key = (c.path, round(c.src_in, 1), round(c.dur, 1))
+        if key not in cache:
+            v = 0.0
+            try:
+                from .engine import frozen_frame
+                from mvmaker.autopick import detect_faces
+                fr = frozen_frame(c.path, round(c.src_in + min(1.5, c.src_span() * 0.3), 2), 640)
+                fs = detect_faces(fr[:, :, :3])
+                if fs:
+                    v = fs[0][3] / max(1, fr.shape[0])
+            except Exception:
+                v = 0.0
+            cache[key] = v
+        return cache[key]
+
+    def beauty_toggle(self):
+        """Alt+Shift+B：人像自動美顏——有人臉（臉夠大）的照片／影片自動加輕輕的磨皮和提亮（只動皮膚的顏色範圍），
+        風景、沒有人的不動；自己調過美顏的不動。選取的（沒選 = 全部）。記在片段上 _beauty，再按一次拿掉。一次復原。"""
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and c.scene in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        done = [c for c in sel if getattr(c, "_beauty", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.beauty_smooth, c.beauty_white = c._beauty
+                c._beauty = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的自動美顏（Ctrl+Z 復原）", "ok")
+            return
+        todo = [c for c in sel if c.beauty_smooth <= 0.01 and c.beauty_white <= 0.01]
+        hit = [c for c in todo if self._portrait_face(c) >= 0.08]
+        if not hit:
+            self.say("選取的片段裡沒有夠大的人臉（風景、遠遠的人不用美顏）", "warn")
+            return
+        self.checkpoint()
+        for c in hit:
+            c._beauty = (c.beauty_smooth, c.beauty_white)
+            big = min(1.0, self._portrait_face(c) / 0.25)        # 臉越大（近拍）磨皮多一點
+            c.beauty_smooth = round(self.BEAUTY[0] * (0.6 + 0.4 * big), 3)
+            c.beauty_white = self.BEAUTY[1]
+        self.after_edit(audio=False)
+        self.say(f"{len(hit)} 個有人臉的片段加了自然美顏（磨皮、提亮；再按一次 Alt+Shift+B 拿掉）", "ok")
+
     # ---------------------------------------------------------------- v3.46：長影片只留精華
     HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）
     HL_MIN = 9.0           # 時間軸上超過幾秒才處理
