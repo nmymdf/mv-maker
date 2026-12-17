@@ -426,7 +426,7 @@ def need_text(name: str) -> str:
     return f"一輪 {n} 段素材、約 {secs:.0f} 秒（有音樂就跟著歌重複到結束）"
 
 
-_TAG_WORDS = {"couple": "情侶", "baby": "寶寶", "night": "夜景", "newyear": "過年", "xmas": "聖誕",
+_TAG_WORDS = {"couple": "情侶", "wedding": "婚禮", "baby": "寶寶", "night": "夜景", "newyear": "過年", "xmas": "聖誕",
                "family": "家人", "snow": "雪景", "concert": "演唱會", "mountain": "山景", "travel": "旅行",
                "beach": "海邊", "blossom": "櫻花", "flowers": "花", "sport": "運動", "food": "美食", "market": "市集",
                "rain": "雨天", "vintage": "老照片", "cafe": "咖啡廳", "city": "城市",
