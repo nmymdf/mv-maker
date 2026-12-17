@@ -342,3 +342,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.86.0(dev,下次跟 v3.76~v3.85 一起發布):Alt+Shift+F app_edit.face_align_toggle(臉部對齊:autopick.detect_eyes YuNet 眼睛、_eye_marks、face_align_solve 兩眼中間到 FA_TARGET、水平、眼距中位數、四角反推 smin 不露黑邊、FA_MAXZ 3,Clip._align 再按改回);smoke s_v386。
 - v3.87.0(dev,下次跟 v3.76~v3.86 一起發布):Alt+Shift+M app_edit.face_mosaic_toggle(AI 人臉馬賽克:autopick.face_track 門檻 0.72、Clip.face_mosaic/face_track 存專案、
   engine.face_boxes_at(來源秒,倒轉換算,±0.2 秒)/apply_face_mosaic(裁切前,馬賽克/模糊),照片調色快取 key 含 face_mosaic;馬賽克→模糊→拿掉);smoke s_v387。
+- v3.88.0(dev,下次跟 v3.76~v3.87 一起發布):scenes 限時動態(_sty_geo 直式全畫面/其他比例中間 9:16 手機畫面、_sty_shade/_sty_mask/_sty_photo,進度條/頭像/貼紙/愛心飄)共 212;hot 限時動態(生活 Vlog,254 款);sfx 按讚愛心(173);smoke s_v388。

@@ -1423,6 +1423,11 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.05, "撐傘"))
+        elif sc == "限時動態":                           # 每張愛心變紅時「啵、叮叮」
+            n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * k + seg_ * 0.45, "按讚愛心"))
         elif sc == "單車兜風":                           # 每塊看板經過時「叮鈴叮鈴」
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

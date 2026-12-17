@@ -507,6 +507,9 @@
 - [x] F117a（dev，v3.87）快速鍵 Alt+Shift+M AI 人臉馬賽克（mvmaker.autopick.face_track：照片一筆、影片每秒 8 張 640 寬，YuNet 門檻暫時 0.85→0.72 寧可多蓋；
   Clip.face_mosaic（無／馬賽克／模糊）＋face_track [[來源秒, [[左,上,寬,高]…]]] 存在專案裡（多核心輸出一致）；engine.face_boxes_at 用 src_offset/倒轉換算來源秒、前後 0.2 秒合起來；
   apply_face_mosaic 框放大 30%、一臉約 9 格／橢圓羽化模糊，在裁切前做；照片調色快取 key 加上 face_mosaic；app_edit.face_mosaic_toggle 馬賽克→模糊→拿掉）；smoke s_v387
+- [x] F118a（dev，v3.88）爆款場景「限時動態」（_sty_geo 直式整個畫面／其他比例中間放 9:16 手機畫面＋模糊背景＋圓角陰影/_sty_shade 上下黑漸層/_sty_mask/_sty_photo；
+  一格一格的進度條、頭像（第一張圓形＋粉紅框）名字時間、×、⋯、傳送訊息、愛心變紅＋小愛心往上飄、紙飛機、白底文字貼紙彈出，換張 0.22 秒淡過去；沒有任何品牌標誌）共 212；
+  hot「限時動態」（生活 Vlog，254 款）；音效「按讚愛心」（173）；_style_for 限時動態→輕快流行；smoke s_v388
 - [ ] F79 下一輪：時間軸效率、穩定度、更多生活場景（想到再加）
 - 字卡「新年快樂」「聖誕快樂」原本就有（祝福賀卡）
 - [ ] F11 想到再加

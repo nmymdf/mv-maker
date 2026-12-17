@@ -32262,3 +32262,171 @@ SCENES.update({
              "經過時停一下寫一句，再繼續往前騎（旅行、郊遊、親子、環島；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 限時動態
+def _sty_geo(W, H):
+    """限時動態的手機畫面範圍：直式（9:16 左右）整個畫面；橫式、方形、4:5 在中間放一個 9:16 的直式畫面，兩邊是模糊背景。"""
+    if W / max(1, H) <= 0.6:
+        return {"px": 0, "py": 0, "PW": W, "PH": H, "full": True}
+    PH = int(H * 0.94)
+    PW = int(min(W * 0.96, PH * 9 / 16))
+    PH = int(min(PH, PW * 16 / 9))
+    return {"px": (W - PW) // 2, "py": (H - PH) // 2, "PW": PW, "PH": PH, "full": False}
+
+
+@lru_cache(maxsize=6)
+def _sty_shade(PW, PH):
+    """上面、下面的黑色漸層（字看得清楚），L 遮罩，快取。"""
+    a = np.zeros((PH, 1), np.float32)
+    t = max(1, int(PH * 0.2))
+    a[:t, 0] = np.linspace(0.55, 0.0, t)
+    b = max(1, int(PH * 0.22))
+    a[PH - b:, 0] = np.maximum(a[PH - b:, 0], np.linspace(0.0, 0.55, b))
+    return Image.fromarray((np.repeat(a, PW, 1) * 255).astype(np.uint8), "L")
+
+
+@lru_cache(maxsize=4)
+def _sty_mask(PW, PH, r):
+    m = Image.new("L", (PW * 2, PH * 2), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, PW * 2 - 1, PH * 2 - 1], radius=r * 2, fill=255)
+    return m.resize((PW, PH), Image.LANCZOS)
+
+
+def _sty_photo(x, i, PW, PH, z):
+    """第 i 張照片填滿直式畫面、放大 z 倍（慢慢推近）。"""
+    zw, zh = max(PW, int(PW * z)), max(PH, int(PH * z))
+    big = x.img(i, zw, zh)
+    x0, y0 = (big.shape[1] - PW) // 2, (big.shape[0] - PH) // 2
+    return big[y0:y0 + PH, x0:x0 + PW, :3]
+
+
+@_sc("限時動態")
+def _story(x: Ctx):
+    """一張一段：手機「限時動態」畫面——最上面一格一格的進度條、頭像和名字，照片填滿慢慢推近，
+    中間偏下跳出白底文字貼紙，底下「傳送訊息」和愛心，段落中間愛心變紅、一串小愛心往上飄。換下一張像點一下切過去。
+    字：第一段是名字，後面一張一句。"""
+    W, H = x.W, x.H
+    n = max(1, min(8, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _sty_geo(W, H)
+    px, py, PW, PH = g["px"], g["py"], g["PW"], g["PH"]
+    u = max(1, PW)
+    if g["full"]:
+        canvas = np.zeros((H, W, 3), np.uint8)
+    else:
+        canvas = _blur_bg(x.m(i), W, H, 0.55)
+    z = 1.0 + 0.07 * q
+    ph = _sty_photo(x, i, PW, PH, z)
+    tsw = min(0.22, seg * 0.12)                            # 換張：前一張很快淡掉（點一下切過去）
+    if i > 0 and lt < tsw:
+        prev = _sty_photo(x, i - 1, PW, PH, 1.07)
+        a_ = _e(lt / tsw)
+        ph = (prev.astype(np.float32) * (1 - a_) + ph.astype(np.float32) * a_).astype(np.uint8)
+    im = Image.fromarray(canvas).convert("RGBA")
+    pim = Image.fromarray(np.ascontiguousarray(ph)).convert("RGBA")
+    blk = Image.new("RGBA", (PW, PH), (0, 0, 0, 255))
+    pim = Image.composite(blk, pim, _sty_shade(PW, PH))
+    if g["full"]:
+        im.paste(pim, (px, py))
+    else:
+        r = int(u * 0.05)
+        sh = Image.new("RGBA", (PW + 40, PH + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([20, 26, PW + 19, PH + 25], radius=r, fill=(0, 0, 0, 90))
+        im.alpha_composite(sh.filter(ImageFilter.BoxBlur(10)), (px - 20, py - 20))
+        pim.putalpha(_sty_mask(PW, PH, r))
+        im.alpha_composite(pim, (px, py))
+    d = _dr(im)
+    # 進度條
+    bx0, bx1, by = px + u * 0.03, px + u * 0.97, py + PH * 0.018
+    gap = u * 0.01
+    bw = (bx1 - bx0 - gap * (n - 1)) / n
+    bh = max(2, int(u * 0.008))
+    for k in range(n):
+        x0_ = bx0 + k * (bw + gap)
+        d.rounded_rectangle([int(x0_), int(by), int(x0_ + bw), int(by + bh)], radius=bh // 2, fill=(255, 255, 255, 95))
+        fill = 1.0 if k < i else (q if k == i else 0.0)
+        if fill > 0:
+            d.rounded_rectangle([int(x0_), int(by), int(x0_ + max(bh, bw * fill)), int(by + bh)], radius=bh // 2, fill=(255, 255, 255, 255))
+    # 頭像＋名字＋時間
+    ps = _parts(x.text, SCENES["限時動態"][1])
+    name = ps[0] if len(ps) > 1 else "我的日常"
+    caps = ps[1:] if len(ps) > 1 else ps
+    ar = int(u * 0.09)
+    ax, ay = px + u * 0.035, py + PH * 0.018 + bh + u * 0.035
+    d.ellipse([ax - 3, ay - 3, ax + ar + 3, ay + ar + 3], fill=(255, 110, 150, 255))
+    d.ellipse([ax - 1, ay - 1, ax + ar + 1, ay + ar + 1], fill=(255, 255, 255, 255))
+    av = _circle_img(x.img(0, ar - 2, ar - 2))
+    im.alpha_composite(av, (int(ax + 1), int(ay + 1)))
+    fs = max(8, int(u * 0.042))
+    nm = name if len(name) <= 10 else name[:10] + "…"
+    _text(im, (ax + ar + u * 0.025, ay + ar / 2), nm, fs, fill=(255, 255, 255), kind=_k(nm, "title"), anchor="lm", shadow=True)
+    try:
+        nw = ImageDraw.Draw(Image.new("L", (4, 4))).textlength(nm, font=_font(_k(nm, "title"), fs))
+    except Exception:
+        nw = fs * len(nm)
+    ago = ("剛剛", "1 小時", "2 小時", "3 小時", "5 小時", "8 小時", "12 小時", "昨天")[min(7, n - 1 - i)]
+    _text(im, (ax + ar + u * 0.045 + nw, ay + ar / 2), ago, int(fs * 0.8), fill=(225, 225, 225), kind="title", anchor="lm", shadow=True)
+    cx_, cy_, cr = px + u * 0.93, ay + ar / 2, u * 0.022                 # 右上角 ×
+    lw = max(2, int(u * 0.006))
+    d.line([(cx_ - cr, cy_ - cr), (cx_ + cr, cy_ + cr)], fill=(255, 255, 255, 255), width=lw)
+    d.line([(cx_ - cr, cy_ + cr), (cx_ + cr, cy_ - cr)], fill=(255, 255, 255, 255), width=lw)
+    for k in range(3):                                                    # ⋯
+        ddx = px + u * 0.82 + (k - 1) * u * 0.022
+        d.ellipse([ddx - lw, cy_ - lw, ddx + lw, cy_ + lw], fill=(255, 255, 255, 255))
+    # 底下：傳送訊息、愛心、紙飛機
+    fy = py + PH * 0.94
+    ph_ = u * 0.11
+    d.rounded_rectangle([int(px + u * 0.04), int(fy - ph_ / 2), int(px + u * 0.74), int(fy + ph_ / 2)], radius=int(ph_ / 2),
+                        outline=(255, 255, 255, 220), width=lw)
+    _text(im, (px + u * 0.09, fy), "傳送訊息…", int(fs * 0.9), fill=(240, 240, 240), kind="title", anchor="lm", shadow=False)
+    hx, hs = px + u * 0.83, u * 0.04
+    liked = lt > seg * 0.45
+    hp = _heart_poly(hx, fy + hs * 0.05, hs * (1 + 0.25 * math.sin(min(1.0, max(0.0, (lt - seg * 0.45) / 0.3)) * math.pi)))
+    if liked:
+        d.polygon(hp, fill=(255, 60, 90, 255))
+    else:
+        d.line(hp + [hp[0]], fill=(255, 255, 255, 255), width=lw, joint="curve")
+    pxp, s_ = px + u * 0.93, u * 0.035                                    # 紙飛機
+    pl = [(pxp - s_, fy - s_ * 0.1), (pxp + s_, fy - s_), (pxp + s_ * 0.2, fy + s_), (pxp - s_ * 0.05, fy + s_ * 0.1)]
+    d.line(pl + [pl[0]], fill=(255, 255, 255, 255), width=lw, joint="curve")
+    d.line([pl[3], pl[1]], fill=(255, 255, 255, 255), width=max(1, lw - 1))
+    # 往上飄的小愛心
+    if liked:
+        rnd = random.Random(x.seed * 13 + i)
+        for k in range(7):
+            t0_ = seg * 0.45 + k * 0.12
+            p_ = (lt - t0_) / 1.6
+            if not 0 < p_ < 1:
+                continue
+            hy_ = fy - p_ * PH * 0.42
+            hx_ = hx + math.sin(p_ * 6 + k) * u * 0.05 - p_ * u * rnd.uniform(0.0, 0.12)
+            hs_ = u * rnd.uniform(0.02, 0.035) * (0.6 + 0.6 * _out(p_ * 3))
+            col = rnd.choice([(255, 60, 90), (255, 120, 160), (255, 170, 60), (255, 90, 120)])
+            d.polygon(_heart_poly(hx_, hy_, hs_), fill=col + (int(255 * (1 - p_ ** 2)),))
+    # 文字貼紙（白底圓角）
+    line = caps[i % len(caps)] if caps else ""
+    a_ = _back(min(1.0, max(0.0, (lt - tsw) / 0.35)))
+    out_ = 1.0 if i == n - 1 else 1 - _e((lt - (seg - 0.25)) / 0.2)
+    if line and a_ > 0.02 and out_ > 0.02:
+        kd = _k(line, "title")
+        tfs = _fit(line, kd, u * 0.72, u * 0.075) * max(0.05, a_)
+        f = _font(kd, max(6, int(tfs)))
+        l_, t_, r_, b_ = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), line, font=f, anchor="mm")
+        padx, pady = tfs * 0.45, tfs * 0.32
+        sx, sy = px + PW / 2, py + PH * 0.66
+        al = int(255 * min(1.0, out_))
+        d.rounded_rectangle([int(sx + l_ - padx), int(sy + t_ - pady), int(sx + r_ + padx), int(sy + b_ + pady)],
+                            radius=int(tfs * 0.35), fill=(255, 255, 255, int(235 * min(1.0, out_))))
+        _text(im, (sx, sy), line, int(tfs), fill=(30, 30, 35), kind=kd, anchor="mm", shadow=False, alpha=al)
+    return _np(im)
+
+
+SCENES.update({
+    "限時動態": (4, "我的日常|今天天氣真好|跟家人出去走走|吃到好吃的了|{year} 每天都值得紀念",
+             "手機限時動態畫面：最上面一格一格的進度條、頭像和名字，照片填滿慢慢推近，跳出白底文字貼紙，"
+             "愛心變紅、小愛心往上飄，像點一下切到下一張（直式最好看；字：第一段是名字，後面一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)

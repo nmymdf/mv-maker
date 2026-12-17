@@ -2990,6 +2990,20 @@ def _單車鈴鐺():
     x *= np.minimum(1.0, (d - t) / 0.3)
     return _stereo(_norm(x.astype(np.float32), 0.6))
 
+@_s("介面")
+def _按讚愛心():
+    """按讚愛心：輕輕「啵」一聲（往下滑的音高）＋兩個亮亮的小鈴「叮叮」往上。"""
+    d = 0.9
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = (np.sin(2 * np.pi * (520 * t - 900 * t * t)) * np.exp(-t * 30)).astype(np.float32) * 0.9
+    for t0, f in ((0.09, 1568.0), (0.18, 2093.0)):
+        m = t >= t0
+        tt = t[m] - t0
+        x[m] += (np.sin(2 * np.pi * f * tt) * 0.5 + np.sin(2 * np.pi * f * 2.01 * tt) * 0.18).astype(np.float32) * np.exp(-tt * 9).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x.astype(np.float32), 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
