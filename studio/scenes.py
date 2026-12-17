@@ -33133,7 +33133,7 @@ def _trailer(x: Ctx):
             _text(im, (W / 2, H * 0.46 + fs * 0.9), cs, fs2, fill=(200, 160, 90), kind="latin", shadow=False, alpha=int(230 * _e((p_ - 0.2) / 0.3)))
         else:
             p_ = lt / max(0.1, t_card)
-            a_ = _e(p_ / 0.3) * (1 - _e((p_ - 0.75) / 0.25))
+            a_ = _e(p_ / 0.3) * (1 - 0.7 * _e((p_ - 0.8) / 0.2))          # 切到照片前字淡一點（不會整個黑掉）
             spaced = " ".join(line) if len(line) <= 8 else line
             kd = "serif" if not _latin(spaced) else "latin"
             fs = _fit(spaced, kd, W * 0.82, S * 0.085)

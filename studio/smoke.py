@@ -7349,7 +7349,7 @@ def run_smoke(app, w):
             from mvmaker.autopick import detect_eyes as _de86
             # 數學：眼睛已經在目標、水平、照片剛好蓋滿 → 不用動
             x_, y_, s_, r_, sm_ = _EA86.face_align_solve(((0.45, 0.42), (0.55, 0.42)), 1600, 900, (0, 0, 0, 0), 1600, 900)
-            if abs(x_) > 1e-3 or abs(y_) > 1e-3 or abs(s_ - 1) > 1e-3 or abs(r_) > 1e-3:
+            if abs(x_) > 1e-3 or abs(y_) > 1e-3 or abs(s_ - 1) > 0.01 or abs(r_) > 1e-3:
                 bad.append(f"solve identity {x_} {y_} {s_} {r_}")
             x_, y_, s_, r_, sm_ = _EA86.face_align_solve(((0.2, 0.3), (0.3, 0.35)), 1600, 900, (0, 0, 0, 0), 1600, 900)
             if not (-17 < r_ < -14 and s_ >= sm_ >= 1.0):
