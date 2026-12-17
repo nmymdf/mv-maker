@@ -6863,6 +6863,13 @@ def run_smoke(app, w):
                 bad.append("no scene clip")
         except Exception:
             bad.append("exception " + traceback.format_exc()[-500:])
+        try:                                                     # v3.98：景點地名
+            from .places import nearest as _nr98, CITIES as _C98
+            if _nr98(25.109, 121.845) != "九份" or _nr98(25.033, 121.565) != "台北" or _nr98(43.34, 142.38) != "富良野" \
+                    or len({c_[0] for c_ in _C98}) != len(_C98):
+                bad.append("places 98")
+        except Exception:
+            bad.append("places exception " + traceback.format_exc()[-300:])
         report.append(f"v397 bad={bad}")
         if bad:
             report.append("FAIL v397")
