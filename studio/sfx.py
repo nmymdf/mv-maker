@@ -2878,6 +2878,32 @@ def _撐傘():
     x *= np.minimum(1.0, (d - t) / 0.3)
     return _stereo(_norm(x, 0.5))
 
+@_s("生活")
+def _冰淇淋():
+    """冰淇淋：一球冰淇淋「啵～咚」軟軟地掉在甜筒上（往下滑的低音＋悶悶的噪音），接著糖粒灑下來「沙啦啦」＋小鈴聲。"""
+    d = 1.5
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    m = int(0.3 * SR)
+    tk = t[:m]
+    f = 120 + 260 * np.exp(-tk / 0.04)                   # 啵～咚（往下滑、軟軟的）
+    x[:m] += (np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tk / 0.08) * 0.85).astype(np.float32)
+    x[:m] += (_lp_fast(_noise(0.3, 8811), 900)[:m] * np.exp(-tk / 0.05) * 0.4).astype(np.float32)
+    rng = np.random.default_rng(8812)                    # 糖粒沙啦啦
+    for st in np.sort(rng.uniform(0.18, 0.9, 30)):
+        k = int(st * SR)
+        ml = min(n - k, int(0.02 * SR))
+        tk = t[:ml]
+        x[k:k + ml] += (np.sin(2 * np.pi * rng.uniform(3500, 6500) * tk) * np.exp(-tk / 0.004) * rng.uniform(0.05, 0.14)).astype(np.float32)
+    for k, (st, fr) in enumerate(((0.25, 1568.0), (0.38, 2093.0), (0.5, 2637.0))):   # 叮叮叮（往上）
+        j = int(st * SR)
+        mm = min(n - j, int(0.8 * SR))
+        tk = t[:mm]
+        x[j:j + mm] += ((np.sin(2 * np.pi * fr * tk) + 0.3 * np.sin(2 * np.pi * fr * 2.76 * tk)) * np.exp(-tk / 0.2) * 0.22).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

@@ -30914,6 +30914,26 @@ def _umb_mask(cw, ch, nr):
     return Image.fromarray(m, "L").resize((cw, max(2, int(ch * 1.12))), Image.LANCZOS)
 
 
+@lru_cache(maxsize=8)
+def _umb_shade(cw, ch, hh, nr):
+    """傘面明暗（一片亮一片暗＋下緣暗＋左上亮點），float32 (hh, cw) 快取。"""
+    yy, xx = np.mgrid[0:hh, 0:cw].astype(np.float32)
+    ang = np.arctan2(xx - cw / 2, np.maximum(1, ch - yy + ch * 0.05))
+    gore = (np.floor((ang / (np.pi / 2) * 0.5 + 0.5) * nr).astype(np.int32) % 2)
+    shade = 1.0 - 0.12 * gore - 0.18 * np.clip((yy / max(1, ch)) - 0.6, 0, 1) + 0.12 * np.exp(-(((xx / cw) - 0.38) / 0.12) ** 2 - ((yy / ch - 0.3) / 0.25) ** 2)
+    return shade.astype(np.float32)
+
+
+@lru_cache(maxsize=8)
+def _umb_edge(cw, ch, nr):
+    """傘面花邊那一圈（L）：遮罩減掉往內縮的遮罩，cv2.erode（PIL MinFilter 很慢），快取。"""
+    m = _umb_mask(cw, ch, nr)
+    k = max(3, (int(cw * 0.018) // 2) * 2 + 1)
+    a = np.asarray(m)
+    inner = cv2.erode(a, np.ones((k, k), np.uint8))
+    return Image.fromarray(cv2.subtract(a, inner), "L")
+
+
 def _umb_canopy(x: Ctx, i, cw, ch):
     """一把傘的傘面（RGBA）：照片＋一片一片明暗、傘骨、花邊。"""
     cw, ch = max(8, int(cw)), max(6, int(ch))
@@ -30921,11 +30941,7 @@ def _umb_canopy(x: Ctx, i, cw, ch):
     m = _umb_mask(cw, ch, nr)
     hh = m.height
     ph = x.img(i, cw, hh).astype(np.float32)
-    yy, xx = np.mgrid[0:hh, 0:cw].astype(np.float32)
-    ang = np.arctan2(xx - cw / 2, np.maximum(1, ch - yy + ch * 0.05))
-    gore = (np.floor((ang / (np.pi / 2) * 0.5 + 0.5) * nr).astype(np.int32) % 2)
-    shade = 1.0 - 0.12 * gore - 0.18 * np.clip((yy / max(1, ch)) - 0.6, 0, 1) + 0.12 * np.exp(-(((xx / cw) - 0.38) / 0.12) ** 2 - ((yy / ch - 0.3) / 0.25) ** 2)
-    ph = np.clip(ph * shade[..., None], 0, 255).astype(np.uint8)
+    ph = np.clip(ph * _umb_shade(cw, ch, hh, nr)[..., None], 0, 255).astype(np.uint8)
     out = Image.fromarray(ph).convert("RGBA")
     out.putalpha(m)
     d = ImageDraw.Draw(out, "RGBA")
@@ -30941,9 +30957,7 @@ def _umb_canopy(x: Ctx, i, cw, ch):
         d.line(pts, fill=(20, 16, 24, 38), width=lw)
     col = _UMB_TRIM[i % len(_UMB_TRIM)]
     trim = Image.new("RGBA", (cw, hh), col + (255,))
-    inner = m.filter(ImageFilter.MinFilter(max(3, (int(cw * 0.018) // 2) * 2 + 1)))
-    edge = ImageChops.subtract(m, inner)
-    out.alpha_composite(Image.merge("RGBA", trim.split()[:3] + (edge,)))
+    out.alpha_composite(Image.merge("RGBA", trim.split()[:3] + (_umb_edge(cw, ch, nr),)))
     return out
 
 
@@ -31036,4 +31050,267 @@ def _rain_umbrella(x: Ctx):
         fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
         _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(240, 246, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
               stroke_fill=(30, 50, 100), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "冰淇淋甜筒": (4, "甜甜的|今天也要開心|夏天的味道|{year} 甜蜜回憶",
+              "粉色條紋遮雨棚的冰淇淋店，一球冰淇淋「咚」地掉在餅乾甜筒上彈一下，冰淇淋球裡就是照片，彩色糖粒噴出來、"
+              "慢慢融化往下滴，下一張時舊的那球被挖走、新的一球再掉下來，旁邊寫一句（夏天、孩子、甜點、約會；字：一球一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 冰淇淋甜筒
+_ICC_TRIM = [(255, 150, 190), (140, 210, 190), (255, 214, 120), (190, 160, 240), (255, 170, 120), (150, 200, 250)]
+_ICC_SPR = [(255, 90, 120), (90, 190, 255), (255, 220, 70), (120, 220, 120), (200, 120, 255), (255, 150, 60)]
+
+
+def _icc_geo(W, H):
+    """冰淇淋球半徑、中心、甜筒、櫃台、字。橫式甜筒在左、字在右；直式甜筒在上、字在下。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        r = min(H * 0.24, W * 0.19)
+        cx, cy = W * 0.34, H * 0.1 + r * 1.08
+        tx, ty, tw = W * 0.74, H * 0.46, W * 0.36
+        fs = S * 0.11
+    else:
+        r = min(W * 0.34, H * 0.17)
+        cx, cy = W / 2, H * 0.12 + r
+        tx, ty, tw = W / 2, H * 0.86, W * 0.86
+        fs = S * 0.12
+    cone_top = cy + r * 0.5
+    cone_w = r * 1.62
+    tip = cone_top + r * 1.6
+    return {"S": S, "land": land, "r": r, "cx": cx, "cy": cy, "cone_top": cone_top, "cone_w": cone_w, "tip": tip,
+            "counter": tip + r * 0.02, "tx": tx, "ty": ty, "tw": tw, "fs": fs}
+
+
+@lru_cache(maxsize=4)
+def _icc_bg(W, H):
+    """冰淇淋店：奶油粉漸層牆、圓點、粉白條紋遮雨棚（下緣波浪）、薄荷綠櫃台、甜筒架（不透明 RGBA，快取）。"""
+    g = _icc_geo(W, H)
+    S = max(1, g["S"])
+    yy = np.linspace(0, 1, max(1, H), dtype=np.float32)[:, None, None]
+    top = np.array([255, 236, 226], np.float32)
+    bot = np.array([255, 214, 222], np.float32)
+    arr = np.broadcast_to(top * (1 - yy) + bot * yy, (H, W, 3)).copy()
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 3 + H * 7)
+    for k in range(36):                                  # 牆上淡淡的圓點
+        px_, py_ = rnd.random() * W, rnd.random() * H
+        rr = S * rnd.uniform(0.006, 0.014)
+        d.ellipse([px_ - rr, py_ - rr, px_ + rr, py_ + rr], fill=_ICC_TRIM[k % len(_ICC_TRIM)] + (90,))
+    ah = max(4, int(S * 0.09))                           # 遮雨棚
+    nst = max(6, int(round(W / max(1, S * 0.09))))
+    sw = W / nst
+    for k in range(nst):
+        col = (240, 110, 150, 255) if k % 2 == 0 else (255, 250, 248, 255)
+        x0_ = int(k * sw)
+        x1_ = max(x0_, int((k + 1) * sw))
+        d.rectangle([x0_, 0, x1_, ah], fill=col)
+        d.pieslice([x0_, ah - sw * 0.5, x0_ + sw, ah + sw * 0.5], 0, 180, fill=col)
+    d.line([(0, ah * 0.18), (W, ah * 0.18)], fill=(200, 80, 120, 120), width=max(1, int(S * 0.004)))
+    cy_ = int(min(H - 2, g["counter"]))                  # 櫃台
+    d.rectangle([0, cy_, W, H], fill=(150, 220, 200, 255))
+    d.rectangle([0, cy_, W, cy_ + max(2, int(S * 0.018))], fill=(250, 250, 245, 255))
+    for k in range(int(W / max(1, S * 0.07)) + 1):       # 櫃台直條紋
+        x_ = int(k * S * 0.07)
+        d.line([(x_, cy_ + S * 0.02), (x_, H)], fill=(120, 200, 180, 200), width=max(1, int(S * 0.004)))
+    hw, hh = g["r"] * 0.5, g["r"] * 0.32                 # 甜筒架（小銀色杯）
+    hx, hy = g["cx"], g["counter"]
+    d.polygon([(hx - hw, hy - hh), (hx + hw, hy - hh), (hx + hw * 0.7, hy), (hx - hw * 0.7, hy)], fill=(200, 206, 214, 255))
+    d.line([(hx - hw, hy - hh), (hx + hw, hy - hh)], fill=(240, 244, 250, 255), width=max(1, int(S * 0.005)))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _icc_cone(cw, chh):
+    """餅乾甜筒（RGBA 快取）：上寬下尖的三角形，金黃色＋斜格紋＋上緣一圈。"""
+    cw, chh = max(6, int(cw)), max(8, int(chh))
+    k = 2
+    w2, h2 = cw * k, chh * k
+    lay = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay, "RGBA")
+    poly = [(0, 0), (w2, 0), (w2 / 2 + w2 * 0.03, h2), (w2 / 2 - w2 * 0.03, h2)]
+    d.polygon(poly, fill=(222, 164, 92, 255))
+    m = Image.new("L", (w2, h2), 0)
+    ImageDraw.Draw(m).polygon(poly, fill=255)
+    gr = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
+    dg = ImageDraw.Draw(gr, "RGBA")
+    step = w2 / 5.5
+    lw = max(1, int(w2 * 0.018))
+    for j in range(-8, 12):                              # 斜格紋
+        x0_ = j * step
+        dg.line([(x0_, 0), (x0_ + h2 * 0.55, h2)], fill=(170, 108, 50, 200), width=lw)
+        dg.line([(x0_ + h2 * 0.55, 0), (x0_, h2)], fill=(170, 108, 50, 200), width=lw)
+    xx = np.linspace(-1, 1, w2, dtype=np.float32)[None, :]
+    sh = np.clip(0.85 + 0.25 * np.cos((xx + 0.3) * 1.4), 0, 1.2)  # 左亮右暗
+    arr = np.asarray(lay).astype(np.float32)
+    arr[..., :3] *= sh[..., None]
+    lay = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    lay.alpha_composite(Image.merge("RGBA", gr.split()[:3] + (ImageChops.multiply(gr.getchannel("A"), m),)))
+    d = ImageDraw.Draw(lay, "RGBA")
+    d.rectangle([0, 0, w2, int(h2 * 0.07)], fill=(236, 186, 112, 255))
+    d.line([(0, int(h2 * 0.07)), (w2, int(h2 * 0.07))], fill=(176, 116, 58, 255), width=lw)
+    return lay.resize((cw, chh), Image.LANCZOS)
+
+
+@lru_cache(maxsize=16)
+def _icc_mask(R, drip):
+    """冰淇淋球形狀（L）：圓球＋下緣波浪奶油邊＋幾條往下滴的奶油（drip 0~8 越大滴越長）。2 倍畫再縮小。"""
+    R = max(4, int(R))
+    k = 2
+    w2 = R * 2 * k
+    h2 = int(R * 2.0 * k)
+    yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float32)
+    rr = R * k
+    cx_, cy_ = w2 / 2, rr
+    ball = (xx - cx_) ** 2 + (yy - cy_) ** 2 <= (rr * 0.94) ** 2
+    u = (xx - cx_) / rr
+    lip = cy_ + rr * (0.5 + 0.08 * np.abs(np.sin(u * np.pi * 3.5)))   # 波浪下緣
+    ell = (u / 0.99) ** 2 + ((yy - cy_ - rr * 0.4) / (rr * 0.15)) ** 2 <= 1          # 下緣一圈奶油裙邊（比球寬一點、上緣圓的）
+    band = ell | ((np.abs(u) <= 0.99) & (yy >= cy_ + rr * 0.4) & (yy <= lip))
+    m = (ball & (yy <= lip)) | band
+    dl = drip / 8.0
+    for (du, dw, dk) in ((-0.55, 0.09, 0.55), (-0.12, 0.08, 0.9), (0.33, 0.1, 0.7), (0.72, 0.07, 0.4)):
+        ln = rr * (0.08 + 0.25 * dk * dl)
+        x0_ = cx_ + du * rr
+        base = cy_ + rr * (0.5 + 0.08 * abs(math.sin(du * math.pi * 3.5)))
+        col = (np.abs(xx - x0_) <= dw * rr) & (yy >= base - rr * 0.05) & (yy <= base + ln)
+        tipb = (xx - x0_) ** 2 + (yy - (base + ln)) ** 2 <= (dw * rr) ** 2
+        m |= col | tipb
+    out = Image.fromarray(m.astype(np.uint8) * 255, "L")
+    return out.resize((R * 2, int(R * 2.0)), Image.LANCZOS)
+
+
+@lru_cache(maxsize=12)
+def _icc_shade(R):
+    """球體打光（左上亮、右下暗、亮點），float32 (h,w)。"""
+    R = max(4, int(R))
+    h, w = int(R * 2.0), R * 2
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    nx, ny = (xx - R) / R, (yy - R) / R
+    z = np.sqrt(np.clip(1 - nx ** 2 - ny ** 2, 0, 1))
+    lam = np.clip(-0.45 * nx - 0.55 * ny + 0.7 * z, 0, 1)
+    sh = 0.72 + 0.4 * lam
+    sh += 0.35 * np.exp(-(((nx + 0.38) / 0.16) ** 2 + ((ny + 0.42) / 0.12) ** 2))
+    sh = np.where(ny > 0.45, sh * 0.92, sh)              # 下緣奶油邊比較暗
+    return sh.astype(np.float32)
+
+
+def _icc_scoop(x: Ctx, i, R, drip):
+    """一球冰淇淋（RGBA）：照片＋球體打光＋下緣奶油色（每球不同顏色）。"""
+    R = max(4, int(R))
+    m = _icc_mask(R, int(drip))
+    w, h = m.size
+    ph = x.img(i, w, int(R * 1.5)).astype(np.float32)
+    full = np.empty((h, w, 3), np.float32)
+    full[:ph.shape[0]] = ph[:h]
+    col = np.array(_ICC_TRIM[i % len(_ICC_TRIM)], np.float32)
+    if h > ph.shape[0]:
+        full[ph.shape[0]:] = col
+    yy = np.arange(h, dtype=np.float32)[:, None, None]
+    mix = np.clip((yy - R * 1.24) / max(1.0, R * 0.05), 0, 1)       # 下面漸漸變奶油色
+    full = full * (1 - mix) + col * mix
+    full *= _icc_shade(R)[..., None]
+    out = Image.fromarray(np.clip(full, 0, 255).astype(np.uint8)).convert("RGBA")
+    out.putalpha(m)
+    return out
+
+
+@_sc("冰淇淋甜筒")
+def _ice_cream_cone(x: Ctx):
+    """一球一張：冰淇淋球從上面掉到甜筒上「咚」彈一下（壓扁再回彈），糖粒噴出來，慢慢融化往下滴；
+    下一張時舊的那球被湯匙挖走（往右上飛走變小），旁邊寫一句；空中一直有糖粒飄落。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _icc_geo(W, H)
+    S = max(1, g["S"])
+    R = max(4, int(g["r"]))
+    im = _icc_bg(W, H).copy()
+    d = _dr(im)
+    rnd = random.Random(x.seed * 11 + 3)
+    for k in range(40):                                  # 飄落的糖粒
+        sx = rnd.random() * W
+        sp = rnd.uniform(0.05, 0.12)
+        sy = ((rnd.random() + x.lt * sp) % 1.0) * H
+        a_ = rnd.random() * math.pi + x.lt * rnd.uniform(-2, 2)
+        ln = S * 0.012
+        d.line([(sx - math.cos(a_) * ln, sy - math.sin(a_) * ln), (sx + math.cos(a_) * ln, sy + math.sin(a_) * ln)],
+               fill=_ICC_SPR[k % len(_ICC_SPR)] + (170,), width=max(1, int(S * 0.006)))
+    cw, chh = int(g["cone_w"]), int(g["tip"] - g["cone_top"])
+    cone = _icc_cone(cw, chh)
+    _ac(im, cone, int(g["cx"] - cw / 2), int(g["cone_top"]))
+    t_in = min(0.75, seg * 0.35)
+    if i > 0 and lt < t_in * 0.7:                        # 舊的那球被挖走
+        p = _e(lt / (t_in * 0.7))
+        old = _icc_scoop(x, i - 1, R, 8)
+        sc = 1 - p * 0.6
+        o2 = old.resize((max(2, int(old.width * sc)), max(2, int(old.height * sc))), Image.BILINEAR)
+        o2 = o2.rotate(-p * 50, expand=True, resample=Image.BICUBIC)
+        if p > 0.5:
+            o2.putalpha(o2.getchannel("A").point(lambda v, f=1 - (p - 0.5) * 2: int(v * f)))
+        _ac(im, o2, int(g["cx"] + p * W * 0.55 - o2.width / 2), int(g["cy"] - p * H * 0.45 - o2.height * 0.5))
+    land_t = t_in
+    if lt < land_t:                                      # 新的一球掉下來
+        p = lt / land_t
+        yc = -R * 1.6 + (g["cy"] + R * 1.6) * (p * p)
+        sx, sy = 1.0, 1.0
+    else:
+        rest = lt - land_t
+        yc = g["cy"]
+        b = math.exp(-rest * 6) * math.cos(rest * 22)     # 壓扁再回彈
+        sx, sy = 1 + 0.12 * b, 1 - 0.12 * b
+    drip = 0 if lt < land_t else min(8, int((lt - land_t) / max(0.3, seg - land_t) * 9))
+    sp_ = _icc_scoop(x, i, R, drip)
+    w2, h2 = max(2, int(sp_.width * sx)), max(2, int(sp_.height * sy))
+    s2 = sp_ if (w2, h2) == sp_.size else sp_.resize((w2, h2), Image.BILINEAR)
+    _ac(im, s2, int(g["cx"] - w2 / 2), int(yc + R * 1.5 - R * 1.5 * sy - R))
+    d = _dr(im)
+    if lt >= land_t:                                     # 糖粒噴出來
+        rest = lt - land_t
+        if rest < 0.9:
+            r2 = random.Random(x.seed * 5 + i)
+            for k in range(28):
+                a_ = r2.uniform(math.pi * 1.05, math.pi * 1.95)
+                v = S * r2.uniform(0.25, 0.55)
+                px_ = g["cx"] + math.cos(a_) * (R * 0.9 + v * rest)
+                py_ = g["cy"] + math.sin(a_) * (R * 0.9 + v * rest) + S * 0.6 * rest * rest
+                al = int(230 * (1 - rest / 0.9))
+                rot = r2.random() * math.pi + rest * 8
+                ln = S * 0.011
+                d.line([(px_ - math.cos(rot) * ln, py_ - math.sin(rot) * ln), (px_ + math.cos(rot) * ln, py_ + math.sin(rot) * ln)],
+                       fill=_ICC_SPR[k % len(_ICC_SPR)] + (al,), width=max(1, int(S * 0.007)))
+        else:                                            # 停在球上的糖粒
+            r2 = random.Random(x.seed * 9 + i)
+            for k in range(16):
+                a_ = r2.uniform(math.pi * 1.12, math.pi * 1.88)
+                rr_ = R * r2.uniform(0.8, 0.9)
+                px_ = g["cx"] + math.cos(a_) * rr_
+                py_ = g["cy"] + math.sin(a_) * rr_ * 0.9
+                rot = r2.random() * math.pi
+                ln = S * 0.009
+                d.line([(px_ - math.cos(rot) * ln, py_ - math.sin(rot) * ln), (px_ + math.cos(rot) * ln, py_ + math.sin(rot) * ln)],
+                       fill=_ICC_SPR[k % len(_ICC_SPR)] + (235,), width=max(1, int(S * 0.006)))
+            cr = R * 0.17                                # 頂上一顆櫻桃
+            chx, chy = g["cx"] + R * 0.08, g["cy"] - R * 0.92
+            d.line([(chx, chy - cr * 0.6), (chx + cr * 0.9, chy - cr * 2.0)], fill=(90, 130, 50, 255), width=max(1, int(S * 0.005)))
+            d.ellipse([chx - cr, chy - cr, chx + cr, chy + cr], fill=(210, 30, 50, 255))
+            d.ellipse([chx - cr * 0.55, chy - cr * 0.6, chx - cr * 0.15, chy - cr * 0.2], fill=(255, 190, 200, 220))
+    ps = _parts(x.text, SCENES["冰淇淋甜筒"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - land_t * 0.9) / 0.35))
+    if i < n - 1 and seg > 1.2:
+        a *= max(0.0, min(1.0, (seg - lt) / 0.25))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.09)),
+              stroke_fill=(220, 90, 130), shadow=True, alpha=int(255 * a))
     return _np(im)

@@ -24,7 +24,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "花瓣飄過",                                           # v3.68
                 "泡泡升起",                                           # v3.69
                 "摺紙對摺",                                           # v3.70
-                "熱氣蒸散"]                                           # v3.78
+                "熱氣蒸散",                                           # v3.78
+                "融化滴落"]                                           # v3.80
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -843,3 +844,47 @@ def _steam_rise(A, aA, B, aB, p, W, H):
     out = r.astype(np.float32) * (1 - c3) + np.float32((255, 246, 234)) * c3
     al2 = np.maximum(ra.astype(np.float32), cov * 255)
     return np.clip(out, 0, 255).astype(np.uint8), al2.astype(np.uint8)
+
+
+@lru_cache(maxsize=8)
+def _drip_front(W, H):
+    """每一欄往下滴的落後量（0~1，越小滴越快）：幾條細細的長滴＋波浪邊，固定亂數，快取。"""
+    rng = np.random.default_rng(380)
+    xx = np.linspace(0, 1, max(1, W), dtype=np.float32)
+    base = 0.55 + 0.12 * np.sin(xx * 9.0 + 1.3) + 0.08 * np.sin(xx * 23.0 + 0.4)
+    asp = max(1.0, W / max(1, H))
+    red = np.zeros_like(xx)
+    for _ in range(int(8 * asp) + 3):                                    # 一條一條滴下來的奶油（直直的、尾端圓圓的）
+        c = rng.uniform(0, 1)
+        w = rng.uniform(0.012, 0.026) / asp
+        dep = rng.uniform(0.22, 0.45)
+        u = np.clip((xx - c) / w, -1, 1)
+        tip = w * W / max(1.0, 0.75 * H)                                 # 圓頭的高度（跟寬度一樣，畫出來是半圓）
+        r_ = np.where(np.abs(xx - c) < w, dep - tip * (1 - np.sqrt(1 - u * u)), 0)
+        r_ = np.maximum(r_, dep * 0.35 * np.exp(-((xx - c) / (w * 2.5)) ** 2))   # 兩邊肩膀
+        red = np.maximum(red, r_)
+    return np.clip(base - red, 0, 1).astype(np.float32)
+
+
+@_t("融化滴落")
+def _melt_drip(A, aA, B, aB, p, W, H):
+    """像冰淇淋融化：下一段從上面一條一條往下滴、流下來蓋住畫面，邊緣有一圈亮亮的奶油光澤、前一段也跟著往下滑一點。"""
+    S = max(1, min(W, H))
+    q = _ease(p)
+    lag = _drip_front(W, H)
+    front = (q * 1.75 - lag * 0.75) * H                                  # 每一欄滴到哪裡（像素）
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    soft = max(1.0, S * 0.006)
+    m = np.clip((front[None, :] - yy) / soft + 0.5, 0, 1).astype(np.float32)
+    if q >= 1:
+        m[:] = 1
+    sh = int(H * 0.06 * q)                                               # 前一段往下滑一點
+    if sh > 0:
+        A = np.concatenate([np.repeat(A[:1], sh, axis=0), A[:H - sh]], axis=0) if sh < H else A
+        aA = np.concatenate([np.repeat(aA[:1], sh, axis=0), aA[:H - sh]], axis=0) if sh < H else aA
+    rgb, al = _mix(A, aA, B, aB, m)
+    band = np.clip(1 - np.abs(front[None, :] - yy - S * 0.012) / max(1.0, S * 0.014), 0, 1) * (1 - q) ** 0.5
+    if band.max() > 0:
+        out = rgb.astype(np.float32) + band[:, :, None] * 70
+        rgb = np.clip(out, 0, 255).astype(np.uint8)
+    return rgb, al
