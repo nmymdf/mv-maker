@@ -6884,6 +6884,17 @@ def run_smoke(app, w):
                     bad.append("element empty")
         except Exception:
             bad.append("element exception " + traceback.format_exc()[-300:])
+        try:                                                     # v3.100：配樂 搖籃曲
+            import numpy as _np100
+            from . import musicgen as _mg100, hot as _hot100
+            from .app_more import _style_for as _sf100
+            st_ = _mg100.generate("搖籃曲", 12, 2)
+            if _np100.isnan(st_).any() or abs(st_).max() < 0.1 or "搖籃曲" not in _mg100.NAMES:
+                bad.append("musicgen 搖籃曲")
+            if _sf100(_hot100.HOT["寶寶誕生卡"]) != "搖籃曲":
+                bad.append("style 寶寶誕生卡")
+        except Exception:
+            bad.append("lullaby exception " + traceback.format_exc()[-300:])
         report.append(f"v397 bad={bad}")
         if bad:
             report.append("FAIL v397")

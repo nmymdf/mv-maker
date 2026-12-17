@@ -44,6 +44,8 @@ STYLES = {
     "藍調搖擺": (100, 4, ["I", "I", "I", "I", "IV", "IV", "I", "I", "V", "IV", "I", "V"], "shuffle", "guitar",
              "Blues Shuffle：十二小節藍調、三連音搖擺節奏（噠—搭噠—搭）、吉他七和弦短刷、Boogie 走路低音、藍調音階主旋律，"
              "老爸、老朋友、喝茶聊天、公路旅行、懷舊酒館"),
+    "搖籃曲": (66, 5, ["I", "vi", "IV", "V"], "lullaby", "bell",
+            "音樂盒般的鐘琴三拍子分解和弦、輕輕的低音、沒有鼓，寶寶睡覺、滿月、週歲、成長紀錄、溫柔的回憶"),
     "雷鬼假期": (78, 7, ["I", "IV", "I", "V"], "reggae", "organ",
              "Reggae：吉他在 2、4 拍「恰、恰」短刷、風琴反拍、口風琴主旋律、圓圓的低音，主歌 One Drop 鼓（第 3 拍才重擊）、副歌每拍大鼓，海島、度假、悠閒、衝浪"),
 }
@@ -248,7 +250,7 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
     rnd = random.Random(seed)
     rng = np.random.default_rng(seed)
     beat = 60.0 / bpm
-    bpb = 3 if drums == "waltz" else 4      # 每小節幾拍（華爾茲三拍）
+    bpb = 3 if drums in ("waltz", "lullaby") else 4      # 每小節幾拍（華爾茲、搖籃曲三拍）
     bar = beat * bpb
     n_bars = max(4, int(round(seconds / bar)))
     total = n_bars * bar + 2.0
@@ -388,6 +390,12 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 bn = (np.sin(2 * np.pi * _hz(root + off - 12 + iv - 12) * tb) * np.minimum(1, tb / 0.01) * np.exp(-tb * 2.2)
                       * 0.55 * energy).astype(np.float32)
                 _add(L, bn, t0 + pos * beat)
+        elif drums == "lullaby":                              # 搖籃曲：第 1 拍輕輕的長低音
+            if sec != "intro":
+                tb = np.arange(int(bar * 0.95 * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12) * tb) * np.minimum(1, tb / 0.05) * np.exp(-tb * 1.6)
+                      * 0.28 * energy).astype(np.float32)
+                _add(L, bn, t0)
         elif drums == "waltz":                                # 第 1 拍低音「蹦」（根音、五音輪流）
             bm = root + off - 12 + (7 if b % 2 else 0)
             tb = np.arange(int(beat * 0.9 * SR), dtype=np.float32) / SR
@@ -420,7 +428,7 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 _add(L, _crash(rng, 1.6, 0.5), t0)
                 _add(L, _kick(0.8, 1.5), t0)
         # ---- 鼓
-        if drums == "none" or (sec == "intro" and drums not in ("edm", "countdown")):
+        if drums in ("none", "lullaby") or (sec == "intro" and drums not in ("edm", "countdown")):
             continue
         for i_ in range(bpb):
             bt = t0 + i_ * beat
