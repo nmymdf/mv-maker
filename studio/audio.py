@@ -126,12 +126,15 @@ def declick_edges(clips: list[Clip]) -> dict:
     if os.environ.get("AV_NODECLICK"):
         return {}
     out = {}
+    groups: dict = {}
+    for c in clips:                                          # 只有同軌、同檔案的才可能接得上（大專案不會變慢）
+        groups.setdefault((c.track, c.path), []).append(c)
     for c in clips:
         if c.dur < 0.12:
             continue
         head = c.fade_in <= 0.01 and (c.src_in > 0.02 or c.reverse)
         tail = c.fade_out <= 0.01
-        for o in clips:
+        for o in groups.get((c.track, c.path), ()):
             if o is c:
                 continue
             if head and _joined(o, c):
