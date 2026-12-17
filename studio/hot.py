@@ -430,7 +430,7 @@ _TAG_WORDS = {"couple": "情侶", "baby": "寶寶", "night": "夜景", "newyear"
                "family": "家人", "snow": "雪景", "concert": "演唱會", "mountain": "山景", "travel": "旅行",
                "beach": "海邊", "blossom": "櫻花", "flowers": "花", "sport": "運動", "food": "美食", "market": "市集",
                "rain": "雨天", "vintage": "老照片", "cafe": "咖啡廳", "city": "城市",
-               "temple": "寺廟古蹟", "dessert": "甜點", "dog": "毛孩"}
+               "temple": "寺廟古蹟", "dessert": "甜點", "dog": "毛孩", "kids": "孩子"}
 
 
 def need_hint(name: str) -> str:
