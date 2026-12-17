@@ -26,7 +26,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "泡泡升起",                                           # v3.69
                 "摺紙對摺",                                           # v3.70
                 "熱氣蒸散",                                           # v3.78
-                "融化滴落", "燈塔光掃"]                               # v3.80、v3.83
+                "融化滴落", "燈塔光掃",                               # v3.80、v3.83
+                "彩紙噴發"]                                           # v3.90
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -917,3 +918,64 @@ def _beam_sweep(A, aA, B, aB, p, W, H):
         out = rgb.astype(np.float32) + glow[:, :, None] * np.float32((150, 120, 60))
         rgb = np.clip(out, 0, 255).astype(np.uint8)
     return rgb, al
+
+
+_CONF_COLS = np.float32([(255, 80, 110), (255, 200, 60), (80, 200, 255), (120, 230, 140), (200, 120, 255), (255, 255, 255),
+                         (255, 150, 60), (255, 120, 200)])
+
+
+@lru_cache(maxsize=4)
+def _confetti_set(W, H):
+    """彩紙：(哪一邊 ±1, 出發時間, vx, vy, 大小, 轉速, 翻面速度, 相位, 顏色編號)，兩邊下角各一半，唯讀快取。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 11 + H * 5)
+    n = int(np.clip(W * H / (S * S) * 260, 200, 700))
+    side = np.where(np.arange(n) % 2 == 0, -1.0, 1.0)
+    t0 = rng.uniform(0.0, 0.22, n)
+    vx = rng.uniform(0.4, 3.4, n) * W                   # 飛到 10%~85% 寬的地方
+    vy = -rng.uniform(3.3, 6.2, n) * H                  # 最高到畫面一半～最上面
+    sz = S * rng.uniform(0.018, 0.04, n)
+    rot = rng.uniform(-14, 14, n)
+    flip = rng.uniform(6, 16, n)
+    ph = rng.uniform(0, 6.28, n)
+    col = rng.integers(0, len(_CONF_COLS), n).astype(np.float64)
+    out = np.stack([side, t0, vx, vy, sz, rot, flip, ph, col], 1)
+    out.setflags(write=False)
+    return out
+
+
+@_t("彩紙噴發")
+def _confetti_burst(A, aA, B, aB, p, W, H):
+    """兩邊下角的彩紙砲「砰」一聲噴出滿滿的彩紙（會翻面、轉圈、受重力和空氣阻力慢慢飄下來），
+    彩紙最多的時候換成下一段，再一片片落下去露出畫面。"""
+    m = _ease(max(0.0, min(1.0, (p - 0.38) / 0.24)))
+    rgb, al = _mix(A, aA, B, aB, np.full((H, W), m, np.float32))
+    rgb = np.ascontiguousarray(rgb)
+    S = min(W, H)
+    if S < 16 or p <= 0.0 or p >= 1.0:
+        return rgb, al
+    k, g = 4.0, 3.6 * H                                  # 空氣阻力、重力（往下）
+    shrink = 1 - _ease(max(0.0, min(1.0, (p - 0.72) / 0.28)))    # 最後一段彩紙變小消失
+    for side, t0, vx, vy, sz, rot, flip, ph, ci in _confetti_set(W, H):
+        tau = (p - t0) * 1.5
+        if tau <= 0:
+            continue
+        e = (1 - math.exp(-k * tau)) / k
+        x = (0.0 if side < 0 else W) - side * vx * e
+        y = H + (g / k) * tau + (vy - g / k) * e
+        sz = sz * shrink
+        if sz < 1:
+            continue
+        if y > H + sz * 2 or x < -sz * 2 or x > W + sz * 2:
+            continue
+        x += math.sin(ph + tau * 7) * sz * 1.5 * min(1.0, tau * 3)
+        a = ph + rot * tau
+        fw = abs(math.cos(ph * 2 + flip * tau))                    # 翻面時看起來變窄
+        hw, hh = sz * 0.5 * max(0.12, fw), sz * 0.28
+        ca, sa = math.cos(a), math.sin(a)
+        pts = np.array([[x + ca * dx - sa * dy, y + sa * dx + ca * dy] for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))],
+                       np.int32)
+        c = _CONF_COLS[int(ci)] * (0.7 + 0.3 * fw)
+        cv2.fillConvexPoly(rgb, pts, tuple(float(v) for v in c), cv2.LINE_AA)
+    return rgb, al
+

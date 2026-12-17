@@ -512,6 +512,8 @@
   hot「限時動態」（生活 Vlog，254 款）；音效「按讚愛心」（173）；_style_for 限時動態→輕快流行；smoke s_v388
 - [x] F119a（dev，v3.89）快速鍵 Alt+Shift+B 人像自動美顏（app_edit._portrait_face：照片 _face_box、影片 30% 那一格 detect_faces，臉高 ≥ 8% 才算；
   beauty_toggle 設 beauty_smooth 0.24~0.4（臉越大越多）、beauty_white 0.12，自己調過的不動，Clip._beauty 再按拿掉）；smoke s_v389
+- [x] F120a（dev，v3.90）轉場「彩紙噴發」（fx4._confetti_set 兩邊下角各一半、出發時間／速度／大小／轉速／翻面；有空氣阻力 k=4、重力往下的拋物線，
+  翻面變窄、左右飄；0.38~0.62 之間淡換下一段，最後 28% 彩紙縮小消失）共 104；smoke s_v390
 - [ ] F79 下一輪：時間軸效率、穩定度、更多生活場景（想到再加）
 - 字卡「新年快樂」「聖誕快樂」原本就有（祝福賀卡）
 - [ ] F11 想到再加
