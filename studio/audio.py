@@ -105,8 +105,46 @@ def envelope_expr(points, dur: float) -> str:
     return expr
 
 
-def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
-    """回傳 (輸入參數, 濾鏡清單)"""
+DECLICK = 0.012       # 剪在聲音中間的接點自動加這麼短的淡入淡出（聽不出來，但不會「啪」一聲）
+
+
+def _joined(a: Clip, b: Clip) -> bool:
+    """a 的結尾和 b 的開頭是不是同一段聲音連續切開（同軌、同檔、時間和來源都接得上）→ 這裡不用去爆音。"""
+    if a.track != b.track or a.path != b.path or a.reverse or b.reverse:
+        return False
+    if abs(a.speed - 1) > 1e-3 or abs(b.speed - 1) > 1e-3 or a.speed_curve or b.speed_curve:
+        return False
+    if abs(a.start + a.dur - b.start) > 0.02:
+        return False
+    return abs(a.src_in + a.src_span() - b.src_in) < 0.03
+
+
+def declick_edges(clips: list[Clip]) -> dict:
+    """每個片段 → (頭要不要淡入, 尾要不要淡出)。頭：從來源中間開始（src_in>0.02）才加；尾：都加
+    （聲音結尾本來就很小聲，加了也聽不出來）；和前一段／後一段連續切開的接點不加；片段太短或自己有淡入淡出也不加。
+    環境變數 AV_NODECLICK=1 可關掉比較。"""
+    if os.environ.get("AV_NODECLICK"):
+        return {}
+    out = {}
+    for c in clips:
+        if c.dur < 0.12:
+            continue
+        head = c.fade_in <= 0.01 and (c.src_in > 0.02 or c.reverse)
+        tail = c.fade_out <= 0.01
+        for o in clips:
+            if o is c:
+                continue
+            if head and _joined(o, c):
+                head = False
+            if tail and _joined(c, o):
+                tail = False
+        if head or tail:
+            out[c.id] = (head, tail)
+    return out
+
+
+def _clip_chain(c: Clip, track_vol: float, declick: tuple = (False, False)) -> tuple[list[str], list[str]]:
+    """回傳 (輸入參數, 濾鏡清單)。declick = (頭, 尾) 要不要加極短淡入淡出去爆音。"""
     span = c.src_span()
     src = c.path
     if c.reverse:
@@ -158,6 +196,10 @@ def _clip_chain(c: Clip, track_vol: float) -> tuple[list[str], list[str]]:
     if c.fade_out > 0.01:
         fo = min(c.fade_out, c.dur)
         f.append(f"afade=t=out:st={max(0, c.dur - fo):.3f}:d={fo:.3f}")
+    if declick[0]:
+        f.append(f"afade=t=in:st=0:d={DECLICK:.3f}:curve=hsin")
+    if declick[1]:
+        f.append(f"afade=t=out:st={max(0, c.dur - DECLICK):.3f}:d={DECLICK:.3f}:curve=hsin")
     ms = int(round(c.start * 1000))
     if ms > 0:
         f.append(f"adelay={ms}:all=1")
@@ -173,9 +215,10 @@ def build_graph(p: Project, first_input: int, total: float | None = None,
     filters: list[str] = []
     main, duck = [], []
     idx = first_input
+    dk = declick_edges(clips)
     for c in clips:
         tr = p.track(c.track)
-        a, f = _clip_chain(c, tr.volume if tr else 1.0)
+        a, f = _clip_chain(c, tr.volume if tr else 1.0, dk.get(c.id, (False, False)))
         inputs += a
         lab = f"c{idx}"
         filters.append(f"[{idx}:a]" + ",".join(f) + f"[{lab}]")

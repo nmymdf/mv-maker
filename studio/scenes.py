@@ -31934,3 +31934,331 @@ SCENES.update({
              "再縮回去漂走，下一艘不同顏色的紙船漂進來（童年、畢業、送別、旅行；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 單車兜風
+def _byc_geo(W, H):
+    """單車兜風的位置：路面、柵欄、照片看板、腳踏車、字。橫式車在左、看板在右上；直式看板在上、車在下面中間。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        ch = H * 0.44
+        cw = min(ch * 4 / 3, W * 0.42)
+        ch = cw * 0.75
+        cx, cy = W * 0.64, H * 0.06 + ch / 2
+        hz = H * 0.5                                        # 草地開始（遠山下緣）
+        fb = H * 0.7                                        # 柵欄底
+        r0, r1 = H * 0.72, H * 0.88                         # 馬路
+        R = S * 0.072                                       # 車輪半徑
+        bx = W * 0.27
+        ty, fs = H * 0.94, S * 0.07
+    else:
+        cw = W * 0.8
+        ch = min(cw * 1.05, H * 0.4)
+        cw = ch / 1.05
+        cx, cy = W / 2, H * 0.06 + ch / 2
+        hz = H * 0.5
+        fb = H * 0.66
+        r0, r1 = H * 0.68, H * 0.82
+        R = S * 0.1
+        bx = W * 0.47
+        ty, fs = H * 0.9, S * 0.085
+    wy = (r0 + r1) / 2 + (r1 - r0) * 0.12 - R               # 車輪中心（輪子壓在馬路中間偏下）
+    if not land:                                            # 看板底不能碰到騎車的人（4:5 這種不太高的直式）
+        lim = wy - R * 3.25 - H * 0.075
+        if ch > lim:
+            ch = max(H * 0.2, lim)
+            cw = ch / 1.05
+            cy = H * 0.06 + ch / 2
+    return {"S": S, "land": land, "cw": int(cw), "ch": int(ch), "cx": cx, "cy": cy, "hz": hz, "fb": fb,
+            "r0": r0, "r1": r1, "R": R, "bx": bx, "wy": wy, "tx": W / 2, "ty": ty, "tw": W * 0.86, "fs": fs}
+
+
+def _byc_wrap(d, fn, W):
+    """在 x、x-W、x+W 三個位置畫同一個東西（左右接得起來的背景）。"""
+    for o in (-W, 0, W):
+        fn(d, o)
+
+
+@lru_cache(maxsize=4)
+def _byc_layers(W, H):
+    """三層可以左右捲動、頭尾接得起來的背景：遠景（天空、太陽、雲、遠山，不透明）、中景（綠色山丘、樹、草地）、
+    近景（木柵欄、馬路、路邊草花）。都是 RGBA，快取。"""
+    g = _byc_geo(W, H)
+    S = max(1, g["S"])
+    hz, fb, r0, r1 = g["hz"], g["fb"], g["r0"], g["r1"]
+    rnd = random.Random(W * 5 + H * 11)
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([120, 185, 240], np.float32) * (1 - yy) + np.array([235, 245, 250], np.float32) * yy
+    far = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).clip(0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(far)
+    sx_, sy_, sr_ = W * 0.86, H * 0.16, S * 0.06                 # 太陽（光暈）
+    for k in range(6, 0, -1):
+        rr = sr_ * (1 + k * 0.35)
+        d.ellipse([sx_ - rr, sy_ - rr, sx_ + rr, sy_ + rr], fill=(255, 250, 215, 22))
+    d.ellipse([sx_ - sr_, sy_ - sr_, sx_ + sr_, sy_ + sr_], fill=(255, 245, 200, 255))
+    for k in range(4):                                       # 雲
+        cx_, cy_ = W * (k + rnd.uniform(0.1, 0.6)) / 4, H * rnd.uniform(0.08, 0.3)
+        sc_ = S * rnd.uniform(0.035, 0.055)
+
+        def cloud(dd, o, cx_=cx_, cy_=cy_, sc_=sc_):
+            for j, (ox, oy, rr) in enumerate(((-1.4, 0.25, 0.75), (-0.5, -0.2, 1.0), (0.5, -0.05, 0.9), (1.35, 0.3, 0.7))):
+                dd.ellipse([cx_ + o + ox * sc_ - rr * sc_, cy_ + oy * sc_ - rr * sc_ * 0.8,
+                            cx_ + o + ox * sc_ + rr * sc_, cy_ + oy * sc_ + rr * sc_ * 0.8], fill=(255, 255, 255, 235))
+        _byc_wrap(d, cloud, W)
+    pts = [(0, hz + S * 0.02)]                               # 遠山（藍紫，左右接得起來：用整數週期的 sin）
+    for k in range(0, 49):
+        u = k / 48
+        pts.append((W * u, hz - S * (0.1 + 0.05 * math.sin(u * math.tau * 2 + 0.7) + 0.03 * math.sin(u * math.tau * 5))))
+    pts.append((W, hz + S * 0.02))
+    d.polygon(pts, fill=(150, 175, 205, 255))
+    mid = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = _dr(mid)
+    pts = [(0, fb)]                                          # 綠色山丘＋草地
+    for k in range(0, 49):
+        u = k / 48
+        pts.append((W * u, hz - S * (0.02 + 0.035 * math.sin(u * math.tau * 3 + 1.3) ** 2)))
+    pts.append((W, fb))
+    d.polygon(pts, fill=(130, 190, 95, 255))
+    gy = np.linspace(0, 1, max(1, int(fb - hz)), dtype=np.float32)
+    for j, v in enumerate(gy):                               # 草地由淺到深（只在山丘下面）
+        y_ = int(hz) + j
+        d.line([(0, y_), (W, y_)], fill=(int(130 - 25 * v), int(190 - 20 * v), int(95 - 10 * v), 255))
+    nt = max(5, int(9 * W / S))
+    for k in range(nt):                                      # 樹（圓樹冠＋樹幹）
+        tx_ = W * (k + rnd.uniform(0.1, 0.9)) / nt
+        base = hz + S * rnd.uniform(0.0, 0.05)
+        th = S * rnd.uniform(0.05, 0.085)
+        col = rnd.choice([(70, 140, 75), (90, 160, 80), (60, 125, 70), (115, 170, 85)])
+
+        def tree(dd, o, tx_=tx_, base=base, th=th, col=col):
+            dd.rectangle([int(tx_ + o - th * 0.07), int(base - th * 0.5), int(tx_ + o + th * 0.07), int(base)], fill=(120, 85, 55, 255))
+            for (ox, oy, rr) in ((0, -0.95, 0.45), (-0.25, -0.7, 0.33), (0.25, -0.7, 0.33)):
+                dd.ellipse([tx_ + o + ox * th - rr * th, base + oy * th - rr * th, tx_ + o + ox * th + rr * th, base + oy * th + rr * th],
+                           fill=col + (255,))
+            dd.ellipse([tx_ + o - th * 0.3, base - th * 1.3, tx_ + o - th * 0.02, base - th * 1.05], fill=tuple(min(255, v + 35) for v in col) + (255,))
+        _byc_wrap(d, tree, W)
+    near = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = _dr(near)
+    d.rectangle([0, int(fb - S * 0.01), W, int(r0)], fill=(120, 180, 90, 255))           # 柵欄下的草
+    d.rectangle([0, int(r0), W, int(r1)], fill=(95, 95, 100, 255))                      # 馬路
+    d.rectangle([0, int(r0), W, int(r0 + S * 0.008)], fill=(205, 200, 185, 255))         # 路邊石
+    d.rectangle([0, int(r1 - S * 0.006), W, int(r1)], fill=(205, 200, 185, 255))
+    yy2 = np.linspace(0, 1, max(1, H - int(r1)), dtype=np.float32)
+    for j, v in enumerate(yy2):                              # 前面的草地
+        y_ = int(r1) + j
+        d.line([(0, y_), (W, y_)], fill=(int(115 - 25 * v), int(175 - 30 * v), int(85 - 15 * v), 255))
+    nd = max(4, int(round(6 * W / S)))
+    dl, dw = W / nd, S * 0.012                               # 中線虛線（整數段，接得起來）
+    for k in range(nd):
+        x0 = k * dl
+        d.rectangle([int(x0 + dl * 0.2), int((r0 + r1) / 2 - dw / 2), int(x0 + dl * 0.7), int((r0 + r1) / 2 + dw / 2)], fill=(245, 240, 225, 255))
+    npst = max(4, int(round(7 * W / S)))
+    pw, ft = S * 0.016, fb - S * 0.12                        # 木柵欄（柱子＋兩條橫木）
+    for k in range(npst):
+        px_ = W * (k + 0.5) / npst
+        d.rectangle([int(px_ - pw / 2), int(ft), int(px_ + pw / 2), int(fb)], fill=(190, 140, 95, 255))
+        d.polygon([(px_ - pw / 2, ft), (px_, ft - pw * 0.7), (px_ + pw / 2, ft)], fill=(190, 140, 95, 255))
+        d.line([(px_ + pw * 0.3, ft), (px_ + pw * 0.3, fb)], fill=(160, 115, 75, 255), width=max(1, int(pw * 0.25)))
+    for yy_ in (ft + S * 0.025, ft + S * 0.07):
+        d.rectangle([0, int(yy_), W, int(yy_ + S * 0.014)], fill=(210, 160, 110, 255))
+        d.rectangle([0, int(yy_ + S * 0.01), W, int(yy_ + S * 0.014)], fill=(165, 120, 80, 255))
+    nf = max(8, int(24 * W / S))
+    for k in range(nf):                                      # 路邊小花
+        fx_ = W * (k + rnd.uniform(0, 1)) / nf
+        fy_ = r1 + (H - r1) * rnd.uniform(0.2, 0.85)
+        fr = S * rnd.uniform(0.007, 0.012)
+        col = rnd.choice([(255, 235, 120), (255, 190, 210), (255, 255, 255), (200, 170, 250)])
+
+        def flower(dd, o, fx_=fx_, fy_=fy_, fr=fr, col=col):
+            dd.line([(fx_ + o, fy_), (fx_ + o, fy_ + fr * 2.2)], fill=(80, 140, 60, 255), width=max(1, int(fr * 0.35)))
+            for a_ in range(5):
+                aa = a_ * math.tau / 5
+                ex, ey = fx_ + o + math.cos(aa) * fr, fy_ + math.sin(aa) * fr
+                dd.ellipse([ex - fr * 0.6, ey - fr * 0.6, ex + fr * 0.6, ey + fr * 0.6], fill=col + (255,))
+            dd.ellipse([fx_ + o - fr * 0.45, fy_ - fr * 0.45, fx_ + o + fr * 0.45, fy_ + fr * 0.45], fill=(250, 180, 60, 255))
+        _byc_wrap(d, flower, W)
+    return far, mid, near
+
+
+def _byc_scroll(base, layer, off, y0, y1, blend=True):
+    """把 layer 往左捲 off 像素（頭尾接起來），只疊 y0~y1 這幾列到 base 上（base 會被改）。"""
+    W = layer.size[0]
+    o = int(off) % W
+    y0, y1 = max(0, int(y0)), min(layer.size[1], int(y1))
+    if y1 <= y0:
+        return
+    band = layer.crop((0, y0, W, y1))
+    if o:
+        rolled = Image.new("RGBA", band.size)
+        rolled.paste(band.crop((o, 0, W, y1 - y0)), (0, 0))
+        rolled.paste(band.crop((0, 0, o, y1 - y0)), (W - o, 0))
+        band = rolled
+    if blend:
+        base.alpha_composite(band, (0, y0))
+    else:
+        base.paste(band, (0, y0))
+
+
+def _byc_draw(d, bx, wy, R, ang, crank, shirt=(240, 110, 90), alpha=255):
+    """畫側面的腳踏車＋騎車的人（往右騎）。bx 是兩輪中間、wy 是車輪中心高度、ang 車輪轉的角度、crank 踏板角度。"""
+    def P(u, v):
+        return (bx + u * R, wy + v * R)
+    lw = max(2, int(R * 0.09))
+    frame = (40, 150, 170)
+    dark = (60, 60, 70)
+    skin, pants, hair = (245, 205, 175), (60, 80, 130), (70, 50, 40)
+    # 另一邊的腿（比較暗，在車子後面）
+    hip = P(-0.62, -1.42)
+    bb = P(-0.15, 0.0)
+
+    def leg(c_ang, col, w):
+        px_, py_ = bb[0] + math.cos(c_ang) * R * 0.34, bb[1] + math.sin(c_ang) * R * 0.34
+        L1 = L2 = R * 0.92
+        dx, dy = px_ - hip[0], py_ - hip[1]
+        dist = max(1e-3, min(L1 + L2 - 1e-3, math.hypot(dx, dy)))
+        a = math.atan2(dy, dx)
+        k = math.acos(max(-1.0, min(1.0, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist))))
+        kx, ky = hip[0] + math.cos(a - k) * L1, hip[1] + math.sin(a - k) * L1      # 膝蓋往前（右上）
+        d.line([hip, (kx, ky), (px_, py_)], fill=col + (alpha,), width=w, joint="curve")
+        for (qx, qy) in ((kx, ky), (px_, py_)):
+            d.ellipse([qx - w / 2, qy - w / 2, qx + w / 2, qy + w / 2], fill=col + (alpha,))
+        d.rounded_rectangle([px_ - R * 0.06, py_ - R * 0.05, px_ + R * 0.24, py_ + R * 0.07], radius=max(1, int(R * 0.05)),
+                            fill=(50, 45, 45, alpha))                               # 鞋子
+        return px_, py_
+    leg(crank + math.pi, tuple(int(v * 0.72) for v in pants), int(R * 0.22))
+    for cxw in (-1.25, 1.25):                                # 車輪
+        c = P(cxw, 0)
+        d.ellipse([c[0] - R, c[1] - R, c[0] + R, c[1] + R], outline=dark + (alpha,), width=max(2, int(R * 0.13)))
+        d.ellipse([c[0] - R * 0.86, c[1] - R * 0.86, c[0] + R * 0.86, c[1] + R * 0.86], outline=(185, 190, 195, alpha), width=max(1, int(R * 0.04)))
+        for k in range(12):
+            a_ = ang + k * math.pi / 6
+            d.line([c, (c[0] + math.cos(a_) * R * 0.84, c[1] + math.sin(a_) * R * 0.84)], fill=(200, 205, 210, alpha), width=max(1, int(R * 0.025)))
+        d.ellipse([c[0] - R * 0.1, c[1] - R * 0.1, c[0] + R * 0.1, c[1] + R * 0.1], fill=(150, 155, 160, alpha))
+    rh, fh = P(-1.25, 0), P(1.25, 0)                         # 車架（菱形）
+    st, ht, hb = P(-0.52, -1.05), P(0.8, -1.08), P(0.9, -0.72)
+    for a_, b_ in ((bb, rh), (st, rh), (bb, st), (st, ht), (bb, hb), (ht, hb)):
+        d.line([a_, b_], fill=frame + (alpha,), width=lw)
+    d.line([hb, fh], fill=frame + (alpha,), width=max(2, int(lw * 0.9)))     # 前叉
+    d.line([rh, P(-1.0, -0.62), P(-0.5, -0.62)], fill=(150, 150, 155, alpha), width=max(1, int(lw * 0.5)))   # 後貨架
+    d.ellipse([bb[0] - R * 0.22, bb[1] - R * 0.22, bb[0] + R * 0.22, bb[1] + R * 0.22], outline=(90, 90, 95, alpha), width=max(1, int(R * 0.06)))
+    d.line([st, P(-0.6, -1.3)], fill=(150, 150, 155, alpha), width=lw)             # 座管
+    d.ellipse([P(-0.92, -1.42)[0], P(-0.92, -1.42)[1], P(-0.3, -1.26)[0], P(-0.3, -1.26)[1]], fill=(70, 50, 45, alpha))   # 座墊
+    d.line([ht, P(0.74, -1.42), P(0.5, -1.5)], fill=(150, 150, 155, alpha), width=lw, joint="curve")   # 龍頭＋把手
+    d.ellipse([P(0.42, -1.56)[0], P(0.42, -1.56)[1], P(0.6, -1.44)[0], P(0.6, -1.44)[1]], fill=(50, 50, 55, alpha))
+    bk0, bk1 = P(0.98, -1.62), P(1.68, -1.1)                 # 前面的藤籃＋花
+    for k in range(3):
+        fx_, fy_ = P(1.12 + k * 0.2, -1.7 - 0.06 * (k % 2))
+        fr = R * 0.1
+        col = ((255, 150, 170), (255, 225, 110), (255, 255, 255))[k]
+        d.line([(fx_, fy_), (fx_, bk0[1])], fill=(80, 140, 60, alpha), width=max(1, int(R * 0.03)))
+        for a_ in range(5):
+            aa = a_ * math.tau / 5 + k
+            ex, ey = fx_ + math.cos(aa) * fr, fy_ + math.sin(aa) * fr
+            d.ellipse([ex - fr * 0.6, ey - fr * 0.6, ex + fr * 0.6, ey + fr * 0.6], fill=col + (alpha,))
+        d.ellipse([fx_ - fr * 0.4, fy_ - fr * 0.4, fx_ + fr * 0.4, fy_ + fr * 0.4], fill=(240, 170, 60, alpha))
+    d.polygon([bk0, (bk1[0], bk0[1]), (bk1[0] - R * 0.06, bk1[1]), (bk0[0] + R * 0.06, bk1[1])], fill=(205, 160, 100, alpha))
+    for k in range(1, 4):
+        yy_ = bk0[1] + (bk1[1] - bk0[1]) * k / 4
+        d.line([(bk0[0] + R * 0.03, yy_), (bk1[0] - R * 0.03, yy_)], fill=(165, 120, 70, alpha), width=max(1, int(R * 0.03)))
+    for k in range(1, 6):
+        xx_ = bk0[0] + (bk1[0] - bk0[0]) * k / 6
+        d.line([(xx_, bk0[1]), (xx_, bk1[1])], fill=(175, 130, 80, alpha), width=max(1, int(R * 0.025)))
+    d.line([bk0, (bk1[0], bk0[1])], fill=(150, 105, 60, alpha), width=max(2, int(R * 0.06)))
+    d.line([ht, (bk0[0] + R * 0.1, bk0[1] + R * 0.1)], fill=(150, 150, 155, alpha), width=max(1, int(lw * 0.6)))
+    # 騎車的人：身體、頭（安全帽）、手、前面那條腿
+    sh = P(-0.05, -2.35)
+    d.line([hip, sh], fill=shirt + (alpha,), width=int(R * 0.42), joint="curve")
+    d.ellipse([sh[0] - R * 0.21, sh[1] - R * 0.21, sh[0] + R * 0.21, sh[1] + R * 0.21], fill=shirt + (alpha,))
+    d.ellipse([hip[0] - R * 0.21, hip[1] - R * 0.21, hip[0] + R * 0.21, hip[1] + R * 0.21], fill=pants + (alpha,))
+    hc = P(0.2, -2.78)
+    hr = R * 0.3
+    d.ellipse([hc[0] - hr, hc[1] - hr, hc[0] + hr, hc[1] + hr], fill=skin + (alpha,))
+    d.ellipse([hc[0] - hr * 1.05, hc[1] - hr * 0.8, hc[0] + hr * 0.1, hc[1] + hr * 0.45], fill=hair + (alpha,))   # 頭髮（後腦）
+    d.chord([hc[0] - hr * 1.15, hc[1] - hr * 1.3, hc[0] + hr * 1.1, hc[1] + hr * 0.55], 180, 360, fill=(255, 200, 60, alpha))   # 安全帽
+    d.line([(hc[0] - hr * 1.15, hc[1] - hr * 0.37), (hc[0] + hr * 1.25, hc[1] - hr * 0.37)], fill=(230, 160, 40, alpha), width=max(1, int(R * 0.05)))
+    ex_, ey_ = hc[0] + hr * 0.55, hc[1] + hr * 0.05
+    d.ellipse([ex_ - R * 0.035, ey_ - R * 0.035, ex_ + R * 0.035, ey_ + R * 0.035], fill=(40, 30, 30, alpha))   # 眼睛
+    d.arc([hc[0] + hr * 0.2, hc[1] + hr * 0.1, hc[0] + hr * 0.85, hc[1] + hr * 0.6], 20, 110, fill=(200, 90, 80, alpha),
+          width=max(1, int(R * 0.03)))                                             # 微笑
+    grip = P(0.5, -1.5)
+    el = P(0.25, -1.82)
+    aw = int(R * 0.15)
+    d.line([sh, el, grip], fill=shirt + (alpha,), width=aw, joint="curve")
+    d.ellipse([grip[0] - aw * 0.7, grip[1] - aw * 0.7, grip[0] + aw * 0.7, grip[1] + aw * 0.7], fill=skin + (alpha,))
+    leg(crank, pants, int(R * 0.24))
+    cp = (bb[0] + math.cos(crank) * R * 0.34, bb[1] + math.sin(crank) * R * 0.34)
+    d.line([bb, cp], fill=(70, 70, 75, alpha), width=max(1, int(R * 0.06)))       # 曲柄
+
+
+@_sc("單車兜風")
+def _bike_ride(x: Ctx):
+    """一張一段：鄉間小路上騎腳踏車（背景三層往左捲：天空遠山、山丘樹、柵欄馬路），路邊的照片看板從右邊經過，
+    看板經過時車子騎慢、照片停在畫面上寫一句，然後繼續騎、看板往左離開，下一塊看板從右邊來。輪子、踏板跟著距離轉。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _byc_geo(W, H)
+    S = max(1, g["S"])
+    far, mid, near = _byc_layers(W, H)
+    cw0, ch0, cx = g["cw"], g["ch"], g["cx"]
+    m = S * 0.04
+    t_in = min(1.0, seg * 0.24)
+    t_out = min(0.9, seg * 0.2)
+    last = i == n - 1
+    hold = max(0.01, seg - t_in - t_out)
+    drift = W * 0.05                                         # 看板停住時也慢慢往左（車還在騎）
+    e_in = W + cw0 / 2 + m - (cx + drift / 2)
+    e_out = (cx - drift / 2) + cw0 / 2 + m
+    pin = _out(lt / t_in) if t_in > 0 else 1.0
+    ph = max(0.0, min(1.0, (lt - t_in) / hold))
+    pout = 0.0 if last else max(0.0, min(1.0, (lt - t_in - hold) / max(0.01, t_out))) ** 2
+    if last:
+        ph = max(0.0, min(1.0, (lt - t_in) / max(0.01, seg - t_in)))
+    dist = e_in * pin + drift * ph + e_out * pout
+    D = i * (e_in + drift + e_out) + dist                     # 總共騎了多遠（像素）
+    D += x.lt * S * 0.012                                    # 一點點固定速度，輪子不會停
+    im = Image.new("RGBA", (W, H))
+    _byc_scroll(im, far, D * 0.08, 0, g["fb"], blend=False)
+    _byc_scroll(im, mid, D * 0.35, g["hz"] - S * 0.2, g["fb"] + S * 0.02)
+    _byc_scroll(im, near, D, g["fb"] - S * 0.16, H)
+    d = _dr(im)
+    sx = cx + drift / 2 + e_in - dist - (x.lt - i * seg) * S * 0.012     # 看板位置（跟柵欄一起動）
+    cb = g["cy"] + ch0 / 2
+    pw = max(2, int(S * 0.018))
+    for ox in (-cw0 * 0.3, cw0 * 0.3):                       # 看板的兩根木柱
+        d.rectangle([int(sx + ox - pw / 2), int(cb - S * 0.02), int(sx + ox + pw / 2), int(g["fb"] + S * 0.005)], fill=(150, 105, 65, 255))
+        d.rectangle([int(sx + ox - pw / 2), int(cb - S * 0.02), int(sx + ox - pw / 2 + max(1, pw // 3)), int(g["fb"] + S * 0.005)],
+                    fill=(185, 135, 90, 255))
+    border = max(2, int(S * 0.014))
+    cols = [(250, 248, 240), (255, 236, 200), (225, 240, 255), (255, 225, 230), (230, 245, 220), (245, 235, 255)]
+    card = _card_img(x.img(i, cw0, ch0), border, color=cols[i % len(cols)])
+    if -cw0 < sx < W + cw0:
+        _drop(im, card, sx, g["cy"], -1.0 + 0.6 * math.sin(i * 1.7), shadow=0.35)
+    R = g["R"]
+    bob = R * 0.035 * math.sin(D / max(1, R) * 1.3)
+    bx = g["bx"]
+    ang = D / max(1, R)
+    _dr(im).ellipse([bx - R * 2.6, g["wy"] + R * 0.88, bx + R * 2.6, g["wy"] + R * 1.12], fill=(40, 40, 45, 70))   # 車子影子
+    _byc_draw(_dr(im), bx, g["wy"] + bob * 0.3, R, ang, ang * 0.55 + 0.4)
+    ps = _parts(x.text, SCENES["單車兜風"][1])
+    line = ps[-1] if (last and len(ps) < n) else ps[i % len(ps)]
+    a = _e((lt - t_in * 0.7) / 0.4)
+    if not last:
+        a *= 1 - _e((lt - (seg - t_out)) / max(0.05, t_out * 0.6))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 250), kind=kd, stroke=max(2, int(fs * 0.09)),
+              stroke_fill=(50, 90, 50), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "單車兜風": (4, "騎著單車|吹著微風|沿路都是風景|{year} 一起去兜風",
+             "鄉間小路上騎著腳踏車（天空、山丘、柵欄一層層往後捲，輪子和踏板跟著轉），路邊的照片看板一塊塊經過，"
+             "經過時停一下寫一句，再繼續往前騎（旅行、郊遊、親子、環島；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)

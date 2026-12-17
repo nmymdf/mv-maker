@@ -337,3 +337,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 冰封回憶(生活 Vlog,250 款);sfx 冰塊碎裂(169);_style_for 冰封→感人鋼琴;smoke s_v382。
 - v3.83.0(dev,下次跟 v3.76~v3.82 一起發布):scenes 燈塔夜航(_lth_geo/_lth_room/_lth_bg/_lth_beam 兩道光 3D 旋轉投影,lt=t_hit 光正對照片)共 209;hot 燈塔夜航(生活 Vlog,251 款);sfx 燈塔霧笛(170);fx4 燈塔光掃(_beam_angle,轉場 103);_style_for 燈塔→感人鋼琴;smoke s_v383。
 - v3.84.0(dev,下次跟 v3.76~v3.83 一起發布):scenes 紙船漂流(_pbt_geo/_pbt_bg 小河遠山樹叢荷葉快取/_pbt_boat 側面紙船+倒影/_PBT_COLS;船漂進→照片旗子長大成相片卡→縮回漂走)共 210;hot 紙船漂流(寶貝成長,252 款);sfx 紙船漂流(171);_style_for 紙船→可愛童趣;smoke s_v384。
+- v3.85.0(dev,下次跟 v3.76~v3.84 一起發布):audio.declick_edges(剪在聲音中間的頭尾 12ms 淡入淡出,連續切開的接點不加,AV_NODECLICK=1 關);
+  scenes 單車兜風(_byc_geo/_byc_layers 三層可捲背景/_byc_scroll/_byc_draw 腳踏車+騎士 IK)共 211;hot 單車兜風(旅行回憶,253 款);sfx 單車鈴鐺(172);_style_for 腳踏車/單車→輕快流行;smoke s_v385。

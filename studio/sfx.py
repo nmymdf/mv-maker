@@ -2963,6 +2963,33 @@ def _紙船漂流():
     x *= np.minimum(1.0, t / 0.2) * np.minimum(1.0, (d - t) / 0.4)
     return _stereo(_norm(x.astype(np.float32), 0.5))
 
+@_s("生活")
+def _單車鈴鐺():
+    """單車鈴鐺：拇指撥鈴「叮鈴、叮鈴」兩下（金屬鈴不是整數倍泛音、兩個很近的頻率拍出顫音），後面飛輪「答答答」慢下來。"""
+    d = 2.0
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    for t0 in (0.05, 0.3, 0.75, 1.0):
+        m = t >= t0
+        tt = t[m] - t0
+        y = np.zeros(len(tt), np.float32)
+        for f, a, dk in ((2350.0, 1.0, 2.2), (2362.0, 0.8, 2.2), (6480.0, 0.45, 5.0), (12700.0, 0.18, 9.0)):
+            y += (np.sin(2 * np.pi * f * tt) * a * np.exp(-tt * dk)).astype(np.float32)
+        y *= np.minimum(1.0, tt / 0.002)
+        x[m] += y * (1.0 if t0 in (0.05, 0.75) else 0.75)
+    tick = 1.25
+    k = 0
+    while tick < d - 0.05:                                   # 飛輪
+        i0 = int(tick * SR)
+        ln = min(n - i0, int(SR * 0.006))
+        if ln > 0:
+            x[i0:i0 + ln] += (_noise(0.006, 9500 + k)[:ln] * np.exp(-np.arange(ln) / (SR * 0.0015)) * 0.25).astype(np.float32)
+        tick += 0.035 + 0.012 * k
+        k += 1
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x.astype(np.float32), 0.6))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
