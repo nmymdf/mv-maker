@@ -1423,6 +1423,10 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
             seg_ = c.dur / n_
             for k in range(n_):
                 ev.append((c.start + seg_ * k + 0.05, "撐傘"))
+        elif sc == "年度報告":                           # 每張卡片「啵」
+            seg_ = c.dur / 6
+            for k in range(6):
+                ev.append((c.start + seg_ * k + 0.02, "啵"))
         elif sc == "電影預告":                           # 每一張字卡「轟」一聲電影重低音
             n_ = max(1, min(6, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

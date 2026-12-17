@@ -33147,3 +33147,222 @@ SCENES.update({
              "最後是「敬請期待 COMING SOON」（家庭旅行、婚禮、畢業；字：一段一句，最後一句是片尾）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 年度報告
+_YRP_GRAD = [((120, 70, 230), (255, 90, 160)), ((255, 140, 40), (255, 215, 70)), ((20, 160, 180), (70, 110, 240)),
+             ((40, 170, 90), (190, 230, 60)), ((230, 60, 70), (255, 150, 60)), ((60, 50, 160), (170, 70, 220))]
+_YRP_STATS: dict = {}
+
+
+def _yrp_stats(paths):
+    """一年的素材統計（快取）：(幾個回憶, [地名…], 每個月幾張(12), 有幾張讀得到拍攝月份)。只看前 300 個。"""
+    key = tuple(paths[:300])
+    hit = _YRP_STATS.get(key)
+    if hit is not None:
+        return hit
+    from .tpl2 import exif_time
+    from .places import place_of
+    months = [0] * 12
+    known, pl = 0, []
+    for p in key:
+        if not p.lower().endswith((".jpg", ".jpeg", ".heic", ".png", ".webp", ".tif", ".tiff")):
+            continue
+        try:
+            dt = exif_time(p)
+        except Exception:
+            dt = None
+        if dt:
+            months[dt.month - 1] += 1
+            known += 1
+        try:
+            nm = place_of(p)
+        except Exception:
+            nm = None
+        if nm and nm not in pl:
+            pl.append(nm)
+    res = (len(paths), pl, months, known)
+    if len(_YRP_STATS) > 16:
+        _YRP_STATS.clear()
+    _YRP_STATS[key] = res
+    return res
+
+
+@lru_cache(maxsize=12)
+def _yrp_bg(W, H, k):
+    """第 k 張卡片的漸層背景＋幾個大大的半透明圓（快取，唯讀）。"""
+    c0, c1 = _YRP_GRAD[k % len(_YRP_GRAD)]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u = np.clip((xx / max(1, W) * 0.45 + yy / max(1, H) * 0.55), 0, 1)[:, :, None]
+    arr = np.array(c0, np.float32) * (1 - u) + np.array(c1, np.float32) * u
+    im = Image.fromarray(arr.astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    S = min(W, H)
+    rnd = random.Random(k * 7 + 3)
+    for j in range(4):
+        r = S * rnd.uniform(0.18, 0.4)
+        cx, cy = rnd.random() * W, rnd.random() * H
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 22))
+    out = np.asarray(im.convert("RGB")).copy()
+    out.setflags(write=False)
+    return out
+
+
+@_sc("年度報告")
+def _year_report(x: Ctx):
+    """一年的回顧報告（6 張卡片）：年份大字＋照片扇形 → 這一年留下了 N 個回憶（數字跳上去）→ 去了幾個地方（照片 GPS）→
+    最常出門的月份（照片拍攝月份長條圖）→ 年度最愛的一張 → 明年繼續精彩。數字都是真的從照片算出來的。
+    字：年份|標題|片尾。"""
+    W, H = x.W, x.H
+    S = max(1, min(W, H))
+    n_cards = 6
+    k, q = _seg(x, n_cards)
+    seg = x.dur / n_cards
+    lt = q * seg
+    paths = list(x.media)
+    if x.eng is not None and getattr(x.eng, "p", None) is not None:
+        allp = []
+        for c in x.eng.p.clips:
+            for p_ in ([c.path] if c.kind in ("photo", "video") and c.path else []) + list(getattr(c, "scene_media", None) or []):
+                if p_ and p_ not in allp:
+                    allp.append(p_)
+        paths = allp or paths
+    total, places_, months, known = _yrp_stats(paths)
+    ps = _parts(x.text, SCENES["年度報告"][1])
+    year = ps[0] if ps else "2026"
+    title = ps[1] if len(ps) > 1 else "我的年度回顧"
+    outro = ps[2] if len(ps) > 2 else "明年繼續精彩"
+    im = Image.fromarray(_yrp_bg(W, H, k)).convert("RGBA")
+    land = W >= H
+    a_in = _out(lt / 0.35)
+    white = (255, 255, 255)
+    nm = max(1, len(x.media))
+
+    def big(txt, y, size, a=1.0, kind=None, col=white):
+        kd = kind or ("latin" if _latin(txt) else "title")
+        fs = _fit(txt, kd, W * 0.86, size)
+        _text(im, (W / 2, y), txt, fs, fill=col, kind=kd, shadow=True, alpha=int(255 * max(0.0, min(1.0, a))))
+        return fs
+
+    if k == 0:                                               # 年份＋照片扇形
+        big(year, H * (0.3 if land else 0.26), S * 0.3 * (0.9 + 0.1 * a_in), a_in)
+        big(title, H * (0.53 if land else 0.42), S * 0.09, _e((lt - 0.3) / 0.4))
+        cw = int(S * (0.3 if land else 0.38))
+        ch = int(cw * 1.1)
+        for j in range(3):
+            p_ = _back(min(1.0, max(0.0, (lt - 0.5 - j * 0.15) / 0.45)))
+            if p_ <= 0.01:
+                continue
+            card = _card_img(x.img(j % nm, cw, int(cw * 0.9)), max(3, int(S * 0.012)), bottom=int(cw * 0.18))
+            ang = (j - 1) * 12 * p_
+            cx_ = W / 2 + (j - 1) * cw * 0.62 * p_
+            cy_ = H * (0.79 if land else 0.68) + abs(j - 1) * S * 0.03
+            _drop(im, card, cx_, cy_ + (1 - p_) * H * 0.4, -ang, shadow=0.4)
+    elif k == 1:                                             # 回憶數字
+        big("這一年，留下了", H * 0.2, S * 0.08, a_in)
+        cnt = int(round(total * _out(min(1.0, max(0.0, (lt - 0.3) / 1.2)))))
+        big(str(cnt), H * 0.45, S * 0.3, _e((lt - 0.2) / 0.3))
+        big("個回憶", H * 0.7, S * 0.08, _e((lt - 0.6) / 0.3))
+        tw = int(S * 0.13)
+        cols = max(1, int(W / (tw * 1.1)))
+        for j in range(cols):                                # 下面一排小照片慢慢滑過
+            x_ = (j * tw * 1.1 + lt * S * 0.05) % (cols * tw * 1.1) - tw
+            pic = Image.fromarray(np.ascontiguousarray(x.img(j % nm, tw, tw)[:, :, :3])).convert("RGBA")
+            pic.putalpha(int(200 * _e((lt - 0.8) / 0.5)))
+            _ac(im, pic, int(x_), int(H * 0.88 - tw / 2))
+    elif k == 2:                                             # 地點
+        if places_:
+            big("去了", H * 0.15, S * 0.08, a_in)
+            big(str(len(places_)), H * 0.35, S * 0.22, _e((lt - 0.2) / 0.3))
+            big("個地方", H * 0.56, S * 0.08, _e((lt - 0.4) / 0.3))
+            shown = places_[:6]
+            fs = int(S * 0.055)
+            per_row = 3 if land else 2
+            for j, nm_ in enumerate(shown):
+                p_ = _back(min(1.0, max(0.0, (lt - 0.7 - j * 0.15) / 0.35)))
+                if p_ <= 0.01:
+                    continue
+                row, col = divmod(j, per_row)
+                cols_in = min(per_row, len(shown) - row * per_row)
+                px_ = W / 2 + (col - (cols_in - 1) / 2) * W * (0.27 if land else 0.42)
+                py_ = H * (0.73 if land else 0.7) + row * fs * 2.1
+                f = _font("title", max(8, int(fs * p_)))
+                l_, t_, r_, b_ = ImageDraw.Draw(Image.new("L", (4, 4))).textbbox((0, 0), nm_, font=f, anchor="mm")
+                _dr(im).rounded_rectangle([int(px_ + l_ - fs * 0.6), int(py_ + t_ - fs * 0.35), int(px_ + r_ + fs * 0.6), int(py_ + b_ + fs * 0.35)],
+                                          radius=int(fs * 0.6), fill=(255, 255, 255, 235))
+                _text(im, (px_, py_), nm_, max(8, int(fs * p_)), fill=_YRP_GRAD[k][0], kind="title", shadow=False)
+        else:
+            big("走過好多地方", H * 0.22, S * 0.09, a_in)
+            cw = int(S * (0.32 if land else 0.42))
+            for j in range(3):
+                p_ = _back(min(1.0, max(0.0, (lt - 0.4 - j * 0.15) / 0.45)))
+                if p_ <= 0.01:
+                    continue
+                card = _card_img(x.img((j + 3) % nm, cw, int(cw * 0.72)), max(3, int(S * 0.012)))
+                _drop(im, card, W / 2 + (j - 1) * cw * (0.78 if land else 0.3), H * (0.6 if land else 0.45 + j * 0.16) + (1 - p_) * H * 0.3,
+                      (j - 1) * 7, shadow=0.4)
+    elif k == 3:                                             # 月份長條圖
+        mon = months if known >= 3 else [3, 5, 4, 6, 8, 7, 9, 6, 5, 7, 6, 10]
+        top = max(range(12), key=lambda m: mon[m])
+        if known >= 3:
+            big("最常出門的是", H * 0.17, S * 0.075, a_in)
+            big(f"{top + 1} 月", H * 0.32, S * 0.18, _e((lt - 0.2) / 0.3))
+        else:
+            big("每個月", H * 0.17, S * 0.075, a_in)
+            big("都有好回憶", H * 0.32, S * 0.13, _e((lt - 0.2) / 0.3))
+        mx = max(1, max(mon))
+        bx0, bx1 = W * 0.08, W * 0.92
+        by1, bh = H * 0.86, H * 0.38
+        bw = (bx1 - bx0) / 12
+        d = _dr(im)
+        for m in range(12):
+            g_ = _out(min(1.0, max(0.0, (lt - 0.5 - m * 0.05) / 0.5)))
+            h_ = bh * (0.06 + 0.94 * mon[m] / mx) * g_
+            col = (255, 255, 255, 255) if m == top else (255, 255, 255, 120)
+            d.rounded_rectangle([int(bx0 + m * bw + bw * 0.15), int(by1 - h_), int(bx0 + (m + 1) * bw - bw * 0.15), int(by1)],
+                                radius=max(1, int(bw * 0.2)), fill=col)
+            _text(im, (bx0 + (m + 0.5) * bw, by1 + S * 0.035), str(m + 1), int(min(bw * 0.55, S * 0.04)), fill=(255, 255, 255),
+                  kind="latin", shadow=False)
+    elif k == 4:                                             # 年度最愛
+        big("年度最愛", H * (0.14 if land else 0.13), S * 0.09, a_in)
+        cw = int(min(W * 0.6, H * 0.62 * 4 / 3) if land else W * 0.78)
+        chh = int(cw * 0.75) if land else int(min(cw * 1.15, H * 0.6))
+        p_ = _back(min(1.0, max(0.0, (lt - 0.2) / 0.5)))
+        card = _card_img(x.img(0, cw, chh), max(4, int(S * 0.016)))
+        z = 0.6 + 0.4 * p_ + 0.03 * max(0.0, lt - 0.7) / max(0.1, seg)
+        card = card.resize((max(4, int(card.width * z)), max(4, int(card.height * z))), Image.BILINEAR)
+        _drop(im, card, W / 2, H * (0.58 if land else 0.56), -2 + 2 * p_, shadow=0.45)
+        d = _dr(im)
+        rnd = random.Random(x.seed + 9)
+        for j in range(10):                                  # 閃亮亮
+            ph = (lt * 1.3 + j * 0.37) % 1.0
+            sx_, sy_ = W / 2 + (rnd.random() - 0.5) * cw * 1.25, H * 0.58 + (rnd.random() - 0.5) * chh * 1.2
+            r_ = S * 0.02 * math.sin(ph * math.pi)
+            if r_ > 1:
+                d.polygon([(sx_, sy_ - r_), (sx_ + r_ * 0.25, sy_), (sx_, sy_ + r_), (sx_ - r_ * 0.25, sy_)], fill=(255, 255, 255, 230))
+                d.polygon([(sx_ - r_, sy_), (sx_, sy_ + r_ * 0.25), (sx_ + r_, sy_), (sx_, sy_ - r_ * 0.25)], fill=(255, 255, 255, 230))
+    else:                                                    # 明年
+        try:
+            ny = str(int(year) + 1) if year.isdigit() else year
+        except Exception:
+            ny = year
+        big(ny, H * 0.33, S * 0.3 * (0.9 + 0.1 * a_in), a_in)
+        big(outro, H * 0.58, S * 0.09, _e((lt - 0.3) / 0.4))
+        tw = int(S * (0.16 if land else 0.2))
+        m_ = min(5 if land else 4, nm)
+        for j in range(m_):
+            p_ = _back(min(1.0, max(0.0, (lt - 0.6 - j * 0.1) / 0.4)))
+            if p_ <= 0.01:
+                continue
+            pic = _circle_img(x.img(j, tw, tw))
+            cx_ = W / 2 + (j - (m_ - 1) / 2) * tw * 1.15
+            _ac(im, pic.resize((max(2, int(tw * p_)), max(2, int(tw * p_)))), int(cx_ - tw * p_ / 2), int(H * 0.79 - tw * p_ / 2))
+    return _np(im)
+
+
+SCENES.update({
+    "年度報告": (6, "{year}|我的年度回顧|明年繼續精彩",
+             "一年的回顧報告：年份大字＋照片扇形 → 這一年留下了幾個回憶（數字跳上去）→ 去了幾個地方（照片 GPS）→ 最常出門的月份（長條圖）"
+             "→ 年度最愛的一張 → 明年繼續精彩；數字都從照片真的算出來（年底回顧、家庭年報；字：年份|標題|片尾）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
