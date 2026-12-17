@@ -1815,7 +1815,7 @@ class EditActions:
                 elif v < 0:
                     smin = max(smin, -v / max(1e-3, m_))
         sc_ = (dist / el) if dist else 1.0
-        sc_ = max(sc_, smin)
+        sc_ = max(sc_, smin * 1.004)                          # 多一點點，邊緣不會有 1 像素的暗線
         # 照片中心在畫面上的位置：C = T - A(m - c)，A = sc·[[cos, sin], [-sin, cos]]（OpenCV 的角度 = -rot = θ）
         ux, uy = mx - Iw / 2, my - Ih / 2
         Cx = T[0] - sc_ * (ca * ux + sa * uy)
@@ -2080,7 +2080,7 @@ class EditActions:
             for c, a, xx in ((A, aA, -0.25), (B, aB, 0.25)):
                 cl, ct, cr, cb, sc = self.pair_crop(a, target, self._face_box(c.path))
                 c.crop_l, c.crop_t, c.crop_r, c.crop_b = cl, ct, cr, cb
-                c.fit, c.scale, c.x, c.y = "完整顯示", sc, xx, 0.0
+                c.fit, c.scale, c.x, c.y = "完整顯示", round(sc * 1.006, 4), xx, 0.0     # 多一點點，邊緣不會有 1 像素的暗線
             A.dur = round(dA + dB, 3)
             B.track, B.start, B.dur = tr.id, A.start, A.dur
             B.trans, B.trans_dur = A.trans, A.trans_dur
