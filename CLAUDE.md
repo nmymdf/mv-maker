@@ -353,3 +353,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.96.0(dev,下次跟 v3.76~v3.95 一起發布):scenes 形狀卡點(_SHP_BG/_SHP_KINDS/_shp_poly)共 216;hot 形狀卡點(蒙版變裝,258 款);smoke s_v396。
 - v3.97.0(dev,下次跟 v3.76~v3.96 一起發布):scenes 電影預告(_trl_grade_lut,字卡/寬銀幕/片尾)共 217;hot 電影預告片(電影大片,259 款);smoke s_v397。
 - v3.98.0(dev,下次跟 v3.76~v3.97 一起發布):places.CITIES 191 個(台灣景點 28、日韓 10);smoke 在 s_v397 裡。
+- v3.99.0(dev,下次跟 v3.76~v3.98 一起發布):elements 彩紙砲(粒子,用 fx4._confetti_set,共 131);smoke 在 s_v397 裡。

@@ -1832,5 +1832,39 @@ def _小魚游過(ctx):
             ctx.circle(x + face * L * 0.55, y - h * 0.4 - bu * 60 * s, max(2, 4 * s), (230, 250, 255), int(200 * (1 - bu / 0.6)), max(1, int(1.5 * s)))
 
 
+# ---------------------------------------------------------------- v3.99
+@_reg("粒子", "#FF5A7A")
+def _彩紙砲(ctx):
+    """兩邊下角的彩紙砲「砰」一聲噴出滿滿的彩紙（會翻面、轉圈、慢慢飄下來），每 3 秒噴一次（生日、畢業、過年、得獎）。"""
+    from .fx4 import _confetti_set, _CONF_COLS
+    W, H = ctx.W, ctx.H
+    cyc = 3.0
+    p = (ctx.t % cyc) / 2.4
+    if p >= 1.0:
+        return None
+    k, g = 4.0, 3.6 * H
+    shrink = 1 - max(0.0, min(1.0, (p - 0.72) / 0.28)) ** 2
+    cols = [tuple(float(v) for v in c) for c in _CONF_COLS]
+    cols[0] = tuple(float(v) for v in ctx.col)
+    for side, t0, vx, vy, sz, rot, flip, ph, ci in _confetti_set(W, H)[::2]:
+        tau = (p - t0) * 1.5
+        if tau <= 0:
+            continue
+        e = (1 - math.exp(-k * tau)) / k
+        x = (0.0 if side < 0 else W) - side * vx * e
+        y = H + (g / k) * tau + (vy - g / k) * e
+        sz = sz * shrink
+        if sz < 1 or y > H + sz * 2:
+            continue
+        x += math.sin(ph + tau * 7) * sz * 1.5 * min(1.0, tau * 3)
+        a = ph + rot * tau
+        fw = abs(math.cos(ph * 2 + flip * tau))
+        hw, hh = sz * 0.5 * max(0.12, fw), sz * 0.28
+        ca, sa = math.cos(a), math.sin(a)
+        pts = [(x + ca * dx - sa * dy, y + sa * dx + ca * dy) for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        c = cols[int(ci)]
+        ctx.poly(pts, tuple(v * (0.7 + 0.3 * fw) for v in c), 245)
+
+
 def names(cat: str | None = None) -> list[str]:
     return [n for n, (c, _) in ELEMENTS.items() if cat in (None, "全部", c)]

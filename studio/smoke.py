@@ -6870,6 +6870,20 @@ def run_smoke(app, w):
                 bad.append("places 98")
         except Exception:
             bad.append("places exception " + traceback.format_exc()[-300:])
+        try:                                                     # v3.99：元素 彩紙砲
+            from . import elements as _el99
+            if "彩紙砲" not in _el99.ELEMENTS:
+                bad.append("element missing")
+            else:
+                for (W_, H_) in ((320, 180), (180, 320), (40, 24), (10, 18)):
+                    for t_ in (0.0, 0.3, 1.0, 2.0, 2.6, 3.3):
+                        o_ = _el99.render("彩紙砲", t_, 6, W_, H_)
+                        if o_.shape != (H_, W_, 4):
+                            bad.append(f"element shape {W_}x{H_}")
+                if _el99.render("彩紙砲", 0.8, 6, 320, 180)[:, :, 3].mean() < 2:
+                    bad.append("element empty")
+        except Exception:
+            bad.append("element exception " + traceback.format_exc()[-300:])
         report.append(f"v397 bad={bad}")
         if bad:
             report.append("FAIL v397")
