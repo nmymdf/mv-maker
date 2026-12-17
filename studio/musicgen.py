@@ -41,6 +41,9 @@ STYLES = {
               "Disco：大鼓每拍、反拍開鈸「嚓」、拍手 2、4 拍、八度跳躍的貝斯，霓虹燈、保齡球、溜冰、派對、跳舞"),
     "日本和風": (88, 0, ["vi", "ii", "IV", "iii"], "taiko", "zheng",
              "琴的都節音階旋律＋太鼓「咚、咚咚」和鼓邊「咔」，日本旅行、神社、溫泉、新幹線、祭典"),
+    "藍調搖擺": (100, 4, ["I", "I", "I", "I", "IV", "IV", "I", "I", "V", "IV", "I", "V"], "shuffle", "guitar",
+             "Blues Shuffle：十二小節藍調、三連音搖擺節奏（噠—搭噠—搭）、吉他七和弦短刷、Boogie 走路低音、藍調音階主旋律，"
+             "老爸、老朋友、喝茶聊天、公路旅行、懷舊酒館"),
     "雷鬼假期": (78, 7, ["I", "IV", "I", "V"], "reggae", "organ",
              "Reggae：吉他在 2、4 拍「恰、恰」短刷、風琴反拍、口風琴主旋律、圓圓的低音，主歌 One Drop 鼓（第 3 拍才重擊）、副歌每拍大鼓，海島、度假、悠閒、衝浪"),
 }
@@ -260,6 +263,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
     scale = [0, 2, 4, 7, 9]
     if drums == "taiko":                    # 日本都節音階（從 vi 起：A Bb D E F），配 vi、ii、IV、iii 和弦
         scale = [9, 10, 14, 16, 17]
+    if drums == "shuffle":                  # 藍調：小調五聲（1 b3 4 5 b7）
+        scale = [0, 3, 5, 7, 10]
     rhythms = [[0, 1, 1.5, 2, 3], [0, 0.5, 1, 2, 2.5, 3], [0, 1.5, 2, 3, 3.5], [0, 1, 2, 2.5, 3.5]]
     motifs = []
     for _ in range(2):
@@ -282,6 +287,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
         ch = _chord(root + off, q)
         if drums in ("jazz", "bossa"):
             ch = ch + [root + off + (10 if q == "min" or deg == "V" else 11)]      # 七和弦
+        if drums == "shuffle":
+            ch = ch + [root + off + 10]                                          # 藍調：全部屬七和弦
         sec = "intro" if b < intro else ("outro" if b >= n_bars - outro else ("chorus" if b >= chorus_from else "verse"))
         energy = {"intro": 0.5, "verse": 0.75, "chorus": 1.0, "outro": 0.45}[sec]
         # ---- 和弦鋪底
@@ -314,6 +321,14 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     for m in ch[1:]:
                         _add(M, _note(_hz(m), beat * 0.3, "organ", rnd, 0.07 * energy), t0 + (i_ + 0.5) * beat)
             tt = bar
+        if drums == "shuffle":                                # 藍調：每拍「噠—搭」三連音搖擺短刷（第 1 拍長一點）
+            for i_ in range(4):
+                if sec == "intro" and b == 0 and i_ < 2:
+                    continue
+                for pos_, ln_, g_ in ((0.0, 0.45 if i_ else 0.6, 0.12), (2 / 3, 0.22, 0.09)):
+                    for m in ch[1:]:
+                        _add(M, _note(_hz(m + 12), beat * ln_, "guitar", rnd, g_ * energy), t0 + (i_ + pos_) * beat)
+            tt = bar
         while timbre == "dist" and tt < bar - 1e-6:          # 搖滾：八分音符悶音刷強力和弦
             if sec != "intro" or k % 4 == 0:
                 _add(M, _note(_hz(root + off), step * (0.55 if sec != "chorus" else 0.9), "dist", rnd,
@@ -332,6 +347,8 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
             mot = motifs[(b // 2) % 2] if sec == "chorus" else motifs[1]
             shift = 0 if (b // 4) % 2 == 0 else 1
             for pos, dg in mot:
+                if drums == "shuffle" and pos % 1 == 0.5:     # 搖擺：後半拍移到三連音的第三個
+                    pos = int(pos) + 2 / 3
                 octv, idx = divmod(dg + shift, 5)
                 m = root + 24 + 12 * octv + scale[idx] + 0
                 # 對齊和弦：落在強拍時選最近的和弦音
@@ -358,6 +375,13 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                 tb = np.arange(int(beat * 0.45 * SR), dtype=np.float32) / SR
                 bn = (np.sin(2 * np.pi * _hz(bm) * tb) * np.exp(-tb * 6) * (0.46 if k8 % 2 == 0 else 0.34) * energy).astype(np.float32)
                 _add(L, bn, t0 + k8 * beat / 2)
+        elif drums == "shuffle" and sec != "intro":           # Boogie 低音：根、三、五、六、降七、六、五、三，搖擺
+            for k8, iv in enumerate((0, 4, 7, 9, 10, 9, 7, 4)):
+                pos = k8 // 2 + (2 / 3 if k8 % 2 else 0.0)
+                tb = np.arange(int(beat * (0.6 if k8 % 2 == 0 else 0.3) * SR), dtype=np.float32) / SR
+                bn = (np.sin(2 * np.pi * _hz(root + off - 12 + iv) * tb) * np.minimum(1, tb / 0.006) * np.exp(-tb * 4)
+                      * (0.5 if k8 % 2 == 0 else 0.36) * energy).astype(np.float32)
+                _add(L, bn, t0 + pos * beat)
         elif drums == "reggae" and sec != "intro":            # 雷鬼低音：1 拍根音長、2 拍半五音、3 拍半根音高八度、4 拍三音
             for pos, iv, ln in ((0, 0, 1.3), (1.5, 7, 0.5), (2.5, 12, 0.4), (3, 4 if _DEG[deg][1] == "maj" else 3, 0.8)):
                 tb = np.arange(int(beat * ln * SR), dtype=np.float32) / SR
@@ -491,6 +515,16 @@ def generate(style: str, seconds: float, seed: int = 1) -> np.ndarray:
                     _add(L, _snare(rng, 0.18, soft=True) * 0.4, bt)
                 if i_ == 0:
                     _add(L, _kick(0.2, 0.35), bt)
+            elif drums == "shuffle":                            # 搖擺鼓：大鼓 1、3 拍、小鼓 2、4 拍，hi-hat 三連音「噠—搭」
+                sw = beat * 2 / 3
+                _add(L, _hat(rng, 0.06) * 0.5, bt)
+                _add(L, _hat(rng, 0.04) * 0.32, bt + sw)
+                if i_ in (0, 2):
+                    _add(L, _kick(0.28, 0.85 * energy), bt)
+                    if sec == "chorus" and i_ == 2:
+                        _add(L, _kick(0.2, 0.5 * energy), bt + sw)
+                else:
+                    _add(L, _snare(rng, 0.16) * 0.55 * energy, bt)
             elif drums == "tropical":                           # 海灘：大鼓每拍、反拍沙鈴、3 拍＋鼓邊
                 _add(L, _kick(0.22, 0.7 * energy), bt)
                 _add(L, _hat(rng, 0.05) * 0.7, bt + beat / 2)

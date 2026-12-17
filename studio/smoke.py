@@ -6856,6 +6856,17 @@ def run_smoke(app, w):
                         bad.append(f"end {W_}x{H_} {end_.mean():.1f}")
         except Exception:
             bad.append("exception " + traceback.format_exc()[-500:])
+        try:                                                     # v3.91：配樂 藍調搖擺
+            import numpy as _np91
+            from . import musicgen as _mg91, hot as _hot91
+            from .app_more import _style_for as _sf91
+            st_ = _mg91.generate("藍調搖擺", 14, 2)
+            if _np91.isnan(st_).any() or abs(st_).max() < 0.1 or st_.shape[0] < 14 * 44100 * 0.9 or "藍調搖擺" not in _mg91.NAMES:
+                bad.append(f"musicgen 藍調搖擺 {st_.shape}")
+            if _sf91(_hot91.HOT["公路旅行"]) != "藍調搖擺":
+                bad.append("style 公路旅行")
+        except Exception:
+            bad.append("blues exception " + traceback.format_exc()[-300:])
         report.append(f"v390 bad={bad}")
         if bad:
             report.append("FAIL v390")
