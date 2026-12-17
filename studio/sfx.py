@@ -3031,6 +3031,26 @@ def _翻牌看板():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x.astype(np.float32), 0.55))
 
+@_s("生活")
+def _幻燈機():
+    """老式幻燈機換片：「喀－嚓」兩段機械聲（推片的金屬滑動＋卡進去的悶響），後面風扇低低的嗡嗡聲。"""
+    d = 1.2
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(9707)
+    m = (t > 0.02) & (t < 0.16)                                  # 推片：濾過的雜訊「唰」
+    x[m] += _lp_fast(rnd.standard_normal(n).astype(np.float32), 2500)[m] * 0.5 * np.sin(np.pi * (t[m] - 0.02) / 0.14)
+    for t0, f, a in ((0.02, 1800.0, 0.6), (0.17, 420.0, 1.0), (0.19, 2600.0, 0.45)):   # 喀、嚓（悶響＋金屬）
+        mm = t >= t0
+        tt = t[mm] - t0
+        x[mm] += (np.sin(2 * np.pi * f * tt) * np.exp(-tt * (90 if f > 1000 else 45)) * a).astype(np.float32)
+        x[mm] += (rnd.standard_normal(int(mm.sum())).astype(np.float32) * np.exp(-tt * 160) * a * 0.5)
+    fan = (np.sin(2 * np.pi * 110 * t) * 0.06 + np.sin(2 * np.pi * 220 * t) * 0.03).astype(np.float32)
+    x += fan * np.minimum(1.0, t / 0.3)
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x.astype(np.float32), 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

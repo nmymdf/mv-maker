@@ -349,3 +349,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.92.0(dev,下次跟 v3.76~v3.91 一起發布):scenes 出發看板(_sfb_geo/_sfb_bg/_sfb_glyph/_sfb_cell 翻牌/_sfb_row,{places} 場景內也換)共 213;hot 機場出發(旅行回憶,255 款);sfx 翻牌看板(174);smoke s_v392。
 - v3.93.0(dev,下次跟 v3.76~v3.92 一起發布):Alt+Shift+P app_edit.portrait_pair_toggle(直式照片兩兩並排:pair_crop 完整顯示+裁切放大剛好半個畫面、右張到「直式並排」軌、轉場出去時右張延長淡出,Clip._pair 再按改回);smoke s_v393。
 - v3.94.0(dev,下次跟 v3.76~v3.93 一起發布):scenes 回憶上色(_clr_geo/_clr_bg/_clr_field/_clr_aged/_clr_old,老照片→墨水暈開上色)共 214;hot 回憶上色(今昔對比,256 款);_style_for→感人鋼琴;smoke s_v394。
+- v3.95.0(dev,下次跟 v3.76~v3.94 一起發布):scenes 幻燈片(_sld_geo/_sld_room,光束灰塵、推片、對焦、片匣)共 215;hot 老幻燈片(停格翻頁,257 款);sfx 幻燈機(175);smoke s_v395。

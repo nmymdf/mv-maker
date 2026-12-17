@@ -32792,3 +32792,161 @@ SCENES.update({
              "再寫一句（老照片、爸媽年輕時、今昔對比；字：以前|現在|一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 幻燈片
+def _sld_geo(W, H):
+    """布幕、放映機、字的位置。橫式布幕 4:3 在中間偏上；直式布幕比較方。"""
+    S = min(W, H)
+    if W >= H * 0.95:
+        sh = H * 0.62
+        sw = min(sh * 4 / 3, W * 0.74)
+        sh = sw * 0.75
+        cy = H * 0.07 + sh / 2 + S * 0.03
+    else:
+        sw = W * 0.88
+        sh = min(sw * 1.05, H * 0.5)
+        sw = min(sw, sh / 0.95)
+        cy = H * 0.08 + sh / 2
+    cx = W / 2
+    py = H * 0.9                                             # 放映機鏡頭
+    ty = (cy + sh / 2 + py - S * 0.08) / 2
+    return {"S": S, "cx": cx, "cy": cy, "sw": int(sw), "sh": int(sh), "px": cx, "py": py, "ty": ty, "fs": S * 0.065, "tw": sw * 0.95}
+
+
+@lru_cache(maxsize=4)
+def _sld_room(W, H):
+    """暗暗的客廳：牆、布幕盒和拉桿、沙發剪影、放映機（上面有圓形片匣）。不透明 RGBA，快取。"""
+    g = _sld_geo(W, H)
+    S = max(1, g["S"])
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    arr = np.array([26, 22, 30], np.float32) * (1 - yy) + np.array([14, 12, 16], np.float32) * yy
+    im = Image.fromarray(np.broadcast_to(arr, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    cx, cy, sw, sh = g["cx"], g["cy"], g["sw"], g["sh"]
+    top = cy - sh / 2
+    d.rounded_rectangle([int(cx - sw * 0.56), int(top - S * 0.045), int(cx + sw * 0.56), int(top - S * 0.012)],
+                        radius=int(S * 0.012), fill=(70, 66, 72, 255))           # 布幕盒
+    d.rectangle([int(cx - sw * 0.52), int(top - S * 0.014), int(cx + sw * 0.52), int(top + 2)], fill=(200, 196, 190, 255))
+    d.rectangle([int(cx - sw * 0.5 - S * 0.006), int(top), int(cx + sw * 0.5 + S * 0.006), int(cy + sh / 2 + S * 0.006)],
+                fill=(34, 34, 38, 255))                                          # 布幕黑邊
+    d.rectangle([int(cx - sw * 0.5), int(top), int(cx + sw * 0.5), int(cy + sh / 2)], fill=(58, 58, 60, 255))
+    d.line([(cx, cy + sh / 2 + S * 0.006), (cx, cy + sh / 2 + S * 0.04)], fill=(90, 88, 92, 255), width=max(1, int(S * 0.003)))
+    d.ellipse([int(cx - S * 0.01), int(cy + sh / 2 + S * 0.035), int(cx + S * 0.01), int(cy + sh / 2 + S * 0.055)], fill=(110, 105, 110, 255))
+    # 沙發剪影（左右兩邊）
+    sy = H * 0.86
+    for side in (-1, 1):
+        x0 = W / 2 + side * W * 0.18
+        x1 = W / 2 + side * W * 0.62
+        l_, r_ = min(x0, x1), max(x0, x1)
+        d.rounded_rectangle([int(l_), int(sy), int(r_), int(H + S * 0.05)], radius=int(S * 0.05), fill=(8, 7, 10, 255))
+        d.rounded_rectangle([int(l_ - S * 0.02), int(sy - S * 0.07), int(l_ + S * 0.06), int(H)], radius=int(S * 0.03), fill=(8, 7, 10, 255))
+        d.rounded_rectangle([int(r_ - S * 0.06), int(sy - S * 0.07), int(r_ + S * 0.02), int(H)], radius=int(S * 0.03), fill=(8, 7, 10, 255))
+    # 兩邊的落地燈剪影
+    if W >= H * 0.95:
+        for lx in ((cx - sw / 2) / 2, W - (cx - sw / 2) / 2):
+            d.line([(lx, H * 0.86), (lx, H * 0.3)], fill=(40, 36, 44, 255), width=max(2, int(S * 0.008)))
+            d.polygon([(lx - S * 0.07, H * 0.3), (lx + S * 0.07, H * 0.3), (lx + S * 0.045, H * 0.2), (lx - S * 0.045, H * 0.2)],
+                      fill=(48, 42, 50, 255))
+            d.ellipse([int(lx - S * 0.06), int(H * 0.85), int(lx + S * 0.06), int(H * 0.875)], fill=(40, 36, 44, 255))
+    # 放映機
+    px, py = g["px"], g["py"]
+    bw, bh = S * 0.2, S * 0.09
+    d.rounded_rectangle([int(px - bw / 2), int(py - bh * 0.4), int(px + bw / 2), int(py + bh * 0.6)], radius=int(S * 0.012), fill=(52, 50, 56, 255))
+    d.rounded_rectangle([int(px - bw / 2), int(py - bh * 0.4), int(px + bw / 2), int(py - bh * 0.25)], radius=int(S * 0.01), fill=(72, 70, 76, 255))
+    d.ellipse([int(px - S * 0.03), int(py - S * 0.03), int(px + S * 0.03), int(py + S * 0.03)], fill=(30, 30, 34, 255),
+              outline=(110, 110, 118, 255), width=max(1, int(S * 0.004)))
+    return im
+
+
+@_sc("幻燈片")
+def _slides(x: Ctx):
+    """一張一段：暗暗的客廳，老式幻燈機的光束（有灰塵在飄）打到拉下來的布幕上；換片時「喀嚓」一聲，
+    舊片往旁邊推出去、暗一下、新片推進來，先模糊再慢慢對焦清楚；下面寫第幾張和一句。上面的圓形片匣轉一格。"""
+    W, H = x.W, x.H
+    n = max(1, min(8, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _sld_geo(W, H)
+    S = max(1, g["S"])
+    im = _sld_room(W, H).copy()
+    cx, cy, sw, sh = g["cx"], g["cy"], g["sw"], g["sh"]
+    px, py = g["px"], g["py"]
+    t_in, t_out = min(0.35, seg * 0.12), min(0.28, seg * 0.1)
+    last = i == n - 1
+    if lt < t_in:
+        k_in = _out(lt / t_in)
+    else:
+        k_in = 1.0
+    k_out = 0.0 if last else _e((lt - (seg - t_out)) / t_out)
+    lit = k_in * (1 - k_out)
+    # 光束（從鏡頭到布幕下緣）
+    beam = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(beam)
+    a_b = int(70 * (0.6 + 0.4 * (1 - lit * 0.5)))
+    for k, sp in enumerate((1.0, 0.8, 0.6)):
+        bd.polygon([(px, py), (cx - sw / 2 * sp, cy + sh / 2), (cx - sw / 2 * sp, cy - sh / 2 * sp),
+                    (cx + sw / 2 * sp, cy - sh / 2 * sp), (cx + sw / 2 * sp, cy + sh / 2)], fill=(255, 245, 215, a_b // (3 - k)))
+    rnd = random.Random(x.seed + 5)
+    for k in range(40):                                     # 光裡的灰塵
+        u, v = rnd.random(), rnd.random()
+        yy_ = py + (cy + sh / 2 - py) * v
+        half = sw / 2 * v * 0.9
+        xx_ = cx + (u * 2 - 1) * half + math.sin(x.lt * 0.7 + k) * S * 0.01
+        yy_ += math.cos(x.lt * 0.5 + k * 1.3) * S * 0.01
+        r_ = S * (0.0015 + 0.002 * rnd.random())
+        bd.ellipse([xx_ - r_, yy_ - r_, xx_ + r_, yy_ + r_], fill=(255, 250, 230, int((60 + 120 * rnd.random()) * lit)))
+    im.alpha_composite(beam)
+    # 布幕：沒有片時是暗灰白光
+    d = _dr(im)
+    d.rectangle([int(cx - sw / 2), int(cy - sh / 2), int(cx + sw / 2), int(cy + sh / 2)], fill=(222, 216, 200, 255))   # 燈打在布幕上（沒片時全白）
+    iw, ih = int(sw * 0.94), int(sh * 0.92)
+    if lit > 0.01:
+        pic = x.img(i, iw, ih)[:, :, :3].astype(np.float32)
+        pic = pic * 0.82 + np.array([34, 28, 18], np.float32)                     # 投影：有點褪、偏暖
+        yy, xx = np.mgrid[0:ih, 0:iw].astype(np.float32)
+        hot = 1.08 - 0.3 * (((xx - iw / 2) / iw) ** 2 + ((yy - ih / 2) / ih) ** 2) * 2.2
+        pic = np.clip(pic * hot[:, :, None], 0, 255).astype(np.uint8)
+        blur = max(0.0, 1 - (lt - t_in * 0.5) / 0.7) * S * 0.012 if lt < t_in + 0.7 else 0.0   # 對焦
+        if blur > 0.5:
+            pic = cv2.GaussianBlur(pic, (0, 0), blur)
+        dx = int((1 - k_in) * sw * 0.35 - k_out * sw * 0.35)
+        sl = Image.fromarray(pic).convert("RGBA")
+        sl.putalpha(int(255 * lit))
+        canvas = Image.new("RGBA", (int(sw), int(sh)), (0, 0, 0, 0))
+        canvas.alpha_composite(sl, ((int(sw) - iw) // 2 + dx, (int(sh) - ih) // 2)) if 0 <= (int(sw) - iw) // 2 + dx else \
+            _ac(canvas, sl, (int(sw) - iw) // 2 + dx, (int(sh) - ih) // 2)
+        im.alpha_composite(canvas, (int(cx - sw / 2), int(cy - sh / 2)))
+    # 鏡頭的光
+    lr = S * 0.026
+    d = _dr(im)
+    d.ellipse([px - lr, py - lr, px + lr, py + lr], fill=(255, 245, 210, int(120 + 135 * lit)))
+    # 片匣（圓的、每換一張轉一格）
+    tr_, ty_ = S * 0.07, py - S * 0.09 * 0.4 - S * 0.02
+    d.ellipse([px - tr_, ty_ - tr_ * 0.35, px + tr_, ty_ + tr_ * 0.35], fill=(60, 58, 64, 255), outline=(95, 92, 100, 255),
+              width=max(1, int(S * 0.003)))
+    rot = (i + _e(lt / t_in) if lt < t_in else i + 1) * math.tau / 24
+    for k in range(24):
+        a = rot + k * math.tau / 24
+        sx_, sy_ = px + math.cos(a) * tr_ * 0.75, ty_ + math.sin(a) * tr_ * 0.26
+        if math.sin(a) > -0.2:
+            d.line([(sx_, sy_ - S * 0.008), (sx_, sy_ + S * 0.002)], fill=(150, 146, 140, 255), width=max(1, int(S * 0.003)))
+    # 字：No.03 一句
+    ps = _parts(x.text, SCENES["幻燈片"][1])
+    line = ps[i % len(ps)]
+    a_t = _e((lt - t_in) / 0.4) * (1 - k_out)
+    if line and a_t > 0.01:
+        lab = f"No.{i + 1:02d}  {line}"
+        kd = _k(lab, "hand")
+        fs = _fit(lab, kd, g["tw"], g["fs"])
+        _text(im, (g["cx"], g["ty"]), lab, fs, fill=(255, 238, 200), kind=kd, shadow=True, alpha=int(255 * a_t))
+    return _np(im)
+
+
+SCENES.update({
+    "幻燈片": (4, "那年夏天|全家出遊|阿公的笑容|老家的院子|{year} 一起回味",
+            "暗暗的客廳，老式幻燈機的光束（有灰塵在飄）打到拉下來的布幕上，換片「喀嚓」一聲，舊片推出去、新片推進來，"
+            "先模糊再對焦清楚，下面寫第幾張和一句（老照片、全家出遊、懷舊；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
