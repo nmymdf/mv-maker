@@ -31314,3 +31314,248 @@ def _ice_cream_cone(x: Ctx):
         _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 255), kind=kd, stroke=max(2, int(fs * 0.09)),
               stroke_fill=(220, 90, 130), shadow=True, alpha=int(255 * a))
     return _np(im)
+
+
+SCENES.update({
+    "冰封回憶": (4, "凍結這一刻|冬天的記憶|融化的瞬間|{year} 冰雪奇緣",
+             "冰藍色的冰洞裡，照片被凍在一塊結霜的冰塊裡（模糊、藍藍的），「喀」一聲裂開、冰塊碎片往下掉，露出清楚的照片；"
+             "下一張前霜從四邊慢慢爬上來把照片凍住，旁邊寫一句（冬天、下雪、滑雪、冰雪；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 冰封回憶
+def _frz_geo(W, H):
+    """照片卡大小位置、字。橫式照片在左（4:3）、字在右；直式照片在上（4:5）、字在下。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        ch = H * 0.66
+        cw = min(ch * 4 / 3, W * 0.56)
+        ch = cw * 0.75
+        cx, cy = W * 0.38, H * 0.47
+        tx, ty, tw = W * 0.82, H * 0.47, W * 0.28
+        fs = S * 0.1
+    else:
+        cw = W * 0.84
+        ch = min(cw * 1.25, H * 0.6)
+        cw = ch * 0.8
+        cx, cy = W / 2, H * 0.08 + ch / 2
+        tx, ty, tw = W / 2, min(H * 0.86, cy + ch / 2 + (H - cy - ch / 2) * 0.5), W * 0.86
+        fs = S * 0.12
+    return {"S": S, "land": land, "cw": int(cw), "ch": int(ch), "cx": cx, "cy": cy, "tx": tx, "ty": ty, "tw": tw, "fs": fs}
+
+
+@lru_cache(maxsize=4)
+def _frz_bg(W, H):
+    """冰洞：深藍到冰藍的漸層、上面垂下來的冰柱、地上積雪、閃閃的冰晶（不透明 RGBA，快取）。"""
+    S = max(1, min(W, H))
+    yy = np.linspace(0, 1, max(1, H), dtype=np.float32)[:, None, None]
+    xx = np.linspace(-1, 1, max(1, W), dtype=np.float32)[None, :, None]
+    top = np.array([16, 40, 74], np.float32)
+    mid = np.array([60, 130, 180], np.float32)
+    arr = top * (1 - yy) + mid * yy
+    arr = arr * (1 - 0.25 * xx ** 2)                       # 兩邊暗
+    arr = np.broadcast_to(arr, (H, W, 3)).copy()
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 7 + H * 3)
+    k = 0
+    xpos = 0.0
+    while xpos < W:                                        # 冰柱
+        wv = S * rnd.uniform(0.025, 0.06)
+        ln = S * rnd.uniform(0.05, 0.16)
+        d.polygon([(xpos, 0), (xpos + wv, 0), (xpos + wv * 0.5, ln)], fill=(190, 225, 250, 200))
+        d.line([(xpos + wv * 0.3, 0), (xpos + wv * 0.48, ln * 0.85)], fill=(245, 252, 255, 170), width=max(1, int(S * 0.003)))
+        xpos += wv * rnd.uniform(0.7, 1.1)
+        k += 1
+    d.rectangle([0, 0, W, max(1, int(S * 0.012))], fill=(210, 235, 252, 230))
+    gy = H * 0.9                                           # 地上積雪（波浪）
+    pts = [(0, H)]
+    for s in range(41):
+        u = s / 40
+        pts.append((u * W, gy - math.sin(u * 7.3 + 1) * S * 0.015 - math.sin(u * 17) * S * 0.006))
+    pts.append((W, H))
+    d.polygon(pts, fill=(226, 240, 252, 255))
+    for _ in range(int(60 * W / max(1, S))):               # 冰晶
+        px_, py_ = rnd.random() * W, rnd.random() * gy
+        r = S * rnd.uniform(0.002, 0.006)
+        al = rnd.randint(70, 200)
+        d.line([(px_ - r * 2, py_), (px_ + r * 2, py_)], fill=(255, 255, 255, al), width=1)
+        d.line([(px_, py_ - r * 2), (px_, py_ + r * 2)], fill=(255, 255, 255, al), width=1)
+    return im
+
+
+@lru_cache(maxsize=4)
+def _frz_cells(cw, ch, n=26):
+    """冰塊碎片：Voronoi 分區（label 圖 int32），每片的中心，固定亂數，快取。"""
+    rng = np.random.default_rng(7 + cw + ch)
+    pts = np.stack([rng.uniform(0, cw, n), rng.uniform(0, ch, n)], 1).astype(np.float32)
+    lab = np.empty((ch, cw), np.int32)
+    xx = np.arange(cw, dtype=np.float32)[None, :, None]
+    step = max(1, 200000 // max(1, cw * n) + 1)
+    for y in range(0, ch, step):                             # 一次算幾列（省記憶體），整張原尺寸 → 邊是直的不會鋸齒
+        yy = np.arange(y, min(ch, y + step), dtype=np.float32)[:, None, None]
+        dd = (xx - pts[:, 0]) ** 2 + (yy - pts[:, 1]) ** 2
+        lab[y:y + yy.shape[0]] = np.argmin(dd, axis=2)
+    return lab, pts
+
+
+@lru_cache(maxsize=4)
+def _frz_frost(cw, ch):
+    """霜的花紋（0~1 float32）：細細的雜訊＋放射狀的結晶紋，快取。"""
+    rng = np.random.default_rng(31)
+    a = rng.random((max(2, ch // 40), max(2, cw // 40))).astype(np.float32)
+    a = cv2.resize(a, (cw, ch), interpolation=cv2.INTER_CUBIC)
+    m_ = rng.random((max(2, ch // 10), max(2, cw // 10))).astype(np.float32)
+    m_ = cv2.resize(m_, (cw, ch), interpolation=cv2.INTER_CUBIC)
+    b = rng.random((ch, cw)).astype(np.float32)
+    b = cv2.GaussianBlur(b, (0, 0), max(1.0, min(cw, ch) / 300))
+    b = np.clip((b - 0.5) * 3 + 0.5, 0, 1)
+    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+    shine = np.exp(-(((xx / cw) + (yy / ch) * 0.6 - 0.55) / 0.07) ** 2) * 0.6 + np.exp(-(((xx / cw) + (yy / ch) * 0.6 - 0.75) / 0.03) ** 2) * 0.5
+    f = np.clip(0.4 * a + 0.3 * m_ + 0.2 * b + shine, 0, 1.2)
+    return f.astype(np.float32)
+
+
+def _frz_frozen(x: Ctx, i, cw, ch):
+    """凍住的照片（RGB uint8）：模糊、偏冰藍、蓋一層霜、邊緣亮亮的冰。"""
+    ph = x.img(i, cw, ch)
+    k = max(3, (int(min(cw, ch) * 0.025) // 2) * 2 + 1)
+    bl = cv2.GaussianBlur(ph, (k, k), 0).astype(np.float32)
+    f = _frz_frost(cw, ch)[..., None]
+    ice = np.array([200, 228, 248], np.float32)
+    out = bl * 0.55 + ice * 0.3 + f * 70
+    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+    edge = np.minimum(np.minimum(xx, cw - 1 - xx), np.minimum(yy, ch - 1 - yy)) / max(1.0, min(cw, ch) * 0.08)
+    out += (1 - np.clip(edge, 0, 1))[..., None] * 60
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _frz_cracks(cw, ch, seed):
+    """從中間偏上的撞擊點往外裂開的裂痕：[(點列表, 開始比例)]。"""
+    rnd = random.Random(seed)
+    ox, oy = cw * rnd.uniform(0.4, 0.6), ch * rnd.uniform(0.35, 0.5)
+    out = []
+    for k in range(9):
+        a = k / 9 * math.tau + rnd.uniform(-0.25, 0.25)
+        pts = [(ox, oy)]
+        px_, py_ = ox, oy
+        L = max(cw, ch) * rnd.uniform(0.35, 0.65)
+        for s in range(8):
+            a += rnd.uniform(-0.35, 0.35)
+            px_ += math.cos(a) * L / 8
+            py_ += math.sin(a) * L / 8
+            pts.append((px_, py_))
+        out.append((pts, 0.0))
+        if rnd.random() < 0.6:                              # 分岔
+            j = rnd.randint(2, 5)
+            b = a + rnd.choice((-1, 1)) * rnd.uniform(0.5, 0.9)
+            bx, by = pts[j]
+            br = [(bx, by)]
+            for s in range(4):
+                bx += math.cos(b) * L / 10
+                by += math.sin(b) * L / 10
+                br.append((bx, by))
+            out.append((br, j / 8))
+    return out
+
+
+@_sc("冰封回憶")
+def _frozen_memory(x: Ctx):
+    """一張一段：照片凍在結霜的冰塊裡 →「喀」裂開（裂痕從撞擊點長出去）→ 冰塊碎片掉下去、露出清楚的照片＋字 →
+    下一張前霜從四邊爬上來把照片凍住。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _frz_geo(W, H)
+    S = max(1, g["S"])
+    cw, ch = max(4, g["cw"]), max(4, g["ch"])
+    im = _frz_bg(W, H).copy()
+    x0, y0 = int(g["cx"] - cw / 2), int(g["cy"] - ch / 2)
+    t_hold = min(0.5, seg * 0.18)
+    t_crack = min(0.35, seg * 0.14)
+    t_fall = min(0.7, seg * 0.25)
+    t_frost = min(0.45, seg * 0.18) if i < n - 1 else 0.0
+    sh = Image.new("RGBA", (cw + S // 10, ch + S // 10), (0, 0, 0, 0))   # 影子
+    ImageDraw.Draw(sh).rectangle([S // 20, S // 20 + S // 60, S // 20 + cw, S // 20 + ch + S // 60], fill=(0, 10, 30, 120))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, S // 70)))
+    _ac(im, sh, x0 - S // 20, y0 - S // 20)
+    clear = x.img(i, cw, ch)
+    frozen = _frz_frozen(x, i, cw, ch)
+    base = clear.copy()
+    if t_frost > 0 and lt > seg - t_frost:                  # 霜從四邊爬上來
+        p = _e((lt - (seg - t_frost)) / t_frost)
+        yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+        ed = np.minimum(np.minimum(xx / cw, 1 - xx / cw), np.minimum(yy / ch, 1 - yy / ch)) * 2
+        m = np.clip((p * 1.25 - ed - _frz_frost(cw, ch) * 0.25) / 0.12, 0, 1)[..., None]
+        base = (clear.astype(np.float32) * (1 - m) + frozen.astype(np.float32) * m).astype(np.uint8)
+    card = Image.fromarray(base).convert("RGBA")
+    fall = []
+    t1, t2, t3 = t_hold, t_hold + t_crack, t_hold + t_crack + t_fall
+    if lt < t3:                                             # 冰塊（還沒掉完）
+        ice = Image.fromarray(frozen).convert("RGBA")
+        if lt >= t1:                                        # 裂痕
+            dr = ImageDraw.Draw(ice, "RGBA")
+            pc = min(1.0, (lt - t1) / max(0.05, t_crack))
+            lw = max(1, int(S * 0.004))
+            for pts, st in _frz_cracks(cw, ch, x.seed * 17 + i):
+                f = (pc - st) / max(0.05, 1 - st)
+                if f <= 0:
+                    continue
+                m_ = max(2, int(round(len(pts) * min(1.0, f))))
+                dr.line(pts[:m_], fill=(255, 255, 255, 235), width=lw)
+                dr.line([(a + lw, b + lw) for a, b in pts[:m_]], fill=(40, 90, 140, 120), width=max(1, lw // 2))
+        if lt < t2:
+            card = ice
+        else:                                               # 碎片往下掉、轉、變淡
+            p = (lt - t2) / max(0.05, t_fall)
+            lab, cen = _frz_cells(cw, ch)
+            ia = np.asarray(ice)
+            rnd = random.Random(x.seed * 3 + i)
+            for k in range(len(cen)):
+                d0 = rnd.uniform(0, 0.35)
+                pp = max(0.0, (p - d0) / (1 - d0))
+                if pp >= 1:
+                    continue
+                ys_, xs_ = np.nonzero(lab == k)
+                if len(xs_) == 0:
+                    continue
+                if pp <= 0:
+                    a_ = (lab == k).astype(np.uint8) * 255
+                    piece = Image.fromarray(np.dstack([ia[..., :3], a_]), "RGBA")
+                    card.alpha_composite(piece)
+                    continue
+                bx0, bx1, by0, by1 = xs_.min(), xs_.max() + 1, ys_.min(), ys_.max() + 1
+                a_ = ((lab[by0:by1, bx0:bx1] == k).astype(np.float32) * 255 * (1 - pp ** 2)).astype(np.uint8)
+                piece = Image.fromarray(np.dstack([ia[by0:by1, bx0:bx1, :3], a_]), "RGBA")
+                piece = piece.rotate(rnd.uniform(-1, 1) * 120 * pp, expand=True, resample=Image.BILINEAR)
+                dx = (cen[k][0] - cw / 2) / cw * S * 0.25 * pp
+                dy = S * 1.2 * pp * pp
+                px_ = int(x0 + (bx0 + bx1) / 2 + dx - piece.width / 2)
+                py_ = int(y0 + (by0 + by1) / 2 + dy - piece.height / 2)
+                fall.append((piece, px_, py_))
+    _ac(im, card, x0, y0)
+    d = _dr(im)
+    d.rectangle([x0, y0, x0 + cw - 1, y0 + ch - 1], outline=(225, 244, 255, 200), width=max(1, int(S * 0.004)))
+    for piece, px_, py_ in fall:                            # 掉下去的碎片畫在照片前面
+        _ac(im, piece, px_, py_)
+    if t2 <= lt < t3:                                       # 裂開那一下閃白
+        p = (lt - t2) / max(0.05, t_fall)
+        if p < 0.25:
+            a_ = int(200 * (1 - p / 0.25))
+            fl = Image.new("RGBA", (cw, ch), (235, 248, 255, a_))
+            _ac(im, fl, x0, y0)
+    ps = _parts(x.text, SCENES["冰封回憶"][1])
+    line = ps[-1] if (i == n - 1 and len(ps) < n) else ps[i % len(ps)]
+    a = max(0.0, min(1.0, (lt - t3 * 0.85) / 0.35))
+    if t_frost > 0:
+        a *= max(0.0, min(1.0, (seg - t_frost * 0.5 - lt) / 0.25))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(240, 250, 255), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(30, 80, 140), shadow=True, alpha=int(255 * a))
+    return _np(im)

@@ -333,3 +333,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   hot 甜筒冰淇淋(生活 Vlog,249 款);sfx 冰淇淋(168);fx4 融化滴落(_drip_front 直條圓頭滴,轉場 102);_style_for 冰淇淋→可愛童趣;
   速度:雨中撐傘 _umb_shade/_umb_edge 快取+cv2.erode(1080p 528→80ms/格);smoke s_v380。
 - v3.81.0(dev,下次跟 v3.76~v3.80 一起發布):cards 冬至快樂(祝福賀卡,字卡 84);autodirector.holiday_of 冬至(_SOLSTICE 台灣日期,當天比聖誕優先)、HOLIDAY_TPL 冬至→冬至湯圓/暖暖毛線;smoke s_v381。
+- v3.82.0(dev,下次跟 v3.76~v3.81 一起發布):scenes 冰封回憶(_frz_geo/_frz_bg 冰洞冰柱積雪/_frz_cells 原尺寸 Voronoi 碎片/_frz_frost 霜紋+斜光/_frz_frozen/_frz_cracks;凍住→裂痕長出→碎片掉在照片前面→下一張前霜從四邊爬上)共 208;
+  hot 冰封回憶(生活 Vlog,250 款);sfx 冰塊碎裂(169);_style_for 冰封→感人鋼琴;smoke s_v382。

@@ -2904,6 +2904,32 @@ def _冰淇淋():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x, 0.5))
 
+@_s("自然")
+def _冰塊碎裂():
+    """冰塊碎裂：「喀啦」冰裂開（高頻劈啪）、「嘩啦」碎冰掉下來叮叮噹噹，最後一點冷冷的風聲。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rng = np.random.default_rng(8821)
+    for st in np.sort(rng.uniform(0.0, 0.3, 14)):         # 喀啦（一串劈啪）
+        k = int(st * SR)
+        ml = min(n - k, int(0.03 * SR))
+        x[k:k + ml] += (_bp_fast(_noise(0.03, int(st * 1e4) + 1)[:ml], 2000, 9000) * np.exp(-t[:ml] / 0.004) * rng.uniform(0.4, 0.9)).astype(np.float32)
+    j = int(0.32 * SR)                                     # 嘩啦
+    mm = min(n - j, int(0.5 * SR))
+    tk = t[:mm]
+    x[j:j + mm] += (_bp_fast(_noise(0.5, 8822)[:mm], 1500, 7000) * np.exp(-tk / 0.12) * 0.5).astype(np.float32)
+    for st in np.sort(rng.uniform(0.35, 1.3, 22)):        # 碎冰叮叮噹噹
+        k = int(st * SR)
+        ml = min(n - k, int(0.15 * SR))
+        tk = t[:ml]
+        f = rng.uniform(2500, 6000)
+        x[k:k + ml] += ((np.sin(2 * np.pi * f * tk) + 0.4 * np.sin(2 * np.pi * f * 1.51 * tk)) * np.exp(-tk / 0.03) * rng.uniform(0.06, 0.18)).astype(np.float32)
+    x += (_lp_fast(_noise(d, 8823), 1200)[:n] * 0.04 * np.minimum(1.0, t / 0.6)).astype(np.float32)   # 冷風
+    x *= np.minimum(1.0, (d - t) / 0.3)
+    return _stereo(_norm(x, 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
