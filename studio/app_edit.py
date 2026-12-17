@@ -1995,6 +1995,104 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"{len(hit)} 個有人臉的片段加了自然美顏（磨皮、提亮；再按一次 Alt+Shift+B 拿掉）", "ok")
 
+    # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
+    PAIR_TRACK = "直式並排"
+
+    @staticmethod
+    def pair_crop(aspect, target, face=None):
+        """一張直式照片（寬/高 = aspect）要剛好填滿半個畫面（寬/高 = target）：回傳 (crop_l, crop_t, crop_r, crop_b, scale)。
+        「完整顯示」時照片高度剛好是畫面高：比半個畫面窄 → 上下裁掉再放大；比較寬 → 左右裁掉。face = 人臉範圍，裁的時候不切到臉。"""
+        fx_, fy_ = 0.5, 0.4
+        if face:
+            fx_, fy_ = (face[0] + face[2]) / 2, (face[1] + face[3]) / 2
+        if aspect < target:
+            k = aspect / target                                  # 留下的高度
+            ct = max(0.0, min(1 - k, fy_ - k / 2))
+            return 0.0, round(ct, 4), 0.0, round(1 - k - ct, 4), round(1 / k, 4)
+        k = target / aspect                                      # 留下的寬度
+        cl = max(0.0, min(1 - k, fx_ - k / 2))
+        return round(cl, 4), 0.0, round(1 - k - cl, 4), 0.0, 1.0
+
+    def portrait_pair_toggle(self):
+        """Alt+Shift+P：橫式影片裡的直式照片兩張兩張並排（左右各半，不再切掉頭或兩邊模糊）。主軌上連在一起的直式照片
+        兩兩一組：第一張放左邊、時間變成兩張加起來，第二張搬到上面的「直式並排」軌放右邊；人臉不會被裁掉。總長度不變。
+        有關鍵影格、場景、裁切過的不動。再按一次改回。一次復原。"""
+        from .engine import media_dims
+        p = self.p
+        W, H = p.size(720)
+        mine = [c for c in p.clips if getattr(c, "_pair", None)]
+        if mine:
+            self.checkpoint()
+            for c in sorted(mine, key=lambda c: 0 if c._pair.get("side") == "L" else 1):
+                d = c._pair
+                c.dur, c.fit, c.scale, c.x, c.y = d["dur"], d["fit"], d["scale"], d["x"], d["y"]
+                c.crop_l, c.crop_t, c.crop_r, c.crop_b = d["crop"]
+                if d.get("side") == "R":
+                    c.track, c.start, c.trans, c.trans_dur = d["track"], d["start"], d["trans"], d["trans_dur"]
+                    c.anim_out = d.get("anim_out", c.anim_out)
+                c._pair = None
+            for tr in list(p.tracks):
+                if tr.name == self.PAIR_TRACK and not p.track_clips(tr.id):
+                    p.tracks = [t for t in p.tracks if t.id != tr.id]
+            self.after_edit(audio=False)
+            self.say(f"{len(mine)} 張直式照片改回一張一張（Ctrl+Z 復原）", "ok")
+            return
+        if W / max(1, H) < 1.3:
+            self.say("直式照片並排只用在橫式影片（16:9、4:3、21:9）", "warn")
+            return
+        mt = p.main_track()
+        target = (W / 2) / H
+
+        def ok(c):
+            if c.kind != "photo" or c.scene not in ("", "無", None) or c.keyframes or not c.path or not os.path.exists(c.path):
+                return None
+            if c.crop_l or c.crop_t or c.crop_r or c.crop_b or (c.fit or "填滿") not in ("填滿", "完整顯示", "模糊背景"):
+                return None
+            try:
+                vw, vh = media_dims(c)
+            except Exception:
+                return None
+            a = vw / max(1, vh)
+            return a if a <= 0.85 else None
+        cs = sorted(p.track_clips(mt.id), key=lambda c: c.start) if mt else []
+        pairs, k = [], 0
+        while k < len(cs) - 1:
+            A, B = cs[k], cs[k + 1]
+            aA, aB = ok(A), ok(B)
+            if aA and aB and abs(A.start + A.dur - B.start) < 0.02:
+                pairs.append((A, aA, B, aB))
+                k += 2
+            else:
+                k += 1
+        if not pairs:
+            self.say("主軌上沒有連在一起的兩張直式照片（要兩張直式照片排在一起才能並排）", "warn")
+            return
+        self.checkpoint()
+        tr = next((t for t in p.tracks if t.name == self.PAIR_TRACK), None)
+        if tr is None:
+            tr = p.add_track("video")
+            tr.name = self.PAIR_TRACK
+        for A, aA, B, aB in pairs:
+            dA, dB = A.dur, B.dur
+            A._pair = dict(side="L", dur=A.dur, fit=A.fit, scale=A.scale, x=A.x, y=A.y, crop=(A.crop_l, A.crop_t, A.crop_r, A.crop_b))
+            B._pair = dict(side="R", dur=B.dur, fit=B.fit, scale=B.scale, x=B.x, y=B.y, crop=(B.crop_l, B.crop_t, B.crop_r, B.crop_b),
+                           track=B.track, start=B.start, trans=B.trans, trans_dur=B.trans_dur, anim_out=B.anim_out)
+            for c, a, xx in ((A, aA, -0.25), (B, aB, 0.25)):
+                cl, ct, cr, cb, sc = self.pair_crop(a, target, self._face_box(c.path))
+                c.crop_l, c.crop_t, c.crop_r, c.crop_b = cl, ct, cr, cb
+                c.fit, c.scale, c.x, c.y = "完整顯示", sc, xx, 0.0
+            A.dur = round(dA + dB, 3)
+            B.track, B.start, B.dur = tr.id, A.start, A.dur
+            B.trans, B.trans_dur = A.trans, A.trans_dur
+        lefts = {A.id for A, _, _, _ in pairs}
+        for A, _, B, _ in pairs:                                 # 後面接一般片段而且有轉場：右邊那張留到轉場做完、淡出
+            nx = next((c for c in cs if abs(c.start - (A.start + A.dur)) < 0.02), None)
+            if nx is not None and nx.id not in lefts and nx.trans not in ("", "無", None):
+                B.dur = round(B.dur + min(nx.trans_dur, nx.dur), 3)
+                B.anim_out = "淡出"
+        self.after_edit(audio=False)
+        self.say(f"{len(pairs) * 2} 張直式照片兩兩並排（左右各半；總長度不變；再按一次 Alt+Shift+P 改回）", "ok")
+
     # ---------------------------------------------------------------- v3.46：長影片只留精華
     HL_KEEP = 6.0          # 留下幾秒（時間軸上的秒數）
     HL_MIN = 9.0           # 時間軸上超過幾秒才處理

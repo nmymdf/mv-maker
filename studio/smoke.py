@@ -6832,6 +6832,64 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v380")
 
+    def s_v393():
+        """v3.93：Alt+Shift+P 直式照片並排（pair_crop 計算、真的並排、總長度不變、Engine 畫出來左右都有東西、再按改回）。"""
+        bad = []
+        try:
+            from .model import History as _Hi93
+            from .app_edit import EditActions as _EA93
+            from .engine import Engine as _Eng93
+            cl_, ct_, cr_, cb_, sc_ = _EA93.pair_crop(0.75, 16 / 18, None)
+            if abs((1 - ct_ - cb_) - 0.75 / (16 / 18)) > 1e-3 or abs(sc_ - 1 / (1 - ct_ - cb_)) > 1e-3 or cl_ or cr_:
+                bad.append(f"pair_crop tall {ct_} {cb_} {sc_}")
+            cl_, ct_, cr_, cb_, sc_ = _EA93.pair_crop(0.8, 0.667, (0.0, 0.1, 0.3, 0.4))
+            if not (cl_ == 0.0 and cr_ > 0 and sc_ == 1.0):
+                bad.append(f"pair_crop wide {cl_} {cr_} {sc_}")
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            names_ = ["p_fashion_2", "p_bride_1", "l_alpine", "p_man_1", "p_selfie_2", "p_woman_park"]
+            fs_ = [os.path.join(dph_, n_ + ".jpg") for n_ in names_]
+            if all(os.path.exists(f_) for f_ in fs_):
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                for k_, f_ in enumerate(fs_):
+                    c_ = Clip("photo", tid_, k_ * 2.0, 2.0, f_)
+                    c_.trans = "淡入淡出" if k_ else "無"
+                    pq_.clips.append(c_)
+                n_tr_ = len(pq_.tracks)
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi93()
+                try:
+                    w.sel = []
+                    w.portrait_pair_toggle()
+                    paired_ = [c_ for c_ in pq_.clips if getattr(c_, "_pair", None)]
+                    if len(paired_) != 4 or abs(pq_.duration() - 12.0) > 1e-6:
+                        bad.append(f"pair count {len(paired_)} dur {pq_.duration()}")
+                    W_, H_ = pq_.size(360)
+                    eng_ = _Eng93(pq_, W_, H_)
+                    try:
+                        fr_ = eng_.frame(1.0)
+                        if fr_[:, :W_ // 2 - 4].std() < 10 or fr_[:, W_ // 2 + 4:].std() < 10 or fr_[:, -6:].mean() < 8 or fr_[:, :6].mean() < 8:
+                            bad.append("pair render")
+                        fr2_ = eng_.frame(10.3)                       # 轉場出去時右邊不是黑的
+                        if fr2_[:, W_ * 3 // 4].mean() < 15:
+                            bad.append("pair exit black")
+                    finally:
+                        eng_.close()
+                    w.portrait_pair_toggle()
+                    if any(getattr(c_, "_pair", None) for c_ in pq_.clips) or len(pq_.tracks) != n_tr_ or \
+                            [(c_.start, c_.dur, c_.x) for c_ in pq_.clips] != [(k_ * 2.0, 2.0, 0.0) for k_ in range(6)]:
+                        bad.append("pair undo")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+            else:
+                report.append("v393 note: 沒有示範照片，只測計算")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v393 bad={bad}")
+        if bad:
+            report.append("FAIL v393")
+
     def s_v392():
         """v3.92：出發看板場景（各比例、張數、時間點、看板和照片不重疊、在畫面內）、範本＋音效。"""
         bad = []
@@ -7393,7 +7451,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

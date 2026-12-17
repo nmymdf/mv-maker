@@ -754,6 +754,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Ctrl+Shift+P", self.face_push_toggle)            # 照片慢慢推近人臉（再按拿掉）
         sc("Alt+Shift+B", self.beauty_toggle)                # 有人臉的照片影片自動自然美顏（再按拿掉）
         sc("Alt+Shift+M", self.face_mosaic_toggle)           # AI 人臉馬賽克（再按改模糊，第三次拿掉）
+        sc("Alt+Shift+P", self.portrait_pair_toggle)         # 橫式影片裡的直式照片兩張兩張並排（再按改回）
         sc("Alt+Shift+F", self.face_align_toggle)            # 臉部對齊：每張照片兩眼在同一個位置、一樣大（孩子長大影片，再按改回）
         sc("Ctrl+Shift+T", self.rhythm_durations)            # 照片跟著音樂快慢（副歌快、前奏慢，再按回原本）
         sc("Ctrl+Shift+H", self.flash_beats_toggle)          # 副歌、爆點的強拍加白光閃（再按拿掉）
