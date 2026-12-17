@@ -31748,3 +31748,189 @@ SCENES.update({
              "光轉走後照片慢慢暗下去換下一張（爸媽、感謝、思念、海邊旅行；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 紙船漂流
+def _pbt_geo(W, H):
+    """照片卡、紙船、水面、字的位置。橫式照片在上中間、船在下面、字在最下面；直式一樣但照片比較高。"""
+    S = min(W, H)
+    land = W >= H * 0.95
+    if land:
+        ch = H * 0.46
+        cw = min(ch * 4 / 3, W * 0.6)
+        ch = cw * 0.75
+        cy = H * 0.07 + ch / 2
+        wy = H * 0.5                                         # 水面（遠岸）
+        by = H * 0.76                                        # 船的吃水線
+        ty, fs = H * 0.92, S * 0.085
+        bw = S * 0.34
+    else:
+        cw = W * 0.8
+        ch = min(cw * 1.2, H * 0.44)
+        cw = ch / 1.2
+        cy = H * 0.06 + ch / 2
+        wy = H * 0.45
+        by = H * 0.7
+        ty, fs = H * 0.875, S * 0.1
+        bw = S * 0.42
+    return {"S": S, "land": land, "cw": int(cw), "ch": int(ch), "cx": W / 2, "cy": cy, "wy": wy, "by": by,
+            "bw": bw, "tx": W / 2, "ty": ty, "tw": W * 0.86, "fs": fs}
+
+
+@lru_cache(maxsize=4)
+def _pbt_bg(W, H):
+    """白天的小河：淡藍到暖白的天、遠山、對岸的樹叢、河面（漸層、天空倒影）、近岸幾片荷葉，不透明 RGBA，快取。"""
+    g = _pbt_geo(W, H)
+    S = max(1, g["S"])
+    wy = int(g["wy"])
+    yy = np.linspace(0, 1, max(1, wy), dtype=np.float32)[:, None, None]
+    sky = np.array([150, 200, 240], np.float32) * (1 - yy) + np.array([250, 240, 220], np.float32) * yy
+    sky = np.broadcast_to(sky, (max(1, wy), W, 3))
+    yw = np.linspace(0, 1, max(0, H - wy), dtype=np.float32)[:, None, None]
+    water = np.array([150, 200, 205], np.float32) * (1 - yw) + np.array([50, 120, 140], np.float32) * yw
+    water = np.broadcast_to(water, (max(0, H - wy), W, 3))
+    arr = np.concatenate([sky, water], 0)[:H]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    rnd = random.Random(W * 7 + H * 13)
+    for k in range(3):                                       # 白雲
+        cx_, cy_ = W * (0.15 + 0.35 * k + rnd.uniform(-0.05, 0.05)), wy * rnd.uniform(0.12, 0.35)
+        for j in range(5):
+            r = S * rnd.uniform(0.03, 0.06)
+            ox = (j - 2) * r * 0.9
+            d.ellipse([cx_ + ox - r, cy_ - r * 0.7, cx_ + ox + r, cy_ + r * 0.7], fill=(255, 255, 255, 150))
+    pts = [(0, wy)]                                          # 遠山
+    for k in range(13):
+        pts.append((W * k / 12, wy - S * (0.08 + 0.06 * math.sin(k * 1.7 + 0.5) ** 2)))
+    pts.append((W, wy))
+    d.polygon(pts, fill=(140, 170, 190, 255))
+    for k in range(int(26 * W / S) + 4):                     # 對岸樹叢
+        px_ = W * k / max(1, int(26 * W / S) + 3) + rnd.uniform(-1, 1) * S * 0.02
+        r = S * rnd.uniform(0.03, 0.06)
+        col = rnd.choice([(70, 130, 80), (90, 150, 90), (60, 115, 75), (110, 160, 95)])
+        d.ellipse([px_ - r, wy - r * 1.4, px_ + r, wy + r * 0.3], fill=col + (255,))
+    d.rectangle([0, int(wy - S * 0.004), W, int(wy + S * 0.012)], fill=(80, 120, 70, 255))   # 岸邊
+    for k in range(int(30 * W / S) + 6):                     # 樹的倒影（淡）
+        px_ = rnd.random() * W
+        ww = S * rnd.uniform(0.02, 0.06)
+        py_ = wy + S * 0.015 + rnd.random() * S * 0.05
+        d.line([(px_ - ww, py_), (px_ + ww, py_)], fill=(70, 120, 80, 70), width=max(1, int(S * 0.006)))
+    for k in range(int(5 * W / S) + 2):                      # 近岸荷葉（左右兩邊，避開中間的船）
+        side = -1 if k % 2 == 0 else 1
+        px_ = W / 2 + side * W * rnd.uniform(0.33, 0.48)
+        py_ = wy + (H - wy) * rnd.uniform(0.35, 0.9)
+        r = S * rnd.uniform(0.035, 0.06) * (0.6 + 0.6 * (py_ - wy) / max(1, H - wy))
+        d.ellipse([px_ - r, py_ - r * 0.35, px_ + r, py_ + r * 0.35], fill=(70, 140, 70, 255))
+        d.polygon([(px_, py_), (px_ + r, py_ - r * 0.08), (px_ + r, py_ + r * 0.08)], fill=(60, 125, 130, 255))
+        d.line([(px_ - r * 0.8, py_), (px_ + r * 0.6, py_)], fill=(110, 175, 100, 255), width=max(1, int(S * 0.002)))
+        if k % 3 == 0:                                       # 小花
+            fr_ = r * 0.25
+            for a_ in range(5):
+                aa = a_ * math.tau / 5
+                fx_, fy_ = px_ - r * 0.3 + math.cos(aa) * fr_ * 0.7, py_ - r * 0.2 + math.sin(aa) * fr_ * 0.35
+                d.ellipse([fx_ - fr_ * 0.6, fy_ - fr_ * 0.45, fx_ + fr_ * 0.6, fy_ + fr_ * 0.45], fill=(250, 190, 210, 255))
+            d.ellipse([px_ - r * 0.3 - fr_ * 0.3, py_ - r * 0.2 - fr_ * 0.25, px_ - r * 0.3 + fr_ * 0.3, py_ - r * 0.2 + fr_ * 0.25],
+                      fill=(250, 220, 90, 255))
+    return im
+
+
+_PBT_COLS = [(250, 250, 245), (200, 225, 250), (255, 215, 225), (255, 240, 180), (210, 240, 210), (230, 215, 250)]
+
+
+def _pbt_boat(d, cx, wy, bw, ang, col, alpha=255, flip=False):
+    """畫一艘紙船（側面）：中間三角形的帆、兩邊梯形船身，摺痕線。wy 是吃水線，flip=倒影（上下顛倒）。"""
+    h = bw * 0.28
+    sgn = -1 if flip else 1
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    def P(px, py):                                         # py 往上是正
+        py = py * sgn
+        return (cx + px * ca + py * sa, wy - py * ca + px * sa)
+    dark = tuple(int(v * 0.8) for v in col)
+    darker = tuple(int(v * 0.68) for v in col)
+    hull = [P(-bw / 2, h * 0.55), P(bw / 2, h * 0.55), P(bw * 0.3, -h * 0.25), P(-bw * 0.3, -h * 0.25)]
+    d.polygon(hull, fill=col + (alpha,))
+    d.polygon([P(-bw / 2, h * 0.55), P(-bw * 0.22, h * 0.55), P(-bw * 0.3, -h * 0.25)], fill=dark + (alpha,))
+    d.polygon([P(-bw * 0.24, h * 0.55), P(bw * 0.24, h * 0.55), P(0, h * 1.75)], fill=col + (alpha,))
+    d.polygon([P(0, h * 0.55), P(bw * 0.24, h * 0.55), P(0, h * 1.75)], fill=darker + (alpha,))
+    lw = max(1, int(bw * 0.008))
+    d.line([P(-bw / 2, h * 0.55), P(bw / 2, h * 0.55)], fill=darker + (alpha,), width=lw)
+    d.line([P(0, h * 1.75), P(0, h * 0.55)], fill=darker + (alpha,), width=lw)
+    return P(0, h * 1.75)                                  # 帆頂
+
+
+@_sc("紙船漂流")
+def _paper_boat(x: Ctx):
+    """一張一段：小河上一艘紙船從左邊漂進來，桅杆上掛著小小的照片旗子；船停在中間時照片往上長大成相片卡、寫一句，
+    段落最後照片縮回旗子、船漂到右邊，下一艘換顏色的船漂進來。水面有漣漪、反光、船的倒影。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _pbt_geo(W, H)
+    S = max(1, g["S"])
+    im = _pbt_bg(W, H).copy()
+    d = _dr(im)
+    wy, by, bw = g["wy"], g["by"], g["bw"]
+    rnd = random.Random(x.seed * 31 + 7)
+    for k in range(int(18 * W / S) + 6):                    # 水流反光（往右流）
+        u = rnd.random()
+        py_ = wy + (H - wy) * (0.08 + 0.9 * u)
+        ww = S * (0.01 + 0.03 * u)
+        px_ = (rnd.random() * (W + ww * 4) + x.lt * S * (0.03 + 0.05 * u)) % (W + ww * 4) - ww * 2
+        a_ = int(110 * (0.5 + 0.5 * math.sin(x.lt * 3 + k)))
+        d.line([(px_ - ww, py_), (px_ + ww, py_)], fill=(255, 255, 250, a_), width=max(1, int(S * 0.003)))
+    t_in = min(0.9, seg * 0.22)
+    t_out = min(0.8, seg * 0.16)
+    t_gr = min(0.5, seg * 0.15)
+    last = i == n - 1
+    pin = _out(lt / t_in) if t_in > 0 else 1.0
+    pout = 0.0 if last else _e((lt - (seg - t_out)) / max(0.01, t_out))
+    bx = -bw * 0.7 + (W / 2 + bw * 0.7) * pin + (W / 2 + bw * 0.7) * pout
+    ang = 0.05 * math.sin(x.lt * 2.2) + 0.04 * (1 - pin) - 0.04 * pout
+    bob = S * 0.006 * math.sin(x.lt * 2.6 + 0.6)
+    col = _PBT_COLS[i % len(_PBT_COLS)]
+    for k in range(3):                                      # 漣漪
+        ph_ = (x.lt * 0.6 + k / 3) % 1.0
+        rx_, ry_ = bw * (0.55 + 0.7 * ph_), bw * (0.07 + 0.09 * ph_)
+        d.ellipse([bx - rx_, by - ry_ + S * 0.01, bx + rx_, by + ry_ + S * 0.01], outline=(255, 255, 255, int(120 * (1 - ph_))),
+                  width=max(1, int(S * 0.003)))
+    _pbt_boat(d, bx, by + bob + bw * 0.06, bw, -ang, col, alpha=70, flip=True)    # 倒影
+    grow = _e((lt - t_in * 0.8) / t_gr)
+    if not last:
+        grow *= 1 - _e((lt - (seg - t_out - t_gr * 0.8)) / (t_gr * 0.8))
+    top = _pbt_boat(d, bx, by + bob, bw, ang, col)
+    cw0, ch0 = g["cw"], g["ch"]
+    fw = bw * 0.36                                          # 旗子大小
+    sc_ = fw / cw0 + (1 - fw / cw0) * grow
+    cw_, ch_ = max(4, int(cw0 * sc_)), max(4, int(ch0 * sc_))
+    mast = S * 0.05 * (1 - grow) + S * 0.015
+    fcx = top[0] + cw_ * 0.5 * (1 - grow) + (g["cx"] - top[0]) * grow   # 旗子掛在桅杆右邊，長大後移到中間
+    fcy = (top[1] - mast - ch_ / 2) * (1 - grow) + g["cy"] * grow
+    lw = max(1, int(S * 0.005))
+    d.line([top, (top[0] * (1 - grow) + fcx * grow, fcy - ch_ / 2 * (1 - grow) + ch_ / 2 * grow)],
+           fill=(150, 110, 70, 255), width=lw)
+    border = max(1, int(S * 0.012 * sc_ + 1))
+    card = _card_img(x.img(i, cw_, ch_), border, color=(252, 250, 244))
+    wav = 4 * math.sin(x.lt * 3.1) * (1 - grow)             # 旗子被風吹
+    _drop(im, card, fcx, fcy, wav - ang * 57 * (1 - grow), shadow=0.35 * (0.4 + 0.6 * grow))
+    ps = _parts(x.text, SCENES["紙船漂流"][1])
+    line = ps[-1] if (last and len(ps) < n) else ps[i % len(ps)]
+    a = _e((lt - t_in * 0.8 - t_gr * 0.7) / 0.35)
+    if not last:
+        a *= 1 - _e((lt - (seg - t_out - t_gr)) / (t_gr * 0.6))
+    if a > 0 and line:
+        kd = _k(line, "hand") if not _latin(line) else "script"
+        fs = _fit(line, kd, g["tw"], g["fs"] * (1.25 if kd == "script" else 1))
+        _text(im, (g["tx"], g["ty"] + (1 - a) * S * 0.02), line, fs, fill=(255, 255, 250), kind=kd, stroke=max(2, int(fs * 0.08)),
+              stroke_fill=(30, 80, 100), shadow=True, alpha=int(255 * a))
+    return _np(im)
+
+
+SCENES.update({
+    "紙船漂流": (4, "童年的小船|載著回憶|漂向遠方|{year} 願你一路順風",
+             "白天的小河上，一艘紙船從左邊漂進來，桅杆上掛著小小的照片旗子；船停在中間時照片往上長大成相片卡、寫一句，"
+             "再縮回去漂走，下一艘不同顏色的紙船漂進來（童年、畢業、送別、旅行；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)

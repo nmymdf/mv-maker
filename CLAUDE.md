@@ -336,3 +336,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.82.0(dev,下次跟 v3.76~v3.81 一起發布):scenes 冰封回憶(_frz_geo/_frz_bg 冰洞冰柱積雪/_frz_cells 原尺寸 Voronoi 碎片/_frz_frost 霜紋+斜光/_frz_frozen/_frz_cracks;凍住→裂痕長出→碎片掉在照片前面→下一張前霜從四邊爬上)共 208;
   hot 冰封回憶(生活 Vlog,250 款);sfx 冰塊碎裂(169);_style_for 冰封→感人鋼琴;smoke s_v382。
 - v3.83.0(dev,下次跟 v3.76~v3.82 一起發布):scenes 燈塔夜航(_lth_geo/_lth_room/_lth_bg/_lth_beam 兩道光 3D 旋轉投影,lt=t_hit 光正對照片)共 209;hot 燈塔夜航(生活 Vlog,251 款);sfx 燈塔霧笛(170);fx4 燈塔光掃(_beam_angle,轉場 103);_style_for 燈塔→感人鋼琴;smoke s_v383。
+- v3.84.0(dev,下次跟 v3.76~v3.83 一起發布):scenes 紙船漂流(_pbt_geo/_pbt_bg 小河遠山樹叢荷葉快取/_pbt_boat 側面紙船+倒影/_PBT_COLS;船漂進→照片旗子長大成相片卡→縮回漂走)共 210;hot 紙船漂流(寶貝成長,252 款);sfx 紙船漂流(171);_style_for 紙船→可愛童趣;smoke s_v384。

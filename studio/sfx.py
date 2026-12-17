@@ -2946,6 +2946,23 @@ def _燈塔霧笛():
     x *= np.minimum(1.0, (d - t) / 0.4)
     return _stereo(_norm(x, 0.5))
 
+@_s("自然")
+def _紙船漂流():
+    """紙船漂流：小河潺潺的水聲（濾過的雜訊、慢慢起伏）＋幾聲水滴「噗」，最後紙張輕輕沙沙。"""
+    d = 2.4
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = _lp_fast(_noise(d, 9417), 1400)[:n] * (0.25 + 0.15 * np.sin(2 * np.pi * 0.9 * t) ** 2)
+    for k, t0 in enumerate((0.25, 0.7, 1.15, 1.6)):
+        m = t >= t0
+        tt = t[m] - t0
+        f = 900 + 600 * (k % 2) + 1800 * tt
+        x[m] += (np.sin(2 * np.pi * f * tt) * np.exp(-tt * 28) * 0.45).astype(np.float32)
+    rs = (t > 1.85) & (t < 2.2)
+    x[rs] += _noise(d, 9418)[:n][rs] * 0.12 * np.sin(np.pi * (t[rs] - 1.85) / 0.35)
+    x *= np.minimum(1.0, t / 0.2) * np.minimum(1.0, (d - t) / 0.4)
+    return _stereo(_norm(x.astype(np.float32), 0.5))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}
