@@ -6856,7 +6856,7 @@ def run_smoke(app, w):
             _bp(pz_, "年度報告", phs_ * 3, None, "測試")
             if "音效：啵" not in [c_.name for c_ in pz_.clips]:
                 bad.append("sfx in tpl")
-            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "年度報告"]:
+            if len([c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "年度報告"]) != 1:
                 bad.append("no scene clip")
         except Exception:
             bad.append("exception " + traceback.format_exc()[-500:])
