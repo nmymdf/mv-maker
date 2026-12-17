@@ -7222,6 +7222,120 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v389")
 
+    def s_v41():
+        """v4.1：Alt+Shift+W AI 白平衡（偏黃的拉回、夕陽與正常照片不動、自己的冷暖保留、再按拿掉）。"""
+        bad = []
+        try:
+            import numpy as _np41
+            import tempfile as _tf41
+            from PIL import Image as _Im41
+            from .model import History as _Hi41
+            from .app_edit import EditActions as _EA41
+            from .engine import load_picture as _lp41
+            from . import fx as _fx41
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            src_ = os.path.join(dph_, "p_family_1.jpg")
+            oks_ = [os.path.join(dph_, n_) for n_ in ("p_man_1.jpg", "w_snow_2.jpg", "w_cafe_2.jpg")]
+            sun_ = os.path.join(dph_, "w_couple_1.jpg")
+            if os.path.exists(src_) and all(os.path.exists(f_) for f_ in oks_ + [sun_]):
+                td_ = _tf41.mkdtemp(prefix="av_wb_")
+                im_ = _np41.asarray(_Im41.open(src_).convert("RGB")).astype(_np41.float32)
+                ylw_ = os.path.join(td_, "yellow.jpg")
+                _Im41.fromarray(_np41.clip(im_ * _np41.array([1.1, 1.0, 0.75]), 0, 255).astype(_np41.uint8)).save(ylw_, quality=92)
+                grn_ = os.path.join(td_, "green.jpg")
+                _Im41.fromarray(_np41.clip(im_ * _np41.array([0.92, 1.08, 0.9]), 0, 255).astype(_np41.uint8)).save(grn_, quality=92)
+                for f_ in oks_ + [sun_]:
+                    if _EA41.wb_cast(_lp41(f_, 300)) is not None:
+                        bad.append("natural photo changed " + os.path.basename(f_))
+                pl_ = _EA41.wb_cast(_lp41(ylw_, 300))
+                if not pl_ or pl_[0] > -0.2:
+                    bad.append(f"yellow not found {pl_}")
+                else:                                            # 校正後要比原本中性很多
+                    img_ = _np41.ascontiguousarray(_lp41(ylw_, 300)[:, :, :3])
+                    prm_ = _fx41.clip_color_params(Clip("photo", "x", 0, 1, ylw_))
+                    prm_["temperature"], prm_["tint"] = pl_
+                    out_ = _fx41.apply_color(img_, prm_)
+                    def _rb(a_):
+                        a_ = a_.astype(_np41.float32)
+                        return float(a_[..., 0].mean() - a_[..., 2].mean())
+                    if not _rb(out_) < _rb(img_) * 0.55:
+                        bad.append(f"yellow not fixed {_rb(img_):.1f}->{_rb(out_):.1f}")
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                cs_ = [Clip("photo", tid_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate([ylw_, grn_, oks_[0], sun_])]
+                cs_[0].temperature = 0.1                         # 自己調過的冷暖：加上去，再按要回到 0.1
+                pq_.clips += cs_
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi41()
+                try:
+                    w.sel = []
+                    w.white_balance_toggle()
+                    if not cs_[0].temperature < -0.1:
+                        bad.append(f"yellow clip temp {cs_[0].temperature}")
+                    if not cs_[1].tint > 0.1:
+                        bad.append(f"green clip tint {cs_[1].tint}")
+                    if cs_[2].temperature or cs_[2].tint or cs_[3].temperature or cs_[3].tint:
+                        bad.append("natural clip changed")
+                    w.white_balance_toggle()
+                    if abs(cs_[0].temperature - 0.1) > 1e-6 or abs(cs_[0].tint) > 1e-6 or abs(cs_[1].tint) > 1e-6:
+                        bad.append(f"wb undo {cs_[0].temperature} {cs_[1].tint}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                import shutil as _sh41
+                _sh41.rmtree(td_, ignore_errors=True)
+            else:
+                report.append("v41 note: 沒有示範照片")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v41 bad={bad}")
+        if bad:
+            report.append("FAIL v41")
+
+    def s_v41b():
+        """v4.1：照片長廊場景（各比例、張數、時間點；停下來時照片在畫面正中間、左右對稱）、範本＋音效。"""
+        bad = []
+        try:
+            import numpy as _np41b
+            from . import scenes as _scn, hot as _hot
+            from .tpl2 import build_pro as _bp
+            from .app_more import _style_for as _sf41
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7, 12):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (240, 180), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.3, 0.9, 1.6, 2.4, 3.3, 4.1, 5.9, 7.99, 8.0):
+                        o_ = _scn._FX["照片長廊"](_scn.Ctx((phs_ * 12)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["照片長廊"][1], 3))
+                        if o_.shape[:2] != (H_, W_):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((320, 180), (180, 320)):
+                ctx_ = lambda lt_: _scn.Ctx(phs_[:1] * 4, W_, H_, lt_, 20, 0.5, "一|二|三|四", 3)
+                hold_ = _scn._FX["照片長廊"](ctx_(2.5)).astype(_np41b.float32)     # 第一張停下來看（q=0.5）
+                walk_ = _scn._FX["照片長廊"](ctx_(0.4)).astype(_np41b.float32)     # 還在走
+                c_ = hold_[int(H_ * 0.3):int(H_ * 0.55), int(W_ * 0.4):int(W_ * 0.6)]
+                c2_ = walk_[int(H_ * 0.3):int(H_ * 0.55), int(W_ * 0.4):int(W_ * 0.6)]
+                if not _np41b.abs(c_ - c2_).mean() > 12:
+                    bad.append(f"no card in middle {W_}x{H_} {_np41b.abs(c_ - c2_).mean():.1f}")
+                # 卡片左右對稱：卡片外框（暗木頭）在中線兩邊一樣寬
+                row_ = hold_[int(H_ * 0.42)].mean(axis=1)
+                dk_ = _np41b.where(row_ < 120)[0]
+                if len(dk_) >= 2 and abs((dk_.min() + dk_.max()) / 2 - W_ / 2) > W_ * 0.04:
+                    bad.append(f"card not centered {W_}x{H_} {dk_.min()} {dk_.max()}")
+            t_ = _hot.HOT.get("回憶長廊")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS or _sf41(t_) != "感人鋼琴":
+                bad.append("hot")
+            pz_ = Project.new("16:9")
+            _bp(pz_, "回憶長廊", phs_ * 3, None, "測試")
+            nms_ = [c_.name for c_ in pz_.clips]
+            if "音效：叮" not in nms_ or "音效：腳步聲" not in nms_:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "照片長廊"]:
+                bad.append("no scene clip")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v41b bad={bad}")
+        if bad:
+            report.append("FAIL v41b")
+
     def s_v388():
         """v3.88：限時動態場景（各比例、張數、時間點、手機畫面在畫面內且是 9:16）、範本＋音效。"""
         bad = []
@@ -7663,7 +7777,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
@@ -7672,6 +7786,10 @@ def run_smoke(app, w):
             (27200, s_export_test), (27400, s_ai_test), (27600, s_v3_ai), (27800, finish)]
     # 一步一步照順序做（前一步做完才排下一步，長時間的步驟不會讓後面的順序亂掉）
     seq = list(plan)
+    only_ = os.environ.get("AV_ONLY", "").strip()        # 開發用：只跑指定的檢查（逗號分隔函式名），例 AV_ONLY=s_v41
+    if only_:
+        want_ = set(x.strip() for x in only_.split(","))
+        seq = [plan[0]] + [x for x in plan[1:-1] if getattr(x[1], "__name__", "") in want_] + [plan[-1]]
 
     def run_next(i=0, prev_ms=0):
         if i >= len(seq):

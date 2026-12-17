@@ -83,6 +83,8 @@ def _style_for(t: dict) -> str:
         return "電影史詩"
     if "幻燈機" in desc:
         return "懷舊華爾茲"
+    if "長廊" in desc and "木框照片" in desc:
+        return "感人鋼琴"
     if "上色" in desc and "老照片" in desc:
         return "感人鋼琴"
     if "翻牌" in desc and "出發看板" in desc:

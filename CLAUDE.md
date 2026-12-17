@@ -358,3 +358,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.101.0(dev,下次跟 v3.76~v3.100 一起發布):scenes 年度報告(_yrp_stats 專案照片統計 EXIF/GPS、_yrp_bg、6 張卡片)共 218;hot 年度報告(年度回顧,260 款);smoke s_v3101。
 - v4.0.0(12/18 發布,含 v3.76~v3.101):Alt+Shift+F 臉部對齊、Alt+Shift+M 人臉馬賽克、Alt+Shift+B 美顏、Alt+Shift+P 直式並排、Ctrl+Shift+Y 文字卡拍子;聲音接點去爆音;
   scenes 共 218(+15)、hot 260、sfx 175、轉場 104、元素 131、配樂 24、places 191;說明裡【v4.0 新功能】是給一鍵更新看的總整理。示意圖 docs/mockups/ai_helpers_panel.png 等 Archie 看(F129)。
+- v4.1.0(12/18 第 2 版):Alt+Shift+W app_edit.white_balance_toggle(AI 白平衡:wb_cast 灰白像素+最亮白色兩種看法一致才校正,夕陽/夜景/很鮮豔的不動,Clip._wb 再按拿掉);
+  scenes 照片長廊(_hal_geo/_hal_rays/_hal_bg/_hal_quad/_hal_frame_pic,3D 長廊走路、照片從牆上飄出來)共 219;hot 回憶長廊(照片牆,261 款);
+  smoke 可用 AV_ONLY=s_v41,s_v41b 只跑指定檢查(開發用);smoke s_v41/s_v41b。

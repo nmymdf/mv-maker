@@ -1434,6 +1434,13 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + seg_ * k + 0.05, "電影重低音"))
             if n_ > 1:
                 ev.append((c.start + seg_ * (n_ - 1) + seg_ * 0.62, "電影重低音"))
+        elif sc == "照片長廊":                           # 走路的腳步聲、照片飄出來「叮」
+            n_ = max(1, min(10, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                if k:
+                    ev.append((c.start + seg_ * k - seg_ * 0.15, "腳步聲"))
+                ev.append((c.start + seg_ * (k + 0.24), "叮"))
         elif sc == "形狀卡點":                           # 每個形狀彈出來「啵」
             n_ = max(1, min(8, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

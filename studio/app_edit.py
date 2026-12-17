@@ -1995,6 +1995,116 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"{len(hit)} 個有人臉的片段加了自然美顏（磨皮、提亮；再按一次 Alt+Shift+B 拿掉）", "ok")
 
+    # ---------------------------------------------------------------- v4.1：AI 白平衡（偏黃、偏藍、偏綠自動校正）
+    WB_KEEP = 0.8           # 超過的部分校正 80%：留一點原本的氣氛（室內暖光、陰天冷調不會變得死白）
+
+    @staticmethod
+    def wb_cast(img):
+        """看一張畫面偏什麼色：只看「應該是灰白」的地方（不太鮮豔、不太暗不太亮），平均起來的紅藍差、綠色多寡。
+        回傳 (冷暖調整, 色調調整)（跟片段的「冷暖」「色調」同單位，加上去就會變中性）；顏色本來就很鮮豔（灰白的地方太少）、
+        或幾乎沒偏色 → None。夕陽、霓虹這種整張都是顏色的會被跳過。"""
+        import cv2
+        import numpy as np
+        sm = cv2.resize(img[:, :, :3], (128, 128), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        lum = sm.mean(axis=2)
+        mid = (lum > 0.2) & (lum < 0.95)
+        if mid.mean() < 0.08 or lum.mean() < 0.3:            # 夜景、很暗的不動（燈光的顏色就是氣氛）
+            return None
+        avg = sm[mid].mean(axis=0)                          # 先用整張平均粗估偏色，拉回來再找「灰白」的地方
+        nm = sm * (avg.mean() / np.maximum(avg, 0.02))       # （偏色很重時，白牆看起來是黃的，不拉回來會被當成鮮豔）
+        mx, mn = nm.max(axis=2), nm.min(axis=2)
+        sat = (mx - mn) / np.maximum(mx, 0.04)
+        m = (lum > 0.3) & (lum < 0.95) & (sat < 0.2)
+        m[:64] &= ~(sm[:64, :, 2] - sm[:64, :, 0] > 0.03)    # 上半部偏藍的是天空，不算
+        if m.mean() < 0.2:                                   # 灰白的地方太少 = 本來就滿是顏色（花、霓虹），不動
+            return None
+        r, g, b = (float(sm[..., i][m].mean()) for i in range(3))
+        ok = sm.max(axis=2) < 0.985                          # 最亮的地方（白色的東西）也要偏同一邊才算
+        if ok.mean() < 0.3:
+            return None
+        wp = ok & (lum >= np.percentile(lum[ok], 97))
+        r2, g2, b2 = (float(sm[..., i][wp].mean()) for i in range(3))
+        w1, w2 = r - b, r2 - b2
+        g1, g2_ = g - (r + b) / 2, g2 - (r2 + b2) / 2
+        warm = min(w1, w2, key=abs) if w1 * w2 > 0 else 0.0  # >0 偏黃／橘，<0 偏藍（兩種看法取小的）
+        green = min(g1, g2_, key=abs) if g1 * g2_ > 0 else 0.0   # >0 偏綠，<0 偏洋紅
+        top = sm[:42]
+        if warm > 0 and float((top[..., 0] - top[..., 2]).mean()) > 0.15 and float(top.mean()) > 0.4:
+            warm = 0.0                                       # 上面是橘紅色的亮天空 = 夕陽、日出，暖色留著
+        # 留一段「本來就這樣」的範圍：食物、木頭、皮膚本來就偏暖，所以暖的放寬；超過的部分才校正
+        ex_w = warm - 0.12 if warm > 0.12 else (warm + 0.07 if warm < -0.07 else 0.0)
+        ex_g = green - 0.035 if green > 0.035 else (green + 0.035 if green < -0.035 else 0.0)
+        k = EditActions.WB_KEEP
+        dt = max(-0.5, min(0.5, -ex_w / 0.24 * k))          # fx._lut：冷暖 1 → 紅 +0.12、藍 -0.12
+        dn = max(-0.4, min(0.4, ex_g / 0.14 * k))           # 色調 1 → 綠 -0.10、紅藍 +0.04
+        if abs(dt) < 0.06 and abs(dn) < 0.06:
+            return None
+        return round(dt, 3), round(dn, 3)
+
+    def white_balance_toggle(self):
+        """Alt+Shift+W：AI 白平衡——選取的照片／影片（沒選 = 全部）看「應該是白色、灰色」的地方偏什麼顏色：
+        室內燈泡拍的偏黃、陰影下偏藍、日光燈偏綠 → 自動調「冷暖／色調」變自然（保留一點原本的氣氛）。
+        夕陽、霓虹這種本來就滿是顏色的不動。記在片段上 _wb，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以調白平衡", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_wb", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                dt, dn = c._wb
+                c.temperature = round(c.temperature - dt, 3)
+                c.tint = round(c.tint - dn, 3)
+                c._wb = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 白平衡（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_WB_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_WB_CACHE", cache)
+        plans = {}
+        for c in sel:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.3), 2), 200) if c.kind == "video" \
+                        else load_picture(c.path, 200)
+                    cache[key] = self.wb_cast(img)
+                except Exception:
+                    cache[key] = None
+            if cache[key]:
+                plans[c.id] = cache[key]
+        if not plans:
+            self.say("選取的畫面顏色都很自然，不用調白平衡", "ok")
+            return
+        self.checkpoint()
+        nw = nc = ng = 0
+        for c in sel:
+            pl = plans.get(c.id)
+            if not pl:
+                continue
+            dt, dn = pl
+            c.temperature = round(max(-1.0, min(1.0, c.temperature + dt)), 3)
+            c.tint = round(max(-1.0, min(1.0, c.tint + dn)), 3)
+            c._wb = pl
+            if abs(dt) >= abs(dn) * 0.6:
+                if dt < 0:
+                    nw += 1
+                else:
+                    nc += 1
+            else:
+                ng += 1
+        self.after_edit(audio=False)
+        parts = [s for s, k in (("偏黃 %d" % nw, nw), ("偏藍 %d" % nc, nc), ("偏綠／偏紫 %d" % ng, ng)) if k]
+        self.say(f"AI 白平衡 {len(plans)} 個片段（{'、'.join(parts)}；再按 Alt+Shift+W 拿掉，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 

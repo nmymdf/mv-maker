@@ -33367,3 +33367,233 @@ SCENES.update({
 })
 NAMES[:] = ["無"] + list(SCENES)
 ONCE.add("年度報告")                                         # 年度報告只放第一輪
+
+
+# -------- 照片長廊（v4.1）
+_HAL_SP = 1.6                                                # 兩張照片的間距（深度）
+_HAL_D = 1.4                                                # 停下來看的時候，照片在鏡頭前多遠
+_HAL_GLOW = (226, 206, 172)                                  # 走廊盡頭的暖光
+
+
+def _hal_geo(W, H):
+    """長廊的尺寸：鏡頭在走廊中間，牆在 x=±1，地板 y=+fy、天花板 y=-cy（往下是 +y），焦距 f（像素）。"""
+    f = W * 0.45
+    k = min(H / max(1, W), 0.95)                             # 直式畫面天花板不要太高（走廊比例正常，地板天花板多佔一點）
+    return {"f": f, "fy": k * 0.95, "cy": k * 1.0, "k": k}
+
+
+@lru_cache(maxsize=4)
+def _hal_rays(W, H):
+    """半解析度的每個像素看出去打到哪個面：回傳 (面 0 牆 1 地 2 天花板, 深度 Z, 橫向座標)。只跟畫面大小有關，快取。"""
+    g = _hal_geo(W, H)
+    w2, h2 = max(8, W // 2), max(8, H // 2)
+    ys, xs = np.mgrid[0:h2, 0:w2].astype(np.float32)
+    dx = ((xs + 0.5) * W / w2 - W / 2) / g["f"]
+    dy = ((ys + 0.5) * H / h2 - H / 2) / g["f"]
+    zw = 1.0 / np.maximum(np.abs(dx), 1e-4)
+    zf = np.where(dy > 1e-4, g["fy"] / np.maximum(dy, 1e-4), 1e9)
+    zc = np.where(dy < -1e-4, g["cy"] / np.maximum(-dy, 1e-4), 1e9)
+    z = np.minimum(zw, np.minimum(zf, zc))
+    kind = np.where(z == zw, 0, np.where(z == zf, 1, 2)).astype(np.uint8)
+    z = np.minimum(z, 40.0).astype(np.float32)
+    side = (dx * z).astype(np.float32)                       # 地板／天花板上的左右位置
+    up = (dy * z).astype(np.float32)                         # 牆上的上下位置
+    return kind, z, side, up
+
+
+def _hal_bg(W, H, cam):
+    """長廊背景：暖白的牆（下面木頭護牆板）、木地板（地板條跟著鏡頭往後退）、天花板一排排的燈，越遠越暗。"""
+    g = _hal_geo(W, H)
+    kind, z, side, up = _hal_rays(W, H)
+    zz = z + cam                                             # 世界座標的深度（鏡頭往前走，花紋往後退）
+    out = np.empty(z.shape + (3,), np.float32)
+    wall = kind == 0
+    flo = kind == 1
+    cei = kind == 2
+    # 牆：暖白，護牆板（下 30%）木色＋橫線；每張照片的位置上面有一圈暖光
+    wcol = np.array([236, 226, 208], np.float32)
+    wain = up > g["fy"] * 0.55
+    spot = np.exp(-(((zz - _HAL_D) % _HAL_SP - _HAL_SP / 2) / 0.42) ** 2 - ((up + g["k"] * 0.05) / (g["k"] * 0.55)) ** 2)
+    base = wcol[None, None] * (0.82 + 0.3 * spot[..., None])
+    wood = np.array([150, 104, 70], np.float32)
+    rail = np.abs(up - g["fy"] * 0.55) < g["k"] * 0.018
+    out[:] = base
+    out[wall & wain] = wood * (0.92 + 0.08 * np.sin(zz[wall & wain] * 9.0))[:, None]
+    out[wall & rail] = np.array([120, 82, 52], np.float32)
+    # 地板：木條（左右方向一條條、深度方向錯開接縫）
+    pl = np.floor(side * 6.0)
+    seam = ((zz + pl * 0.37) % 1.1) < 0.025
+    tone = 0.86 + 0.1 * np.sin(pl * 12.9898) ** 2
+    fcol = np.array([170, 120, 80], np.float32)
+    fl = fcol[None, None] * tone[..., None]
+    fl[seam] *= 0.7
+    fl[np.abs(side * 6.0 - np.round(side * 6.0)) < 0.03] *= 0.78
+    out[flo] = fl[flo]
+    # 天花板：白，中間一排方形燈（每張照片前面一盞）
+    ccol = np.array([238, 234, 226], np.float32)
+    lamp = (np.abs(side) < 0.22) & (np.abs((zz - _HAL_D + 0.2) % _HAL_SP - _HAL_SP / 2) < 0.18)
+    cc = np.broadcast_to(ccol, out.shape).copy()
+    cc[lamp] = np.array([255, 250, 232], np.float32) * 1.15
+    out[cei] = cc[cei]
+    # 越遠越朦朧，走廊盡頭是溫暖的光（不是黑洞）
+    fog = np.exp(-np.maximum(0.0, z - 1.0) * 0.13)[..., None]
+    dark = np.array(_HAL_GLOW, np.float32)
+    out = out * fog + dark * (1 - fog)
+    sm = np.clip(out, 0, 255).astype(np.uint8)
+    return cv2.resize(sm, (W, H), interpolation=cv2.INTER_LINEAR)
+
+
+def _hal_quad(canvas, pic, quad, alpha=1.0):
+    """把照片（RGB numpy）透視貼到 canvas（RGB numpy，直接改）上的四邊形 quad（左上、右上、右下、左下）。只算範圍內。"""
+    Hc, Wc = canvas.shape[:2]
+    dst = np.float32(quad)
+    x0, y0 = int(max(0, math.floor(dst[:, 0].min()) - 1)), int(max(0, math.floor(dst[:, 1].min()) - 1))
+    x1, y1 = int(min(Wc, math.ceil(dst[:, 0].max()) + 1)), int(min(Hc, math.ceil(dst[:, 1].max()) + 1))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return
+    h, w = pic.shape[:2]
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    M = cv2.getPerspectiveTransform(src, dst - np.float32([x0, y0]))
+    wp = cv2.warpPerspective(np.ascontiguousarray(pic[:, :, :3]), M, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR,
+                             borderMode=cv2.BORDER_CONSTANT)
+    m = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_CONSTANT).astype(np.float32) / 255.0 * alpha
+    reg = canvas[y0:y1, x0:x1].astype(np.float32)
+    canvas[y0:y1, x0:x1] = (reg * (1 - m[..., None]) + wp.astype(np.float32) * m[..., None]).astype(np.uint8)
+
+
+def _hal_frame_pic(pic, S):
+    """照片加木頭畫框＋白色卡紙（numpy RGB）。"""
+    h, w = pic.shape[:2]
+    b = max(3, int(min(w, h) * 0.07))
+    mat = max(2, int(min(w, h) * 0.05))
+    out = np.empty((h + 2 * (b + mat), w + 2 * (b + mat), 3), np.uint8)
+    out[:] = (92, 62, 40)
+    out[b:-b, b:-b] = (246, 242, 234)
+    out[b + mat:b + mat + h, b + mat:b + mat + w] = pic[:, :, :3]
+    hl = max(1, b // 3)
+    out[:hl, :] = (130, 92, 60)
+    out[:, :hl] = (130, 92, 60)
+    return out
+
+
+@_sc("照片長廊")
+def _photo_hall(x: Ctx):
+    """一張一段：走在一條溫暖的長廊裡，兩邊牆上掛著照片（左右輪流），木地板、天花板一排燈、越遠越暗。
+    走到下一張就停下來，那張照片從牆上「飄出來」轉正放大到眼前，下面一張小牌子寫一句話；看完飄回牆上，繼續往前走。
+    （字：一張一句）"""
+    W, H = x.W, x.H
+    n = max(1, min(10, len(x.media)))
+    i, q = _seg(x, n)
+    g = _hal_geo(W, H)
+    S = max(1, min(W, H))
+    # 鏡頭：段落開頭從半路走過來、中間停住、最後往下一張走一半
+    if q < 0.2:
+        cam = _HAL_SP * (i - 0.5 + 0.5 * _e(q / 0.2))
+    elif q < 0.82:
+        cam = _HAL_SP * i
+    else:
+        cam = _HAL_SP * (i + 0.5 * _e((q - 0.82) / 0.18))
+    bob = math.sin(cam / _HAL_SP * math.pi * 2) * S * 0.004   # 走路時上下晃一點點
+    canvas = np.array(_hal_bg(W, H, cam))
+    f, k = g["f"], g["k"]
+    cx0, cy0 = W / 2, H / 2 + bob
+    # 牆上的照片：橫的照片 4:3，很高的直式畫面照片比較直
+    land = W >= H
+    ph_h = k * 0.8
+    ph_w = ph_h * (1.33 if land else 1.0)                    # 牆上的照片跟眼前的卡片一樣比例（不會被拉寬）
+    py0, py1 = -k * 0.5, -k * 0.5 + ph_h
+    pop = 0.0
+    if 0.2 <= q < 0.82:
+        pop = _e((q - 0.22) / 0.16) * (1 - _e((q - 0.7) / 0.12))
+
+    def wall_quad(j):
+        """第 j 張在牆上的四個角（螢幕座標）＋貼圖要留下的比例（太靠近鏡頭的那一截切掉，不會突然消失）。"""
+        sd = -1 if j % 2 == 0 else 1
+        zc = j * _HAL_SP + _HAL_D - cam
+        z0, z1 = zc - ph_w / 2, zc + ph_w / 2
+        if z1 < 0.14:
+            return None, zc, 1.0
+        keep = 1.0
+        if z0 < 0.12:
+            keep = (z1 - 0.12) / (z1 - z0)
+            z0 = 0.12
+        xw = sd * 0.999
+        a_, b_ = (z0, z1) if sd < 0 else (z1, z0)            # 左牆：照片左邊靠近鏡頭；右牆：右邊靠近鏡頭
+        pts3 = [(xw, py0, a_), (xw, py0, b_), (xw, py1, b_), (xw, py1, a_)]
+        return [(cx0 + f * X / Z, cy0 + f * Y / Z) for X, Y, Z in pts3], zc, keep
+
+    # 卡片停在眼前的位置
+    ch = H * (0.6 if land else 0.4)
+    cw = ch * (1.33 if land else 1.0)
+    cw = min(cw, W * 0.84)
+    ch = cw / (1.33 if land else 1.0)
+    cyc = H * (0.44 if land else 0.42)
+    card = [(W / 2 - cw / 2, cyc - ch / 2), (W / 2 + cw / 2, cyc - ch / 2), (W / 2 + cw / 2, cyc + ch / 2), (W / 2 - cw / 2, cyc + ch / 2)]
+    tex_w = int(max(32, min(cw, 900)))
+    tex_h = int(tex_w / (cw / ch))
+    js = [j for j in range(max(0, i - 1), min(n, i + 4))]
+    for j in sorted(js, key=lambda j: -(j * _HAL_SP + _HAL_D - cam)):  # 遠的先畫
+        if j == i and pop > 0.001:
+            continue
+        qd, zc, keep = wall_quad(j)
+        if qd is None or zc > 14:
+            continue
+        pic = _hal_frame_pic(x.img(j, tex_w, tex_h), S)
+        if keep < 0.999:                                     # 靠近鏡頭被切掉的那一截
+            cw_ = max(2, int(pic.shape[1] * keep))
+            pic = pic[:, pic.shape[1] - cw_:] if j % 2 == 0 else pic[:, :cw_]
+        fog = math.exp(-max(0.0, zc - 1.0) * 0.13)
+        pic = (pic.astype(np.float32) * fog + np.float32(_HAL_GLOW) * (1 - fog)).astype(np.uint8)
+        _hal_quad(canvas, pic, qd)
+    if pop > 0.001:
+        qd, _, keep = wall_quad(i)
+        if qd is None or keep < 0.999:
+            qd = card
+        # 卡片周圍暗一點，讓照片跳出來
+        dim = 1 - 0.38 * pop
+        canvas = (canvas.astype(np.float32) * dim).astype(np.uint8)
+        pq = [(a[0] + (b[0] - a[0]) * pop, a[1] + (b[1] - a[1]) * pop) for a, b in zip(qd, card)]
+        # 影子
+        sh = S * 0.025 * pop
+        im = Image.fromarray(canvas).convert("RGBA")
+        sl = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(sl).polygon([(px + sh * 0.6, py + sh) for px, py in pq], fill=int(150 * pop))
+        sl = sl.filter(ImageFilter.GaussianBlur(max(1, S * 0.02)))
+        shl = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+        shl.putalpha(sl)
+        im.alpha_composite(shl)
+        canvas = np.array(im.convert("RGB"))
+        pic = _hal_frame_pic(x.img(i, tex_w, tex_h), S)
+        _hal_quad(canvas, pic, pq)
+    im = Image.fromarray(canvas).convert("RGBA")
+    # 小牌子＋一句話
+    ps = _parts(x.text, SCENES["照片長廊"][1])
+    word = ps[i % len(ps)] if ps else ""
+    a_ = _e((q - 0.36) / 0.1) * (1 - _e((q - 0.68) / 0.08))
+    if word and a_ > 0.01:
+        kd = _k(word, "serif")
+        fs = _fit(word, kd, W * 0.6, S * (0.06 if land else 0.055))
+        pw = min(W * 0.8, max(fs * 3.2, _font(kd, fs).getlength(word) + fs * 1.6))
+        ph = fs * 1.7
+        ty = cyc + ch / 2 + S * 0.06 + ph / 2
+        ty = min(ty, H - ph / 2 - S * 0.03)
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        dd = ImageDraw.Draw(lay)
+        x0_, y0_ = int(W / 2 - pw / 2), int(ty - ph / 2)
+        x1_, y1_ = int(W / 2 + pw / 2), int(ty + ph / 2)
+        if x1_ > x0_ and y1_ > y0_:
+            dd.rounded_rectangle([x0_ + 3, y0_ + 4, x1_ + 3, y1_ + 4], radius=max(2, int(ph * 0.12)), fill=(0, 0, 0, int(90 * a_)))
+            dd.rounded_rectangle([x0_, y0_, x1_, y1_], radius=max(2, int(ph * 0.12)), fill=(248, 240, 222, int(255 * a_)),
+                                 outline=(176, 140, 80, int(255 * a_)), width=max(1, int(S * 0.004)))
+            im.alpha_composite(lay)
+            _text(im, (W / 2, ty), word, fs, fill=(70, 48, 30), kind=kd, shadow=False, alpha=int(255 * a_))
+    return _np(im)
+
+
+SCENES.update({
+    "照片長廊": (5, "最美的一天|一起走過的路|笑得最開心|那年夏天|謝謝有你",
+             "走在溫暖的長廊裡，兩邊牆上掛著照片（木框、燈光、木地板），走到下一張停下來，照片從牆上飄出來轉正放大到眼前，"
+             "下面小牌子寫一句話，看完飄回牆上繼續往前走（回憶、家庭、畢業、婚禮；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
