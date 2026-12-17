@@ -3004,6 +3004,33 @@ def _按讚愛心():
     x *= np.minimum(1.0, (d - t) / 0.2)
     return _stereo(_norm(x.astype(np.float32), 0.55))
 
+@_s("生活")
+def _翻牌看板():
+    """機場翻牌看板：一連串很快的「喀啦喀啦喀啦」塑膠片翻動聲（越來越稀、最後停住），加一聲提示「叮咚」。"""
+    d = 1.8
+    n = int(SR * d)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = np.zeros(n, np.float32)
+    rnd = np.random.default_rng(9611)
+    tt_ = 0.02
+    k = 0
+    while tt_ < 1.15:
+        i0 = int(tt_ * SR)
+        ln = min(n - i0, int(SR * 0.012))
+        if ln > 0:
+            env = np.exp(-np.arange(ln) / (SR * 0.0022)).astype(np.float32)
+            f = 2200 + 900 * rnd.random()
+            click = (rnd.standard_normal(ln).astype(np.float32) * 0.6 + np.sin(2 * np.pi * f * np.arange(ln) / SR).astype(np.float32) * 0.4)
+            x[i0:i0 + ln] += click * env * (0.5 + 0.5 * rnd.random())
+        tt_ += 0.022 + 0.05 * (tt_ / 1.15) ** 2 + 0.008 * rnd.random()
+        k += 1
+    for t0, f in ((1.25, 659.0), (1.45, 523.0)):                 # 叮咚
+        m = t >= t0
+        tm = t[m] - t0
+        x[m] += (np.sin(2 * np.pi * f * tm) * 0.35 + np.sin(2 * np.pi * f * 2 * tm) * 0.08).astype(np.float32) * np.exp(-tm * 4).astype(np.float32)
+    x *= np.minimum(1.0, (d - t) / 0.2)
+    return _stereo(_norm(x.astype(np.float32), 0.55))
+
 # ---------------------------------------------------------------- 存檔
 # 修正過的音效：檔名加 _r 版本，舊的快取檔（壞的）就不會再被用到
 _REV = {"電梯到達": 2}

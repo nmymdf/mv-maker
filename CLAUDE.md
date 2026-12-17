@@ -346,3 +346,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v3.89.0(dev,下次跟 v3.76~v3.88 一起發布):Alt+Shift+B app_edit.beauty_toggle(人像自動美顏:_portrait_face 臉高≥8%,磨皮 0.24~0.4+提亮 0.12,Clip._beauty 再按拿掉);smoke s_v389。
 - v3.90.0(dev,下次跟 v3.76~v3.89 一起發布):fx4 彩紙噴發(_confetti_set/_CONF_COLS,阻力+重力拋物線、翻面、最後縮小消失,轉場 104);smoke s_v390。
 - v3.91.0(dev,下次跟 v3.76~v3.90 一起發布):musicgen 藍調搖擺(drums="shuffle" 12 小節、三連音搖擺、Boogie 低音,共 23 種);_style_for 藍調/公路大看板→藍調搖擺;smoke 在 s_v390 裡。
+- v3.92.0(dev,下次跟 v3.76~v3.91 一起發布):scenes 出發看板(_sfb_geo/_sfb_bg/_sfb_glyph/_sfb_cell 翻牌/_sfb_row,{places} 場景內也換)共 213;hot 機場出發(旅行回憶,255 款);sfx 翻牌看板(174);smoke s_v392。

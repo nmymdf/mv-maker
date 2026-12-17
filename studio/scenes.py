@@ -32430,3 +32430,209 @@ SCENES.update({
              "愛心變紅、小愛心往上飄，像點一下切到下一張（直式最好看；字：第一段是名字，後面一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 出發看板
+_SFB_CHARS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789東京首爾巴黎紐約倫敦曼谷台北香港大阪"
+
+
+def _sfb_geo(W, H):
+    """機場出發看板：橫式看板在左、照片在右；直式看板在上、照片在下。"""
+    S = min(W, H)
+    if W >= H * 1.05:
+        bx0, by0, bx1, by1 = W * 0.04, H * 0.1, W * 0.58, H * 0.9
+        cw = min(W * 0.34, H * 0.78 * 4 / 3)
+        ch = cw * 0.75
+        cx, cy = W * 0.79, H * 0.46
+        ty = cy + ch / 2 + H * 0.07
+    else:
+        bx0, by0, bx1, by1 = W * 0.04, H * 0.05, W * 0.96, H * (0.42 if H > W * 1.4 else 0.47)
+        cw = min(W * 0.86, (H * 0.9 - by1 - H * 0.12) * 4 / 3)
+        ch = cw * 0.75
+        cx, cy = W / 2, by1 + H * 0.04 + ch / 2
+        ty = cy + ch / 2 + H * 0.045
+    return {"S": S, "b": (bx0, by0, bx1, by1), "cw": int(cw), "ch": int(ch), "cx": cx, "cy": cy, "ty": ty,
+            "fs": S * (0.075 if W >= H else 0.08), "tw": cw * 1.05}
+
+
+@lru_cache(maxsize=4)
+def _sfb_bg(W, H):
+    """航廈：深藍灰漸層、天花板一排排的燈（柔光）、地板反光。不透明 RGBA，快取。"""
+    S = max(1, min(W, H))
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    arr = np.array([28, 34, 46], np.float32) * (1 - yy) + np.array([52, 58, 70], np.float32) * yy
+    im = Image.fromarray(np.broadcast_to(arr, (H, W, 3)).clip(0, 255).astype(np.uint8)).convert("RGBA")
+    d = _dr(im)
+    k = max(3, int(round(W / (S * 0.45))))                   # 天花板的長條燈（柔光）
+    y_ = H * 0.035
+    for j in range(k):
+        x_ = W * (j + 0.5) / k
+        lw_, lh_ = S * 0.16, S * 0.01
+        for g in range(4, 0, -1):
+            e_ = S * 0.012 * g
+            d.rounded_rectangle([int(x_ - lw_ / 2 - e_), int(y_ - lh_ / 2 - e_ * 0.6), int(x_ + lw_ / 2 + e_), int(y_ + lh_ / 2 + e_ * 0.6)],
+                                radius=int(lh_ / 2 + e_ * 0.6), fill=(255, 240, 210, 14))
+        d.rounded_rectangle([int(x_ - lw_ / 2), int(y_ - lh_ / 2), int(x_ + lw_ / 2), int(y_ + lh_ / 2)], radius=max(1, int(lh_ / 2)),
+                            fill=(255, 248, 230, 235))
+    d.rectangle([0, int(H * 0.93), W, H], fill=(70, 76, 88, 255))     # 地板
+    for j in range(12):
+        x_ = W * (j + 0.5) / 12
+        d.line([(x_, H * 0.93), (x_ + (x_ - W / 2) * 0.3, H)], fill=(85, 92, 105, 255), width=max(1, int(S * 0.002)))
+    return im
+
+
+@lru_cache(maxsize=512)
+def _sfb_glyph(ch, w, h):
+    """一格翻牌字（黑底、白／黃字、中間一條縫），回傳 RGBA。"""
+    cell = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=max(1, int(w * 0.12)), fill=(22, 22, 24, 255))
+    if ch.strip():
+        kind = "title" if ord(ch) > 0x2000 else "latin"
+        f = _font(kind, max(6, int(h * (0.62 if kind == "title" else 0.78))))
+        d.text((w / 2, h / 2 + (0 if kind == "title" else h * 0.03)), ch, font=f, anchor="mm", fill=(245, 240, 225, 255))
+    d.line([(0, h // 2), (w, h // 2)], fill=(0, 0, 0, 255), width=max(1, h // 28))
+    return cell
+
+
+def _sfb_cell(im, x, y, w, h, frm, to, f):
+    """畫一格翻牌：f = 0（還是 frm）→ 1（翻成 to）。上半片從 frm 往下翻倒、背面是 to 的下半。"""
+    w, h = max(4, int(w)), max(4, int(h))
+    A, B = _sfb_glyph(frm, w, h), _sfb_glyph(to, w, h)
+    hh = h // 2
+    if f >= 1:
+        im.alpha_composite(B, (int(x), int(y)))
+        return
+    im.alpha_composite(B.crop((0, 0, w, hh)), (int(x), int(y)))              # 後面：新字的上半
+    im.alpha_composite(A.crop((0, hh, w, h)), (int(x), int(y) + hh))          # 舊字的下半（還沒被蓋住）
+    if f < 0.5:                                                             # 舊字上半往下倒（越來越扁）
+        k = max(1, int(hh * (1 - f * 2)))
+        top = A.crop((0, 0, w, hh)).resize((w, k))
+        im.alpha_composite(top, (int(x), int(y) + hh - k))
+    else:                                                                   # 新字下半從縫往下打開
+        k = max(1, int((h - hh) * (f * 2 - 1)))
+        bot = B.crop((0, hh, w, h)).resize((w, k))
+        im.alpha_composite(bot, (int(x), int(y) + hh))
+
+
+def _sfb_row(im, x, y, cw, chh, gap, text, n, t, t0, seed, start=None):
+    """一排翻牌：text 從 t0 開始每格依序翻（中間閃過幾個亂數字），回傳這排的寬度。start = 翻之前顯示的字（沒給 = 空白）。"""
+    text = (text + " " * n)[:n]
+    start = (start + " " * n)[:n] if start is not None else " " * n
+    rnd = random.Random(seed)
+    for k in range(n):
+        ch = text[k]
+        st = t0 + k * 0.05
+        flips = 3 + rnd.randint(0, 3)
+        u = (t - st) / 0.07                                              # 第幾次翻
+        if u <= 0:
+            seq_from, seq_to, f = start[k], start[k], 1.0
+        elif u >= flips:
+            seq_from, seq_to, f = ch, ch, 1.0
+        else:
+            j = int(u)
+            pool = [_SFB_CHARS[rnd.randint(0, len(_SFB_CHARS) - 1)] for _ in range(flips)] + [ch]
+            seq_from = start[k] if j == 0 else pool[j - 1]
+            seq_to = pool[j] if j < flips - 1 else ch
+            f = u - j
+        _sfb_cell(im, x + k * (cw + gap), y, cw, chh, seq_from, seq_to, f)
+    return n * (cw + gap) - gap
+
+
+@_sc("出發看板")
+def _departures(x: Ctx):
+    """機場的翻牌出發看板：一開始整面看板「啪啦啪啦」翻出每一班的時間、目的地、登機門；
+    輪到哪一班，那一排亮起來、狀態變成閃爍的「登機中」，旁邊的照片換成那個地方，寫上目的地。
+    字：一張一個目的地（可以用 {places:預設}，照片有 GPS 會自動換成城市）。"""
+    W, H = x.W, x.H
+    n = max(1, min(6, len(x.media)))
+    i, q = _seg(x, n)
+    seg = x.dur / n
+    lt = q * seg
+    g = _sfb_geo(W, H)
+    S = max(1, g["S"])
+    im = _sfb_bg(W, H).copy()
+    d = _dr(im)
+    bx0, by0, bx1, by1 = g["b"]
+    d.rounded_rectangle([int(bx0), int(by0), int(bx1), int(by1)], radius=int(S * 0.015), fill=(12, 14, 18, 255),
+                        outline=(70, 76, 88, 255), width=max(1, int(S * 0.004)))
+    BW, BH = bx1 - bx0, by1 - by0
+    pad = BW * 0.035
+    hdr = BH * 0.15
+    fsz = max(8, int(min(hdr * 0.5, BW * 0.06)))
+    _text(im, (bx0 + pad, by0 + hdr * 0.5), "出發", fsz, fill=(255, 205, 60), kind="title", anchor="lm", shadow=False)
+    try:
+        dw_ = ImageDraw.Draw(Image.new("L", (4, 4))).textlength("出發", font=_font("title", fsz))
+    except Exception:
+        dw_ = fsz * 2
+    _text(im, (bx0 + pad + dw_ + fsz * 0.4, by0 + hdr * 0.52), "DEPARTURES", int(fsz * 0.8), fill=(255, 205, 60), kind="latin",
+          anchor="lm", shadow=False)
+    d.line([(bx0 + pad, by0 + hdr), (bx1 - pad, by0 + hdr)], fill=(70, 70, 75, 255), width=max(1, int(S * 0.002)))
+    cells = 5 + 4 + 3 + 0.6 * 2                              # 時間 5、目的地 4、登機門 3，中間兩個空
+    stat_w = BW * 0.2
+    cw = (BW - pad * 2 - stat_w) / (cells * 1.08)
+    rows = max(n, int((BH - hdr - pad) / (cw * 1.45 / 0.72)))  # 看板排滿（多的排別的班機）
+    rh = (BH - hdr - pad) / max(1, rows)
+    cw = min(cw, rh * 0.62)
+    chh = min(rh * 0.78, cw * 1.45)
+    gap = cw * 0.08
+    txt = x.text
+    if "{places:" in txt:
+        from .tpl2 import fill_places
+        txt = fill_places(txt, x.media)
+    ps = _parts(txt, "東京|首爾|曼谷|巴黎|紐約|台北")
+    dests = [(ps[k % len(ps)] if ps else "") for k in range(n)]
+    extra = [c_ for c_ in ("大阪", "香港", "新加坡", "倫敦", "雪梨", "札幌", "峇里島", "溫哥華") if c_ not in dests]
+    t_all = x.lt
+    for r in range(rows):
+        yy = by0 + hdr + pad * 0.4 + r * rh + (rh - chh) / 2
+        cur = r == i
+        if cur:
+            d.rectangle([int(bx0 + pad * 0.5), int(yy - rh * 0.08), int(bx1 - pad * 0.5), int(yy + chh + rh * 0.08)],
+                        fill=(60, 52, 20, 255))
+        hh_, mm_ = divmod(8 * 60 + 15 + r * 35, 60)
+        xx = bx0 + pad
+        xx += _sfb_row(im, xx, yy, cw, chh, gap, f"{hh_:02d}:{mm_:02d}", 5, t_all, 0.1 + r * 0.15, x.seed + r) + cw * 0.6
+        dest = (dests[r] if r < n else extra[(r - n) % len(extra)])[:4]
+        if cur and i > 0:                                    # 輪到這一班：目的地再翻一次
+            xx += _sfb_row(im, xx, yy, cw, chh, gap, dest, 4, t_all, i * seg + 0.05, x.seed * 7 + r + 99, start=dest) + cw * 0.6
+        else:
+            xx += _sfb_row(im, xx, yy, cw, chh, gap, dest, 4, t_all, 0.3 + r * 0.15, x.seed * 7 + r) + cw * 0.6
+        _sfb_row(im, xx, yy, cw, chh, gap, f"A{12 + r * 3:02d}"[:3], 3, t_all, 0.5 + r * 0.15, x.seed * 3 + r)
+        sx_ = bx1 - pad - stat_w + stat_w * 0.08
+        sfs = max(6, int(min(chh * 0.5, stat_w / 4.2)))
+        if r >= n:
+            _text(im, (sx_, yy + chh / 2), ("準時", "延誤", "準時", "報到中")[r % 4], sfs,
+                  fill=(235, 235, 235) if r % 4 != 1 else (255, 120, 90), kind="title", anchor="lm", shadow=False)
+        elif r < i:
+            _text(im, (sx_, yy + chh / 2), "已出發", sfs, fill=(150, 150, 150), kind="title", anchor="lm", shadow=False)
+        elif cur:
+            on = (x.lt * 2.2) % 1 < 0.65
+            col = (90, 230, 120) if on else (40, 110, 60)
+            d.ellipse([int(sx_), int(yy + chh / 2 - sfs * 0.22), int(sx_ + sfs * 0.44), int(yy + chh / 2 + sfs * 0.22)], fill=col + (255,))
+            _text(im, (sx_ + sfs * 0.65, yy + chh / 2), "登機中", sfs, fill=col, kind="title", anchor="lm", shadow=False)
+        else:
+            _text(im, (sx_, yy + chh / 2), "準時", sfs, fill=(235, 235, 235), kind="title", anchor="lm", shadow=False)
+    # 照片（換張時從右邊滑進來）
+    t_in = min(0.6, seg * 0.18)
+    a_in = _out(lt / t_in) if t_in > 0 else 1.0
+    cw0, ch0 = g["cw"], g["ch"]
+    border = max(2, int(S * 0.012))
+    card = _card_img(x.img(i, cw0, ch0), border, color=(250, 250, 248))
+    dx_ = (1 - a_in) * S * 0.35
+    _drop(im, card, g["cx"] + dx_, g["cy"], 1.5 - 3.0 * (i % 2), shadow=0.45)
+    line = dests[i]
+    if line:
+        a_ = _e((lt - t_in * 0.6) / 0.35)
+        fs = _fit(line, "title", g["tw"], g["fs"])
+        _text(im, (g["cx"] + dx_, g["ty"]), line, fs, fill=(255, 255, 255), kind="title", stroke=max(2, int(fs * 0.06)),
+              stroke_fill=(20, 30, 50), shadow=True, alpha=int(255 * a_))
+    return _np(im)
+
+
+SCENES.update({
+    "出發看板": (4, "{places:東京|首爾|曼谷|巴黎|紐約|台北}",
+             "機場的翻牌出發看板，一開始整面看板「啪啦啪啦」翻出每一班的時間、目的地、登機門；輪到哪一班那一排就亮起來、"
+             "狀態閃「登機中」，旁邊的照片換成那個地方（旅行、出國、畢業旅行；字：一張一個目的地，照片有 GPS 會自動換成城市）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
