@@ -7288,7 +7288,7 @@ def run_smoke(app, w):
             if abs(x_) > 1e-3 or abs(y_) > 1e-3 or abs(s_ - 1) > 1e-3 or abs(r_) > 1e-3:
                 bad.append(f"solve identity {x_} {y_} {s_} {r_}")
             x_, y_, s_, r_, sm_ = _EA86.face_align_solve(((0.2, 0.3), (0.3, 0.35)), 1600, 900, (0, 0, 0, 0), 1600, 900)
-            if not (r_ < -20 and s_ >= sm_ >= 1.0):
+            if not (-17 < r_ < -14 and s_ >= sm_ >= 1.0):
                 bad.append(f"solve tilt {r_} {s_} {sm_}")
             dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
             names_ = ["p_selfie_1", "p_graduation_2", "p_woman_smile", "p_bride_1", "p_selfie_4"]
