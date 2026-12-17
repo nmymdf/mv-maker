@@ -1434,6 +1434,12 @@ def _add_sfx(p, tp, trans_at, hits_at, drops, start_media, end, words, has_title
                 ev.append((c.start + seg_ * k + 0.05, "電影重低音"))
             if n_ > 1:
                 ev.append((c.start + seg_ * (n_ - 1) + seg_ * 0.62, "電影重低音"))
+        elif sc == "撲克魔術":                           # 每張牌翻面「啪」、星光「魔術變身」
+            n_ = max(1, min(10, len(getattr(c, "scene_media", None) or [1])))
+            seg_ = c.dur / n_
+            for k in range(n_):
+                ev.append((c.start + seg_ * (k + 0.21), "方塊翻牌"))
+            ev.append((c.start + seg_ * 0.3, "魔術變身"))
         elif sc == "照片長廊":                           # 走路的腳步聲、照片飄出來「叮」
             n_ = max(1, min(10, len(getattr(c, "scene_media", None) or [1])))
             seg_ = c.dur / n_

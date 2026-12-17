@@ -361,3 +361,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.1.0(12/18 第 2 版):Alt+Shift+W app_edit.white_balance_toggle(AI 白平衡:wb_cast 灰白像素+最亮白色兩種看法一致才校正,夕陽/夜景/很鮮豔的不動,Clip._wb 再按拿掉);
   scenes 照片長廊(_hal_geo/_hal_rays/_hal_bg/_hal_quad/_hal_frame_pic,3D 長廊走路、照片從牆上飄出來)共 219;hot 回憶長廊(照片牆,261 款);
   smoke 可用 AV_ONLY=s_v41,s_v41b 只跑指定檢查(開發用);smoke s_v41/s_v41b。
+- v4.2.0(dev,12/18 已發 2 版,下次發布):scenes 撲克魔術(_pkr_geo/_pkr_bg/_pkr_suit 形狀畫花色不靠字型/_pkr_back/_pkr_face/_pkr_fan 扇形牌堆快取;飛起→翻面→星光→飛走,最後一張留著)共 220;hot 撲克魔術(生活 Vlog,262 款);音效用方塊翻牌/魔術變身;smoke s_v42。

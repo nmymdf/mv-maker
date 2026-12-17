@@ -33597,3 +33597,236 @@ SCENES.update({
              "下面小牌子寫一句話，看完飄回牆上繼續往前走（回憶、家庭、畢業、婚禮；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 撲克魔術（v4.2）
+_PKR_RANKS = ["A", "K", "Q", "J", "10", "9", "8", "7", "6", "5"]
+_PKR_SUITS = ["heart", "spade", "diamond", "club"]
+
+
+def _pkr_geo(W, H):
+    """卡片在畫面中間的大小與位置、下面扇形牌堆的位置（橫式直式各自算）。"""
+    S = max(2, min(W, H))
+    land = W >= H
+    ch = H * (0.6 if land else 0.42)
+    cw = ch * 0.714
+    if cw > W * 0.7:
+        cw = W * 0.7
+        ch = cw / 0.714
+    cy = H * (0.42 if land else 0.4)
+    fh = S * (0.3 if land else 0.26)                         # 扇形牌堆裡一張牌的高度
+    return {"S": S, "land": land, "cw": max(4.0, cw), "ch": max(6.0, ch), "cy": cy, "fh": max(6.0, fh),
+            "fy": H + fh * 0.18}                             # 扇形的轉軸（在畫面下緣外面一點）
+
+
+@lru_cache(maxsize=4)
+def _pkr_bg(W, H):
+    """魔術師的桌子：深綠絨布、中間一圈聚光燈、四周暗角、細細的絨毛雜訊（RGB numpy，快取）。"""
+    W, H = max(2, W), max(2, H)
+    rng = np.random.default_rng(W * 7 + H)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    S = max(2, min(W, H))
+    r = np.sqrt(((xx - W / 2) / (S * 0.75)) ** 2 + ((yy - H * 0.42) / (S * 0.62)) ** 2)
+    light = 0.38 + 0.72 * np.exp(-r ** 2 * 1.6)
+    felt = np.array([22, 96, 62], np.float32)[None, None, :] * light[:, :, None]
+    felt += rng.normal(0, 4, (H, W, 1)).astype(np.float32)
+    return np.clip(felt, 0, 255).astype(np.uint8)
+
+
+def _pkr_suit(d, cx, cy, s, kind, col):
+    """在 ImageDraw 上畫花色（愛心／黑桃／方塊／梅花），中心 (cx, cy)，大小 s。用形狀畫，不靠字型。"""
+    s = max(2.0, s)
+    if kind == "diamond":
+        d.polygon([(cx, cy - s * 0.55), (cx + s * 0.4, cy), (cx, cy + s * 0.55), (cx - s * 0.4, cy)], fill=col)
+        return
+    if kind == "club":
+        rr = s * 0.21
+        for ox, oy in ((0, -0.22), (-0.23, 0.08), (0.23, 0.08)):
+            d.ellipse([cx + ox * s - rr, cy + oy * s - rr, cx + ox * s + rr, cy + oy * s + rr], fill=col)
+        d.polygon([(cx, cy), (cx + s * 0.16, cy + s * 0.5), (cx - s * 0.16, cy + s * 0.5)], fill=col)
+        return
+    flip = -1 if kind == "spade" else 1                      # 黑桃 = 倒過來的愛心＋柄
+    rr = s * 0.25
+    for ox in (-0.22, 0.22):
+        oy = -0.12 * flip
+        d.ellipse([cx + ox * s - rr, cy + oy * s - rr, cx + ox * s + rr, cy + oy * s + rr], fill=col)
+    d.polygon([(cx - s * 0.46, cy - s * 0.04 * flip), (cx + s * 0.46, cy - s * 0.04 * flip), (cx, cy + s * 0.5 * flip)], fill=col)
+    if kind == "spade":
+        d.polygon([(cx, cy + s * 0.05), (cx + s * 0.17, cy + s * 0.55), (cx - s * 0.17, cy + s * 0.55)], fill=col)
+
+
+@lru_cache(maxsize=8)
+def _pkr_back(w, h):
+    """撲克牌背面（RGBA）：白邊、紅底、斜格紋、中間一個圓徽章、圓角。"""
+    w, h = max(4, int(w)), max(6, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(w * 0.07))
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=(250, 248, 242, 255), outline=(150, 150, 150, 255))
+    b = max(1, int(w * 0.07))
+    if w - 2 * b > 2 and h - 2 * b > 2:
+        inner = Image.new("RGBA", (w - 2 * b, h - 2 * b), (176, 28, 40, 255))
+        di = ImageDraw.Draw(inner)
+        st = max(3, int(w * 0.09))
+        lw = max(1, int(w * 0.012))
+        for k in range(-h, w + h, st):
+            di.line([(k, 0), (k + h, h)], fill=(220, 70, 80, 255), width=lw)
+            di.line([(k, 0), (k - h, h)], fill=(220, 70, 80, 255), width=lw)
+        iw, ih = inner.size
+        rr = min(iw, ih) * 0.24
+        di.ellipse([iw / 2 - rr, ih / 2 - rr, iw / 2 + rr, ih / 2 + rr], fill=(250, 238, 210, 255), outline=(200, 160, 70, 255),
+                   width=max(1, int(w * 0.015)))
+        _pkr_suit(di, iw / 2, ih / 2, rr * 1.1, "spade", (176, 28, 40, 255))
+        mk = Image.new("L", inner.size, 0)
+        ImageDraw.Draw(mk).rounded_rectangle([0, 0, iw - 1, ih - 1], radius=max(1, r - b // 2), fill=255)
+        im.paste(inner, (b, b), mk)
+    return im
+
+
+def _pkr_face(pic, w, h, j):
+    """撲克牌正面（RGBA）：白卡、兩個角寫點數＋花色（紅心方塊紅色、黑桃梅花黑色）、中間是照片＋細金框。"""
+    w, h = max(4, int(w)), max(6, int(h))
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    r = max(1, int(w * 0.07))
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=(252, 250, 244, 255), outline=(160, 160, 160, 255))
+    rank = _PKR_RANKS[j % len(_PKR_RANKS)]
+    suit = _PKR_SUITS[j % len(_PKR_SUITS)]
+    col = (200, 30, 44, 255) if suit in ("heart", "diamond") else (30, 30, 36, 255)
+    m = max(1, int(w * 0.16))                                # 左右留給角落點數的寬度
+    px0, py0, px1, py1 = m, int(h * 0.1), w - m, h - int(h * 0.1)
+    if px1 - px0 > 2 and py1 - py0 > 2:
+        ph = Image.fromarray(np.ascontiguousarray(pic[:, :, :3])).resize((px1 - px0, py1 - py0), Image.LANCZOS)
+        im.paste(ph, (px0, py0))
+        d.rectangle([px0, py0, px1 - 1, py1 - 1], outline=(196, 160, 72, 255), width=max(1, int(w * 0.012)))
+    fs = max(6, int(w * 0.12))
+    cxl, cxr = m / 2, w - m / 2
+    if w >= 24:
+        _text(im, (cxl, h * 0.075), rank, fs, fill=col[:3], kind="latin", shadow=False)
+        _pkr_suit(d, cxl, h * 0.075 + fs * 0.95, fs * 0.62, suit, col)
+        # 右下角倒過來
+        cor = Image.new("RGBA", (m + 2, int(fs * 2.2) + 2), (0, 0, 0, 0))
+        _text(cor, (cor.width / 2, fs * 0.55), rank, fs, fill=col[:3], kind="latin", shadow=False)
+        _pkr_suit(ImageDraw.Draw(cor), cor.width / 2, fs * 0.55 + fs * 0.95, fs * 0.62, suit, col)
+        cor = cor.rotate(180)
+        im.alpha_composite(cor, (int(max(0, cxr - cor.width / 2)), int(max(0, h - h * 0.075 - fs * 0.55 - cor.height + fs * 1.1))))
+    return im
+
+
+@lru_cache(maxsize=4)
+def _pkr_fan(W, H):
+    """下面的扇形牌堆（RGBA 整張畫面大小，背面朝上，左右對稱，快取）。"""
+    g = _pkr_geo(W, H)
+    lay = Image.new("RGBA", (max(2, W), max(2, H)), (0, 0, 0, 0))
+    fh = g["fh"]
+    fw = fh * 0.714
+    back = _pkr_back(fw, fh)
+    n = 11
+    for k in range(n):
+        ang = -42 + 84 * k / (n - 1)
+        rad = fh * 1.05                                      # 牌的中心離轉軸多遠
+        a = math.radians(ang)
+        cx = W / 2 + math.sin(a) * rad
+        cy = g["fy"] - math.cos(a) * rad
+        rc = back.rotate(-ang, expand=True, resample=Image.BICUBIC)
+        sh = Image.new("RGBA", rc.size, (0, 0, 0, 0))
+        sh.putalpha(rc.getchannel("A").point(lambda v: v * 0.35))
+        lay.alpha_composite(sh, (int(cx - rc.width / 2 + fh * 0.02), int(cy - rc.height / 2 + fh * 0.03))) if (
+            cx - rc.width / 2 >= 0 and cy - rc.height / 2 >= 0) else None
+        lay.paste(rc, (int(round(cx - rc.width / 2)), int(round(cy - rc.height / 2))), rc)
+    return lay
+
+
+@_sc("撲克魔術")
+def _poker_magic(x: Ctx):
+    """一張一段：魔術師的綠絨布桌，下面一把扇形撲克牌（背面朝上）。一張牌從牌堆飛起來到畫面正中間，
+    「啪」一下翻面——牌面就是照片（角落有 A♥、K♠…），閃一下金色星光，下面寫一句話；看完牌飛走，換下一張。
+    （字：一張一句）"""
+    W, H = max(2, x.W), max(2, x.H)
+    n = max(1, min(10, len(x.media)))
+    i, q = _seg(x, n)
+    g = _pkr_geo(W, H)
+    S, cw, ch, cy = g["S"], g["cw"], g["ch"], g["cy"]
+    base = Image.fromarray(_pkr_bg(W, H)).convert("RGBA")
+    # 卡片停在中間時，扇形牌堆往下退一點，讓字有地方
+    hold = _e((q - 0.2) / 0.14) * (1 - _e((q - 0.82) / 0.14)) if not (i == n - 1 and q > 0.82) else _e((q - 0.2) / 0.14)
+    fan = _pkr_fan(W, H)
+    dy = int(g["fh"] * 0.55 * hold)
+    if dy < H:
+        base.alpha_composite(fan.crop((0, 0, W, H - dy)), (0, dy))
+    # 卡片的位置／大小／旋轉／翻到哪裡
+    last = i == n - 1
+    if q < 0.2:
+        p = _e(q / 0.2)
+        sx0, sy0 = W / 2, g["fy"] - g["fh"] * 1.05
+        cx_, cy_ = sx0 + (W / 2 - sx0) * p, sy0 + (cy - sy0) * p - math.sin(p * math.pi) * S * 0.05
+        sc = (g["fh"] / ch) + (1 - g["fh"] / ch) * p
+        rot = -10 * (1 - p)
+        flip = 0.0
+    elif q < 0.82 or last:
+        cx_, cy_, sc, rot = W / 2, cy, 1.0, 0.0
+        flip = _e((q - 0.2) / 0.14)
+    else:
+        p = _e((q - 0.82) / 0.18)
+        cx_ = W / 2 + p * (W * 0.5 + cw)
+        cy_ = cy - p * H * 0.12
+        sc, rot, flip = 1 - 0.25 * p, -24 * p, 1.0
+    w_ = max(4, int(cw * sc))
+    h_ = max(6, int(ch * sc))
+    th = math.pi * flip
+    sq = abs(math.cos(th))
+    if flip > 0.5:
+        tw, tht = int(max(8, min(cw * 0.7, 700))), 0
+        tht = int(max(8, tw * (ch * 0.8) / max(1.0, cw * 0.68)))
+        card = _pkr_face(x.img(i, tw, tht), w_, h_, i)
+    else:
+        card = _pkr_back(w_, h_)
+    cwid = max(1, int(w_ * max(0.02, sq)))
+    card = card.resize((cwid, h_), Image.BILINEAR) if cwid != card.width else card
+    if rot:
+        card = card.rotate(-rot, expand=True, resample=Image.BICUBIC)
+    # 影子
+    a_sh = card.getchannel("A").point(lambda v: v * 0.45)
+    sh = Image.new("RGBA", card.size, (0, 0, 0, 255))
+    sh.putalpha(a_sh)
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, S * 0.012)))
+    off = S * (0.012 + 0.02 * (1 - sq * 0.5))
+    base.paste(sh, (int(round(cx_ - card.width / 2 + off)), int(round(cy_ - card.height / 2 + off * 1.3))), sh)
+    base.paste(card, (int(round(cx_ - card.width / 2)), int(round(cy_ - card.height / 2))), card)
+    # 翻面那一下的金色星光
+    sp = (q - 0.3) / 0.16
+    if 0 < sp < 1 and S >= 24:
+        d = ImageDraw.Draw(base, "RGBA")
+        rng = np.random.default_rng(i * 31 + 7)
+        for k in range(14):
+            a = rng.uniform(0, math.tau)
+            dist = (0.35 + 0.35 * rng.random()) * max(cw, ch) * (0.6 + 0.6 * sp)
+            sx, sy = W / 2 + math.cos(a) * dist * 0.75, cy + math.sin(a) * dist * 0.6
+            s_ = S * 0.018 * (1 - sp) * (0.6 + rng.random())
+            al = int(255 * (1 - sp))
+            d.polygon([(sx, sy - s_ * 2), (sx + s_ * 0.45, sy), (sx, sy + s_ * 2), (sx - s_ * 0.45, sy)], fill=(255, 226, 120, al))
+            d.polygon([(sx - s_ * 2, sy), (sx, sy + s_ * 0.45), (sx + s_ * 2, sy), (sx, sy - s_ * 0.45)], fill=(255, 226, 120, al))
+    # 一句話（金色字、深色半透明底）
+    ps = _parts(x.text, SCENES["撲克魔術"][1])
+    word = ps[i % len(ps)] if ps else ""
+    a_ = _e((q - 0.36) / 0.1) * ((1 - _e((q - 0.74) / 0.08)) if not last else 1.0)
+    if word and a_ > 0.01 and S >= 24:
+        kd = _k(word, "title")
+        fs = _fit(word, kd, W * 0.78, S * (0.075 if g["land"] else 0.065))
+        ty = min(cy + ch / 2 + S * 0.03 + fs * 0.9, H - fs * 0.9)
+        lw = _font(kd, fs).getlength(word) + fs * 1.4
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        x0_, y0_, x1_, y1_ = int(W / 2 - lw / 2), int(ty - fs * 0.8), int(W / 2 + lw / 2), int(ty + fs * 0.8)
+        if x1_ > x0_ and y1_ > y0_:
+            ImageDraw.Draw(lay).rounded_rectangle([x0_, y0_, x1_, y1_], radius=max(2, int(fs * 0.4)), fill=(10, 30, 20, int(150 * a_)))
+            base.alpha_composite(lay)
+        _text(base, (W / 2, ty), word, fs, fill=(255, 218, 110), kind=kd, alpha=int(255 * a_))
+    return _np(base)
+
+
+SCENES.update({
+    "撲克魔術": (5, "猜猜下一張是誰|就是你！|最幸運的一張|王牌家人|謝謝你們",
+             "魔術師的綠絨布桌，下面一把扇形撲克牌，一張牌飛到正中間「啪」翻面，牌面就是照片（角落有 A♥、K♠），"
+             "閃一下金色星光、下面寫一句，看完牌飛走換下一張（家庭、朋友、孩子、聚會；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
