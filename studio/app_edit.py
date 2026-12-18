@@ -2381,6 +2381,92 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"AI 降噪：{len(plans)} 個有顆粒的片段變乾淨（再按 Alt+Shift+N 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v4.8：AI 鮮豔（灰灰淡淡的照片顏色變漂亮）
+    VIV_MAX_SAT = 0.22      # 平均飽和度比這個低才算「灰灰淡淡」
+    VIV_BW = 0.05           # 比這個低 = 黑白／老照片（故意的），不動
+
+    @staticmethod
+    def vivid_info(img):
+        """看顏色鮮不鮮豔：回傳 (平均飽和度, 平均亮度, 皮膚色佔多少)，都是 0~1。img 是 RGB。"""
+        import cv2
+        import numpy as np
+        a = np.ascontiguousarray(img[:, :, :3])
+        h, w = a.shape[:2]
+        s = 240 / max(h, w)
+        if s < 1:
+            a = cv2.resize(a, (max(4, int(w * s)), max(4, int(h * s))), interpolation=cv2.INTER_AREA)
+        if min(a.shape[:2]) < 4:
+            return None
+        hsv = cv2.cvtColor(a, cv2.COLOR_RGB2HSV)
+        hh, ss, vv = hsv[:, :, 0], hsv[:, :, 1].astype(np.float32) / 255.0, hsv[:, :, 2].astype(np.float32) / 255.0
+        skin = ((hh <= 25) | (hh >= 172)) & (ss > 0.12) & (ss < 0.65) & (vv > 0.25)
+        return float(ss.mean()), float(vv.mean()), float(skin.mean())
+
+    @classmethod
+    def vivid_plan(cls, info):
+        """依 vivid_info 決定飽和度加多少（0.1~0.28）；不用加回 None。越淡加越多；皮膚多的（人像）少加，免得臉變紅；
+        黑白、夜景（太暗加了只會更多雜色）、本來就鮮豔的不動。"""
+        if not info:
+            return None
+        sat, lum, skin = info
+        if sat < cls.VIV_BW or sat >= cls.VIV_MAX_SAT or lum < 0.12:
+            return None
+        amt = 0.12 + 0.16 * min(1.0, (cls.VIV_MAX_SAT - sat) / 0.15)
+        amt *= 1.0 - 0.45 * min(1.0, skin / 0.3)
+        return round(max(0.1, min(0.28, amt)), 3)
+
+    def vivid_toggle(self):
+        """Alt+Shift+V：AI 鮮豔——選取的照片／影片（沒選 = 全部）看顏色：陰天、逆光、舊手機拍得「灰灰淡淡」的，
+        自動加飽和度讓顏色漂亮（越淡加越多；人像少加，臉不會紅）；黑白照、夜景、本來就鮮豔的不動，自己調過飽和度的也不動。
+        記在片段上 _vivid，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以調鮮豔", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_vivid", None) is not None]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.saturation = round(c.saturation - c._vivid, 3)
+                c._vivid = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 鮮豔（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_VIV_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_VIV_CACHE", cache)
+        plans = {}
+        for c in sel:
+            if abs(c.saturation) > 0.01 or getattr(c, "_haze", None) or c.filter not in ("", "無", None):
+                continue                                      # 自己調過、去霧加過、套了濾鏡的不動
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 240) if c.kind == "video" \
+                        else load_picture(c.path, 240)
+                    cache[key] = self.vivid_plan(self.vivid_info(img))
+                except Exception:
+                    cache[key] = None
+            if cache[key]:
+                plans[c.id] = cache[key]
+        if not plans:
+            self.say("選取的畫面顏色都很好（或是黑白、夜景、自己調過），不用加鮮豔", "ok")
+            return
+        self.checkpoint()
+        for c in sel:
+            if c.id in plans:
+                ns = max(-1.0, min(1.0, c.saturation + plans[c.id]))
+                c._vivid = round(ns - c.saturation, 3)
+                c.saturation = round(ns, 3)
+        self.after_edit(audio=False)
+        self.say(f"AI 鮮豔：{len(plans)} 個灰灰淡淡的片段顏色變漂亮（再按 Alt+Shift+V 拿掉，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 
