@@ -27,7 +27,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "摺紙對摺",                                           # v3.70
                 "熱氣蒸散",                                           # v3.78
                 "融化滴落", "燈塔光掃",                               # v3.80、v3.83
-                "彩紙噴發"]                                           # v3.90
+                "彩紙噴發",                                           # v3.90
+                "散景光斑"]                                           # v4.9
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -979,3 +980,54 @@ def _confetti_burst(A, aA, B, aB, p, W, H):
         cv2.fillConvexPoly(rgb, pts, tuple(float(v) for v in c), cv2.LINE_AA)
     return rgb, al
 
+
+
+_BOKEH_COLS = np.float32([(255, 214, 150), (255, 190, 120), (255, 240, 210), (255, 170, 190), (200, 220, 255), (255, 226, 120)])
+
+
+@lru_cache(maxsize=4)
+def _bokeh_set(W, H):
+    """散景光斑：(x, y, 半徑, 出現時間, 顏色編號, 飄的方向)，位置是 0~1 比例，唯讀快取。"""
+    S = min(W, H)
+    rng = np.random.default_rng(W * 7 + H * 13)
+    n = int(np.clip(W * H / (S * S) * 34, 30, 90))
+    out = np.stack([rng.uniform(-0.05, 1.05, n), rng.uniform(-0.05, 1.05, n), rng.uniform(0.04, 0.13, n) * S,
+                    rng.uniform(0.0, 0.3, n), rng.integers(0, len(_BOKEH_COLS), n).astype(np.float64),
+                    rng.uniform(-1, 1, n)], 1)
+    out.setflags(write=False)
+    return out
+
+
+@_t("散景光斑")
+def _bokeh_bloom(A, aA, B, aB, p, W, H):
+    """像相機失焦的夜景光點：一顆顆圓圓的暖色光斑（邊緣亮一圈）慢慢浮出來、越來越多越亮，
+    畫面同時變糊，最亮的時候換成下一段，光斑再一顆顆淡掉、畫面對焦回來。"""
+    p = max(0.0, min(1.0, p))
+    m = _ease(max(0.0, min(1.0, (p - 0.4) / 0.2)))
+    rgb, al = _mix(A, aA, B, aB, np.full((H, W), m, np.float32))
+    S = min(W, H)
+    if S < 16 or p <= 0.0 or p >= 1.0:
+        return rgb, al
+    env = math.sin(math.pi * p)                                       # 中間最亮、最糊
+    sig = S * 0.012 * env
+    if sig >= 0.6:
+        rgb = _acc.GaussianBlur(rgb, (0, 0), sig)
+    k = 4 if S >= 200 else 2                                          # 光斑在小畫面上畫，再放大（很快）
+    w2, h2 = max(4, W // k), max(4, H // k)
+    lay = np.zeros((h2, w2, 3), np.float32)
+    for x, y, r, t0, ci, dr in _bokeh_set(W, H):
+        u = (p - t0) / 0.45 if p < 0.5 else (1 - p - t0 * 0.6) / 0.45     # 出現、消失時間每顆不一樣
+        u = max(0.0, min(1.0, u))
+        if u <= 0.04:
+            continue
+        a = 0.35 + 0.6 * _ease(u)
+        cx = (x + dr * 0.04 * p) * w2
+        cy = (y - 0.05 * p) * h2
+        rr = max(1, int(r / k * (0.7 + 0.3 * _ease(u))))
+        col = tuple(float(v) * a for v in _BOKEH_COLS[int(ci)])
+        cv2.circle(lay, (int(cx), int(cy)), rr, (col[0] * 0.7, col[1] * 0.7, col[2] * 0.7), -1, cv2.LINE_AA)
+        cv2.circle(lay, (int(cx), int(cy)), rr, col, max(1, rr // 7), cv2.LINE_AA)        # 邊緣亮一圈
+    lay = cv2.GaussianBlur(lay, (0, 0), max(0.6, S * 0.0025 / k))
+    lay = cv2.resize(lay, (W, H), interpolation=cv2.INTER_LINEAR) * (env / 255.0)
+    out = 255.0 - (255.0 - rgb.astype(np.float32)) * (1.0 - lay)       # 濾色：亮的地方不會整片白掉
+    return np.clip(out, 0, 255).astype(np.uint8), al

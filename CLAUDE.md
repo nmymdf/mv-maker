@@ -368,3 +368,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.6.0(dev,下次跟 v4.2~v4.5 一起發布):Alt+Shift+N app_edit.ai_denoise_toggle(AI 降噪:noise_level→denoise_plan 0.25~1,DN_MIN 3、DN_FULL 11;fx.denoise_img 色彩通道半解析度模糊+亮度 bilateralFilter(空間範圍依畫面大小縮),apply_color 一開始做;Clip.pdenoise(聲音降噪是 denoise),屬性表「畫面降噪」、FX_FIELDS;Clip._pdn 再按拿掉);smoke s_v46。
 - v4.7.0(dev,下次跟 v4.2~v4.6 一起發布):scenes 河燈祈福(_rvl_geo/_rvl_bg/_rvl_lotus/_rvl_box/_rvl_small,夜河月光、蓮花座紙燈箱、倒影逐行搖)共 222;hot 河燈祈福(節日祝福,264 款);音效用紙船漂流;_style_for 河燈→東方古風;smoke s_v47。
 - v4.8.0(dev,下次跟 v4.2~v4.7 一起發布):Alt+Shift+V app_edit.vivid_toggle(AI 鮮豔:vivid_info/vivid_plan,VIV_MAX_SAT 0.22、VIV_BW 0.05、皮膚多少加;自己調過飽和/去霧過/套濾鏡的不動;Clip._vivid 再按拿掉);smoke s_v48。
+- v4.9.0(dev,下次跟 v4.2~v4.8 一起發布):fx4 散景光斑(_bokeh_set/_BOKEH_COLS,1/4 解析度畫光斑+濾色,轉場 105);smoke s_v49。
