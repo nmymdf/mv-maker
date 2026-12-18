@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "4.5.0"
+VERSION = "4.6.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -91,6 +91,7 @@ class Clip:
     highlights: float = 0.0
     shadows: float = 0.0
     sharpen: float = 0.0              # 0~1
+    pdenoise: float = 0.0             # 畫面降噪 0~1（v4.6 AI 降噪；聲音降噪是 denoise）
     blur: float = 0.0                 # 0~1
     vignette: float = 0.0             # 0~1
     grain: float = 0.0

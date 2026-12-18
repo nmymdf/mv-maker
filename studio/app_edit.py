@@ -2317,6 +2317,70 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"AI 去霧：{len(plans)} 個霧濛濛的片段拉回清楚（再按 Alt+Shift+H 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v4.6：AI 降噪（夜景、暗處的顆粒）
+    DN_MIN = 3.0            # noise_level 到這裡才算有顆粒（乾淨的照片約 0.5~2）
+    DN_FULL = 11.0          # 到這裡用最強
+
+    @classmethod
+    def denoise_plan(cls, noise):
+        """依雜訊大小（noise_level，960px 看）決定畫面降噪強度 0.25~1；乾淨的回 None。"""
+        if noise is None or noise < cls.DN_MIN:
+            return None
+        k = (noise - cls.DN_MIN) / (cls.DN_FULL - cls.DN_MIN)
+        return round(max(0.25, min(1.0, 0.25 + 0.75 * k)), 2)
+
+    def ai_denoise_toggle(self):
+        """Alt+Shift+N：AI 降噪——選取的照片／影片（沒選 = 全部）看有沒有顆粒（夜景、室內暗處、演唱會、舊手機）：
+        有顆粒的自動加「畫面降噪」，顆粒越多加越多（顏色斑點整個去掉、亮度顆粒抹平但邊緣不糊）；乾淨的不動，自己調過降噪的也不動。
+        記在片段上 _pdn，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以降噪", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_pdn", None) is not None]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.pdenoise = c._pdn
+                c._pdn = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 降噪（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_DN_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_DN_CACHE", cache)
+        plans = {}
+        for c in sel:
+            if getattr(c, "pdenoise", 0.0) > 0.01:
+                continue
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 960) if c.kind == "video" \
+                        else load_picture(c.path, 960)
+                    cache[key] = self.noise_level(img)
+                except Exception:
+                    cache[key] = None
+            amt = self.denoise_plan(cache[key])
+            if amt:
+                plans[c.id] = amt
+        if not plans:
+            self.say("選取的畫面都很乾淨，沒有顆粒，不用降噪", "ok")
+            return
+        self.checkpoint()
+        for c in sel:
+            if c.id in plans:
+                c._pdn = c.pdenoise
+                c.pdenoise = plans[c.id]
+        self.after_edit(audio=False)
+        self.say(f"AI 降噪：{len(plans)} 個有顆粒的片段變乾淨（再按 Alt+Shift+N 拿掉，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 

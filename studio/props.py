@@ -61,6 +61,7 @@ R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILT
            ("saturation", "飽和度", "number", N(-100, 100, 0, 100)), ("temperature", "色溫", "number", N(-100, 100, 0, 100)),
            ("tint", "色調", "number", N(-100, 100, 0, 100)), ("highlights", "亮部", "number", N(-100, 100, 0, 100)),
            ("shadows", "暗部", "number", N(-100, 100, 0, 100)), ("sharpen", "銳利", "number", N(0, 100, 0, 100)),
+           ("pdenoise", "畫面降噪", "number", N(0, 100, 0, 100)),
            ("blur", "模糊", "number", N(0, 100, 0, 100)), ("vignette", "暗角", "number", N(0, 100, 0, 100)),
            ("grain", "顆粒", "number", N(0, 100, 0, 100))]
 from .ai3d import PHOTO3D as _P3D, PERSON_FX as _PFX

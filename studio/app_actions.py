@@ -412,7 +412,7 @@ class Actions:
         self.after_edit()
 
     FX_FIELDS = ("motion", "motion_amount", "filter", "filter_amount", "brightness", "contrast", "saturation",
-                 "temperature", "tint", "highlights", "shadows", "sharpen", "blur", "vignette", "grain", "effect",
+                 "temperature", "tint", "highlights", "shadows", "sharpen", "pdenoise", "blur", "vignette", "grain", "effect",
                  "trans", "trans_dur", "anim_in", "anim_out", "lut", "lut_amount", "curves", "hsl", "wheels",
                  "beauty_smooth", "beauty_white", "blend", "mask", "mask_size", "mask_feather", "mask_invert")
     TEXT_FX_FIELDS = ("font", "font_size", "color", "stroke_color", "stroke_w", "shadow", "box", "box_color",
@@ -976,6 +976,7 @@ class Actions:
             ("", "Ctrl+Shift+K 很長的影片只留最精彩、最清楚、不晃的 6 秒，後面自動接上（沒選就看主軌；再按一次改回）"),
             ("", "Ctrl+Shift+P 照片慢慢推近人臉（沒有人臉的就一般慢推；沒選就看全部照片；再按一次拿掉）"),
             ("", "Alt+Shift+B 人像自動美顏：有人臉的照片／影片自動加輕輕的磨皮和提亮，風景不動（沒選 = 全部；再按一次拿掉）"),
+            ("", "Alt+Shift+N AI 降噪：夜景、室內暗處、演唱會拍出來的顆粒和紅綠斑點自動變乾淨，邊緣不糊（乾淨的不動；沒選 = 全部；再按一次拿掉）"),
             ("", "Alt+Shift+W AI 白平衡：室內燈拍得黃黃的、陰天拍得藍藍的、日光燈綠綠的，自動調回自然的顏色（夕陽、夜景不動；沒選 = 全部；再按一次拿掉）"),
             ("", "Alt+Shift+M AI 人臉馬賽克：選取的照片／影片自動找出人臉打馬賽克，影片裡臉會動也跟著蓋（再按一次改成模糊，第三次拿掉）"),
             ("", "Alt+Shift+P 橫式影片裡的直式照片兩張兩張並排（左右各半、不切到臉；總長度不變；再按一次改回）"),
@@ -1010,6 +1011,11 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v4.6 新功能】",
+            "‧ 新快速鍵 Alt+Shift+N AI 降噪：夜景、室內暗處、演唱會、舊手機拍出來「沙沙的顆粒、紅紅綠綠的斑點」，",
+            "  AI 看出顆粒有多少，自動加「畫面降噪」（顆粒越多加越多；顏色斑點整個去掉，人臉、文字的邊緣不會糊）；乾淨的照片不動。",
+            "  沒選 = 全部，再按一次拿掉。右邊屬性「濾鏡與調色」多一列「畫面降噪」可以自己調。",
             "",
             "【v4.5 新功能】",
             "‧ 爆款新場景「夏日風鈴」＋範本「夏日風鈴」（生活 Vlog，共 263 款）：夏天的屋簷下掛著玻璃風鈴（金魚、小花），",
