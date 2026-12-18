@@ -370,3 +370,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.8.0(dev,下次跟 v4.2~v4.7 一起發布):Alt+Shift+V app_edit.vivid_toggle(AI 鮮豔:vivid_info/vivid_plan,VIV_MAX_SAT 0.22、VIV_BW 0.05、皮膚多少加;自己調過飽和/去霧過/套濾鏡的不動;Clip._vivid 再按拿掉);smoke s_v48。
 - v4.9.0(dev,下次跟 v4.2~v4.8 一起發布):fx4 散景光斑(_bokeh_set/_BOKEH_COLS,1/4 解析度畫光斑+濾色,轉場 105);smoke s_v49。
 - v4.10.0(dev,下次跟 v4.2~v4.9 一起發布):Alt+Shift+A app_edit.ai_autofix_toggle(一鍵 AI 修圖:AUTOFIX_STEPS (_wb 白平衡、_haze 去霧、_light 補光、_pdn 降噪、_sharp 清晰、_vivid 鮮豔) 依序呼叫各 toggle,已做過的跳過、undo_stack 合成一次、再按全部拿掉);smoke s_v410。
+- v4.2.0~v4.11.0(dev,12/18 已發 2 版,**還沒發布**,下次一起推 main):scenes 撲克魔術/夏日風鈴/河燈祈福 共 222、hot 264 款、sfx 176;
+  AI 快速鍵 Alt+Shift+S 清晰、Alt+Shift+H 去霧、Alt+Shift+N 降噪(Clip.pdenoise,屬性表「畫面降噪」)、Alt+Shift+V 鮮豔、Alt+Shift+A 一鍵 AI 修圖(AUTOFIX_STEPS 一次做完、一次復原);
+  fx4 轉場 散景光斑(v4.9)、流星劃過(v4.11,_meteor_field)共 106;smoke s_v42~s_v411。

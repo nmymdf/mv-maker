@@ -28,7 +28,8 @@ TRANSITIONS4 = ["拉伸過渡", "模糊上滑", "模糊左滑", "色塊掃過", 
                 "熱氣蒸散",                                           # v3.78
                 "融化滴落", "燈塔光掃",                               # v3.80、v3.83
                 "彩紙噴發",                                           # v3.90
-                "散景光斑"]                                           # v4.9
+                "散景光斑",                                           # v4.9
+                "流星劃過"]                                           # v4.11
 
 
 def transition4(name, rgbA, aA, rgbB, aB, p, W, H):
@@ -1030,4 +1031,67 @@ def _bokeh_bloom(A, aA, B, aB, p, W, H):
     lay = cv2.GaussianBlur(lay, (0, 0), max(0.6, S * 0.0025 / k))
     lay = cv2.resize(lay, (W, H), interpolation=cv2.INTER_LINEAR) * (env / 255.0)
     out = 255.0 - (255.0 - rgb.astype(np.float32)) * (1.0 - lay)       # 濾色：亮的地方不會整片白掉
+    return np.clip(out, 0, 255).astype(np.uint8), al
+
+
+@lru_cache(maxsize=4)
+def _meteor_field(W, H):
+    """流星劃過：小畫面（1/4）上的對角座標 d（0~1，左上到右下）與閃爍星點，唯讀快取。"""
+    k = 4 if min(W, H) >= 200 else 1
+    w2, h2 = max(4, W // k), max(4, H // k)
+    yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float32)
+    d = (xx / max(1, w2 - 1) + yy / max(1, h2 - 1)) * 0.5
+    rng = np.random.default_rng(W * 11 + H * 5)
+    n = 40
+    st = np.stack([rng.uniform(0, 1, n), rng.uniform(-0.06, 0.06, n), rng.uniform(0.4, 1.0, n), rng.uniform(0, 6.28, n)], 1)
+    d.setflags(write=False)
+    st.setflags(write=False)
+    return k, d, st
+
+
+@_t("流星劃過")
+def _meteor_sweep(A, aA, B, aB, p, W, H):
+    """一顆流星從左上角劃到右下角：亮亮的星頭拖著長尾巴、旁邊撒小星光，
+    流星劃過的地方（斜斜一條柔和的光邊）後面就變成下一段。"""
+    p = max(0.0, min(1.0, p))
+    f = -0.12 + 1.24 * _ease(p)                                         # 光邊位置（對角座標）
+    S = min(W, H)
+    if S < 16:
+        return _mix(A, aA, B, aB, np.full((H, W), 1.0 if p >= 0.5 else 0.0, np.float32))
+    k, d, stars = _meteor_field(W, H)
+    h2, w2 = d.shape
+    m2 = np.clip((f - d) / 0.06 + 0.5, 0, 1)                          # 光邊後面 = 下一段
+    m = cv2.resize(m2, (W, H), interpolation=cv2.INTER_LINEAR)
+    rgb, al = _mix(A, aA, B, aB, m)
+    env = math.sin(math.pi * p)
+    if env < 0.01:
+        return rgb, al
+    lay = np.zeros((h2, w2, 3), np.float32)
+    band = np.exp(-((d - f) / 0.018) ** 2) * 0.55 * env                 # 斜斜的光邊
+    lay += band[:, :, None] * np.float32([255, 236, 200])
+    hx, hy = f * (w2 - 1), f * (h2 - 1)                                 # 星頭在對角線上
+    L = 0.28                                                            # 尾巴長度
+    for i in range(12, 0, -1):
+        u = i / 12
+        tx, ty = (f - L * u) * (w2 - 1), (f - L * u) * (h2 - 1)
+        a = (1 - u) ** 1.5 * env
+        cv2.line(lay, (int(hx), int(hy)), (int(tx), int(ty)), (255 * a, 240 * a, 215 * a),
+                 max(1, int(S / k * 0.02 * (1 - u * 0.8))), cv2.LINE_AA)
+    r = max(2, int(S / k * 0.03))
+    cv2.circle(lay, (int(hx), int(hy)), r * 3, (90 * env, 80 * env, 60 * env), -1, cv2.LINE_AA)
+    cv2.circle(lay, (int(hx), int(hy)), r, (255 * env, 252 * env, 240 * env), -1, cv2.LINE_AA)
+    for sd, off, sz, ph in stars:                                       # 尾巴旁邊的小星光，一閃一閃
+        if not (f - L * 1.3) < sd < f:
+            continue
+        tw = 0.5 + 0.5 * math.sin(ph + p * 40)
+        a = env * tw * (1 - (f - sd) / (L * 1.3))
+        sx, sy = (sd + off) * (w2 - 1), (sd - off) * (h2 - 1)
+        rr = max(1, int(S / k * 0.008 * sz))
+        c = (255 * a, 235 * a, 190 * a)
+        cv2.line(lay, (int(sx - rr * 2), int(sy)), (int(sx + rr * 2), int(sy)), c, 1, cv2.LINE_AA)
+        cv2.line(lay, (int(sx), int(sy - rr * 2)), (int(sx), int(sy + rr * 2)), c, 1, cv2.LINE_AA)
+        cv2.circle(lay, (int(sx), int(sy)), rr, c, -1, cv2.LINE_AA)
+    lay = cv2.GaussianBlur(lay, (0, 0), max(0.6, S * 0.003 / k))
+    lay = np.clip(cv2.resize(lay, (W, H), interpolation=cv2.INTER_LINEAR) / 255.0, 0, 1)
+    out = 255.0 - (255.0 - rgb.astype(np.float32)) * (1.0 - lay)       # 濾色疊上
     return np.clip(out, 0, 255).astype(np.uint8), al
