@@ -7336,6 +7336,114 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v41b")
 
+    def s_v45():
+        """v4.5：夏日風鈴場景（各比例、張數、時間點；照片卡左右置中、在畫面內）、範本＋音效。"""
+        bad = []
+        try:
+            import numpy as _np45
+            from . import scenes as _scn, hot as _hot, sfx as _sfx45
+            from .tpl2 import build_pro as _bp
+            phs_ = [m for m in w.p.media if m.lower().endswith(".jpg")] or [w.p.media[0]]
+            for nm_ in (1, 3, 7, 12):
+                for (W_, H_) in ((320, 180), (180, 320), (420, 180), (200, 200), (160, 200), (40, 24), (10, 18)):
+                    for lt_ in (0.0, 0.3, 0.9, 1.6, 3.3, 5.9, 7.99, 8.0):
+                        o_ = _scn._FX["夏日風鈴"](_scn.Ctx((phs_ * 12)[:nm_], W_, H_, lt_, 8, 0.5, _scn.SCENES["夏日風鈴"][1], 3))
+                        if o_.shape[:2] != (H_, W_):
+                            bad.append(f"scene {nm_} {W_}x{H_} {lt_}")
+            for (W_, H_) in ((320, 180), (180, 320), (256, 256)):
+                g_ = _scn._frn_geo(W_, H_)
+                if not (g_["top"] + g_["ch"] <= H_ * 0.96 and g_["cw"] <= W_ * 0.85):
+                    bad.append(f"card outside {W_}x{H_}")
+            x_ = _sfx45.SFX["夏日風鈴"][1]()
+            if _np45.isnan(x_).any() or not 0.1 < float(_np45.abs(x_).max()) <= 1.0:
+                bad.append("sfx")
+            t_ = _hot.HOT.get("夏日風鈴")
+            if not t_ or t_["cat"] not in _hot.HOT_CATS:
+                bad.append("hot")
+            pz_ = Project.new("9:16")
+            _bp(pz_, "夏日風鈴", phs_ * 3, None, "測試")
+            if "音效：夏日風鈴" not in [c_.name for c_ in pz_.clips]:
+                bad.append("sfx in tpl")
+            if not [c_ for c_ in pz_.clips if getattr(c_, "scene", "") == "夏日風鈴"]:
+                bad.append("no scene clip")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v45 bad={bad}")
+        if bad:
+            report.append("FAIL v45")
+
+    def s_v44():
+        """v4.4：Alt+Shift+H AI 去霧（有霧的拉回、清楚的/很亮的/偏黃沙灘不動、再按拿掉、自己的調整保留）。"""
+        bad = []
+        try:
+            import numpy as _np44
+            import tempfile as _tf44
+            from PIL import Image as _Im44
+            from .model import History as _Hi44
+            from .app_edit import EditActions as _EA44
+            from . import fx as _fx44
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            src_ = os.path.join(dph_, "p_family_1.jpg")
+            if os.path.exists(src_):
+                td_ = _tf44.mkdtemp(prefix="av_haze_")
+                im_ = _np44.asarray(_Im44.open(src_).convert("RGB"))
+                hz_ = (im_.astype(_np44.float32) * 0.55 + 0.45 * _np44.array([215, 220, 225])).astype(_np44.uint8)
+                hzf_ = os.path.join(td_, "hazy.jpg")
+                _Im44.fromarray(hz_).save(hzf_, quality=92)
+                sand_ = (im_.astype(_np44.float32) * 0.5 + 0.5 * _np44.array([235, 205, 160])).astype(_np44.uint8)
+                sandf_ = os.path.join(td_, "sand.jpg")
+                _Im44.fromarray(sand_).save(sandf_, quality=92)
+                if _EA44.haze_plan(_EA44.haze_info(im_)) is not None:
+                    bad.append("clear photo planned")
+                pl_ = _EA44.haze_plan(_EA44.haze_info(hz_))
+                if not pl_:
+                    bad.append("hazy not planned")
+                else:
+                    c0_ = Clip("photo", "t", 0, 2, hzf_)
+                    c0_.brightness, c0_.contrast, c0_.saturation = pl_
+                    out_ = _fx44.apply_color(hz_, _fx44.clip_color_params(c0_))
+                    lo0_, lo1_ = _np44.percentile(hz_.mean(axis=2), 2), _np44.percentile(out_.mean(axis=2), 2)
+                    if not (lo1_ < lo0_ - 40 and out_.mean() > 60):
+                        bad.append(f"dehaze weak/dark {lo0_:.0f}->{lo1_:.0f} mean {out_.mean():.0f}")
+                    if _EA44.haze_plan(_EA44.haze_info(out_)) is not None:
+                        bad.append("still hazy after")
+                if _EA44.haze_plan(_EA44.haze_info(sand_)) is not None:
+                    bad.append("warm sand planned")
+                if _EA44.haze_info(_np44.zeros((5, 5, 3), _np44.uint8)) is not None or _EA44.haze_plan(None) is not None:
+                    bad.append("tiny/none")
+                pq_ = Project.new("9:16")
+                tid_ = pq_.main_track().id
+                cs_ = [Clip("photo", tid_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate([hzf_, src_, sandf_, hzf_])]
+                cs_[3].saturation = 0.1                          # 自己調過的保留
+                pq_.clips += cs_
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi44()
+                try:
+                    w.sel = []
+                    w.dehaze_toggle()
+                    if not (cs_[0].contrast > 0.1 and cs_[0].brightness < 0 and cs_[0].saturation > 0):
+                        bad.append(f"hazy clip {cs_[0].brightness} {cs_[0].contrast} {cs_[0].saturation}")
+                    if any(abs(getattr(cs_[i_], k_)) > 1e-6 for i_ in (1, 2) for k_ in ("brightness", "contrast", "saturation")):
+                        bad.append("clear/sand changed")
+                    if not cs_[3].saturation > 0.1:
+                        bad.append("own adjust clip not dehazed")
+                    w.dehaze_toggle()
+                    if any(abs(getattr(cs_[0], k_)) > 1e-6 for k_ in ("brightness", "contrast", "saturation")) \
+                            or abs(cs_[3].saturation - 0.1) > 1e-6 or cs_[3].contrast or cs_[3].brightness:
+                        bad.append(f"undo {cs_[0].contrast} {cs_[3].saturation}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                import shutil as _sh44
+                _sh44.rmtree(td_, ignore_errors=True)
+            else:
+                report.append("v44 note: 沒有示範照片")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v44 bad={bad}")
+        if bad:
+            report.append("FAIL v44")
+
     def s_v43():
         """v4.3：Alt+Shift+S AI 清晰（有點糊的加銳利、清楚的不動、雜訊多的不動、自己調過的不動、再按拿掉）。"""
         bad = []
@@ -7872,7 +7980,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

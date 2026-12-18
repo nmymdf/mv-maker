@@ -2206,6 +2206,117 @@ class EditActions:
         extra = f"；{noisy} 個雜訊多的沒動" if noisy else ""
         self.say(f"AI 清晰：{len(plans)} 個有點糊的片段加了銳利{extra}（再按 Alt+Shift+S 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v4.4：AI 去霧（霧濛濛、灰灰白白的照片拉回清楚）
+    HAZE_DARK = 0.30        # 暗通道（每點 RGB 最小值再取附近最小）中位數超過這個才算有霧
+    HAZE_BLACK = 0.16       # 最暗的 2% 還比這個亮 = 黑色被霧蓋成灰色
+    HAZE_RANGE = 0.70       # 亮暗範圍（2%~98%）比這個窄才算灰濛濛
+    HAZE_WARM = 0.04        # 霧的顏色紅比藍多這麼多以上 = 偏黃，不是霧（沙灘、黃土）
+
+    @staticmethod
+    def haze_info(img):
+        """看一張畫面有沒有霧：回傳 (暗通道中位數, 最暗 2%, 最亮 98%, 平均飽和度, 平均亮度, 霧的顏色偏暖多少)，都是 0~1。
+        霧的顏色 = 暗通道最亮 1% 的地方（遠方天空／霧最濃）的平均顏色，霧是灰白偏藍；偏黃的通常是沙灘、黃土、暖色牆。img 是 RGB。"""
+        import cv2
+        import numpy as np
+        a = np.ascontiguousarray(img[:, :, :3])
+        h, w = a.shape[:2]
+        s = 240 / max(h, w)
+        if s < 1:
+            a = cv2.resize(a, (max(4, int(w * s)), max(4, int(h * s))), interpolation=cv2.INTER_AREA)
+        if min(a.shape[:2]) < 8:
+            return None
+        f = a.astype(np.float32) / 255.0
+        dark = cv2.erode(f.min(axis=2), np.ones((7, 7), np.uint8))
+        lum = cv2.cvtColor(a, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+        lo, hi = np.percentile(lum, (2, 98))
+        sat = cv2.cvtColor(a, cv2.COLOR_RGB2HSV)[:, :, 1].astype(np.float32).mean() / 255.0
+        top = dark >= np.percentile(dark, 99)
+        air = f[top].mean(axis=0) if top.any() else f.reshape(-1, 3).mean(axis=0)
+        return (float(np.median(dark)), float(lo), float(hi), float(sat), float(lum.mean()), float(air[0] - air[2]))
+
+    @classmethod
+    def haze_plan(cls, info):
+        """依 haze_info 決定去霧要調多少：回傳 (亮度, 對比, 飽和) 的調整量；沒霧回 None。
+        把最暗 2% 拉回接近黑（0.05）、最亮的不超過原本太多，用 fx._lut 的公式反推「亮度＋對比」；
+        越灰的加越多飽和。很暗的（夜景）、本來就有黑有白的、雪地（最暗也很亮但很白很平）都不動。"""
+        import math
+        if not info:
+            return None
+        dark, lo, hi, sat, mean, warm = info
+        rng = hi - lo
+        if dark < cls.HAZE_DARK or lo < cls.HAZE_BLACK or rng > cls.HAZE_RANGE or rng < 0.12:
+            return None
+        if mean > 0.74 or (hi > 0.97 and sat < 0.06):   # 刻意拍得很亮的（白牆婚紗）、雪地：不是霧
+            return None
+        if sat > 0.30 or warm > cls.HAZE_WARM:            # 顏色還很鮮豔、或「霧」偏黃（沙灘、黃土、暖色調）：不是霧
+            return None
+        tl, th = 0.06, min(0.97, hi + 0.05)
+        k = min(1.5, (th - tl) / max(1e-3, rng))
+        if k < 1.08:
+            return None
+        b = ((tl - 0.5) / k + 0.5 - lo) / 0.4
+        c = 4 * math.atan(k) / math.pi - 1
+        ds = 0.08 + 0.22 * max(0.0, min(1.0, (0.35 - sat) / 0.3))
+        return round(max(-0.3, min(0.0, b)), 3), round(max(0.0, min(0.26, c)), 3), round(ds, 3)
+
+    def dehaze_toggle(self):
+        """Alt+Shift+H：AI 去霧——選取的照片／影片（沒選 = 全部）看有沒有霧（山上、海邊、隔著玻璃、逆光起霧、褪色舊照）：
+        黑色被蓋成灰色、整張灰灰白白的，自動調「亮度／對比／飽和」拉回清楚。清楚的、夜景、雪地不動。
+        記在片段上 _haze，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以去霧", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_haze", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                db, dc, ds = c._haze
+                c.brightness = round(c.brightness - db, 3)
+                c.contrast = round(c.contrast - dc, 3)
+                c.saturation = round(c.saturation - ds, 3)
+                c._haze = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 去霧（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_HAZE_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_HAZE_CACHE", cache)
+        plans = {}
+        for c in sel:
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 240) if c.kind == "video" \
+                        else load_picture(c.path, 240)
+                    cache[key] = self.haze_plan(self.haze_info(img))
+                except Exception:
+                    cache[key] = None
+            if cache[key]:
+                plans[c.id] = cache[key]
+        if not plans:
+            self.say("選取的畫面都很清楚，沒有霧", "ok")
+            return
+        self.checkpoint()
+        for c in sel:
+            pl = plans.get(c.id)
+            if not pl:
+                continue
+            db, dc, ds = pl
+            nb = max(-1.0, min(1.0, c.brightness + db))
+            nc = max(-1.0, min(1.0, c.contrast + dc))
+            ns = max(-1.0, min(1.0, c.saturation + ds))
+            c._haze = (round(nb - c.brightness, 3), round(nc - c.contrast, 3), round(ns - c.saturation, 3))
+            c.brightness, c.contrast, c.saturation = round(nb, 3), round(nc, 3), round(ns, 3)
+        self.after_edit(audio=False)
+        self.say(f"AI 去霧：{len(plans)} 個霧濛濛的片段拉回清楚（再按 Alt+Shift+H 拿掉，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 

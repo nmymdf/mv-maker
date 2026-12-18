@@ -363,3 +363,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   smoke 可用 AV_ONLY=s_v41,s_v41b 只跑指定檢查(開發用);smoke s_v41/s_v41b。
 - v4.2.0(dev,12/18 已發 2 版,下次發布):scenes 撲克魔術(_pkr_geo/_pkr_bg/_pkr_suit 形狀畫花色不靠字型/_pkr_back/_pkr_face/_pkr_fan 扇形牌堆快取;飛起→翻面→星光→飛走,最後一張留著)共 220;hot 撲克魔術(生活 Vlog,262 款);音效用方塊翻牌/魔術變身;smoke s_v42。
 - v4.3.0(dev,下次跟 v4.2 一起發布):Alt+Shift+S app_edit.ai_sharpen_toggle(AI 清晰:blur_ratio 有點糊 + noise_level Immerkær 雜訊估計 → sharpen_plan 加 sharpen 0.18~0.55,清楚/雜訊多/自己調過不動,Clip._sharp 再按拿掉);smoke s_v43。
+- v4.4.0(dev,12/18 已發 2 版,下次發布):Alt+Shift+H app_edit.dehaze_toggle(AI 去霧:haze_info 暗通道中位數/最暗 2%/亮暗範圍/飽和/平均亮度/霧的顏色偏暖,haze_plan 用 fx._lut 公式反推亮度+對比把最暗拉回 0.06、加飽和;很亮的/雪地/偏黃沙灘/鮮豔的不動;Clip._haze 再按拿掉);smoke s_v44。
+- v4.5.0(dev,下次跟 v4.2~v4.4 一起發布):scenes 夏日風鈴(_frn_geo/_frn_bg 屋簷藍天遠山樹叢快取/_frn_bell 玻璃風鈴金魚或小花/_frn_card 和紙照片卡,整組以掛勾為支點 rotate 擺動、換張一陣風+卡片橫向壓扁翻面)共 221;hot 夏日風鈴(生活 Vlog,263 款);sfx 夏日風鈴(176);_style_for 風鈴→日本和風;smoke s_v45。

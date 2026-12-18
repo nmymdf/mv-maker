@@ -33830,3 +33830,204 @@ SCENES.update({
              "閃一下金色星光、下面寫一句，看完牌飛走換下一張（家庭、朋友、孩子、聚會；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 夏日風鈴（v4.5）
+def _frn_geo(W, H):
+    """屋簷、風鈴、照片卡的位置大小（橫式直式各自算）。轉軸 = 屋簷下面掛勾 (W/2, py)。"""
+    S = max(2, min(W, H))
+    land = W >= H
+    py = H * (0.085 if land else 0.07)
+    br = S * (0.1 if land else 0.11)                      # 玻璃風鈴半徑
+    s1 = S * 0.025                                           # 掛勾到風鈴頂的繩子
+    bell_b = py + s1 + br * 1.05                             # 風鈴口（下緣）
+    s2 = S * 0.035                                           # 風鈴到照片卡的繩子
+    top = bell_b + s2
+    avail = H * 0.95 - top
+    ch = avail
+    cw = ch * (0.78 if land else 0.8)
+    if cw > W * (0.5 if land else 0.82):
+        cw = W * (0.5 if land else 0.82)
+        ch = cw / (0.78 if land else 0.8)
+    return {"S": S, "land": land, "py": py, "br": br, "s1": s1, "bell_b": bell_b, "top": top,
+            "cw": max(6.0, cw), "ch": max(8.0, ch)}
+
+
+@lru_cache(maxsize=4)
+def _frn_bg(W, H):
+    """夏天的屋簷下：藍天漸層＋幾朵雲、遠山、綠樹叢、上面一條木頭屋簷＋椽木（RGB numpy，快取）。"""
+    W, H = max(2, W), max(2, H)
+    g = _frn_geo(W, H)
+    S = g["S"]
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([70, 140, 222], np.float32) * (1 - yy) + np.array([196, 228, 250], np.float32) * yy
+    im = Image.fromarray(np.broadcast_to(sky, (H, W, 3)).astype(np.uint8)).convert("RGBA")
+    if S >= 40:
+        rnd = random.Random(W * 3 + H)
+        for k in range(4):
+            cw_ = int(S * rnd.uniform(0.35, 0.55))
+            cl = _cloud_img(max(8, cw_), 500 + k)
+            wh = Image.new("RGBA", cl.size, (255, 255, 255, 255))
+            wh.putalpha(cl.getchannel("A").point(lambda v: min(255, int(v * 1.5))))
+            cx = W * (0.12 + 0.76 * k / 3) + rnd.uniform(-0.05, 0.05) * W
+            cy = H * rnd.uniform(0.2, 0.45)
+            im.alpha_composite(wh, (int(cx - wh.width / 2), int(cy - wh.height / 2))) if cx - wh.width / 2 >= -wh.width else None
+    d = ImageDraw.Draw(im)
+    # 遠山（淡藍綠）、近樹叢（深綠，一團一團）
+    rnd = random.Random(W + H * 5)
+    pts = [(0, H)]
+    for k in range(41):
+        xk = W * k / 40
+        u = (xk - W / 2) / S
+        pts.append((xk, H * 0.72 - S * (0.07 + 0.05 * math.sin(u * 4.1 + 0.6) + 0.025 * math.sin(u * 9.3))))
+    pts.append((W, H))
+    d.polygon(pts, fill=(118, 168, 160, 255))
+    for k in range(int(W / max(4, S * 0.08)) + 3):
+        r = S * rnd.uniform(0.07, 0.12)
+        cx = k * S * 0.08 + rnd.uniform(-1, 1) * S * 0.02
+        cy = H * 0.86 + rnd.uniform(-0.03, 0.03) * H
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(52, 118, 70, 255))
+    d.rectangle([0, int(H * 0.86), W, H], fill=(52, 118, 70, 255))
+    for k in range(int(W / max(4, S * 0.06)) + 3):
+        r = S * rnd.uniform(0.04, 0.07)
+        cx = k * S * 0.06 + rnd.uniform(-1, 1) * S * 0.02
+        cy = H * 0.95 + rnd.uniform(-0.02, 0.02) * H
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(38, 96, 56, 255))
+    # 屋簷：深色木樑＋下緣陰影＋椽木頭
+    by = int(g["py"])
+    d.rectangle([0, 0, W, max(1, by)], fill=(92, 60, 38, 255))
+    d.rectangle([0, max(0, by - max(1, int(S * 0.012))), W, max(1, by)], fill=(64, 40, 24, 255))
+    step = max(6, int(S * 0.12))
+    rw = max(2, int(S * 0.035))
+    for k in range(-1, W // step + 2):
+        x0 = W / 2 + (k - W // step // 2) * step - rw / 2
+        d.rectangle([int(x0), 0, int(x0 + rw), max(1, by - int(S * 0.02))], fill=(110, 74, 48, 255))
+    sh = Image.new("RGBA", (W, max(2, int(S * 0.04))), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([0, 0, W, max(1, int(S * 0.012))], fill=(0, 0, 0, 90))
+    sh = sh.filter(ImageFilter.GaussianBlur(max(1, S * 0.01)))
+    im.alpha_composite(sh, (0, by))
+    return np.asarray(im.convert("RGB"))
+
+
+@lru_cache(maxsize=8)
+def _frn_bell(r, j):
+    """玻璃風鈴（RGBA）：半透明淡藍玻璃碗、上面小圓頂、畫兩隻小金魚（或花）、白色反光、口緣一圈。r = 半徑。"""
+    r = max(4, int(r))
+    w, h = int(r * 2.2), int(r * 1.25)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx = w / 2
+    glass = [(200, 232, 255, 170), (255, 214, 228, 170), (214, 248, 222, 170)][j % 3]
+    d.pieslice([cx - r, h * 0.12, cx + r, h * 0.12 + r * 2], 180, 360, fill=glass)       # 碗（上半圓）
+    d.rectangle([int(cx - r), int(h * 0.12 + r - 1), int(cx + r), int(h * 0.12 + r + r * 0.12)], fill=glass)
+    d.ellipse([cx - r * 0.18, 0, cx + r * 0.18, h * 0.2], fill=(120, 150, 170, 230))       # 上面的小頭
+    by = h * 0.12 + r + r * 0.12
+    d.line([(cx - r, by), (cx + r, by)], fill=(255, 255, 255, 230), width=max(1, int(r * 0.06)))
+    if j % 2 == 0:                                                                       # 兩隻小金魚
+        for fx, fy, s in ((-0.4, 0.62, 1), (0.3, 0.78, -1)):
+            ex, ey = cx + fx * r, h * 0.12 + fy * r
+            d.ellipse([ex - r * 0.17, ey - r * 0.09, ex + r * 0.17, ey + r * 0.09], fill=(240, 90, 50, 235))
+            tx = ex - s * r * 0.17
+            d.polygon([(tx, ey), (tx - s * r * 0.14, ey - r * 0.1), (tx - s * r * 0.14, ey + r * 0.1)], fill=(240, 120, 60, 235))
+    else:                                                                                # 兩朵小花
+        for fx, fy in ((-0.38, 0.68), (0.36, 0.74)):
+            ex, ey = cx + fx * r, h * 0.12 + fy * r
+            for a in range(5):
+                aa = a * math.tau / 5
+                px, py_ = ex + math.cos(aa) * r * 0.09, ey + math.sin(aa) * r * 0.09
+                d.ellipse([px - r * 0.07, py_ - r * 0.07, px + r * 0.07, py_ + r * 0.07], fill=(232, 80, 120, 235))
+            d.ellipse([ex - r * 0.04, ey - r * 0.04, ex + r * 0.04, ey + r * 0.04], fill=(255, 220, 90, 255))
+    d.arc([cx - r * 0.8, h * 0.12 + r * 0.2, cx + r * 0.8, h * 0.12 + r * 1.8], 200, 250, fill=(255, 255, 255, 220),
+          width=max(1, int(r * 0.09)))                                                   # 反光
+    return im
+
+
+def _frn_card(pic, cw, ch, word, kd, fs):
+    """照片卡（RGBA）：淡黃和紙、上面打一個小洞＋紅繩結、照片、下面寫一句（深藍毛筆感的字）。"""
+    cw, ch = max(6, int(cw)), max(8, int(ch))
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, cw - 1, ch - 1], fill=(250, 244, 226, 255), outline=(214, 200, 168, 255))
+    m = max(1, int(cw * 0.06))
+    tm = max(2, int(ch * 0.07))
+    bm = max(2, int(ch * 0.17)) if word else m
+    px0, py0, px1, py1 = m, tm, cw - m, ch - bm
+    if px1 - px0 > 2 and py1 - py0 > 2:
+        ph = Image.fromarray(np.ascontiguousarray(pic[:, :, :3])).resize((px1 - px0, py1 - py0), Image.LANCZOS)
+        im.paste(ph, (px0, py0))
+    hr = max(1, int(cw * 0.022))
+    d.ellipse([cw / 2 - hr, tm * 0.45 - hr, cw / 2 + hr, tm * 0.45 + hr], fill=(190, 40, 50, 255))
+    if word and cw >= 24:
+        _text(im, (cw / 2, ch - bm / 2), word, fs, fill=(36, 54, 96), kind=kd, shadow=False)
+    return im
+
+
+@_sc("夏日風鈴")
+def _summer_furin(x: Ctx):
+    """一張一段：夏天的屋簷下掛著玻璃風鈴，下面吊著一張和紙照片卡，跟著風輕輕擺；換張時一陣風吹來擺大一點，
+    照片卡轉一圈翻到下一張（卡片下面寫一句）。（字：一張一句）"""
+    W, H = max(2, x.W), max(2, x.H)
+    n = max(1, min(10, len(x.media)))
+    i, q = _seg(x, n)
+    g = _frn_geo(W, H)
+    S, br, cw, ch = g["S"], g["br"], g["cw"], g["ch"]
+    base = Image.fromarray(_frn_bg(W, H)).convert("RGBA")
+    seg = x.dur / n
+    tl = q * seg                                             # 這張走了幾秒
+    # 擺動：平常微風 ±3°；換張時一陣風（頭 1.4 秒擺大到 11° 慢慢收）
+    ang = 3.0 * math.sin(x.lt * math.tau / 2.6) + 1.2 * math.sin(x.lt * math.tau / 1.1 + 0.7)
+    if i > 0 or tl > 0.3:
+        ang += 9.0 * math.exp(-tl / 0.7) * math.sin(tl * math.tau / 1.3)
+    # 翻面：上一張最後 0.35 秒壓扁、這張頭 0.35 秒張開
+    sq = 1.0
+    if i > 0 and tl < 0.35:
+        sq = _e(tl / 0.35)
+    elif i < n - 1 and seg - tl < 0.35:
+        sq = _e((seg - tl) / 0.35)
+    ps = _parts(x.text, SCENES["夏日風鈴"][1])
+    word = ps[i % len(ps)] if ps else ""
+    kd = _k(word, "hand")
+    fs = _fit(word, kd, cw * 0.84, ch * 0.1) if word else 12
+    lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    cx, py = W / 2, g["py"]
+    lw = max(1, int(S * 0.004))
+    bell = _frn_bell(int(br), i % 6)
+    bt = py + g["s1"]
+    d.line([(cx, py), (cx, bt + 2)], fill=(60, 40, 30, 255), width=lw)
+    d.line([(cx, g["bell_b"] - br * 0.3), (cx, g["top"] + 2)], fill=(190, 40, 50, 255), width=lw)   # 紅繩（從風鈴裡的舌頭往下）
+    d.ellipse([cx - br * 0.08, g["bell_b"] - br * 0.15, cx + br * 0.08, g["bell_b"]], fill=(200, 170, 80, 255))
+    lay.alpha_composite(bell, (int(round(cx - bell.width / 2)), int(round(bt))))
+    if sq > 0.02:
+        pw, ph_ = int(max(8, cw * 0.88)), int(max(8, ch * (0.74 if word else 0.88)))
+        card = _frn_card(x.img(i, min(pw, 900), int(min(pw, 900) * ph_ / max(1, pw))), cw, ch, word, kd, fs)
+        if sq < 0.999:
+            card = card.resize((max(1, int(card.width * sq)), card.height), Image.BILINEAR)
+        csh = Image.new("RGBA", card.size, (0, 0, 0, 255))
+        csh.putalpha(card.getchannel("A").point(lambda v: v * 0.3))
+        csh = csh.filter(ImageFilter.GaussianBlur(max(1, S * 0.01)))
+        off = int(S * 0.012)
+        lay.alpha_composite(csh, (int(round(cx - card.width / 2)) + off, int(round(g["top"])) + off)) \
+            if cx - card.width / 2 + off >= 0 else None
+        lay.alpha_composite(card, (max(0, int(round(cx - card.width / 2))), int(round(g["top"]))))
+    lay = lay.rotate(ang, center=(cx, py), resample=Image.BICUBIC)
+    base.alpha_composite(lay)
+    # 換張時風吹過的小葉子／光點
+    if (i > 0 or tl > 0.3) and tl < 1.2 and S >= 40:
+        dd = ImageDraw.Draw(base, "RGBA")
+        rng = np.random.default_rng(i * 17 + 3)
+        for k in range(8):
+            p = tl / 1.2
+            sx = -S * 0.1 + (W + S * 0.2) * (p * 1.2 - rng.random() * 0.3)
+            sy = H * (0.2 + 0.6 * rng.random()) + math.sin(p * 6 + k) * S * 0.03
+            s_ = S * (0.008 + 0.008 * rng.random())
+            dd.ellipse([sx - s_ * 1.6, sy - s_, sx + s_ * 1.6, sy + s_], fill=(110, 180, 90, int(200 * (1 - p))))
+    return _np(base)
+
+
+SCENES.update({
+    "夏日風鈴": (5, "夏天的風|好想你|那年夏天|一起乘涼|謝謝有你",
+             "夏天的屋簷下掛著玻璃風鈴（金魚、小花），下面吊著一張和紙照片卡跟著風輕輕擺，"
+             "換張時一陣風吹來擺大一點、照片卡翻到下一張，下面寫一句（夏天、回憶、家庭、旅行；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
