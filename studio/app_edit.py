@@ -2467,6 +2467,49 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"AI 鮮豔：{len(plans)} 個灰灰淡淡的片段顏色變漂亮（再按 Alt+Shift+V 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v4.10：一鍵 AI 修圖（白平衡＋去霧＋補光＋降噪＋清晰＋鮮豔）
+    AUTOFIX_STEPS = (("_wb", "white_balance_toggle", "白平衡"), ("_haze", "dehaze_toggle", "去霧"),
+                     ("_light", "backlight_fix_toggle", "補光"), ("_pdn", "ai_denoise_toggle", "降噪"),
+                     ("_sharp", "ai_sharpen_toggle", "清晰"), ("_vivid", "vivid_toggle", "鮮豔"))
+
+    def ai_autofix_toggle(self):
+        """Alt+Shift+A：一鍵 AI 修圖——選取的照片／影片（沒選 = 全部）一次做完 AI 白平衡、去霧、補光、降噪、清晰、鮮豔，
+        每一樣都只動需要的（各自的判斷跟單獨按快速鍵一樣；順序是先校正顏色、再亮度、再顆粒、最後銳利和鮮豔）。
+        整個算一次復原；再按一次全部拿掉。"""
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        if not sel:
+            self.say("沒有照片或影片可以修", "warn")
+            return
+        n0 = len(self.hist.undo_stack)
+        sel_ids = list(getattr(self, "sel", []) or [])
+        fixed = any(getattr(c, m, None) not in (None, ()) for c in sel for m, _, _ in self.AUTOFIX_STEPS)
+        done = []
+        for mark, fn, label in self.AUTOFIX_STEPS:
+            has = any(getattr(c, mark, None) not in (None, ()) for c in sel)
+            if fixed != has:                      # 拿掉時只按有做過的；修圖時跳過已經做過的（不然會變成拿掉）
+                continue
+            before = len(self.hist.undo_stack)
+            try:
+                getattr(self, fn)()
+            except Exception:
+                continue
+            finally:
+                if hasattr(self, "sel"):
+                    self.sel = list(sel_ids)
+            if len(self.hist.undo_stack) > before:
+                done.append(label)
+        if len(self.hist.undo_stack) > n0 + 1:    # 合成一次復原
+            del self.hist.undo_stack[n0 + 1:]
+        if fixed:
+            self.say(f"拿掉一鍵 AI 修圖（{'、'.join(done) or '沒有'}；Ctrl+Z 復原）", "ok")
+        elif done:
+            n = sum(1 for c in sel if any(getattr(c, m, None) not in (None, ()) for m, _, _ in self.AUTOFIX_STEPS))
+            self.say(f"一鍵 AI 修圖：{n} 個片段修好了（{'、'.join(done)}；再按 Alt+Shift+A 全部拿掉，Ctrl+Z 一次復原）", "ok")
+        else:
+            self.say("選取的照片和影片都很好，不用修", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 

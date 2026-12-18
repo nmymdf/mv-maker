@@ -7336,6 +7336,69 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v41b")
 
+    def s_v410():
+        """v4.10：Alt+Shift+A 一鍵 AI 修圖（霧的去霧、顆粒的降噪、淡的鮮豔、乾淨的不動；只多一次復原；再按全部拿掉）。"""
+        bad = []
+        try:
+            import numpy as _np410
+            import tempfile as _tf410
+            from PIL import Image as _Im410
+            from .model import History as _Hi410
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            src_ = os.path.join(dph_, "p_kids_3.jpg")
+            if os.path.exists(src_):
+                td_ = _tf410.mkdtemp(prefix="av_fix_")
+                im_ = _np410.asarray(_Im410.open(src_).convert("RGB"))
+                gr_ = im_.mean(axis=2, keepdims=True)
+                hz_ = (im_.astype(_np410.float32) * 0.55 + 0.45 * _np410.array([215, 220, 225])).astype(_np410.uint8)
+                rg_ = _np410.random.default_rng(5)
+                nz_ = _np410.clip(im_.astype(_np410.float32) + rg_.normal(0, 12, im_.shape[:2])[:, :, None], 0, 255).astype(_np410.uint8)
+                dl_ = (im_ * 0.25 + gr_ * 0.75).astype(_np410.uint8)
+                fs_ = []
+                for nm_, a_ in (("hazy.png", hz_), ("noisy.png", nz_), ("dull.png", dl_)):
+                    f_ = os.path.join(td_, nm_)
+                    _Im410.fromarray(a_).save(f_)
+                    fs_.append(f_)
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                cs_ = [Clip("photo", tid_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate(fs_ + [src_])]
+                pq_.clips += cs_
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi410()
+                try:
+                    w.sel = []
+                    w.ai_autofix_toggle()
+                    if len(w.hist.undo_stack) != 1:
+                        bad.append(f"undo steps {len(w.hist.undo_stack)}")
+                    if not getattr(cs_[0], "_haze", None):
+                        bad.append("hazy not fixed")
+                    if not cs_[1].pdenoise > 0.2:
+                        bad.append("noisy not denoised")
+                    if not cs_[2].saturation > 0.05:
+                        bad.append("dull not vivid")
+                    if getattr(cs_[1], "_sharp", None) is not None:
+                        bad.append("noisy sharpened")
+                    marks_ = ("_wb", "_haze", "_light", "_pdn", "_sharp", "_vivid")
+                    if any(getattr(cs_[3], m_, None) not in (None, ()) for m_ in marks_):
+                        bad.append("clean photo changed " + str([m_ for m_ in marks_ if getattr(cs_[3], m_, None) not in (None, ())]))
+                    w.ai_autofix_toggle()
+                    if any(getattr(c_, m_, None) not in (None, ()) for c_ in cs_ for m_ in marks_):
+                        bad.append("not removed")
+                    if cs_[1].pdenoise or abs(cs_[2].saturation) > 1e-6 or abs(cs_[0].contrast) > 1e-6:
+                        bad.append("values not restored")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                import shutil as _sh410
+                _sh410.rmtree(td_, ignore_errors=True)
+            else:
+                report.append("v410 note: 沒有示範照片")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v410 bad={bad}")
+        if bad:
+            report.append("FAIL v410")
+
     def s_v49():
         """v4.9：散景光斑轉場（各比例大小、頭尾等於前後兩段、中間有光斑、很小的畫面不壞、名字不重複）。"""
         bad = []
@@ -8181,7 +8244,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

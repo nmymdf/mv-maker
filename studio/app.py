@@ -758,6 +758,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         sc("Alt+Shift+H", self.dehaze_toggle)                # AI 去霧：霧濛濛、灰灰白白的照片影片拉回清楚（再按拿掉）
         sc("Alt+Shift+N", self.ai_denoise_toggle)            # AI 降噪：夜景、暗處的顆粒變乾淨（再按拿掉）
         sc("Alt+Shift+V", self.vivid_toggle)                 # AI 鮮豔：灰灰淡淡的照片影片顏色變漂亮（再按拿掉）
+        sc("Alt+Shift+A", self.ai_autofix_toggle)            # 一鍵 AI 修圖：白平衡＋去霧＋補光＋降噪＋清晰＋鮮豔（再按全部拿掉）
         sc("Alt+Shift+M", self.face_mosaic_toggle)           # AI 人臉馬賽克（再按改模糊，第三次拿掉）
         sc("Alt+Shift+P", self.portrait_pair_toggle)         # 橫式影片裡的直式照片兩張兩張並排（再按改回）
         sc("Alt+Shift+F", self.face_align_toggle)            # 臉部對齊：每張照片兩眼在同一個位置、一樣大（孩子長大影片，再按改回）
