@@ -366,3 +366,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.4.0(dev,12/18 已發 2 版,下次發布):Alt+Shift+H app_edit.dehaze_toggle(AI 去霧:haze_info 暗通道中位數/最暗 2%/亮暗範圍/飽和/平均亮度/霧的顏色偏暖,haze_plan 用 fx._lut 公式反推亮度+對比把最暗拉回 0.06、加飽和;很亮的/雪地/偏黃沙灘/鮮豔的不動;Clip._haze 再按拿掉);smoke s_v44。
 - v4.5.0(dev,下次跟 v4.2~v4.4 一起發布):scenes 夏日風鈴(_frn_geo/_frn_bg 屋簷藍天遠山樹叢快取/_frn_bell 玻璃風鈴金魚或小花/_frn_card 和紙照片卡,整組以掛勾為支點 rotate 擺動、換張一陣風+卡片橫向壓扁翻面)共 221;hot 夏日風鈴(生活 Vlog,263 款);sfx 夏日風鈴(176);_style_for 風鈴→日本和風;smoke s_v45。
 - v4.6.0(dev,下次跟 v4.2~v4.5 一起發布):Alt+Shift+N app_edit.ai_denoise_toggle(AI 降噪:noise_level→denoise_plan 0.25~1,DN_MIN 3、DN_FULL 11;fx.denoise_img 色彩通道半解析度模糊+亮度 bilateralFilter(空間範圍依畫面大小縮),apply_color 一開始做;Clip.pdenoise(聲音降噪是 denoise),屬性表「畫面降噪」、FX_FIELDS;Clip._pdn 再按拿掉);smoke s_v46。
+- v4.7.0(dev,下次跟 v4.2~v4.6 一起發布):scenes 河燈祈福(_rvl_geo/_rvl_bg/_rvl_lotus/_rvl_box/_rvl_small,夜河月光、蓮花座紙燈箱、倒影逐行搖)共 222;hot 河燈祈福(節日祝福,264 款);音效用紙船漂流;_style_for 河燈→東方古風;smoke s_v47。

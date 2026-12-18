@@ -34031,3 +34031,268 @@ SCENES.update({
              "換張時一陣風吹來擺大一點、照片卡翻到下一張，下面寫一句（夏天、回憶、家庭、旅行；字：一張一句）"),
 })
 NAMES[:] = ["無"] + list(SCENES)
+
+
+# -------- 河燈祈福（v4.7）
+def _rvl_geo(W, H):
+    """河面、主河燈（紙燈箱＋蓮花座）的位置大小。fy = 河燈浮在水面的那條線。"""
+    S = max(2, min(W, H))
+    land = W >= H
+    hy = H * (0.44 if land else 0.38)                       # 對岸（水平線）
+    fy = H * (0.82 if land else 0.72)
+    if land:
+        bh = H * 0.42
+        bw = bh * 1.18
+        if bw > W * 0.5:
+            bw = W * 0.5
+            bh = bw / 1.18
+    else:
+        bw = W * 0.7
+        bh = bw * 0.86
+    base = bw * 1.22 * 0.24 - bh * 0.07                     # 蓮花座露出來的高度
+    top = fy - base - bh
+    return {"S": S, "land": land, "hy": hy, "fy": fy, "bw": max(6.0, bw), "bh": max(6.0, bh), "base": base,
+            "top": top}
+
+
+@lru_cache(maxsize=4)
+def _rvl_bg(W, H):
+    """夜晚的河：深藍夜空＋星星＋月亮、對岸樹林剪影和小鎮燈火、河面深藍有一條條月光（RGB numpy，快取）。"""
+    W, H = max(2, W), max(2, H)
+    g = _rvl_geo(W, H)
+    S, hy = g["S"], int(g["hy"])
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+    sky = np.array([10, 14, 40], np.float32) * (1 - yy) + np.array([44, 40, 86], np.float32) * yy
+    arr = np.broadcast_to(sky, (H, W, 3)).copy()
+    wy = np.linspace(0, 1, max(1, H - hy), dtype=np.float32)[:, None, None]
+    arr[hy:] = np.array([30, 30, 66], np.float32) * (1 - wy) + np.array([6, 10, 26], np.float32) * wy
+    im = Image.fromarray(arr.astype(np.uint8)).convert("RGBA")
+    d = ImageDraw.Draw(im, "RGBA")
+    rnd = random.Random(W * 13 + H)
+    for _ in range(int(W * hy / 5000) + 12):
+        sx, sy = rnd.random() * W, rnd.random() * hy * 0.85
+        r = max(0.6, S * rnd.uniform(0.001, 0.0028))
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(255, 250, 230, rnd.randint(90, 220)))
+    # 月亮（右上）＋光暈
+    mr = S * 0.055
+    mx, my = W * 0.82, hy * 0.3
+    if S >= 30:
+        gl = _glow_sprite(int(mr * 3.2), (255, 236, 190))
+        im.alpha_composite(gl, (int(mx - gl.width / 2), int(my - gl.height / 2))) if mx - gl.width / 2 >= 0 and my - gl.height / 2 >= 0 \
+            else _ac(im, gl, int(mx - gl.width / 2), int(my - gl.height / 2))
+    d.ellipse([mx - mr, my - mr, mx + mr, my + mr], fill=(255, 244, 214, 255))
+    # 對岸：樹林剪影（一團一團）＋小鎮暖色燈火
+    pts = [(0, hy)]
+    for k in range(61):
+        xk = W * k / 60
+        u = xk / S
+        pts.append((xk, hy - S * (0.045 + 0.025 * math.sin(u * 7.3 + 1.1) + 0.015 * math.sin(u * 19.0))))
+    pts.append((W, hy))
+    d.polygon(pts, fill=(8, 12, 22, 255))
+    for k in range(int(W / max(3, S * 0.05)) + 2):
+        lx = k * S * 0.05 + rnd.uniform(0, S * 0.04)
+        ly = hy - S * rnd.uniform(0.004, 0.03)
+        r = max(0.8, S * 0.004)
+        if rnd.random() < 0.6:
+            d.ellipse([lx - r, ly - r, lx + r, ly + r], fill=(255, 196, 110, 230))
+            d.line([(lx, hy + S * 0.005), (lx, hy + S * rnd.uniform(0.02, 0.05))], fill=(255, 190, 110, 70),
+                   width=max(1, int(r)))
+    d.rectangle([0, hy, W, hy + max(1, int(S * 0.003))], fill=(70, 70, 120, 120))
+    # 河面月光：月亮正下方一條條橫的亮紋
+    gl_l = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(gl_l)
+    for k in range(int((H - hy) / max(2, S * 0.012))):
+        y = hy + S * 0.01 + k * S * 0.012 * (1 + k * 0.04)
+        if y >= H:
+            break
+        half = S * (0.02 + 0.006 * k) * rnd.uniform(0.6, 1.3)
+        cx = mx + rnd.uniform(-1, 1) * S * 0.02
+        if rnd.random() < 0.75:
+            d.line([(cx - half, y), (cx + half, y)], fill=(255, 236, 190, max(40, 200 - k * 6)), width=max(1, int(S * 0.003)))
+    for _ in range(int(W * (H - hy) / 9000) + 6):
+        sx, sy = rnd.random() * W, hy + rnd.random() * (H - hy)
+        half = S * rnd.uniform(0.01, 0.04)
+        d.line([(sx - half, sy), (sx + half, sy)], fill=(130, 140, 210, 90), width=max(1, int(S * 0.0025)))
+    if S >= 60:
+        gl_l = gl_l.filter(ImageFilter.GaussianBlur(max(0.6, S * 0.0018)))
+    im.alpha_composite(gl_l)
+    return np.asarray(im.convert("RGB"))
+
+
+@lru_cache(maxsize=16)
+def _rvl_lotus(w, col):
+    """蓮花座（RGBA）：兩排水滴形尖花瓣像扇子一樣往兩邊張開（後排深、前排淺，花瓣尖端比較亮），下面一片綠葉。
+    寬 w。col = 0 粉紅 / 1 白 / 2 淡黃。2 倍大畫再縮小（邊緣平滑）。"""
+    w = max(6, int(w))
+    h = max(4, int(w * 0.24))
+    W2, H2 = w * 2, h * 2
+    im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    base = [(236, 120, 150), (240, 234, 230), (244, 206, 120)][col % 3]
+    dark = tuple(int(v * 0.74) for v in base)
+    tip = [(255, 196, 214), (255, 255, 255), (255, 236, 176)][col % 3]
+    d.ellipse([W2 * 0.06, H2 * 0.72, W2 * 0.94, H2 * 1.1], fill=(54, 104, 66, 255))           # 綠葉托
+    d.ellipse([W2 * 0.1, H2 * 0.76, W2 * 0.9, H2 * 1.02], fill=(76, 132, 84, 255))
+
+    def petal(bx, by, pw, ph, ang, c1, c2):
+        ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+        pts = []
+        for k in range(21):
+            u = k / 20
+            hw = pw / 2 * math.sin(math.pi * (0.12 + 0.88 * u)) ** 0.85 * (1.0 - 0.25 * u)
+            pts.append((u, hw))
+        poly = [(bx + hw * ca + u * ph * sa, by - u * ph * ca + hw * sa) for u, hw in pts] + \
+               [(bx - hw * ca + u * ph * sa, by - u * ph * ca - hw * sa) for u, hw in reversed(pts)]
+        d.polygon(poly, fill=c1 + (255,))
+        tp = [(bx + hw * 0.7 * ca + u * ph * sa, by - u * ph * ca + hw * 0.7 * sa) for u, hw in pts if u > 0.55] + \
+             [(bx - hw * 0.7 * ca + u * ph * sa, by - u * ph * ca - hw * 0.7 * sa) for u, hw in reversed(pts) if u > 0.55]
+        if len(tp) > 2:
+            d.polygon(tp, fill=c2 + (255,))
+
+    for k in range(9):                                       # 後排：往兩邊張開
+        a = -62 + 124 * k / 8
+        petal(W2 / 2 + W2 * 0.36 * math.sin(math.radians(a)), H2 * 0.9, W2 * 0.1, H2 * 0.95, a, dark, base)
+    for k in range(7):                                       # 前排
+        a = -50 + 100 * k / 6
+        petal(W2 / 2 + W2 * 0.3 * math.sin(math.radians(a)), H2 * 0.98, W2 * 0.11, H2 * 0.8, a * 0.8, base, tip)
+    return im.resize((w, h), Image.LANCZOS)
+
+
+@lru_cache(maxsize=8)
+def _rvl_box(bw, bh):
+    """紙燈箱框（RGBA，照片另外貼）：上面一圈開口看得到燭光、四邊細木條、和紙暖色邊。回傳 (圖, 照片區域 (x0, y0, x1, y1), 開口高)。"""
+    bw, bh = max(6, int(bw)), max(6, int(bh))
+    th = max(2, int(bh * 0.12))                               # 上面看進去的開口
+    im = Image.new("RGBA", (bw, bh + th), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    ins = max(1, int(bw * 0.07))
+    d.polygon([(ins, 0), (bw - ins, 0), (bw, th), (0, th)], fill=(255, 214, 140, 255))      # 開口（裡面燭光照亮）
+    d.polygon([(ins * 2, th * 0.25), (bw - ins * 2, th * 0.25), (bw - ins, th * 0.9), (ins, th * 0.9)],
+              fill=(255, 170, 70, 255))
+    cr = max(1, th * 0.28)
+    d.ellipse([bw / 2 - cr, th * 0.55 - cr, bw / 2 + cr, th * 0.55 + cr], fill=(255, 250, 220, 255))   # 燭火
+    d.rectangle([0, th, bw - 1, bh + th - 1], fill=(252, 232, 188, 255))
+    m = max(1, int(bw * 0.06))
+    box = (m, th + m, bw - m, bh + th - m)
+    wd = max(1, int(bw * 0.016))
+    wood = (120, 72, 40, 255)
+    d.rectangle([0, th, wd, bh + th - 1], fill=wood)
+    d.rectangle([bw - 1 - wd, th, bw - 1, bh + th - 1], fill=wood)
+    d.rectangle([0, th, bw - 1, th + wd], fill=wood)
+    d.rectangle([0, bh + th - 1 - wd, bw - 1, bh + th - 1], fill=wood)
+    d.line([(0, th), (ins, 0), (bw - ins, 0), (bw - 1, th)], fill=wood, width=wd)
+    return im, box, th
+
+
+def _rvl_small(r, col, flick):
+    """小河燈（遠處漂的）：蓮花座＋中間燭光＋光暈（RGBA）。"""
+    r = max(3, int(r))
+    w = r * 4
+    im = Image.new("RGBA", (w, int(r * 3.2)), (0, 0, 0, 0))
+    gl = _glow_sprite(int(r * 1.5 * flick), (255, 190, 100))
+    im.alpha_composite(gl, (int(w / 2 - gl.width / 2), max(0, int(r * 1.3 - gl.height / 2))))
+    d = ImageDraw.Draw(im)
+    d.ellipse([w / 2 - r * 0.22, r * 0.95, w / 2 + r * 0.22, r * 1.55], fill=(255, 246, 200, 255))
+    lo = _rvl_lotus(int(r * 2.4), col)
+    im.alpha_composite(lo, (int(w / 2 - lo.width / 2), int(r * 3.2) - lo.height))
+    return im
+
+
+@_sc("河燈祈福")
+def _river_lantern(x: Ctx):
+    """一張一段：夜晚的河上漂著一盞盞蓮花河燈，一盞大的紙燈箱河燈漂到中間停下來，燈箱上透著燭光的就是照片，
+    水裡有搖晃的倒影，上面寫一句；看完繼續往右漂走，下一盞從左邊漂進來（最後一張留著）。（字：一張一句）"""
+    W, H = max(2, x.W), max(2, x.H)
+    n = max(1, min(10, len(x.media)))
+    i, q = _seg(x, n)
+    g = _rvl_geo(W, H)
+    S, bw, bh, fy, hy = g["S"], g["bw"], g["bh"], g["fy"], g["hy"]
+    base = Image.fromarray(_rvl_bg(W, H)).convert("RGBA")
+    seg = x.dur / n
+    # 遠處的小河燈（慢慢往右漂，越遠越小越慢）
+    for k in range(9):
+        z = ((k * 0.37 + 0.13) % 1.0)
+        y = hy + S * 0.03 + (fy - g["base"] - S * 0.04 - hy - S * 0.03) * z
+        r = S * (0.012 + 0.022 * z)
+        sp = S * (0.02 + 0.04 * z)
+        span = W + r * 8
+        xk = (k * 0.618 * span + x.lt * sp) % span - r * 4
+        fl = 0.9 + 0.1 * math.sin(x.lt * 9 + k * 2.1)
+        sm = _rvl_small(r, k % 3, fl)
+        _ac(base, sm, int(xk - sm.width / 2), int(y - sm.height))
+        ry = int(y)
+        if ry < H:
+            gl = _glow_sprite(int(r * 1.6), (255, 170, 80))
+            gl = gl.resize((gl.width, max(2, int(gl.height * 0.45))))
+            _ac(base, gl, int(xk - gl.width / 2), ry - 1)
+    # 主河燈：漂進來 → 停在中間輕輕晃 → 漂走
+    cx = W / 2
+    tl = q * seg
+    if i == 0:
+        cx = W / 2 - W * 0.06 * (1 - _out(min(1.0, tl / max(0.1, seg * 0.4))))
+    elif q < 0.24:
+        cx = -bw * 0.6 + (W / 2 + bw * 0.6) * _out(q / 0.24)
+    if i < n - 1 and q > 0.8:
+        cx += (W / 2 + bw * 0.7) * _e((q - 0.8) / 0.2) ** 1.6
+    bob = math.sin(x.lt * 2.2) * S * 0.006
+    ang = 1.4 * math.sin(x.lt * 1.7 + 0.4)
+    frame, (px0, py0, px1, py1), th = _rvl_box(int(bw), int(bh))
+    lw = int(bw * 1.22)
+    lo = _rvl_lotus(lw, i % 3)
+    ov = int(bh * 0.07)                                       # 花瓣只蓋到燈箱最下面一點點
+    lant = Image.new("RGBA", (lw, frame.height + lo.height - ov), (0, 0, 0, 0))
+    fx0 = (lw - frame.width) // 2
+    lant.alpha_composite(frame, (fx0, 0))
+    if px1 - px0 > 2 and py1 - py0 > 2:
+        pic = x.img(i, px1 - px0, py1 - py0)
+        pic = (np.asarray(pic[:, :, :3], np.float32) * np.array([1.04, 0.98, 0.86], np.float32) + 6).clip(0, 255)
+        lant.paste(Image.fromarray(pic.astype(np.uint8)), (fx0 + px0, py0))
+    lo_y = lant.height - lo.height
+    lant.alpha_composite(lo, (0, lo_y))
+    if abs(ang) > 0.05:
+        lant = lant.rotate(ang, center=(lant.width / 2, lant.height), resample=Image.BICUBIC, expand=False)
+    ly = int(fy + bob - lant.height)
+    lx = int(round(cx - lant.width / 2))
+    # 光暈（燈箱後面）＋水面暖光
+    if S >= 30:
+        gl = _glow_sprite(int(bw * 0.95), (255, 180, 90))
+        _ac(base, gl, int(cx - gl.width / 2), int(ly + frame.height * 0.5 - gl.height / 2))
+        wg = _glow_sprite(int(bw * 0.7), (255, 170, 80))
+        wg = wg.resize((wg.width, max(2, int(wg.height * 0.5))))
+        _ac(base, wg, int(cx - wg.width / 2), int(fy + bob - wg.height * 0.3))
+    # 倒影：上下翻過來、變暗變淡、一行一行左右搖
+    ref = np.asarray(lant.transpose(Image.FLIP_TOP_BOTTOM)).copy()
+    rh = min(ref.shape[0], max(0, int(H - (fy + bob))))
+    if rh > 1:
+        ref = ref[:rh]
+        rows = np.arange(rh)
+        sh = (np.sin(rows / max(2.0, S * 0.012) + x.lt * 5.0) * S * 0.006 * (0.3 + rows / rh)).astype(np.int32)
+        out = np.empty_like(ref)
+        for k in range(rh):
+            out[k] = np.roll(ref[k], sh[k], axis=0)
+        fade = (0.42 * (1 - rows / max(1, rh)) ** 1.4)[:, None]
+        out[:, :, :3] = (out[:, :, :3].astype(np.float32) * np.array([0.7, 0.62, 0.6])).astype(np.uint8)
+        out[:, :, 3] = (out[:, :, 3].astype(np.float32) * fade).astype(np.uint8)
+        _ac(base, Image.fromarray(out, "RGBA"), lx, int(fy + bob))
+    _ac(base, lant, lx, ly)
+    # 字：燈箱上面，暖白色，跟著漂進來淡入
+    ps = _parts(x.text, SCENES["河燈祈福"][1])
+    word = ps[i % len(ps)] if ps else ""
+    if word:
+        kd = _k(word, "hand")
+        ty = max(S * 0.07, ly - S * 0.075)
+        fs = _fit(word, kd, W * 0.82, min(S * 0.085, max(8.0, ty - S * 0.015) * 1.4))
+        a = 1.0 if i == 0 else min(1.0, max(0.0, (q - 0.18) / 0.12))
+        if i < n - 1:
+            a = min(a, max(0.0, (0.86 - q) / 0.06))
+        if a > 0.02:
+            _text(base, (W / 2, ty), word, fs, fill=(255, 238, 196), kind=kd, alpha=int(255 * a))
+    return _np(base)
+
+
+SCENES.update({
+    "河燈祈福": (5, "願平安|想念你|一起許願|{year} 心想事成|謝謝有你",
+             "夜晚的河上漂著一盞盞蓮花河燈，一盞大的紙燈箱河燈漂到中間，燈箱上透著燭光的就是照片，"
+             "水裡有搖晃的倒影、上面寫一句，看完往右漂走、下一盞漂進來（祈福、想念、元宵、中元、家庭；字：一張一句）"),
+})
+NAMES[:] = ["無"] + list(SCENES)
