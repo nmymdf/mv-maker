@@ -7336,6 +7336,64 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v41b")
 
+    def s_v43():
+        """v4.3：Alt+Shift+S AI 清晰（有點糊的加銳利、清楚的不動、雜訊多的不動、自己調過的不動、再按拿掉）。"""
+        bad = []
+        try:
+            import numpy as _np43
+            import cv2 as _cv43
+            import tempfile as _tf43
+            from PIL import Image as _Im43
+            from .model import History as _Hi43
+            from .app_edit import EditActions as _EA43, blur_ratio as _br43
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            src_ = os.path.join(dph_, "p_family_1.jpg")
+            if os.path.exists(src_):
+                td_ = _tf43.mkdtemp(prefix="av_sharp_")
+                im_ = _np43.asarray(_Im43.open(src_).convert("RGB"))
+                soft_ = os.path.join(td_, "soft.jpg")
+                _Im43.fromarray(_cv43.GaussianBlur(im_, (0, 0), 1.6)).save(soft_, quality=92)
+                noisy_ = os.path.join(td_, "noisy.jpg")
+                rng_ = _np43.random.default_rng(43)
+                nz_ = _cv43.GaussianBlur(im_, (0, 0), 1.6).astype(_np43.float32) * 0.5 + rng_.normal(0, 12, im_.shape)
+                _Im43.fromarray(_np43.clip(nz_, 0, 255).astype(_np43.uint8)).save(noisy_, quality=95)
+                sim_ = _np43.asarray(_Im43.open(soft_).convert("RGB"))
+                if _EA43.sharpen_plan(_br43(im_), _EA43.noise_level(im_)) is not None:
+                    bad.append("sharp photo planned")
+                if not _EA43.sharpen_plan(_br43(sim_), _EA43.noise_level(sim_)):
+                    bad.append("soft photo not planned")
+                if _EA43.noise_level(_np43.full((50, 80, 3), 128, _np43.uint8)) > 0.5 or _EA43.noise_level(im_[:4, :4]) != 0.0:
+                    bad.append("noise flat/tiny")
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                cs_ = [Clip("photo", tid_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate([soft_, src_, noisy_, soft_])]
+                cs_[3].sharpen = 0.2                             # 自己調過的不動
+                pq_.clips += cs_
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi43()
+                try:
+                    w.sel = []
+                    w.ai_sharpen_toggle()
+                    if not 0.18 <= cs_[0].sharpen <= _EA43.SHARP_MAX:
+                        bad.append(f"soft clip {cs_[0].sharpen}")
+                    if cs_[1].sharpen or cs_[2].sharpen or abs(cs_[3].sharpen - 0.2) > 1e-6:
+                        bad.append(f"others changed {cs_[1].sharpen} {cs_[2].sharpen} {cs_[3].sharpen}")
+                    w.ai_sharpen_toggle()
+                    if cs_[0].sharpen or abs(cs_[3].sharpen - 0.2) > 1e-6:
+                        bad.append(f"undo {cs_[0].sharpen} {cs_[3].sharpen}")
+                finally:
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                import shutil as _sh43
+                _sh43.rmtree(td_, ignore_errors=True)
+            else:
+                report.append("v43 note: 沒有示範照片")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v43 bad={bad}")
+        if bad:
+            report.append("FAIL v43")
+
     def s_v42():
         """v4.2：撲克魔術場景（各比例、張數、時間點；翻面後牌在正中間、左右對稱）、範本＋音效。"""
         bad = []
@@ -7814,7 +7872,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

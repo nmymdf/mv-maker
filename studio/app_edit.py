@@ -2105,6 +2105,107 @@ class EditActions:
         parts = [s for s, k in (("偏黃 %d" % nw, nw), ("偏藍 %d" % nc, nc), ("偏綠／偏紫 %d" % ng, ng)) if k]
         self.say(f"AI 白平衡 {len(plans)} 個片段（{'、'.join(parts)}；再按 Alt+Shift+W 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v4.3：AI 清晰（有點糊的加銳利，雜訊多的不加）
+    SHARP_OK = 0.34         # blur_ratio 到這裡就算清楚，不用加
+    SHARP_MAX = 0.55        # 銳利最多加到這裡（再多邊緣會出白邊）
+    NOISE_MAX = 5.5         # 雜訊比這個多（夜景、暗處高感光）：加銳利只會讓顆粒更明顯，不加
+
+    @staticmethod
+    def noise_level(img):
+        """估計畫面的雜訊大小（0~255 的標準差；乾淨的照片約 1~3，暗處高感光約 6 以上）。
+        用 3×3 的「二次差分」只看最細的顆粒（Immerkær 方法），邊緣很強的地方不算，才不會把細節當雜訊。img 是 RGB。"""
+        import cv2
+        import numpy as np
+        g = cv2.cvtColor(np.ascontiguousarray(img[:, :, :3]), cv2.COLOR_RGB2GRAY)
+        h, w = g.shape
+        s = 960 / max(h, w)
+        if s < 1:
+            g = cv2.resize(g, (max(3, int(w * s)), max(3, int(h * s))), interpolation=cv2.INTER_AREA)
+        if min(g.shape) < 8:
+            return 0.0
+        g = g.astype(np.float32)
+        k = np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], np.float32)
+        d = np.abs(cv2.filter2D(g, cv2.CV_32F, k))[1:-1, 1:-1]
+        gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)[1:-1, 1:-1]
+        gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)[1:-1, 1:-1]
+        mag = np.abs(gx) + np.abs(gy)
+        flat = mag < np.percentile(mag, 60)                  # 只看平坦的地方（天空、牆、皮膚）
+        if flat.mean() < 0.05:
+            return 0.0
+        return float(np.sqrt(np.pi / 2) * d[flat].mean() / 6.0)
+
+    @classmethod
+    def sharpen_plan(cls, ratio, noise):
+        """依拍糊程度（blur_ratio）與雜訊決定要加多少銳利（0~SHARP_MAX）；不用加 → None。
+        越糊加越多；但糊到看不出東西（< 0.06）救不回來，只加一點點；雜訊多的不加。"""
+        if ratio is None or ratio < 0 or ratio >= cls.SHARP_OK or noise > cls.NOISE_MAX:
+            return None
+        k = min(1.0, (cls.SHARP_OK - ratio) / 0.2)
+        if ratio < 0.06:
+            k = 0.4
+        amt = 0.18 + (cls.SHARP_MAX - 0.18) * k
+        amt *= 1.0 - 0.5 * max(0.0, (noise - 3.0) / (cls.NOISE_MAX - 3.0))   # 有一點雜訊就少加一點
+        return round(min(cls.SHARP_MAX, amt), 3)
+
+    def ai_sharpen_toggle(self):
+        """Alt+Shift+S：AI 清晰——選取的照片／影片（沒選 = 全部）看拍得清不清楚：有點糊（對焦不準、手機放大拍、舊照片翻拍）
+        自動加「銳利」，越糊加越多；本來就清楚的、雜訊很多的（夜景、暗處）不動，自己調過銳利的也不動。
+        記在片段上 _sharp，再按一次拿掉。一次復原。"""
+        from .engine import load_picture, frozen_frame
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以變清晰", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_sharp", None) is not None]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.sharpen = c._sharp
+                c._sharp = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 清晰（Ctrl+Z 復原）", "ok")
+            return
+        cache = EditActions.__dict__.get("_SHARP_CACHE")
+        if cache is None:
+            cache = {}
+            setattr(EditActions, "_SHARP_CACHE", cache)
+        plans, noisy = {}, 0
+        for c in sel:
+            if c.sharpen > 0.01:
+                continue
+            key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
+            if key not in cache:
+                try:
+                    img = frozen_frame(c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2), 960) if c.kind == "video" \
+                        else load_picture(c.path, 960)
+                    cache[key] = (blur_ratio(img[:, :, :3]), self.noise_level(img))
+                except Exception:
+                    cache[key] = (-1.0, 0.0)
+            r, n = cache[key]
+            amt = self.sharpen_plan(r, n)
+            if amt:
+                plans[c.id] = amt
+            elif 0 <= r < self.SHARP_OK and n > self.NOISE_MAX:
+                noisy += 1
+        if not plans:
+            msg = "選取的畫面都很清楚，不用加銳利"
+            if noisy:
+                msg += f"（{noisy} 個有點糊但雜訊多，加銳利會更粗，沒動）"
+            self.say(msg, "ok")
+            return
+        self.checkpoint()
+        for c in sel:
+            if c.id in plans:
+                c._sharp = c.sharpen
+                c.sharpen = plans[c.id]
+        self.after_edit(audio=False)
+        extra = f"；{noisy} 個雜訊多的沒動" if noisy else ""
+        self.say(f"AI 清晰：{len(plans)} 個有點糊的片段加了銳利{extra}（再按 Alt+Shift+S 拿掉，Ctrl+Z 復原）", "ok")
+
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
 
