@@ -7399,6 +7399,48 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v410")
 
+    def s_v412():
+        """v4.12：一鍵AI 頁的小幫手按鈕（每顆都接到主視窗的功能、名字和快速鍵沒被切掉、兩欄一樣寬、按了不會壞）。"""
+        bad = []
+        try:
+            from . import library as _lb412
+            w.library.show_page("一鍵\nAI")
+            app.processEvents()
+            btns = w.library.helper_btns
+            n_ = sum(len(it) for _t, it in _lb412.HELPERS)
+            if len(btns) != n_:
+                bad.append(f"count {len(btns)}/{n_}")
+            for name_, b_ in btns.items():
+                if not b_.isEnabled():
+                    bad.append("disabled " + name_)
+                if b_.isVisible():
+                    need_ = max(b_.name_lbl.sizeHint().width(), b_.key_lbl.sizeHint().width())
+                    vr_ = b_.visibleRegion().boundingRect()
+                    if b_.width() < need_ + 8 or (vr_.height() > 0 and vr_.width() < b_.width()):
+                        bad.append(f"cut {name_} {b_.width()}<{need_}")
+            ws_ = {b_.width() for b_ in btns.values() if b_.isVisible()}
+            if len(ws_) > 1 and max(ws_) - min(ws_) > 2:
+                bad.append(f"widths {sorted(ws_)}")
+            from PySide6.QtWidgets import QScrollArea as _SA412, QWidget
+            sa_ = [x for x in w.library.findChildren(_SA412) if x.widget() is not None and x.widget().isAncestorOf(btns["AI 補光"])]
+            if sa_:
+                if sa_[0].widget().width() > sa_[0].viewport().width() + 1:
+                    bad.append(f"page too wide {sa_[0].widget().width()}>{sa_[0].viewport().width()}")
+                    for ch_ in sa_[0].widget().findChildren(QWidget):
+                        if ch_.parent() is sa_[0].widget() and ch_.minimumSizeHint().width() > sa_[0].viewport().width():
+                            bad.append(f"wide {type(ch_).__name__} {getattr(ch_, 'text', lambda: '')()!r} {ch_.minimumSizeHint().width()}")
+            shot("41_ai_helpers")()
+            for nm_ in ("AI 白平衡", "卡點閃光"):          # 按兩次（套用、改回）不會出錯
+                btns[nm_].click()
+                app.processEvents()
+                btns[nm_].click()
+                app.processEvents()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v412 bad={bad}")
+        if bad:
+            report.append("FAIL v412")
+
     def s_v411():
         """v4.11：流星劃過轉場（各比例大小、頭尾等於前後兩段、中間有亮光、很小的畫面不壞、名字不重複）。"""
         bad = []
@@ -8273,7 +8315,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

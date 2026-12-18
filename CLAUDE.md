@@ -373,3 +373,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.2.0~v4.11.0(dev,12/18 已發 2 版,**還沒發布**,下次一起推 main):scenes 撲克魔術/夏日風鈴/河燈祈福 共 222、hot 264 款、sfx 176;
   AI 快速鍵 Alt+Shift+S 清晰、Alt+Shift+H 去霧、Alt+Shift+N 降噪(Clip.pdenoise,屬性表「畫面降噪」)、Alt+Shift+V 鮮豔、Alt+Shift+A 一鍵 AI 修圖(AUTOFIX_STEPS 一次做完、一次復原);
   fx4 轉場 散景光斑(v4.9)、流星劃過(v4.11,_meteor_field)共 106;smoke s_v42~s_v411。
+- v4.12.0(12/18 Archie 回來說「可以動手」後發布,含 v4.2~v4.11):F129 一鍵AI 頁最上面「照片小幫手：修畫面 / 人臉整理」「音樂小幫手」
+  (library.HELPERS (名字, 快速鍵, 主視窗方法, 說明)、HelperButton 名字+下面灰色小字快速鍵、HelperGrid 放得下兩欄否則一欄,各組用全部按鈕算一樣寬;
+  原本按鈕往下移);修正一鍵AI 頁被長按鈕撐寬右邊被切掉(① 交換包/③ API/精華短片 改兩行);smoke s_v412(按鈕都接到功能、沒被切、頁面不超寬)。

@@ -651,10 +651,26 @@ class Library(QWidget):
             v.addWidget(heading(title))
             for text, tip, fn in items:
                 b = btn(text, fn, "ai", tip)
-                b.setMinimumHeight(48)
+                b.setMinimumHeight(64 if "\n" in text else 48)
                 v.addWidget(b)
 
-        group("一鍵完成", [
+        self.helper_btns = {}
+        note = QLabel("按一下套用，再按一下改回；沒選片段 = 全部。按鈕下面的小字是快速鍵。")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        for title, items in HELPERS:                       # v4.12：小幫手（原本只能按快速鍵）
+            v.addWidget(heading(title))
+            bs = []
+            for name, key, meth, tip in items:
+                fn = getattr(a, meth, None)
+                b = HelperButton(name, key, fn, tip)
+                b.setEnabled(fn is not None)
+                self.helper_btns[name] = b
+                bs.append(b)
+            hg = HelperGrid(bs, self.helper_btns)            # 每一組都用全部按鈕算要不要兩欄（各組一樣寬）
+            v.addWidget(hg)
+        group("一鍵完成（原本的）", [
             ("✦ 一鍵做 MV", "選歌、歌詞、照片影片，自動排好整支 MV（字幕、轉場、跟著節拍）", a.ai_mv),
             ("✦ 歌詞自動對時間", "把字幕軌的歌詞（或匯入的 txt）自動對準歌聲", a.ai_lyrics),
             ("✦ 語音自動產生字幕", "聽影片或旁白說的話，自動打成字幕", a.ai_subtitles),
@@ -674,7 +690,7 @@ class Library(QWidget):
             ("場景偵測切段", "長影片在換場景的地方自動剪開", a.ai_scenes),
             ("智慧挑片段（本機）", "從長影片挑出清楚、有人、穩定的好片段", a.ai_highlights),
             ("去掉晃動／模糊的段落", "選取的影片（沒選就是主軌）自動剪掉手震、失焦糊掉、太暗的地方，後面接上來", a.ai_cut_bad),
-            ("精華短片（長片剪成短片）", "長影片自動剪成 15 秒～3 分鐘的精華，可以再改成直式", a.ai_highlight_reel),
+            ("精華短片\n（長片剪成短片）", "長影片自動剪成 15 秒～3 分鐘的精華，可以再改成直式", a.ai_highlight_reel),
             ("畫質增強（AI 放大）", "模糊、小張的照片或影片變清楚（影片很慢）", a.ai_enhance),
             ("平滑慢動作（補影格）", "慢動作不卡頓：用光流補出中間的畫面", a.ai_smooth_slow),
             ("動態追蹤", "文字或貼圖跟著畫面裡的東西移動", a.ai_motion_track),
@@ -693,20 +709,131 @@ class Library(QWidget):
         self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「Lucy 一家回台」")
         self.claude_req.setFixedHeight(80)
         v.addWidget(self.claude_req)
-        b1 = btn("① 匯出 AI 交換包（用 Pro 方案，不另外收費）",
+        b1 = btn("① 匯出 AI 交換包\n（Pro 方案不另收費）",
                  lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai",
                  "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙")
         b2 = btn("② 匯入 AI 回覆", a.claude_import, "ai", "Claude 回給你的 AI回覆.json")
-        b3 = btn("③ 直接送給 Claude（要 API 金鑰）",
+        b3 = btn("③ 直接送給 Claude\n（要 API 金鑰）",
                  lambda: a.claude_api(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai")
+        b1.setMinimumHeight(64)                             # 兩行字（以前一行太長，整頁被撐寬、右邊被切掉）
+        b3.setMinimumHeight(64)
         for b in (b1, b2, b3):
-            b.setMinimumHeight(48)
+            b.setMinimumHeight(max(48, b.minimumHeight()))
             v.addWidget(b)
         b3.setVisible(bool(getattr(a.cfg, "api_key", "")))     # 付費 API：設定裡有填金鑰才出現
         self.api_buttons = [b3]
         v.addStretch(1)
         outer.setWidget(w)
         return outer
+
+
+# ---------------------------------------------------------------- 一鍵AI 頁的小幫手（v4.12）
+# (名字, 快速鍵, 主視窗方法, 說明)；每一顆都是「按一下套用、再按一下改回」或「找出來選起來」
+HELPERS = [
+    ("照片小幫手：修畫面", [
+        ("一鍵 AI 修圖", "Alt+Shift+A", "ai_autofix_toggle", "白平衡、去霧、補光、降噪、清晰、鮮豔一次做完，每樣只動需要的（沒選 = 全部）"),
+        ("AI 補光", "Ctrl+Shift+A", "backlight_fix_toggle", "逆光人臉、太暗、天空過曝自動補光（沒選 = 全部）"),
+        ("AI 白平衡", "Alt+Shift+W", "white_balance_toggle", "偏黃、偏藍、偏綠自動調回自然的顏色"),
+        ("AI 清晰", "Alt+Shift+S", "ai_sharpen_toggle", "有點糊的照片影片自動加銳利"),
+        ("AI 去霧", "Alt+Shift+H", "dehaze_toggle", "霧濛濛、灰灰白白的畫面拉回清楚"),
+        ("AI 降噪", "Alt+Shift+N", "ai_denoise_toggle", "夜景、暗處的顆粒變乾淨"),
+        ("AI 鮮豔", "Alt+Shift+V", "vivid_toggle", "灰灰淡淡的照片顏色變漂亮"),
+        ("自然美顏", "Alt+Shift+B", "beauty_toggle", "有人臉的照片影片輕輕磨皮提亮"),
+        ("拍歪轉正", "Ctrl+Shift+L", "level_horizon_toggle", "拍歪的照片自動轉正"),
+        ("裁掉黑邊", "Ctrl+Shift+W", "black_bars_toggle", "自動裁掉影片、照片的黑邊"),
+    ]),
+    ("照片小幫手：人臉整理", [
+        ("臉部對齊", "Alt+Shift+F", "face_align_toggle", "每張照片的兩隻眼睛在同一個位置、一樣大（孩子長大影片）"),
+        ("對準人臉", "Ctrl+Shift+F", "face_crop_toggle", "照片填滿時不切到頭"),
+        ("推近人臉", "Ctrl+Shift+P", "face_push_toggle", "照片慢慢推近人臉"),
+        ("人臉馬賽克", "Alt+Shift+M", "face_mosaic_toggle", "自動找出人臉打馬賽克（再按改模糊，第三次拿掉）"),
+        ("直式並排", "Alt+Shift+P", "portrait_pair_toggle", "橫式影片裡的直式照片兩張兩張並排"),
+        ("挑連拍", "Ctrl+Shift+D", "burst_best", "連拍挑最好的一張，其他選起來"),
+        ("找拍糊的", "Ctrl+Alt+J", "select_blurry", "找出拍糊的照片並選起來"),
+        ("找曝光壞的", "Ctrl+Shift+U", "select_bad_exposure", "找出全黑、白掉的照片並選起來"),
+        ("分散相似照片", "Ctrl+Shift+V", "spread_similar", "很像的照片不要排在一起"),
+        ("照片智慧長度", "Ctrl+Alt+P", "smart_durations", "人多、細節多的看久一點（總長不變）"),
+    ]),
+    ("音樂小幫手", [
+        ("卡點閃光", "Ctrl+Shift+H", "flash_beats_toggle", "副歌、爆點的強拍加白光閃"),
+        ("剪接點對齊拍子", "音樂頁", "snap_cuts_to_beats", "主軌的剪接點對齊音樂拍子"),
+        ("音樂配影片長度", "Ctrl+Shift+E", "music_remix_toggle", "音樂中間自動拿掉小節，結尾剛好配影片"),
+        ("跟音樂快慢", "Ctrl+Shift+T", "rhythm_durations", "副歌照片換快、前奏慢"),
+        ("文字對齊拍子", "Ctrl+Shift+Y", "text_beat_toggle", "標題、字卡的出現和消失對齊拍子"),
+        ("精彩處慢動作", "Ctrl+Shift+N", "slowmo_peak_toggle", "影片最精彩的一刻自動慢動作"),
+    ]),
+]
+
+
+class HelperGrid(QWidget):
+    """小幫手按鈕格：放得下就兩欄（一樣寬），面板太窄就改一欄，字不會被切掉。"""
+
+    def __init__(self, buttons, peers=None):
+        super().__init__()
+        self.buttons = buttons
+        self.peers = peers if peers is not None else {}
+        self.cols = 0
+        self.g = QGridLayout(self)
+        self.g.setContentsMargins(0, 0, 0, 0)
+        self.g.setHorizontalSpacing(6)
+        self.g.setVerticalSpacing(6)
+        self._place(2)
+
+    def _need2(self):
+        return 2 * max(b.sizeHint().width() for b in list(self.buttons) + list(self.peers.values())) + 6
+
+    def _place(self, cols):
+        if cols == self.cols:
+            return
+        self.cols = cols
+        for b in self.buttons:
+            self.g.removeWidget(b)
+        for i, b in enumerate(self.buttons):
+            self.g.addWidget(b, i // cols, i % cols)
+        for c in range(2):
+            self.g.setColumnStretch(c, 1 if c < cols else 0)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place(2 if e.size().width() >= self._need2() else 1)
+
+    def minimumSizeHint(self):
+        return QSize(max(b.sizeHint().width() for b in self.buttons), super().minimumSizeHint().height())
+
+
+class HelperButton(QPushButton):
+    """小幫手按鈕：上面名字、下面小小的灰色快速鍵，兩欄排列一樣寬（窄的左邊面板也放得下）。"""
+
+    def __init__(self, name, key, slot, tip):
+        super().__init__()
+        self.setObjectName("helper")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(f"{tip}\n快速鍵：{key}")
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        h = QVBoxLayout(self)
+        h.setContentsMargins(4, 5, 4, 5)
+        h.setSpacing(0)
+        self.name_lbl = QLabel(name)
+        self.key_lbl = QLabel(key)
+        pt = self.name_lbl.font().pointSizeF()
+        if pt <= 0:
+            pt = 11.0
+        self.key_lbl.setStyleSheet(f"background: transparent; color: #8a8f98; font-size: {max(7.5, pt * 0.74):.1f}pt;")
+        self.name_lbl.setStyleSheet("background: transparent;")
+        for l in (self.name_lbl, self.key_lbl):
+            l.setAttribute(Qt.WA_TransparentForMouseEvents)
+            l.setAlignment(Qt.AlignCenter)
+            l.setMinimumWidth(0)
+            h.addWidget(l)
+        self.setMinimumHeight(self.name_lbl.sizeHint().height() + self.key_lbl.sizeHint().height() + 12)
+        if slot is not None:
+            self.clicked.connect(lambda _=False, f=slot: f())
+
+    def sizeHint(self):
+        return QSize(max(self.name_lbl.sizeHint().width(), self.key_lbl.sizeHint().width()) + 12, self.minimumHeight())
+
+    def minimumSizeHint(self):
+        return QSize(40, self.minimumHeight())
 
 
 # ---------------------------------------------------------------- 圖示
