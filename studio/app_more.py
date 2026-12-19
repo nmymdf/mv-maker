@@ -707,6 +707,72 @@ class MoreActions:
 
         self.jobs.run("挑最好的照片", job, on_done=done)
 
+    # ---------------------------------------------------------------- v4.13：影片精靈
+    def wizard_open(self):
+        """一鍵AI 頁「影片精靈」：右邊出現精靈（Excel 式設定 + 每段勾選 + ★ 做成影片）。"""
+        self.show_right("wizard")
+
+    def wizard_scan(self, folder):
+        from . import wizard as WZ
+        pnl = self.wizard_panel
+
+        def job(progress, cancelled, log):
+            log(f"看資料夾：{os.path.basename(folder)}…")
+            media, music = WZ.scan_folder(folder)
+            log(f"讀 {len(media)} 個照片影片的拍攝時間和地點…")
+            return WZ.quick_info(media, folder, progress, cancelled), music
+
+        def done(res):
+            items, music = res
+            pnl.set_scan(items, music)
+            if not items:
+                self.say("這個資料夾（含子資料夾）裡沒有照片或影片", "warn")
+            else:
+                self.say(f"看完了：{len(items)} 個照片影片，分成 {len(pnl.segs.segs)} 段。不要的那段取消勾選，"
+                         "再按「★ 做成影片」。", "ok")
+
+        self.jobs.run("影片精靈：看素材", job, on_done=done)
+
+    def wizard_make(self):
+        from . import wizard as WZ
+        from . import autodirector as AD
+        pnl = self.wizard_panel
+        f = pnl.form.form
+        if not f.get("folder") or not pnl.items:
+            self.say("先在「素材資料夾」選一個資料夾", "warn")
+            return
+        segs = pnl.used_segments()
+        if not segs:
+            self.say("每一段都沒有勾選：至少勾一段", "warn")
+            return
+        title = f.get("title") or os.path.basename(f["folder"].rstrip("/\\"))
+        seg_of = {}
+        for k, sg in enumerate(segs):
+            for m in sg["items"]:
+                seg_of[m] = (k, sg["label"], sg["where"] if f["split"] == "依拍攝時間" else "")
+        used = [m for sg in segs for m in sg["items"]]
+        # 素材庫：用到的照片影片和資料夾裡的音樂
+        self.add_to_library(used + pnl.music)
+        music = WZ.pick_music(f["music"], pnl.music)
+        length = "跟歌一樣長" if f["length"] == "跟音樂一樣長" else f["length"]
+        wiz = {"segs": [list(sg["items"]) for sg in segs], "music": music, "split": f["split"],
+               "chapters": f["seg_title"] == "要", "seg_of": seg_of, "fix": f["fix"] == "要",
+               "ratio": WZ.RATIOS.get(f["ratio"], "16:9"),
+               "tpl": WZ.pick_template_for(f["kind"], f["style"], seed=len(used))}
+        auto = {"style": f["style"], "length": length, "title": title}
+        want = AD.target_length(length, 0.0)
+        if music is None and f["music"] != "不要音樂":
+            # 沒有找到歌（或選了產生配樂）：照影片種類產生一首，長度配合要的長度
+            st = WZ.KIND_DEFAULTS.get(f["kind"], WZ.KIND_DEFAULTS["其他"])[2]
+            secs = want if want > 0 else min(300.0, max(45.0, len(used) * 2.4))
+
+            def then(path):
+                wiz["music"] = path
+                self._pro_film(None, auto=auto, wiz=wiz)
+            self.make_music(st, then=then, secs=secs + 2.0)
+            return
+        self._pro_film(None, auto=auto, wiz=wiz)
+
     def hot_film(self, name, media=None):
         try:
             from .fxgrid import add_recent
@@ -721,7 +787,9 @@ class MoreActions:
         """自動成片 3.0：電腦看音樂和素材，自己挑範本、排好、統一色調、副歌放精華（不用 AI 金鑰）。"""
         self._pro_film(None, auto={"style": style, "length": length, "title": title or self.p.name or "我們的故事"})
 
-    def _pro_film(self, name, auto=None):
+    def _pro_film(self, name, auto=None, wiz=None):
+        """wiz（影片精靈）：{"segs": [[素材…], …] 每段照順序, "music": 路徑或 None, "split": 分段方式,
+        "chapters": True/False, "seg_of": {素材: (第幾段, 段名, 小字)}, "fix": AI 修圖, "ratio": 比例}。"""
         from .tpl2 import PRO, build_pro, smart_analyze, smart_order
         from mvmaker.core import IMAGE_EXT, VIDEO_EXT
         sel = self.library.selected_media() if hasattr(self.library, "selected_media") else []
@@ -729,12 +797,16 @@ class MoreActions:
         self._hot_media = None
         if fixed:
             sel = fixed
+        if wiz:
+            sel, fixed = [m for seg in wiz["segs"] for m in seg], None
         media = [m for m in (sel or self.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
         if not media:
             self.say("先在左邊「素材」匯入照片或影片（可以先選取要用的），再點專業範本", "warn")
             return
         music = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".mp3", ".wav", ".m4a", ".flac",
                                                                                      ".aac", ".ogg")), None)
+        if wiz:
+            music = wiz.get("music")
         if not music and not getattr(self, "_music_asked", False) and not auto:
             self._music_asked = True
             from .tpl2 import PRO
@@ -758,11 +830,12 @@ class MoreActions:
         if self.p.clips and not self.confirm("會重新排好整條時間軸（現在的內容可以按復原找回）。要繼續嗎？"):
             return
         items = list(media)
+        lib_media = self.p.media + ([music] if wiz and music and music not in self.p.media else [])
         # 字幕：素材裡有歌詞 / 字幕檔就直接用；沒有的話可以讓 AI 聽歌詞
-        lyric_file = next((m for m in self.p.media if os.path.splitext(m)[1].lower() in (".lrc", ".srt", ".vtt", ".ass")),
-                          None)
+        lyric_file = next((m for m in lib_media if os.path.splitext(m)[1].lower() in (".lrc", ".srt", ".vtt", ".ass")
+                           and (not wiz or (music and os.path.dirname(m) == os.path.dirname(music)))), None)
         if not lyric_file:
-            lyric_file = next((m for m in self.p.media if m.lower().endswith(".txt")
+            lyric_file = next((m for m in lib_media if m.lower().endswith(".txt")
                                and music and os.path.splitext(os.path.basename(m))[0] in os.path.basename(music)), None)
         if not lyric_file and music:
             # 歌旁邊的同名歌詞檔（音樂頁加入 Suno 新歌時會存一份 .txt）
@@ -771,7 +844,7 @@ class MoreActions:
                     lyric_file = os.path.splitext(music)[0] + ext
                     break
         want_ai_subs = False
-        if music and not lyric_file and not os.path.basename(music).startswith("配樂_"):   # 產生的配樂沒有人聲
+        if music and not lyric_file and not os.path.basename(music).startswith("配樂_") and not wiz:   # 產生的配樂沒有人聲
             want_ai_subs = self.confirm("要讓 AI 聽配樂裡的歌詞，自動加上會跟著歌聲變色的字幕嗎？\n"
                                         "（第一次要下載語音模型；整首歌大約 1~3 分鐘）")
 
@@ -835,11 +908,16 @@ class MoreActions:
         def done(res):
             nonlocal name
             durs, beats, smart, rows, mus = res
-            order = list(items) if fixed else smart_order(items, smart)
+            if wiz:            # 影片精靈：一段一段照順序，每段裡面拿掉重複和太糊的
+                order = [m for seg in wiz["segs"] for m in smart_order(seg, smart, by_time=False)]
+            else:
+                order = list(items) if fixed else smart_order(items, smart)
             self.checkpoint()
+            if wiz and wiz.get("ratio") and wiz["ratio"] != self.p.ratio:
+                self.p.ratio = wiz["ratio"]
             if auto:
                 from .autodirector import pick_template
-                name = pick_template(mus, bool(rows), auto["style"], smart or {}, seed=len(items))
+                name = (wiz or {}).get("tpl") or pick_template(mus, bool(rows), auto["style"], smart or {}, seed=len(items))
             from .tpl2 import smile_ends, wants_smile_ends
             if not fixed and name in PRO and wants_smile_ends(PRO[name]):
                 order = smile_ends(order, smart or {})
@@ -849,15 +927,31 @@ class MoreActions:
             from . import autodirector as AD
             n_sw = AD.chorus_best(self.p, smart or {}, mus)
             n_col = AD.unify_color(self.p, smart or {})
-            n_day = AD.day_chapters(self.p, smart or {})
+            if not wiz or (wiz["chapters"] and wiz["split"] == "依日期和地點"):
+                n_day = AD.day_chapters(self.p, smart or {})
+            elif wiz["chapters"] and wiz["split"] in ("依子資料夾", "依拍攝時間"):
+                from .wizard import seg_chapters
+                n_day = seg_chapters(self.p, wiz["seg_of"])
+            else:
+                n_day = 0
             if auto and auto["length"] != "跟歌一樣長":
                 AD.trim_to(self.p, AD.target_length(auto["length"], self.p.duration()))
+            if wiz:
+                self.refresh_all()
             extra = "、".join(x for x in [f"副歌換上 {n_sw} 張精華" if n_sw else "",
                                           f"統一 {n_col} 段色調" if n_col else "",
-                                          f"加了 {n_day} 個「第幾天」章節" if n_day else ""] if x)
+                                          (f"加了 {n_day} 個章節標題" if wiz else f"加了 {n_day} 個「第幾天」章節")
+                                          if n_day else ""] if x)
             self.sel = []
             self.after_edit()
             self.timeline.zoom_fit()
+            if wiz and wiz.get("fix"):
+                n0 = len(self.hist.undo_stack)
+                try:
+                    self.ai_autofix_toggle()
+                except Exception:
+                    pass
+                del self.hist.undo_stack[n0:]                   # AI 修圖跟做影片合成一次復原
             skipped = len(items) - len(order)
             self.say((f"自動挑了「{name}」範本：" if auto else f"「{name}」做好了：") + f"用了 {n} 個素材"
                      + (f"（跳過 {skipped} 張重複或太糊的）" if skipped > 0 else "")

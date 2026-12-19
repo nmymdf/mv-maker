@@ -7399,6 +7399,134 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v410")
 
+    def s_v413():
+        """v4.13：影片精靈（分段 4 種、影片種類帶出預設、面板、做成影片：取消勾選的段不用、長度、章節、比例、一次復原）。"""
+        bad, res = [], []
+        old_run, old_conf = w.jobs.run, w.confirm
+        saved_, hist_ = w.p, w.hist
+        try:
+            import shutil as _sh413
+            from PIL import Image as _Im413
+            from PIL.TiffImagePlugin import IFDRational as _R413
+            from . import wizard as _WZ
+            from .model import History as _Hi413
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            srcs_ = sorted(f_ for f_ in os.listdir(dph_) if f_.endswith(".jpg"))[:9]
+            root_ = os.path.join(out, "wizard_test")
+            _sh413.rmtree(root_, ignore_errors=True)
+            plan_ = [("1 開工", "2026:12:08", 43.06, 141.35), ("2 施工", "2026:12:09", 43.19, 140.99),
+                     ("3 完成", "2026:12:10", 43.06, 141.35)]
+            for k_, f_ in enumerate(srcs_):
+                sub_, day_, lat_, lon_ = plan_[k_ // 3]
+                os.makedirs(os.path.join(root_, sub_), exist_ok=True)
+                im_ = _Im413.open(os.path.join(dph_, f_)).convert("RGB")
+                ex_ = _Im413.Exif()
+                ex_[306] = f"{day_} {9 + (k_ % 3) * 4:02d}:00:00"         # 9 點、13 點、17 點（隔 4 小時）
+                ex_[0x8825] = {1: "N", 2: (_R413(int(lat_)), _R413(int(round(lat_ % 1 * 60))), _R413(0)),
+                               3: "E", 4: (_R413(int(lon_)), _R413(int(round(lon_ % 1 * 60))), _R413(0))}
+                im_.save(os.path.join(root_, sub_, f"p{k_}.jpg"), exif=ex_)
+            song_ = os.path.join(demo, "song.mp3") if demo else ""
+            if song_ and os.path.exists(song_):
+                _sh413.copy(song_, os.path.join(root_, "song.mp3"))
+            media_, music_ = _WZ.scan_folder(root_)
+            items_ = _WZ.quick_info(media_, root_)
+            segs_ = {m_: _WZ.make_segments(items_, m_) for m_ in _WZ.SPLITS}
+            res.append("segs=" + ",".join(f"{len(v_)}" for v_ in segs_.values()))
+            if len(media_) != 9 or len(music_) != (1 if song_ else 0):
+                bad.append(f"scan {len(media_)} {len(music_)}")
+            d_ = segs_["依日期和地點"]
+            if [x_["label"] for x_ in d_] != ["第一天", "第二天", "第三天"] or d_[0]["where"] != "札幌" or d_[1]["where"] != "小樽":
+                bad.append("by day " + str([(x_["label"], x_["where"]) for x_ in d_]))
+            if [x_["label"] for x_ in segs_["依子資料夾"]] != ["1 開工", "2 施工", "3 完成"]:
+                bad.append("by folder")
+            if len(segs_["依拍攝時間"]) != 9 and len(segs_["依拍攝時間"]) != 3:
+                bad.append(f"by time {len(segs_['依拍攝時間'])}")
+            if len(segs_["不分段"]) != 1 or segs_["不分段"][0]["n"] != 9:
+                bad.append("none")
+            # ---- 面板
+            w.p, w.hist = Project.new("16:9"), _Hi413()
+            w.refresh_all()
+            w.jobs.run = lambda title, job, *a, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
+            w.confirm = lambda t: True
+            w.library.show_page("一鍵\nAI")
+            w.library.wizard_btn.click()
+            app.processEvents()
+            pnl_ = w.wizard_panel
+            if w.right_mode != "wizard" or w.prop_stack.currentIndex() != 5 or not pnl_.isVisible():
+                bad.append("panel")
+            pnl_.set_folder(root_)
+            app.processEvents()
+            if len(pnl_.items) != 9 or len(pnl_.segs.segs) != 3:
+                bad.append(f"panel scan {len(pnl_.items)} {len(pnl_.segs.segs)}")
+            fm_ = pnl_.form
+            rk_ = [k_ for k_, *_ in _WZ.ROWS]
+            fm_.commit_text(rk_.index("kind"), 1, "工作專案")
+            for _ in range(5):
+                app.processEvents()
+            if fm_.form["split"] != "依子資料夾" or fm_.form["style"] != "簡約質感" or pnl_.segs.segs[0]["label"] != "1 開工":
+                bad.append(f"kind defaults {fm_.form['split']} {fm_.form['style']}")
+            fm_.commit_text(rk_.index("length"), 1, "約 30 秒")
+            fm_.commit_text(rk_.index("ratio"), 1, "9:16 直式")
+            fm_.commit_text(rk_.index("title"), 1, "工程紀錄")
+            fm_.commit_text(rk_.index("length"), 1, "約 99 分鐘")       # 選項以外：標紅不存
+            for _ in range(5):
+                app.processEvents()
+            if fm_.form["length"] != "約 30 秒" or not fm_.errors:
+                bad.append("form validate")
+            fm_.errors.clear()
+            fm_.refresh()
+            pnl_.segs.segs[2]["use"] = False
+            pnl_.segs.refresh()
+            pnl_._update_info()
+            sg_ = pnl_.segs
+            need_ = sum(sg_.columnWidth(i_) for i_ in range(sg_.columnCount()) if not sg_.isColumnHidden(i_))
+            if need_ > sg_.viewport().width() + 2 or sg_.columnWidth(2) < 40:
+                bad.append(f"seg table too wide {need_}>{sg_.viewport().width()} where={sg_.columnWidth(2)}")
+            shot("42_wizard")()
+            w.wizard_make()
+            app.processEvents()
+            paths_ = {c_.path for c_ in w.p.clips if c_.kind in ("photo", "video")}
+            dur_ = w.p.duration()
+            res.append(f"clips={len(w.p.clips)} dur={dur_:.1f} ratio={w.p.ratio}")
+            if not paths_ or any("3 完成" in x_ for x_ in paths_):
+                bad.append("unchecked seg used")
+            if dur_ > 31.5 or dur_ < 5:
+                bad.append(f"dur {dur_:.1f}")
+            if w.p.ratio != "9:16":
+                bad.append("ratio")
+            chs_ = [c_.text for c_ in w.p.clips if c_.kind == "card" and "施工" in (c_.text or "") or
+                    c_.kind == "card" and "開工" in (c_.text or "")]
+            if len(chs_) != 1:
+                bad.append(f"chapters once {chs_}")
+            if not any(c_.kind == "card" and "2 施工" in (c_.text or "") for c_ in w.p.clips):
+                bad.append("chapter " + str([c_.text for c_ in w.p.clips if c_.kind == "card"]))
+            if not any(c_.kind == "audio" for c_ in w.p.clips):
+                bad.append("music")
+            if any(c_.kind in ("text", "card") and any(k_ in (c_.text or "") for k_ in ("好吃", "必點")) for c_ in w.p.clips):
+                bad.append("wrong template words")
+            from .tpl2 import PRO as _PRO413
+            for k_ in _WZ.KINDS:                                  # 每種影片種類挑到的範本都沒有別種的字
+                st_ = _WZ.KIND_DEFAULTS[k_][1]
+                for sd_ in range(6):
+                    t_ = _WZ.pick_template_for(k_, st_, sd_)
+                    if t_ and _PRO413[t_].get("words") and t_ not in _WZ.KIND_FAVORITE.get(k_, []):
+                        bad.append(f"tpl {k_} {t_}")
+            w.render_sync()
+            shot("43_wizard_done")()
+            w.undo()
+            if w.p.clips or w.p.ratio != "16:9":
+                bad.append(f"undo {len(w.p.clips)} {w.p.ratio}")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        finally:
+            w.jobs.run, w.confirm = old_run, old_conf
+            w.p, w.hist = saved_, hist_
+            w.refresh_all()
+            w.show_right("props")
+        report.append("v413 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v413")
+
     def s_v412():
         """v4.12：一鍵AI 頁的小幫手按鈕（每顆都接到主視窗的功能、名字和快速鍵沒被切掉、兩欄一樣寬、按了不會壞）。"""
         bad = []
@@ -8315,7 +8443,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

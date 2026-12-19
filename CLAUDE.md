@@ -376,3 +376,9 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.12.0(12/18 Archie 回來說「可以動手」後發布,含 v4.2~v4.11):F129 一鍵AI 頁最上面「照片小幫手：修畫面 / 人臉整理」「音樂小幫手」
   (library.HELPERS (名字, 快速鍵, 主視窗方法, 說明)、HelperButton 名字+下面灰色小字快速鍵、HelperGrid 放得下兩欄否則一欄,各組用全部按鈕算一樣寬;
   原本按鈕往下移);修正一鍵AI 頁被長按鈕撐寬右邊被切掉(① 交換包/③ API/精華短片 改兩行);smoke s_v412(按鈕都接到功能、沒被切、頁面不超寬)。
+- v4.13.0(dev):F145 影片精靈 `wizard.py`(Archie 看過示意圖 docs/mockups/video_wizard.png 說可以動手):一鍵AI 頁最上面金色「影片精靈」→ show_right("wizard")
+  (prop_stack index 5,上方區域暫時變高 0.7,跟字幕表共用 _vs_saved);WizardForm(Excel 式 ROWS:資料夾(最近用過+📁 選資料夾…)/影片種類 KINDS/分段方式 SPLITS/長度/比例/風格 AD.STYLES/音樂 MUSICS/片名/每段標題/AI 修圖,
+  換種類帶出 KIND_DEFAULTS 分段+風格)、SegTable(段/日期(窄時隱藏)/地點/張數/用 勾選)、scan_folder(含子資料夾)+quick_info(EXIF 時間、GPS 城市、子資料夾)+make_segments
+  (依日期 >12 天改依月份、依子資料夾、依拍攝時間隔 2 小時、不分段);app_more.wizard_scan/wizard_make → _pro_film(wiz=):每段各自 smart_order(不跨段)、ratio、
+  pick_template_for(有固定大字的範本只給 KIND_FAVORITE 對的種類)、章節:依日期用 day_chapters、子資料夾/時間用 wizard.seg_chapters(每段只一次)、AI 修圖 ai_autofix_toggle 併成一次復原;
+  沒歌就照種類 make_music(長度=要的長度);autodirector.target_length 加 3/5 分鐘。smoke s_v413。

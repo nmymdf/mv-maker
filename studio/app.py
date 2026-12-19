@@ -346,6 +346,9 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         from .kfpanel import KeyframePanel
         self.kf_panel = KeyframePanel(self, tbtn)
         self.prop_stack.addWidget(self.kf_panel)          # 第 5 頁（index 4）
+        from .wizard import WizardPanel
+        self.wizard_panel = WizardPanel(self)
+        self.prop_stack.addWidget(self.wizard_panel)      # 第 6 頁（index 5）：影片精靈
         self.prop_tab = 0
         rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
@@ -1027,7 +1030,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             self.right_hint.setText("點時間軸上的片段，這裡就會顯示它的屬性。")
 
     def show_right(self, mode):
-        if mode != "subs" and getattr(self, "_vs_saved", None):
+        if mode not in ("subs", "wizard") and getattr(self, "_vs_saved", None):
             self.vsplit.setSizes(self._vs_saved)
             self._vs_saved = None
             if getattr(self, "_hs_saved", None):
@@ -1084,6 +1087,25 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             self._update_tabs(None)
             self.prop_stack.setCurrentIndex(3)
             self.sub_panel.reload()
+            self.right_hint.setText("")
+        elif mode == "wizard":
+            self.right.show()
+            # 精靈的設定表和每段表比較高：上方區域暫時變高（跟字幕表一樣，離開就還原）
+            if getattr(self, "_hs_saved", None):          # 從字幕表過來：左右寬度先還原
+                if getattr(self, "_lib_was", True):
+                    self.library.show()
+                self.hsplit.setSizes(self._hs_saved)
+                self._hs_saved = None
+            if not getattr(self, "_vs_saved", None):
+                self._vs_saved = self.vsplit.sizes()
+                tot = sum(self._vs_saved)
+                if self._vs_saved[0] < int(tot * 0.7):
+                    self.vsplit.setSizes([int(tot * 0.7), tot - int(tot * 0.7)])
+            self.kf_wrap.hide()
+            self._update_tabs(None)
+            self.right_title.setText("影片精靈")
+            self.prop_stack.setCurrentIndex(5)
+            self.wizard_panel.form.refresh()
             self.right_hint.setText("")
         elif mode == "settings":
             self.kf_wrap.hide()

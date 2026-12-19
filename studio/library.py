@@ -654,6 +654,10 @@ class Library(QWidget):
                 b.setMinimumHeight(64 if "\n" in text else 48)
                 v.addWidget(b)
 
+        bw = btn("影片精靈", a.wizard_open, "gold", "選一個資料夾（旅遊、聚會、工作專案…），自動分段、挑好照片、配音樂，做成影片專案")
+        bw.setMinimumHeight(46)
+        self.wizard_btn = bw
+        v.addWidget(bw)
         self.helper_btns = {}
         note = QLabel("按一下套用，再按一下改回；沒選片段 = 全部。按鈕下面的小字是快速鍵。")
         note.setObjectName("muted")

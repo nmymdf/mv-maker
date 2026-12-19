@@ -120,7 +120,8 @@ def pick_template(mus, has_lyrics: bool, style: str, info: dict, seed: int = 0) 
 
 
 def target_length(choice: str, music_dur: float) -> float:
-    return {"約 1 分鐘": 60.0, "約 30 秒": 30.0, "約 15 秒": 15.0}.get(choice, music_dur or 0.0)
+    return {"約 5 分鐘": 300.0, "約 3 分鐘": 180.0, "約 1 分鐘": 60.0, "約 30 秒": 30.0,
+            "約 15 秒": 15.0}.get(choice, music_dur or 0.0)
 
 
 def trim_to(p, end: float):
