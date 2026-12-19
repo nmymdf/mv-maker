@@ -553,7 +553,7 @@
 - [x] F140a（dev，v4.7）爆款場景「河燈祈福」（_rvl_geo/_rvl_bg 夜河月光對岸燈火快取/_rvl_lotus 扇形尖花瓣 2 倍超取樣/_rvl_box 紙燈箱框/_rvl_small 遠處小河燈；漂進→停中間晃→漂走，倒影一行一行搖）共 222；hot 河燈祈福（節日祝福，264 款）；音效用紙船漂流；_style_for 河燈→東方古風；smoke s_v47
 - [x] F141a（dev，v4.8）快速鍵 Alt+Shift+V AI 鮮豔（vivid_info 平均飽和/亮度/皮膚色比例，vivid_plan 0.1~0.28：飽和 < 0.22 才加、黑白 < 0.05/夜景不動、皮膚多少加；自己調過飽和、去霧過、套濾鏡的不動；Clip._vivid 再按拿掉）；smoke s_v48
 - [x] F142a（dev，v4.9）fx4 轉場「散景光斑」（_bokeh_set 快取、光斑在 1/4 畫面上畫再放大、邊緣亮一圈、濾色疊上不會白掉，中間最糊最亮時換段，共 105）；smoke s_v49
-- [ ] F145 等 Archie 看：旅遊影片精靈（第 1 步）一鍵AI 頁最上面金色「旅遊影片精靈」按鈕 → 右邊 Excel 式表（資料夾/長度/比例/風格/音樂/片名/每天章節/AI 修圖）+ 每天日期地點張數勾選 + ★ 做成影片 → 示意圖 docs/mockups/travel_wizard.png
+- [ ] F145 等 Archie 看：影片精靈（第 1 步，Archie：不只旅遊，專案也要用）一鍵AI 頁最上面金色「影片精靈」按鈕 → 右邊 Excel 式表（資料夾/影片種類/分段方式/長度/比例/風格/音樂/片名/每段標題/AI 修圖）+ 各段勾選 + ★ 做成影片 → 示意圖 docs/mockups/video_wizard.png
 - [ ] F146 之後：第 2 步 交換包「請 Claude 寫歌詞和故事」（歌詞貼 Suno、下載資料夾自動接歌）、「請 Claude 改這一段」
 - [x] F144a（dev，v4.11）fx4 轉場「流星劃過」（_meteor_field 1/4 解析度對角座標+星點快取，柔和斜光邊後面換下一段、星頭+漸細尾巴+閃爍小星光濾色疊上，共 106）；smoke s_v411
 - [x] F143a（dev，v4.10）快速鍵 Alt+Shift+A 一鍵 AI 修圖（app_edit.ai_autofix_toggle 依 AUTOFIX_STEPS 順序呼叫白平衡/去霧/補光/降噪/清晰/鮮豔，已做過的跳過、合成一次復原、再按全部拿掉）；smoke s_v410
