@@ -31,6 +31,15 @@ uniform mat3 minv;          // 畫布像素 → 來源像素
 uniform float opacity;
 uniform int clamp_edge;     // 1 = 邊緣延伸（蓋滿畫面時），0 = 外面透明
 uniform int bmode;          // 0 一般、1 濾色/加亮（先乘透明度）、2 正片疊底
+uniform int grade;          // v4.18：1 = 在顯示卡上調色（亮度/對比/色溫…查表、飽和、暗角）
+uniform sampler2D lut;      // 256×1 查表（跟 fx._lut 一樣）
+uniform int use_lut;
+uniform float sat;
+uniform float vig;
+uniform sampler3D lut3;     // v4.18：3D 調色表（color.apply_lut），x=R y=G z=B
+uniform int use_lut3;
+uniform int lut3_shift;     // 128 格 = 1、64 格 = 2
+uniform float lut3_amt;
 out vec4 color;
 void main() {
     vec2 p = gl_FragCoord.xy - vec2(0.5);
@@ -44,6 +53,30 @@ void main() {
         uv = clamp(uv, vec2(0.0), vec2(1.0));
     }
     vec4 c = texture(tex, uv);
+    if (grade == 1) {
+        vec3 g = c.rgb;
+        if (use_lut == 1) {
+            ivec3 ix = ivec3(clamp(floor(g * 255.0 + 0.5), 0.0, 255.0));
+            g = vec3(texelFetch(lut, ivec2(ix.r, 0), 0).r, texelFetch(lut, ivec2(ix.g, 0), 0).g,
+                     texelFetch(lut, ivec2(ix.b, 0), 0).b);
+        }
+        if (sat != 0.0) {
+            float gy = dot(g, vec3(0.299, 0.587, 0.114));
+            g = clamp(g * (1.0 + sat) - vec3(gy) * sat, 0.0, 1.0);
+        }
+        if (vig > 0.0) {
+            vec2 q = vec2(-1.0) + 2.0 * s.xy / max(vec2(1.0), src_size - vec2(1.0));
+            float d = length(q) / 1.41421356;
+            float m = clamp(1.0 - pow(d, 2.2), 0.0, 1.0);
+            g = g * (1.0 - vig * (1.0 - m));
+        }
+        if (use_lut3 == 1) {
+            ivec3 q8 = ivec3(clamp(floor(g * 255.0 + 0.5), 0.0, 255.0)) >> lut3_shift;
+            vec3 l = texelFetch(lut3, q8, 0).rgb;
+            g = mix(g, l, lut3_amt);
+        }
+        c.rgb = g;
+    }
     float a = c.a * inside * opacity;
     if (bmode == 1) color = vec4(c.rgb * a, a);
     else if (bmode == 2) color = vec4(vec3(1.0 - a) + a * c.rgb, a);
@@ -52,13 +85,146 @@ void main() {
 """
 
 
+# v4.18（F149 第二階段）：常用轉場在顯示卡上算。A、B 兩層先各畫到一張透明圖層（跟 CPU 的 (rgb, alpha) 一樣），
+# 再用下面的公式混合（每一種都照 fx._transition 的 CPU 公式寫），最後疊到畫布上。
+_TFS = """
+#version 330
+uniform sampler2D ta;
+uniform sampler2D tb;
+uniform vec2 size;
+uniform int kind;
+uniform float e;
+uniform float k2;           // 黑場/白場用的 k、閃白的 flash
+uniform int has_a;
+uniform vec2 dvec;          // 滑入/推的方向（像素）
+uniform mat3 zinv;          // 放大/縮小/旋轉進入：畫布 → B 的來源
+uniform float col;
+uniform int first_half;     // 黑場/白場：前半段（Python 決定，避免 float 精度在 0.5 附近判斷不同）
+uniform int bmode;
+out vec4 color;
+
+vec4 fetch(sampler2D t, vec2 q) {          // 跟 cv2.warpAffine(BORDER_CONSTANT) 一樣：雙線性、外面是 0
+    vec2 f = floor(q);
+    vec2 w = q - f;
+    ivec2 i = ivec2(f);
+    ivec2 sz = ivec2(size);
+    vec4 r = vec4(0.0);
+    for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+        ivec2 j = i + ivec2(dx, dy);
+        float ww = (dx == 1 ? w.x : 1.0 - w.x) * (dy == 1 ? w.y : 1.0 - w.y);
+        if (j.x >= 0 && j.y >= 0 && j.x < sz.x && j.y < sz.y && ww > 0.0) r += ww * texelFetch(t, j, 0);
+    }
+    return r;
+}
+vec4 over(vec4 top, vec4 bot) { return vec4(bot.rgb * (1.0 - top.a) + top.rgb * top.a, max(top.a, bot.a)); }
+
+void main() {
+    vec2 q = gl_FragCoord.xy - vec2(0.5);
+    ivec2 iq = ivec2(q);
+    vec4 A = texelFetch(ta, iq, 0);
+    vec4 B = texelFetch(tb, iq, 0);
+    vec4 o;
+    float W = size.x, H = size.y;
+    if (kind == 0) {                                  // 淡入淡出
+        o = mix(A, B, e);
+    } else if (kind == 1) {                           // 黑場/白場過渡
+        if (first_half == 1) {
+            o.rgb = A.rgb * (1.0 - k2) + vec3(col) * k2;
+            o.a = has_a == 1 ? max(A.a, B.a * k2) : k2;
+        } else {
+            o.rgb = vec3(col) * (1.0 - k2) + B.rgb * k2;
+            o.a = has_a == 1 ? 1.0 : B.a;
+        }
+    } else if (kind == 2) {                           // 閃白
+        o = mix(A, B, e);
+        o.rgb = o.rgb * (1.0 - k2) + vec3(k2);
+    } else if (kind == 3) {                           // 滑入
+        o = over(fetch(tb, q - dvec * (1.0 - e)), A);
+    } else if (kind == 4) {                           // 推
+        o = over(fetch(tb, q + dvec * (1.0 - e)), fetch(ta, q - dvec * e));
+    } else if (kind >= 5 && kind <= 7) {              // 左擦除/右擦除/對角擦除
+        float xx = q.x / max(1.0, W - 1.0), yy = q.y / max(1.0, H - 1.0);
+        float f = kind == 5 ? 1.0 - xx : (kind == 6 ? xx : (xx + yy) / 2.0);
+        o = mix(A, B, clamp((e * 1.06 - f) / 0.06, 0.0, 1.0));
+    } else if (kind >= 8 && kind <= 10) {             // 圓形展開/圓形收合/菱形展開
+        vec2 c = vec2(W / 2.0, H / 2.0);
+        float d, maxd;
+        if (kind == 10) { d = abs(q.x - c.x) / W + abs(q.y - c.y) / H; maxd = 1.0; }
+        else { d = length(q - c); maxd = length(c); }
+        float r = (kind == 9 ? 1.0 - e : e) * maxd * 1.02;
+        float m = clamp((r - d) / (maxd * 0.03), 0.0, 1.0);
+        if (kind == 9) m = 1.0 - m;
+        o = mix(A, B, m);
+    } else if (kind == 11) {                          // 放大/縮小/旋轉進入
+        vec3 sq = zinv * vec3(q, 1.0);
+        vec4 b = fetch(tb, sq.xy);
+        b.a *= e;
+        o = over(b, A);
+    } else if (kind == 12) {                          // 百葉窗
+        float per = H / 10.0;
+        float yy = mod(q.y, per) / per;
+        o = mix(A, B, clamp((e * 1.05 - yy) / 0.05, 0.0, 1.0));
+    } else if (kind == 13) {                          // 水平開門
+        float xx = abs(-1.0 + 2.0 * q.x / max(1.0, W - 1.0));
+        o = mix(A, B, clamp((e * 1.05 - xx) / 0.05, 0.0, 1.0));
+    } else {                                          // 垂直開門
+        float yy = abs(-1.0 + 2.0 * q.y / max(1.0, H - 1.0));
+        o = mix(A, B, clamp((e * 1.05 - yy) / 0.05, 0.0, 1.0));
+    }
+    float a = clamp(o.a, 0.0, 1.0);
+    if (bmode == 1) color = vec4(o.rgb * a, a);
+    else if (bmode == 2) color = vec4(vec3(1.0 - a) + a * o.rgb, a);
+    else color = vec4(o.rgb, a);
+}
+"""
+
+# 顯示卡會做的轉場 → shader 的 kind
+TRANS = {"淡入淡出": 0, "無": 0, "黑場過渡": 1, "白場過渡": 1, "閃白": 2,
+         "左滑入": 3, "右滑入": 3, "上滑入": 3, "下滑入": 3, "向左推": 4, "向右推": 4, "向上推": 4, "向下推": 4,
+         "左擦除": 5, "右擦除": 6, "對角擦除": 7, "圓形展開": 8, "圓形收合": 9, "菱形展開": 10,
+         "放大進入": 11, "縮小進入": 11, "旋轉進入": 11, "百葉窗": 12, "水平開門": 13, "垂直開門": 14}
+
+
+def grade_of(prm: dict, c=None, fine: bool = True):
+    """調色參數 → 顯示卡能做的 (查表 256×3 或 None, 飽和, 暗角)；有顯示卡做不到的（特殊濾鏡、模糊、銳利、顆粒、降噪）回傳 None。"""
+    if prm.get("special"):
+        return None
+    for k in ("pdenoise", "blur", "sharpen", "grain"):
+        if abs(prm.get(k, 0.0) or 0.0) > 0.01:
+            return None
+    from . import fx
+    lut = None
+    if any(abs(prm[k]) > 1e-3 for k in ("brightness", "contrast", "highlights", "shadows", "temperature", "tint")):
+        lut = fx._lut(round(prm["brightness"], 3), round(prm["contrast"], 3), round(prm["highlights"], 3),
+                      round(prm["shadows"], 3), round(prm["temperature"], 3), round(prm["tint"], 3))
+    s = float(prm.get("saturation", 0.0))
+    v = float(prm.get("vignette", 0.0))
+    l3 = None
+    if c is not None:
+        from . import color
+        if color.has_grade(c):
+            # 只有 3D 調色表（LUT）顯示卡做；曲線、HSL、色輪、色彩比對、美顏交回 CPU
+            if c.match or c.beauty_smooth > 0 or c.beauty_white > 0 or color._curves_active(c.curves) \
+                    or any(any(abs(x) > 1e-3 for x in vv) for vv in c.hsl.values()) \
+                    or any(any(abs(x) > 1e-3 for x in vv) for vv in c.wheels.values()):
+                return None
+            if c.lut and c.lut_amount > 0.01:
+                try:
+                    color._lut64(c.lut)
+                except Exception:
+                    return None
+                l3 = (c.lut, float(min(1.0, c.lut_amount)), bool(fine))
+    return (lut, s if abs(s) > 1e-3 else 0.0, v if v > 0.01 else 0.0, l3)
+
+
 class GLLayer:
     """一層等著在顯示卡上畫的圖：來源 rgb（H×W×3 uint8）＋ alpha（或 None）＋ 2×3 矩陣（來源→畫布）。"""
-    __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode")
+    __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode", "grade")
 
-    def __init__(self, rgb, alpha, M, opacity, clamp, key, area, mode="一般"):
+    def __init__(self, rgb, alpha, M, opacity, clamp, key, area, mode="一般", grade=None):
         self.rgb, self.alpha, self.M, self.opacity, self.clamp, self.key, self.area = rgb, alpha, M, opacity, clamp, key, area
         self.mode = mode
+        self.grade = grade              # v4.18：grade_of() 的結果（在顯示卡上調色）
 
 
 # 顯示卡做得一模一樣的混合模式（跟 fx.composite 同樣的公式）：名稱 → (shader 模式, 來源係數, 目的係數)
@@ -82,10 +248,18 @@ class GLCompositor:
         self.canvas_tex = ctx.texture((W, H), 3, dtype="f1")
         self.fbo = ctx.framebuffer(color_attachments=[self.canvas_tex])
         self.prog = ctx.program(vertex_shader=_VS, fragment_shader=_FS)
+        # 每個取樣器固定一個單元（不同種類的取樣器放同一個單元，畫的時候會整個失敗）
+        self.prog["tex"].value = 0
+        self.prog["lut"].value = 1
+        self.prog["lut3"].value = 4
         quad = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32)
         self.vbo = ctx.buffer(quad.tobytes())
         self.vao = ctx.vertex_array(self.prog, [(self.vbo, "2f", "pos")])
         self.texcache: dict = {}            # key → (來源陣列參考, alpha 參考, 貼圖)
+        self.lutcache: dict = {}            # 查表 bytes → 貼圖
+        self.tprog = ctx.program(vertex_shader=_VS, fragment_shader=_TFS)
+        self.tvao = ctx.vertex_array(self.tprog, [(self.vbo, "2f", "pos")])
+        self.layers = []                    # 轉場用的兩張透明圖層（第一次用才開）
         self.where = "cpu"                  # 畫面現在在哪：cpu / gpu
         self.stats = {"draw": 0, "upload": 0, "sync": 0}
         try:
@@ -150,7 +324,33 @@ class GLCompositor:
                 self.texcache.pop(k0)[2].release()
         return tex
 
-    def draw(self, L: GLLayer):
+    def _lut_tex(self, lut):
+        b = np.ascontiguousarray(lut, np.uint8).tobytes()
+        t = self.lutcache.get(b)
+        if t is None:
+            t = self.ctx.texture((256, 1), 3, b, alignment=1)
+            t.filter = (0x2600, 0x2600)     # NEAREST
+            if len(self.lutcache) > 32:
+                k0 = next(iter(self.lutcache))
+                t0 = self.lutcache.pop(k0)
+                (t0[0] if isinstance(t0, tuple) else t0).release()
+            self.lutcache[b] = t
+        return t
+
+    def _lut3_tex(self, name, fine):
+        key = ("3d", name, fine)
+        hit = self.lutcache.get(key)
+        if hit is None:
+            from . import color
+            t = color._lut128(name) if fine else color._lut64(name)[0]
+            n = int(round(t.shape[0] ** (1 / 3)))
+            tex = self.ctx.texture3d((n, n, n), 3, np.ascontiguousarray(t, np.uint8).tobytes(), alignment=1)
+            tex.filter = (0x2600, 0x2600)
+            hit = (tex, 1 if n == 128 else 2)
+            self.lutcache[key] = hit
+        return hit
+
+    def draw(self, L: GLLayer, target=None):
         tex = self._texture(L)
         M = np.vstack([np.asarray(L.M, np.float64), [0, 0, 1]])
         Minv = np.linalg.inv(M)
@@ -160,23 +360,132 @@ class GLCompositor:
         self.prog["opacity"].value = float(max(0.0, min(1.0, L.opacity)))
         self.prog["clamp_edge"].value = 1 if L.clamp else 0
         bm, bs, bd = BLENDS.get(L.mode, BLENDS["一般"])
-        self.prog["bmode"].value = bm
-        self.fbo.use()
+        self.prog["bmode"].value = bm if target is None else 0
+        gr = L.grade
+        self.prog["grade"].value = 1 if gr is not None else 0
+        if gr is not None:
+            self.prog["use_lut"].value = 1 if gr[0] is not None else 0
+            self.prog["sat"].value = float(gr[1])
+            self.prog["vig"].value = float(gr[2])
+            if gr[0] is not None:
+                self._lut_tex(gr[0]).use(1)
+                self.prog["lut"].value = 1
+            l3 = gr[3] if len(gr) > 3 else None
+            self.prog["use_lut3"].value = 1 if l3 is not None else 0
+            if l3 is not None:
+                t3, sh = self._lut3_tex(l3[0], l3[2])
+                t3.use(4)
+                self.prog["lut3"].value = 4
+                self.prog["lut3_shift"].value = sh
+                self.prog["lut3_amt"].value = l3[1]
+        if target is None:
+            self.fbo.use()
+            self.ctx.enable(self._BLEND)    # moderngl 的旗標（不是 GL 的數字）
+            self.ctx.blend_func = (bs, bd, 0, 1)            # 畫布 alpha 不變
+        else:                               # 畫到轉場用的透明圖層：不混合，留下 (rgb, alpha)
+            target.use()
+            self.ctx.disable(self._BLEND)
         self.ctx.viewport = (0, 0, self.W, self.H)
-        self.ctx.enable(self._BLEND)        # moderngl 的旗標（不是 GL 的數字）
-        self.ctx.blend_func = (bs, bd, 0, 1)            # 畫布 alpha 不變
         tex.use(0)
         self.prog["tex"].value = 0
         self.vao.render(mode=0x0005)        # TRIANGLE_STRIP
+        if target is not None:
+            self.ctx.enable(self._BLEND)
         if L.key is None:
             tex.release()
         self.stats["draw"] += 1
+
+    # ---- v4.18 轉場
+    def _layer_fbos(self):
+        if not self.layers:
+            for _ in range(2):
+                t = self.ctx.texture((self.W, self.H), 4, dtype="f1")
+                t.filter = (0x2600, 0x2600)
+                self.layers.append((t, self.ctx.framebuffer(color_attachments=[t])))
+        return self.layers
+
+    def _to_layer(self, i: int, lay):
+        """lay = GLLayer 或 (rgb, alpha)（已經在畫布位置）或 None（空的）。"""
+        tex, fbo = self._layer_fbos()[i]
+        fbo.use()
+        fbo.clear(0.0, 0.0, 0.0, 0.0)
+        if lay is None:
+            return
+        if not isinstance(lay, GLLayer):
+            rgb, al = lay[0], lay[1]
+            lay = GLLayer(rgb, al, np.float64([[1, 0, 0], [0, 1, 0]]), 1.0, False, None, False)
+        self.draw(lay, target=fbo)
+
+    def transition(self, name: str, A, B, p: float, mode: str = "一般"):
+        """在顯示卡上做轉場，結果直接疊到畫布（畫布要已經在顯示卡上）。A/B 同 _to_layer。"""
+        import cv2
+        kind = TRANS[name]
+        self._to_layer(0, A)
+        self._to_layer(1, B)
+        p = max(0.0, min(1.0, p))
+        e = p * p * (3 - 2 * p)
+        W, H = self.W, self.H
+        pr = self.tprog
+        k2, dv, col = 0.0, (0.0, 0.0), 0.0
+        zinv = np.eye(3)
+        if kind == 1:
+            col = 0.0 if name == "黑場過渡" else 1.0
+            q = p * 2 if p < 0.5 else (p - 0.5) * 2
+            q = max(0.0, min(1.0, q))
+            k2 = q * q * (3 - 2 * q)
+        elif kind == 2:
+            k2 = max(0.0, 1 - abs(p - 0.5) * 4)
+        elif kind == 3:
+            dv = {"左滑入": (-W, 0), "右滑入": (W, 0), "上滑入": (0, -H), "下滑入": (0, H)}[name]
+        elif kind == 4:
+            dv = {"向左推": (-W, 0), "向右推": (W, 0), "向上推": (0, -H), "向下推": (0, H)}[name]
+        elif kind == 11:
+            if name == "放大進入":
+                z, ang = 0.3 + 0.7 * e, 0
+            elif name == "縮小進入":
+                z, ang = 1.8 - 0.8 * e, 0
+            else:
+                z, ang = 0.2 + 0.8 * e, (1 - e) * 180
+            M = np.vstack([cv2.getRotationMatrix2D((W / 2, H / 2), ang, z), [0, 0, 1]])
+            zinv = np.linalg.inv(M)
+        pr["kind"].value = kind
+        pr["size"].value = (float(W), float(H))
+        pr["e"].value = float(e)
+        pr["k2"].value = float(k2)
+        pr["has_a"].value = 0 if A is None else 1
+        pr["dvec"].value = (float(dv[0]), float(dv[1]))
+        pr["zinv"].write(zinv.T.astype(np.float32).tobytes())
+        pr["col"].value = float(col)
+        pr["first_half"].value = 1 if p < 0.5 else 0
+        bm, bs, bd = BLENDS.get(mode, BLENDS["一般"])
+        pr["bmode"].value = bm
+        (ta, _), (tb, _) = self.layers
+        ta.use(2)
+        tb.use(3)
+        pr["ta"].value = 2
+        pr["tb"].value = 3
+        self.fbo.use()
+        self.ctx.viewport = (0, 0, W, H)
+        self.ctx.enable(self._BLEND)
+        self.ctx.blend_func = (bs, bd, 0, 1)
+        self.tvao.render(mode=0x0005)
+        self.stats["draw"] += 1
+        self.stats["trans"] = self.stats.get("trans", 0) + 1
 
     def release(self):
         try:
             for v in self.texcache.values():
                 v[2].release()
             self.texcache.clear()
+            for t in self.lutcache.values():
+                (t[0] if isinstance(t, tuple) else t).release()
+            self.lutcache.clear()
+            for t, f in self.layers:
+                f.release()
+                t.release()
+            self.layers = []
+            self.tvao.release()
+            self.tprog.release()
             self.vao.release()
             self.vbo.release()
             self.prog.release()
@@ -253,6 +562,32 @@ def bench_and_check(W: int = 1920, H: int = 1080) -> dict:
             gpu()
         out["gpu_ms"] = round((time.perf_counter() - t) / 3 * 1000, 1)
         out["diff"] = round(float(np.abs(g0.astype(np.int16) - c0.astype(np.int16)).mean()), 2)
+        # v4.18：調色、轉場也比一次（畫面一樣才用）
+        small = cv2.resize(src, (W, H), interpolation=cv2.INTER_AREA)
+        prm = {"brightness": 0.05, "contrast": 0.2, "saturation": 0.25, "temperature": 0.2, "tint": 0.0,
+               "highlights": -0.1, "shadows": 0.15, "sharpen": 0.0, "blur": 0.0, "vignette": 0.4, "grain": 0.0,
+               "pdenoise": 0.0, "special": None, "special_amount": 1.0}
+        cg = base.copy()
+        fx.composite(cg, fx.apply_color(small, prm), None, "一般", 1.0)
+        gg = base.copy()
+        gc.to_gpu(gg)
+        gc.draw(GLLayer(small, None, np.float64([[1, 0, 0], [0, 1, 0]]), 1.0, True, "g", False, grade=grade_of(prm)))
+        gc.to_cpu(gg)
+        dg = float(np.abs(gg.astype(np.int16) - cg.astype(np.int16)).mean())
+        Bl = (small[::-1].copy(), None)
+        Al = (small, None)
+        dt = 0.0
+        for nm in ("淡入淡出", "向左推", "圓形展開", "放大進入", "黑場過渡"):
+            ct = base.copy()
+            r, a = fx.transition(nm, Al, Bl, 0.4, W, H)
+            fx.composite(ct, r, a, "一般", 1.0)
+            gt = base.copy()
+            gc.to_gpu(gt)
+            gc.transition(nm, Al, Bl, 0.4)
+            gc.to_cpu(gt)
+            dt = max(dt, float(np.abs(gt.astype(np.int16) - ct.astype(np.int16)).mean()))
+        out["diff_grade"], out["diff_trans"] = round(dg, 2), round(dt, 2)
+        out["diff"] = max(out["diff"], out["diff_grade"], out["diff_trans"])
         soft = any(k in out["renderer"].lower() for k in ("llvmpipe", "softpipe", "swrast", "microsoft basic", "gdi generic"))
         out["soft"] = soft
         out["ok"] = out["diff"] < 2.0 and not soft and out["gpu_ms"] < out["cpu_ms"]

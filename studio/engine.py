@@ -219,6 +219,12 @@ class CurveSource:
 
 
 _GL_BLENDS = ("一般", "濾色", "正片疊底")    # 跟 glcomp.BLENDS 一樣
+
+
+def _gl_trans():
+    """v4.18：顯示卡做得一樣的轉場名稱（glcomp.TRANS）"""
+    from .glcomp import TRANS
+    return TRANS
 _ID23 = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])      # 顯示卡畫整張（已經在畫布位置的圖）用
 
 # ---------------------------------------------------------------- 引擎
@@ -411,6 +417,24 @@ class Engine:
                     lt = t - c.start
                     in_trans = bool(c.trans and c.trans != "無" and lt < c.trans_dur)
                     sig = bool(c.sig and c.sig != "無")
+                    # v4.18：常用轉場也在顯示卡上做（兩段各畫成透明圖層、混合、疊上去）
+                    if gl is not None and in_trans and not sig and c.blend in _GL_BLENDS and c.trans in _gl_trans():
+                        _t1 = time.perf_counter() if self.prof is not None else 0.0
+                        lay = self.clip_layer(c, t, gl=True)
+                        if lay is None:
+                            continue
+                        prev = p.prev_adjacent(c)
+                        A = self.clip_layer(prev, t, gl=True) if prev else None
+                        on_gpu()
+                        gl.transition(c.trans, A, lay, lt / max(0.05, c.trans_dur), c.blend)
+                        st["fresh"] = False
+                        if self.prof is not None:
+                            dt_ = time.perf_counter() - _t1
+                            self._prof_add(f"轉場「{c.trans}」", dt_)
+                            _t0 += dt_
+                        if self.prof is not None:
+                            self._prof_add(prof_label(c), time.perf_counter() - _t0)
+                        continue
                     use_gl = gl is not None and not in_trans and not sig and c.blend in _GL_BLENDS
                     lay = self.clip_layer(c, t, gl=use_gl)
                     if lay is None:
@@ -484,6 +508,7 @@ class Engine:
         opacity = tf["opacity"]
         chars = None
         extra_blur = 0.0
+        gl_grade = None
 
         # ---- 來源圖
         if c.kind == "element":
@@ -581,6 +606,14 @@ class Engine:
                 if hit and hit[0] == ckey:
                     rgb = hit[1]
                     ckey = "hit"
+            if ckey != "hit" and gl and self.gl is not None and c.kind == "video" and not c.sky \
+                    and not (c.person_fx and c.person_fx != "無") \
+                    and not (c.effect and c.effect != "無") and not c.chroma and not c.bg_remove and not c.mosaic \
+                    and extra_blur <= 0.3 and (fx.needs_color(prm) or _color.has_grade(c)):
+                from .glcomp import grade_of
+                gl_grade = grade_of(prm, c, not self.preview)              # v4.18：影片每格的調色交給顯示卡（做不到的回傳 None）
+                if gl_grade is not None:
+                    ckey = "hit"
             if ckey != "hit":
                 rgb = fx.apply_color(rgb, prm, t)
                 if c.sky:
@@ -672,10 +705,14 @@ class Engine:
             dz = tf["scale"] / max(1e-3, pv["scale"]) - 1
             if abs(dz) > 0.006 or dx * dx + dy * dy > 4:
                 mb = (dx, dy, dz)
-        if gl and not identity and self.gl is not None and max(h, w) <= self.gl.max_tex and mb is None \
-                and not (c.fit == "模糊背景" and c.kind in ("video", "photo") and c.scene in ("", "無")):
+        if gl and (not identity or gl_grade is not None) and self.gl is not None and max(h, w) <= self.gl.max_tex \
+                and mb is None and not (c.fit == "模糊背景" and c.kind in ("video", "photo") and c.scene in ("", "無")):
             from .glcomp import GLLayer
-            return GLLayer(rgb, alpha, M, opacity, covers, c.id, s < 0.6, c.blend)
+            return GLLayer(rgb, alpha, M, opacity, covers or identity, c.id, s < 0.6, c.blend, gl_grade)
+        if gl_grade is not None:                     # 最後還是 CPU 畫：調色也在 CPU 做
+            rgb = fx.apply_color(rgb, prm, t)
+            if _color.has_grade(c):
+                rgb = _color.apply_grade(rgb, c, fine=not self.preview)
         if identity:
             out_rgb = rgb
             out_a = alpha

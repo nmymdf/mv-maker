@@ -237,7 +237,7 @@ def plan(force: bool = False) -> dict:
         if not force:
             try:
                 p = json.load(open(_plan_file(), encoding="utf-8"))
-                if p.get("key") != key or p.get("v") != 4:
+                if p.get("key") != key or p.get("v") != 5:
                     p = None
             except Exception:
                 p = None
@@ -263,7 +263,7 @@ def plan(force: bool = False) -> dict:
                     gl = bench_and_check(1920, 1080)
                 except Exception as ex:
                     gl = {"ok": False, "why": f"{type(ex).__name__}"}
-            p = {"v": 4, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
+            p = {"v": 5, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
                  "cores": cores, "ram_gb": round(ram, 1),
                  "gpu": ad.get("name", ""), "vram_mb": ad.get("vram_mb", 0),
                  "ocl_cpu_ms": round(cpu_ms, 1), "ocl_gpu_ms": round(gpu_ms, 1), "ocl": ocl,
@@ -330,7 +330,7 @@ def summary_lines() -> list[str]:
             f"（{v[0] / max(0.05, v[1]):.1f} 倍）" for k, v in oms.items()))
     g = p.get("gl") or {}
     if g.get("gpu_ms"):
-        out.append(f"放照片影片、疊畫面（OpenGL）：{'顯示卡' if g.get('ok') else 'CPU'}"
+        out.append(f"放照片影片、疊畫面、調色、常用轉場（OpenGL）：{'顯示卡' if g.get('ok') else 'CPU'}"
                    f"（顯示卡 {g['gpu_ms']:.0f}ms、CPU {g.get('cpu_ms', 0):.0f}ms"
                    + ("，這台是軟體模擬不算" if g.get("soft") else "")
                    + (f"，畫面差 {g.get('diff')}" if g.get("diff", 0) >= 2 else "") + "）")

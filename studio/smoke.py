@@ -7399,6 +7399,79 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v410")
 
+    def s_v418():
+        """v4.18（F149 第二階段）：常用轉場、影片調色在顯示卡上算 — 畫面要跟 CPU 一樣，做不到的轉場交回 CPU。"""
+        res, bad = [], []
+        try:
+            import copy as _cp418
+            import numpy as _np418
+            from .engine import Engine as _En418
+            from . import glcomp as _gl418, app_trans as _at418
+            p_ = _cp418.deepcopy(w.p)
+            seams_ = _at418.seam_clips(p_)
+            names_ = ["淡入淡出", "向左推", "圓形展開", "放大進入", "黑場過渡", "百葉窗", "故障過渡", "右滑入"]
+            for i_, c_ in enumerate(seams_):
+                c_.trans = names_[i_ % len(names_)]
+                c_.trans_dur = min(1.0, max(0.3, c_.dur * 0.4))
+            for c_ in p_.clips:
+                if c_.kind == "video":
+                    c_.brightness, c_.saturation, c_.vignette, c_.contrast = 0.08, 0.3, 0.4, 0.15
+                    c_.lut, c_.lut_amount = "電影青橙", 0.7
+            res.append(f"seams={len(seams_)}")
+            if not _gl418.grade_of({"brightness": 0.1, "contrast": 0, "highlights": 0, "shadows": 0, "temperature": 0,
+                                    "tint": 0, "saturation": 0.2, "vignette": 0, "special": None}):
+                bad.append("grade_of")
+            if _gl418.grade_of({"special": "sepia"}) is not None:
+                bad.append("grade_of special")
+            old_ = os.environ.get("AV_GL")
+            os.environ["AV_GL"] = "1"
+            a_, b_ = _En418(p_, 480, 270, 30), _En418(p_, 480, 270, 30)
+            try:
+                on_ = b_.enable_gl()
+                res.append(f"gl={on_}")
+                dm_, n_ = 0.0, 0
+                for c_ in seams_[:8]:
+                    for f_ in (0.2, 0.5, 0.8):
+                        t_ = c_.start + c_.trans_dur * f_
+                        d_ = float(_np418.abs(a_.frame(t_).astype(int) - b_.frame(t_).astype(int)).mean())
+                        if d_ > 2.5:
+                            res.append(f"[{c_.trans}@{t_:.2f}={d_:.0f}]")
+                        dm_ = max(dm_, d_)
+                        n_ += 1
+                vids_ = [c_ for c_ in p_.clips if c_.kind == "video"]
+                for c_ in vids_[:4]:
+                    t_ = c_.start + c_.dur * 0.6
+                    d_ = float(_np418.abs(a_.frame(t_).astype(int) - b_.frame(t_).astype(int)).mean())
+                    dm_ = max(dm_, d_)
+                res.append(f"frames={n_} maxdiff={dm_:.2f} videos={len(vids_)}")
+                if on_:
+                    st_ = b_.gl.stats if b_.gl else {}
+                    res.append(f"trans={st_.get('trans', 0)}")
+                    if dm_ > 2.5 or b_.gl_failed:
+                        bad.append(f"diff={dm_:.2f} failed={b_.gl_failed}")
+                        try:
+                            open(os.path.join(out, "v418_project.json"), "w", encoding="utf-8").write(p_.to_json())
+                        except Exception:
+                            pass
+                    if seams_ and not st_.get("trans"):
+                        bad.append("no gl transitions")
+            finally:
+                a_.close()
+                b_.close()
+                if old_ is None:
+                    os.environ.pop("AV_GL", None)
+                else:
+                    os.environ["AV_GL"] = old_
+            r_ = _gl418.bench_and_check(320, 180)
+            res.append(f"bench={r_.get('diff_grade')}/{r_.get('diff_trans')}")
+            if r_.get("diff_trans") is not None and (r_["diff_trans"] >= 2 or r_["diff_grade"] >= 2):
+                bad.append("bench")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        report.append("v418 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v418")
+
     def s_v417():
         """v4.17（F148-2）：轉場拖到接縫、接縫上的小方塊、點它右邊改種類/長度、套用到全部接縫、拿掉。"""
         bad, res = [], []
@@ -8687,7 +8760,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

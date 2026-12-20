@@ -400,3 +400,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.17.0(dev,不打包):F148-2 轉場照 Filmora `app_trans.py`(TransActions mixin:sel_trans、select_trans(播放頭到轉場中間)、show_trans_props(props kind "transition":種類/長度,太長標紅不存)、
   remove_trans、trans_to_all_seams(同一軌,長度不超過 max_trans=前後兩段較短)、apply_trans_at、trans_menu 右鍵);timeline trans_marker/trans_at(body/edge)/seam_at、_paint_trans 青綠小方塊+蝴蝶結,
   拖轉場時接縫亮(trans_drop),拉右邊線 drag mode "trans_dur";右邊 trans_info/trans_pic/trans_wrap 兩顆按鈕;Delete 選著轉場=拿掉;選著轉場時轉場頁雙擊=換種類。轉場仍存在後一段 c.trans。smoke s_v417。
+- v4.18.0(dev,不打包):F149 GPU 第二階段:glcomp._TFS 轉場 shader(TRANS 25 種,照 fx._transition 公式;A/B 先用 draw(target=) 畫進兩張 RGBA 圖層再混合,fetch 手動雙線性外面=0 跟 warpAffine 一樣)、
+  grade_of(prm, c) 影片調色(_lut 查表 256×1 貼圖/飽和/暗角/3D 調色表 LUT texture3d 在 _FS 裡;special/模糊/銳利/顆粒/降噪/天空/曲線HSL色輪比對美顏/特效/去背 交回 CPU;**取樣器單元在 __init__ 固定(tex 0、lut 1、lut3 4),不同種類放同單元整個畫不出來也不報錯**),engine clip_layer gl_grade、_frame 轉場 GL 路徑;
+  bench_and_check 也比 diff_grade/diff_trans,accel plan v5;smoke s_v418。**分支判斷(像 p<0.5)在 Python 算好當 uniform 傳(first_half),shader 裡 float32 在 0.5 附近會判斷不同**;沒用到的 uniform 會被拿掉,設值會 KeyError。
