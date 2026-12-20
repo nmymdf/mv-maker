@@ -73,7 +73,13 @@ def _t(name):
     return deco
 
 
+_MIXCAP = __import__("threading").local()     # v4.19：顯示卡轉場要「只拿遮罩」時打開（glcomp.mask_of）
+
+
 def _mix(rgbA, aA, rgbB, aB, m):
+    if getattr(_MIXCAP, "on", False):
+        _MIXCAP.m = m
+        return None
     m3 = m[:, :, None] if m.ndim == 2 else m
     rgb = (rgbA.astype(np.float32) * (1 - m3) + rgbB.astype(np.float32) * m3).astype(np.uint8)
     mm = m if m.ndim == 2 else m[:, :, 0]

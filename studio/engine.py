@@ -218,7 +218,7 @@ class CurveSource:
             pass
 
 
-_GL_BLENDS = ("一般", "濾色", "正片疊底")    # 跟 glcomp.BLENDS 一樣
+_GL_BLENDS = ("一般", "濾色", "正片疊底", "變亮", "變暗", "加亮", "差異", "疊加", "柔光")    # 跟 glcomp.ALL_BLENDS 一樣（v4.19 全部）
 
 
 def _gl_trans():
@@ -379,8 +379,8 @@ class Engine:
                     gl.to_gpu(canvas)
 
         def put(rgb, al, blend):
-            from .glcomp import GLLayer, BLENDS
-            if gl is not None and gl.where == "gpu" and blend in BLENDS and rgb.shape[:2] == (H, W):
+            from .glcomp import GLLayer
+            if gl is not None and gl.where == "gpu" and blend in _GL_BLENDS and rgb.shape[:2] == (H, W):
                 gl.draw(GLLayer(rgb, al, _ID23, 1.0, False, None, False, blend))
             else:
                 on_cpu()
@@ -395,6 +395,16 @@ class Engine:
                     continue
                 _t0 = time.perf_counter() if self.prof is not None else 0.0
                 if c.kind == "adjust":
+                    if gl is not None:
+                        # v4.19：只有調色（沒有特效、遮罩、特殊濾鏡）的調整圖層在顯示卡上做
+                        ga = self._adjust_gl(c, t)
+                        if ga is not None:
+                            on_gpu()
+                            gl.adjust(ga[0], ga[1])
+                            st["fresh"] = False
+                            if self.prof is not None:
+                                self._prof_add(prof_label(c), time.perf_counter() - _t0)
+                            continue
                     try:
                         on_cpu()
                         self._adjust(canvas, c, t)
@@ -473,6 +483,25 @@ class Engine:
             if cid not in self.used:
                 self.sources.pop(cid)[1].close()
         return canvas
+
+    def _adjust_gl(self, c: Clip, t: float):
+        """v4.19：調整圖層能不能在顯示卡上做 → (grade, 透明度) 或 None"""
+        if (c.effect and c.effect != "無") or (c.mask and c.mask != "無"):
+            return None
+        from .glcomp import grade_of
+        lt = t - c.start
+        tf = interp_keyframes(c, min(lt, c.dur))
+        cc = c
+        if c.keyframes:
+            import dataclasses
+            cc = dataclasses.replace(c, brightness=tf["brightness"], saturation=tf["saturation"], blur=tf["blur"],
+                                     filter_amount=tf["filter_amount"])
+        g = grade_of(fx.clip_color_params(cc), c, fine=not self.preview)
+        if g is None:
+            return None
+        a = tf["opacity"]
+        _, op, _, _ = self._anim(c, lt, dict(tf), 1.0, c.anim_in, c.anim_out)
+        return g, a * op
 
     def _adjust(self, canvas, c: Clip, t: float):
         """調整圖層：把下面所有畫面一起調色 / 套特效。"""
@@ -705,10 +734,16 @@ class Engine:
             dz = tf["scale"] / max(1e-3, pv["scale"]) - 1
             if abs(dz) > 0.006 or dx * dx + dy * dy > 4:
                 mb = (dx, dy, dz)
+        bfill = c.fit == "模糊背景" and c.kind in ("video", "photo") and c.scene in ("", "無") and not (covers or identity)
+        # v4.19：模糊背景也可以在顯示卡上疊（底圖 CPU 算一次、照片記住；不透明、一般混合、沒有顯示卡調色才做）
+        bf_ok = not bfill or (opacity >= 0.999 and c.blend == "一般" and gl_grade is None)
         if gl and (not identity or gl_grade is not None) and self.gl is not None and max(h, w) <= self.gl.max_tex \
-                and mb is None and not (c.fit == "模糊背景" and c.kind in ("video", "photo") and c.scene in ("", "無")):
+                and mb is None and bf_ok:
             from .glcomp import GLLayer
-            return GLLayer(rgb, alpha, M, opacity, covers or identity, c.id, s < 0.6, c.blend, gl_grade)
+            L = GLLayer(rgb, alpha, M, opacity, covers or identity, c.id, s < 0.6, c.blend, gl_grade)
+            if bfill:
+                L.under = GLLayer(self._blur_fill(c, rgb, copy=False), None, _ID23, 1.0, True, c.id + "|bf", False)
+            return L
         if gl_grade is not None:                     # 最後還是 CPU 畫：調色也在 CPU 做
             rgb = fx.apply_color(rgb, prm, t)
             if _color.has_grade(c):
@@ -752,14 +787,14 @@ class Engine:
                 out_a = (out_a.astype(np.float32) * max(0.0, opacity)).astype(np.uint8)
         return out_rgb, out_a, opacity
 
-    def _blur_fill(self, c: Clip, rgb):
+    def _blur_fill(self, c: Clip, rgb, copy: bool = True):
         """模糊背景用的底圖：放大蓋滿整個畫面、很大的模糊、稍微變暗。照片算一次記住（回傳複本，可直接畫上去）。"""
         W, H = self.W, self.H
         cache = self.__dict__.setdefault("_bfill", {})
         key = (rgb.shape, W, H, id(rgb) if c.kind == "video" else 0)
         hit = cache.get(c.id)
         if c.kind == "photo" and hit and hit[0] == key:
-            return hit[1].copy()
+            return hit[1].copy() if copy else hit[1]
         h, w = rgb.shape[:2]
         k = max(W / max(1, w), H / max(1, h)) * 1.08
         sw, sh = max(W, int(w * k + 0.5)), max(H, int(h * k + 0.5))
@@ -771,7 +806,7 @@ class Engine:
         bg = cv2.convertScaleAbs(bg, alpha=0.72, beta=6)
         if c.kind == "photo":
             cache[c.id] = (key, bg)
-            return bg.copy()
+            return bg.copy() if copy else bg
         return bg
 
     def _picture(self, c: Clip, lt: float):

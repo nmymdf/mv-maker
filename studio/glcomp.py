@@ -40,6 +40,19 @@ uniform sampler3D lut3;     // v4.18：3D 調色表（color.apply_lut），x=R y
 uniform int use_lut3;
 uniform int lut3_shift;     // 128 格 = 1、64 格 = 2
 uniform float lut3_amt;
+uniform sampler2D basetex;  // v4.19：其他混合模式（變亮/變暗/加亮/差異/疊加/柔光）要讀下面的畫面
+uniform int xmode;          // 0 = 用固定的混合；1 變亮 2 變暗 3 加亮 4 差異 5 疊加 6 柔光
+vec3 xblend(vec3 b, vec3 t, int m) {       // 跟 fx._blend8 一樣
+    if (m == 1) return max(b, t);
+    if (m == 2) return min(b, t);
+    if (m == 3) return min(b + t, vec3(1.0));
+    if (m == 4) return abs(b - t);
+    if (m == 5) {
+        vec3 lo = 2.0 * b * t, hi = vec3(1.0) - 2.0 * (vec3(1.0) - b) * (vec3(1.0) - t);
+        return floor(mix(hi, lo, step(b * 255.0, vec3(127.5))) * 255.0 + 1e-3) / 255.0;
+    }
+    return floor(((vec3(1.0) - 2.0 * t) * b * b + 2.0 * t * b) * 255.0 + 1e-3) / 255.0;
+}
 out vec4 color;
 void main() {
     vec2 p = gl_FragCoord.xy - vec2(0.5);
@@ -78,6 +91,12 @@ void main() {
         c.rgb = g;
     }
     float a = c.a * inside * opacity;
+    if (xmode > 0) {
+        vec3 b = texelFetch(basetex, ivec2(gl_FragCoord.xy), 0).rgb;
+        vec3 t8 = floor(c.rgb * 255.0 + 0.5) / 255.0;
+        color = vec4(mix(b, xblend(b, t8, xmode), a), 1.0);
+        return;
+    }
     if (bmode == 1) color = vec4(c.rgb * a, a);
     else if (bmode == 2) color = vec4(vec3(1.0 - a) + a * c.rgb, a);
     else color = vec4(c.rgb, a);
@@ -101,6 +120,20 @@ uniform mat3 zinv;          // 放大/縮小/旋轉進入：畫布 → B 的來�
 uniform float col;
 uniform int first_half;     // 黑場/白場：前半段（Python 決定，避免 float 精度在 0.5 附近判斷不同）
 uniform int bmode;
+uniform sampler2D tm;       // v4.19：遮罩轉場（kind 15）每格的遮罩（CPU 算好傳上來）
+uniform sampler2D basetex;  // v4.19：其他混合模式（變亮/變暗/加亮/差異/疊加/柔光）要讀下面的畫面
+uniform int xmode;          // 0 = 用固定的混合；1 變亮 2 變暗 3 加亮 4 差異 5 疊加 6 柔光
+vec3 xblend(vec3 b, vec3 t, int m) {       // 跟 fx._blend8 一樣
+    if (m == 1) return max(b, t);
+    if (m == 2) return min(b, t);
+    if (m == 3) return min(b + t, vec3(1.0));
+    if (m == 4) return abs(b - t);
+    if (m == 5) {
+        vec3 lo = 2.0 * b * t, hi = vec3(1.0) - 2.0 * (vec3(1.0) - b) * (vec3(1.0) - t);
+        return floor(mix(hi, lo, step(b * 255.0, vec3(127.5))) * 255.0 + 1e-3) / 255.0;
+    }
+    return floor(((vec3(1.0) - 2.0 * t) * b * b + 2.0 * t * b) * 255.0 + 1e-3) / 255.0;
+}
 out vec4 color;
 
 vec4 fetch(sampler2D t, vec2 q) {          // 跟 cv2.warpAffine(BORDER_CONSTANT) 一樣：雙線性、外面是 0
@@ -167,11 +200,25 @@ void main() {
     } else if (kind == 13) {                          // 水平開門
         float xx = abs(-1.0 + 2.0 * q.x / max(1.0, W - 1.0));
         o = mix(A, B, clamp((e * 1.05 - xx) / 0.05, 0.0, 1.0));
+    } else if (kind == 16) {                          // 閃黑（v4.19）
+        o = mix(A, B, col);
+        o.rgb = o.rgb * (1.0 - k2);
+    } else if (kind == 17) {                          // 頁面滑出（v4.19）
+        o = over(fetch(ta, q + vec2(W * e, 0.0)), B);
+    } else if (kind == 15) {                          // 遮罩轉場（直向百葉窗、棋盤格、愛心展開…、像素溶解）
+        vec3 m = texelFetch(tm, iq, 0).rgb;
+        o = vec4(A.rgb * (vec3(1.0) - m) + B.rgb * m, A.a * (1.0 - m.r) + B.a * m.r);
     } else {                                          // 垂直開門
         float yy = abs(-1.0 + 2.0 * q.y / max(1.0, H - 1.0));
         o = mix(A, B, clamp((e * 1.05 - yy) / 0.05, 0.0, 1.0));
     }
     float a = clamp(o.a, 0.0, 1.0);
+    if (xmode > 0) {
+        vec3 b = texelFetch(basetex, ivec2(gl_FragCoord.xy), 0).rgb;
+        vec3 t8 = floor(o.rgb * 255.0 + 0.5) / 255.0;
+        color = vec4(mix(b, xblend(b, t8, xmode), a), 1.0);
+        return;
+    }
     if (bmode == 1) color = vec4(o.rgb * a, a);
     else if (bmode == 2) color = vec4(vec3(1.0 - a) + a * o.rgb, a);
     else color = vec4(o.rgb, a);
@@ -183,6 +230,47 @@ TRANS = {"淡入淡出": 0, "無": 0, "黑場過渡": 1, "白場過渡": 1, "閃
          "左滑入": 3, "右滑入": 3, "上滑入": 3, "下滑入": 3, "向左推": 4, "向右推": 4, "向上推": 4, "向下推": 4,
          "左擦除": 5, "右擦除": 6, "對角擦除": 7, "圓形展開": 8, "圓形收合": 9, "菱形展開": 10,
          "放大進入": 11, "縮小進入": 11, "旋轉進入": 11, "百葉窗": 12, "水平開門": 13, "垂直開門": 14}
+# v4.19：遮罩跟畫面內容無關的轉場：CPU 只算遮罩（很快），混合在顯示卡上做
+MASK_FX2 = ("直向百葉窗", "棋盤格", "愛心展開", "星形展開", "時鐘擦除", "墨水暈開", "煙霧溶解", "方格擴散",
+            "圓點轉場", "斜線條擦除", "十字展開", "波浪擦除", "三角擦除")
+MASK_FX = ("像素溶解", "顆粒溶解")
+for _n in MASK_FX2 + MASK_FX:
+    TRANS[_n] = 15
+TRANS["閃黑"] = 16
+TRANS["頁面滑出"] = 17
+_NOISE: dict = {}
+
+
+def mask_of(name: str, p: float, W: int, H: int):
+    """遮罩轉場這一格的遮罩（H×W 或 H×W×3，0~1），跟 CPU 的 fx2._mix / fx._transition 用同一個。"""
+    if name in MASK_FX:
+        from .fx import ease
+        key = (name, W, H)
+        noise = _NOISE.get(key)
+        if noise is None:
+            import cv2
+            if name == "像素溶解":
+                bs = max(4, W // 48)
+                small = np.random.default_rng(11).random((H // bs + 1, W // bs + 1)).astype(np.float32)
+                noise = cv2.resize(small, (W, H), interpolation=cv2.INTER_NEAREST)
+            else:
+                noise = np.random.default_rng(12).random((H, W)).astype(np.float32)
+            if len(_NOISE) > 6:
+                _NOISE.clear()
+            _NOISE[key] = noise
+        return (noise < ease(p)).astype(np.float32)
+    from . import fx2
+    fx2._MIXCAP.on = True
+    fx2._MIXCAP.m = None
+    try:
+        fx2._T[name](None, None, None, None, p, W, H)
+        m = fx2._MIXCAP.m
+    finally:
+        fx2._MIXCAP.on = False
+        fx2._MIXCAP.m = None
+    if m is None:
+        raise RuntimeError("沒有遮罩")
+    return np.asarray(m, np.float32)
 
 
 def grade_of(prm: dict, c=None, fine: bool = True):
@@ -219,17 +307,21 @@ def grade_of(prm: dict, c=None, fine: bool = True):
 
 class GLLayer:
     """一層等著在顯示卡上畫的圖：來源 rgb（H×W×3 uint8）＋ alpha（或 None）＋ 2×3 矩陣（來源→畫布）。"""
-    __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode", "grade")
+    __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode", "grade", "under")
 
     def __init__(self, rgb, alpha, M, opacity, clamp, key, area, mode="一般", grade=None):
         self.rgb, self.alpha, self.M, self.opacity, self.clamp, self.key, self.area = rgb, alpha, M, opacity, clamp, key, area
         self.mode = mode
         self.grade = grade              # v4.18：grade_of() 的結果（在顯示卡上調色）
+        self.under = None               # v4.19：先畫在下面的圖層（模糊背景的底圖）
 
 
 # 顯示卡做得一模一樣的混合模式（跟 fx.composite 同樣的公式）：名稱 → (shader 模式, 來源係數, 目的係數)
 _ONE, _ZERO, _SA, _OMSA, _SC, _OMSC = 1, 0, 0x0302, 0x0303, 0x0300, 0x0301
 BLENDS = {"一般": (0, _SA, _OMSA), "濾色": (1, _ONE, _OMSC), "正片疊底": (2, _ZERO, _SC)}
+# v4.19：其他混合模式在 shader 裡讀下面的畫面自己算（先把畫布複製一份當 basetex）
+XBLENDS = {"變亮": 1, "變暗": 2, "加亮": 3, "差異": 4, "疊加": 5, "柔光": 6}
+ALL_BLENDS = tuple(BLENDS) + tuple(XBLENDS)
 
 
 class GLCompositor:
@@ -252,6 +344,9 @@ class GLCompositor:
         self.prog["tex"].value = 0
         self.prog["lut"].value = 1
         self.prog["lut3"].value = 4
+        self.prog["basetex"].value = 5
+        self.prog["xmode"].value = 0
+        self.base_tex = None                # v4.19：其他混合模式、調整圖層用的「下面畫面」複本
         quad = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32)
         self.vbo = ctx.buffer(quad.tobytes())
         self.vao = ctx.vertex_array(self.prog, [(self.vbo, "2f", "pos")])
@@ -259,6 +354,10 @@ class GLCompositor:
         self.lutcache: dict = {}            # 查表 bytes → 貼圖
         self.tprog = ctx.program(vertex_shader=_VS, fragment_shader=_TFS)
         self.tvao = ctx.vertex_array(self.tprog, [(self.vbo, "2f", "pos")])
+        self.tprog["basetex"].value = 5
+        self.tprog["tm"].value = 6
+        self.mask_tex = None
+        self.tprog["xmode"].value = 0
         self.layers = []                    # 轉場用的兩張透明圖層（第一次用才開）
         self.where = "cpu"                  # 畫面現在在哪：cpu / gpu
         self.stats = {"draw": 0, "upload": 0, "sync": 0}
@@ -284,6 +383,16 @@ class GLCompositor:
         canvas[:] = np.frombuffer(data, np.uint8).reshape(self.H, self.W, 3)
         self.where = "cpu"
         self.stats["sync"] += 1
+
+    def _snap_base(self):
+        """v4.19：把現在的畫布複製一份（給其他混合模式、調整圖層讀「下面的畫面」）"""
+        if self.base_tex is None:
+            self.base_tex = self.ctx.texture((self.W, self.H), 3, dtype="f1")
+            self.base_tex.filter = (0x2600, 0x2600)
+            self.base_tex.repeat_x = self.base_tex.repeat_y = False
+        self.ctx.copy_framebuffer(self.base_tex, self.fbo)
+        self.base_tex.use(5)
+        self.stats["snap"] = self.stats.get("snap", 0) + 1
 
     # ---- 畫一層
     def _texture(self, L: GLLayer):
@@ -350,7 +459,10 @@ class GLCompositor:
             self.lutcache[key] = hit
         return hit
 
-    def draw(self, L: GLLayer, target=None):
+    def draw(self, L: GLLayer, target=None, over: bool = False):
+        if L.under is not None:
+            self.draw(L.under, target)
+            over = target is not None       # 透明圖層：照片疊在底圖上（不是取代）
         tex = self._texture(L)
         M = np.vstack([np.asarray(L.M, np.float64), [0, 0, 1]])
         Minv = np.linalg.inv(M)
@@ -361,6 +473,8 @@ class GLCompositor:
         self.prog["clamp_edge"].value = 1 if L.clamp else 0
         bm, bs, bd = BLENDS.get(L.mode, BLENDS["一般"])
         self.prog["bmode"].value = bm if target is None else 0
+        xm = XBLENDS.get(L.mode, 0) if target is None else 0
+        self.prog["xmode"].value = xm
         gr = L.grade
         self.prog["grade"].value = 1 if gr is not None else 0
         if gr is not None:
@@ -378,10 +492,18 @@ class GLCompositor:
                 self.prog["lut3"].value = 4
                 self.prog["lut3_shift"].value = sh
                 self.prog["lut3_amt"].value = l3[1]
-        if target is None:
+        if target is None and xm:
+            self._snap_base()
+            self.fbo.use()
+            self.ctx.disable(self._BLEND)   # shader 自己混合好了
+        elif target is None:
             self.fbo.use()
             self.ctx.enable(self._BLEND)    # moderngl 的旗標（不是 GL 的數字）
             self.ctx.blend_func = (bs, bd, 0, 1)            # 畫布 alpha 不變
+        elif over:                          # 透明圖層上「疊上去」：顏色混合、alpha 合起來
+            target.use()
+            self.ctx.enable(self._BLEND)
+            self.ctx.blend_func = (_SA, _OMSA, _ONE, _OMSA)
         else:                               # 畫到轉場用的透明圖層：不混合，留下 (rgb, alpha)
             target.use()
             self.ctx.disable(self._BLEND)
@@ -389,8 +511,9 @@ class GLCompositor:
         tex.use(0)
         self.prog["tex"].value = 0
         self.vao.render(mode=0x0005)        # TRIANGLE_STRIP
-        if target is not None:
+        if target is not None or xm:
             self.ctx.enable(self._BLEND)
+        self.prog["xmode"].value = 0
         if L.key is None:
             tex.release()
         self.stats["draw"] += 1
@@ -439,6 +562,20 @@ class GLCompositor:
             dv = {"左滑入": (-W, 0), "右滑入": (W, 0), "上滑入": (0, -H), "下滑入": (0, H)}[name]
         elif kind == 4:
             dv = {"向左推": (-W, 0), "向右推": (W, 0), "向上推": (0, -H), "向下推": (0, H)}[name]
+        elif kind == 16:
+            col = 1.0 if p > 0.5 else 0.0
+            k2 = max(0.0, 1 - abs(p - 0.5) * 5)
+        elif kind == 15:
+            m = np.asarray(mask_of(name, p, W, H), np.float32)
+            if m.ndim == 2:
+                m = np.repeat(m[:, :, None], 3, axis=2)
+            m = np.ascontiguousarray(m)
+            if self.mask_tex is None:
+                self.mask_tex = self.ctx.texture((W, H), 3, dtype="f4")
+                self.mask_tex.filter = (0x2600, 0x2600)
+            self.mask_tex.write(m.tobytes(), alignment=4)
+            self.mask_tex.use(6)
+            pr["tm"].value = 6
         elif kind == 11:
             if name == "放大進入":
                 z, ang = 0.3 + 0.7 * e, 0
@@ -459,21 +596,69 @@ class GLCompositor:
         pr["first_half"].value = 1 if p < 0.5 else 0
         bm, bs, bd = BLENDS.get(mode, BLENDS["一般"])
         pr["bmode"].value = bm
+        xm = XBLENDS.get(mode, 0)
+        pr["xmode"].value = xm
         (ta, _), (tb, _) = self.layers
         ta.use(2)
         tb.use(3)
         pr["ta"].value = 2
         pr["tb"].value = 3
+        if xm:
+            self._snap_base()
         self.fbo.use()
         self.ctx.viewport = (0, 0, W, H)
-        self.ctx.enable(self._BLEND)
-        self.ctx.blend_func = (bs, bd, 0, 1)
+        if xm:
+            self.ctx.disable(self._BLEND)
+        else:
+            self.ctx.enable(self._BLEND)
+            self.ctx.blend_func = (bs, bd, 0, 1)
         self.tvao.render(mode=0x0005)
+        self.ctx.enable(self._BLEND)
         self.stats["draw"] += 1
         self.stats["trans"] = self.stats.get("trans", 0) + 1
 
+    # ---- v4.19 調整圖層：下面整個畫面一起調色，再用透明度疊回去
+    def adjust(self, grade, opacity: float):
+        self._snap_base()
+        pr = self.prog
+        pr["src_size"].value = (float(self.W), float(self.H))
+        pr["minv"].write(np.eye(3, dtype=np.float32).tobytes())
+        pr["opacity"].value = float(max(0.0, min(1.0, opacity)))
+        pr["clamp_edge"].value = 1
+        pr["bmode"].value = 0
+        pr["xmode"].value = 0
+        pr["grade"].value = 1
+        pr["use_lut"].value = 1 if grade[0] is not None else 0
+        pr["sat"].value = float(grade[1])
+        pr["vig"].value = float(grade[2])
+        if grade[0] is not None:
+            self._lut_tex(grade[0]).use(1)
+        l3 = grade[3] if len(grade) > 3 else None
+        pr["use_lut3"].value = 1 if l3 is not None else 0
+        if l3 is not None:
+            t3, sh = self._lut3_tex(l3[0], l3[2])
+            t3.use(4)
+            pr["lut3_shift"].value = sh
+            pr["lut3_amt"].value = l3[1]
+        # 複本要當 tex（單元 0）讀；用 NEAREST 不要混到旁邊像素
+        self.base_tex.use(0)
+        pr["tex"].value = 0
+        self.fbo.use()
+        self.ctx.viewport = (0, 0, self.W, self.H)
+        self.ctx.enable(self._BLEND)
+        self.ctx.blend_func = (_SA, _OMSA, 0, 1)
+        self.vao.render(mode=0x0005)
+        self.stats["draw"] += 1
+        self.stats["adjust"] = self.stats.get("adjust", 0) + 1
+
     def release(self):
         try:
+            if self.base_tex is not None:
+                self.base_tex.release()
+                self.base_tex = None
+            if self.mask_tex is not None:
+                self.mask_tex.release()
+                self.mask_tex = None
             for v in self.texcache.values():
                 v[2].release()
             self.texcache.clear()
