@@ -382,3 +382,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   (依日期 >12 天改依月份、依子資料夾、依拍攝時間隔 2 小時、不分段);app_more.wizard_scan/wizard_make → _pro_film(wiz=):每段各自 smart_order(不跨段)、ratio、
   pick_template_for(有固定大字的範本只給 KIND_FAVORITE 對的種類)、章節:依日期用 day_chapters、子資料夾/時間用 wizard.seg_chapters(每段只一次)、AI 修圖 ai_autofix_toggle 併成一次復原;
   沒歌就照種類 make_music(長度=要的長度);autodirector.target_length 加 3/5 分鐘。smoke s_v413。
+- v4.14.0:GPU 盡量幫忙。**ffmpeg 換回 8.1**(ffmpeg-bin 分支 BtbN n8.1 win64 gpl shared,avcodec-62):ffmpeg 9 的 NVENC 用 SDK 13.1 要驅動 610+,
+  GTX 10 系列(Pascal)最高 580 驅動 → 9 版永遠開不起 NVENC(Archie 的 GTX 1050 Ti 驅動 582.78);8.1 用 SDK 13.0 只要 570+。workflow 備用下載也改 n8.1。
+  export.HW_REASON/hw_reason_text(ffmpeg 錯誤 → 中文原因,顯示在輸出狀態);engine.HWDEC_MIN_PX 720p 以上就 -hwaccel auto;
+  accel 量測 v3:_bench_ops 模糊/縮放/移動旋轉/扭曲分開量,快 1.1 倍以上就交給顯示卡(_STATE["ops"]、_use(img, op)),summary_lines 列各項。smoke s_v414。

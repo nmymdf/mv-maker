@@ -24,13 +24,14 @@ jobs:
         shell: bash
         run: |
           # 固定 ffmpeg 版本（存在 ffmpeg-bin 分支）：每次打包的 ffmpeg 都一樣，App 一鍵更新就不用重抓 ffmpeg
+          # 用 8.1（NVENC API 13.0，驅動 570 以上）：ffmpeg 9 要驅動 610 以上，GTX 10 系列（最高 580 驅動）就不能用顯示卡編碼
           if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg-bin; then
             git clone -q --depth 1 -b ffmpeg-bin "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg
             rm -rf ffmpeg/.git
             # 超過 100MB 的檔案存的時候切開了（xxx.dll.part00、part01…），這裡接回來
             for f in ffmpeg/*.part00; do [ -e "$f" ] || continue; b="${f%.part00}"; cat "$b".part* > "$b"; rm -f "$b".part*; done
           else
-            curl -sSL -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
+            curl -sSL -o ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip
             unzip -q ff.zip -d ffx
             mkdir -p ffmpeg
             cp ffx/*/bin/ffmpeg.exe ffx/*/bin/ffprobe.exe ffx/*/bin/ffplay.exe ffx/*/bin/*.dll ffmpeg/

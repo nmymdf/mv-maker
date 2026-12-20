@@ -22,17 +22,21 @@ import time
 import cv2
 import numpy as np
 
-_STATE = {"ocl": False, "min_px": 640 * 360, "plan": None}
+_STATE = {"ocl": False, "min_px": 640 * 360, "plan": None, "ops": None}
+OPS = ("blur", "resize", "warp", "remap")      # v4.14：每一種運算分開量，哪一種顯示卡比較快就交給顯示卡
 _LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------- 影像運算（cv2 相容）
-def _use(img) -> bool:
-    return _STATE["ocl"] and isinstance(img, np.ndarray) and img.ndim >= 2 and img.shape[0] * img.shape[1] >= _STATE["min_px"]
+def _use(img, op: str = "") -> bool:
+    if not (_STATE["ocl"] and isinstance(img, np.ndarray) and img.ndim >= 2 and img.shape[0] * img.shape[1] >= _STATE["min_px"]):
+        return False
+    ops = _STATE.get("ops")
+    return ops is None or not op or bool(ops.get(op))
 
 
-def _run(fn, img, *a, **k):
-    if _use(img):
+def _run(fn, img, *a, op: str = "", **k):
+    if _use(img, op):
         try:
             r = fn(cv2.UMat(img), *a, **k)
             return r.get() if isinstance(r, cv2.UMat) else r
@@ -42,7 +46,7 @@ def _run(fn, img, *a, **k):
 
 
 def GaussianBlur(img, *a, **k):
-    return _run(cv2.GaussianBlur, img, *a, **k)
+    return _run(cv2.GaussianBlur, img, *a, op="blur", **k)
 
 
 def big_blur(img, sigma: float):
@@ -58,19 +62,19 @@ def big_blur(img, sigma: float):
 
 
 def resize(img, *a, **k):
-    return _run(cv2.resize, img, *a, **k)
+    return _run(cv2.resize, img, *a, op="resize", **k)
 
 
 def warpAffine(img, *a, **k):
-    return _run(cv2.warpAffine, img, *a, **k)
+    return _run(cv2.warpAffine, img, *a, op="warp", **k)
 
 
 def warpPerspective(img, *a, **k):
-    return _run(cv2.warpPerspective, img, *a, **k)
+    return _run(cv2.warpPerspective, img, *a, op="warp", **k)
 
 
 def remap(img, mx, my, *a, **k):
-    if _use(img):
+    if _use(img, "remap"):
         try:
             return cv2.remap(cv2.UMat(img), cv2.UMat(mx), cv2.UMat(my), *a, **k).get()
         except Exception:
@@ -148,6 +152,44 @@ def _bench_ocl() -> tuple[float, float]:
         return cpu, 0.0
 
 
+def _bench_ops() -> dict:
+    """每一種運算（1080p，跟實際用法一樣每次上傳、拿回來）CPU 和顯示卡各量一次：{運算: [CPU 毫秒, 顯示卡毫秒]}。"""
+    out = {}
+    if not cv2.ocl.haveOpenCL():
+        return out
+    img = (np.random.default_rng(3).random((1080, 1920, 3)) * 255).astype(np.uint8)
+    M = cv2.getRotationMatrix2D((960, 540), 7, 1.15)
+    yy, xx = np.mgrid[0:1080, 0:1920].astype(np.float32)
+    mx, my = xx + 3 * np.sin(yy / 40), yy + 3 * np.cos(xx / 50)
+    jobs = {"blur": lambda x: cv2.GaussianBlur(x, (0, 0), 7),
+            "resize": lambda x: cv2.resize(x, (2560, 1440), interpolation=cv2.INTER_LINEAR),
+            "warp": lambda x: cv2.warpAffine(x, M, (1920, 1080)),
+            "remap": None}
+    try:
+        cv2.ocl.setUseOpenCL(True)
+        for op, fn in jobs.items():
+            if op == "remap":
+                cpu_f = lambda: cv2.remap(img, mx, my, cv2.INTER_LINEAR)
+                umx, umy = cv2.UMat(mx), cv2.UMat(my)
+                gpu_f = lambda: cv2.remap(cv2.UMat(img), umx, umy, cv2.INTER_LINEAR).get()
+            else:
+                cpu_f = lambda fn=fn: fn(img)
+                gpu_f = lambda fn=fn: (lambda r_: r_.get() if isinstance(r_, cv2.UMat) else r_)(fn(cv2.UMat(img)))
+            gpu_f()                                    # 第一次會編譯，不算
+            t = time.perf_counter()
+            for _ in range(3):
+                cpu_f()
+            c = (time.perf_counter() - t) / 3 * 1000
+            t = time.perf_counter()
+            for _ in range(3):
+                gpu_f()
+            g = (time.perf_counter() - t) / 3 * 1000
+            out[op] = [round(c, 2), round(g, 2)]
+    except Exception:
+        pass
+    return out
+
+
 def _bench_ai():
     """人像去背模型：CPU 和顯示卡各跑幾次比快慢（模型沒下載就不量）。"""
     try:
@@ -195,7 +237,7 @@ def plan(force: bool = False) -> dict:
         if not force:
             try:
                 p = json.load(open(_plan_file(), encoding="utf-8"))
-                if p.get("key") != key or p.get("v") != 2:
+                if p.get("key") != key or p.get("v") != 3:
                     p = None
             except Exception:
                 p = None
@@ -209,8 +251,12 @@ def plan(force: bool = False) -> dict:
                 ad = {}
             cores = os.cpu_count() or 2
             ram = _ram_gb()
-            ocl = bool(gpu_ms) and cpu_ms / max(0.1, gpu_ms) >= 1.25 and not os.environ.get("AV_NO_GPU")
-            p = {"v": 2, "key": key, "when": time.strftime("%Y-%m-%d %H:%M"),
+            no_gpu = bool(os.environ.get("AV_NO_GPU"))
+            bench = {} if no_gpu else _bench_ops()
+            # 每一種運算：顯示卡快 1.1 倍以上就交給顯示卡（盡量讓顯示卡幫忙，但不會讓輸出變慢）
+            ops = {op: bool(v and v[1] > 0 and v[0] / max(0.05, v[1]) >= 1.1) for op, v in bench.items()}
+            ocl = (bool(gpu_ms) and cpu_ms / max(0.1, gpu_ms) >= 1.1 or any(ops.values())) and not no_gpu
+            p = {"v": 3, "key": key, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
                  "cores": cores, "ram_gb": round(ram, 1),
                  "gpu": ad.get("name", ""), "vram_mb": ad.get("vram_mb", 0),
                  "ocl_cpu_ms": round(cpu_ms, 1), "ocl_gpu_ms": round(gpu_ms, 1), "ocl": ocl,
@@ -229,6 +275,7 @@ def plan(force: bool = False) -> dict:
 
 def apply(p: dict):
     _STATE["ocl"] = bool(p.get("ocl")) and cv2.ocl.haveOpenCL()
+    _STATE["ops"] = p.get("ops") if isinstance(p.get("ops"), dict) and p.get("ops") else None
     try:
         cv2.ocl.setUseOpenCL(_STATE["ocl"])
     except Exception:
@@ -259,6 +306,12 @@ def summary_lines() -> list[str]:
                    f"（顯示卡 {p['ocl_gpu_ms']:.0f}ms、CPU {p['ocl_cpu_ms']:.0f}ms，{sp:.1f} 倍）")
     else:
         out.append(f"畫面合成：CPU（這台顯示卡不支援 OpenCL；CPU {p['ocl_cpu_ms']:.0f}ms）")
+    names = {"blur": "模糊", "resize": "縮放", "warp": "移動旋轉", "remap": "扭曲"}
+    oms = p.get("ops_ms") or {}
+    if oms:
+        out.append("　各項：" + "、".join(
+            f"{names.get(k, k)} {'顯示卡' if (p.get('ops') or {}).get(k) else 'CPU'}"
+            f"（{v[0] / max(0.05, v[1]):.1f} 倍）" for k, v in oms.items()))
     ai = p.get("ai_ms") or {}
     if "gpu" in ai and "cpu" in ai:
         out.append(f"AI 去背 / 3D：{'顯示卡' if ai['gpu'] < ai['cpu'] else 'CPU'}"

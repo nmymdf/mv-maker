@@ -92,10 +92,29 @@ class Cancelled(Exception):
     pass
 
 
+HW_REASON: dict = {}      # 編碼器開不起來的原因（ffmpeg 說的話，給狀態列看）
+
+
 def hw_available(enc: str) -> bool:
     r = run([tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1", "-c:v", enc,
              "-f", "null", "-"], capture_output=True)
+    if r.returncode != 0:
+        HW_REASON[enc] = hw_reason_text((r.stderr or b"").decode("utf-8", "replace"))
     return r.returncode == 0
+
+
+def hw_reason_text(err: str) -> str:
+    """ffmpeg 的英文錯誤 → 簡單的中文原因。"""
+    import re
+    m = re.search(r"minimum required Nvidia driver for nvenc is ([0-9.]+)", err)
+    if m:
+        return f"NVIDIA 顯示卡驅動程式要 {m.group(1).split('.')[0]} 版以上"
+    if "No capable devices found" in err or "Cannot load nvcuda" in err or "Cannot load" in err:
+        return "沒有找到支援的顯示卡"
+    if "Unknown encoder" in err:
+        return "這個 ffmpeg 沒有這種編碼器"
+    line = next((ln.strip() for ln in err.splitlines() if ln.strip()), "")
+    return re.sub(r"^\[[^\]]*\]\s*", "", line)[:80]
 
 
 # ---------------------------------------------------------------- 分段算畫面（子行程）
@@ -264,7 +283,8 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
         if encoder:
             log(f"用顯示卡編碼（{encoder}）")
         elif HW.get(hw):
-            log("編碼用 CPU（沒有可用的顯示卡編碼器，或顯示卡驅動程式太舊）")
+            why = next((v for v in HW_REASON.values() if v and "沒有這種編碼器" not in v), "")   # 第一個（NVIDIA 優先）
+            log("編碼用 CPU（" + (f"顯示卡編碼器開不起來：{why}" if why else "沒有可用的顯示卡編碼器") + "）")
 
     # 子專案：只取要輸出的範圍，時間平移到 0
     sub = p.copy()

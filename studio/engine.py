@@ -129,7 +129,8 @@ def reverse_ready(c: Clip) -> bool:
     return bool(proxy.existing(proxy.reverse_key(c)))
 
 
-HWACCEL = os.name == "nt"        # 大影片（2K 以上）用顯示卡解碼；不支援時 ffmpeg 會自動改用 CPU
+HWACCEL = os.name == "nt" and not os.environ.get("AV_NO_GPU")   # 影片用顯示卡解碼；不支援時 ffmpeg 會自動改用 CPU
+HWDEC_MIN_PX = 1280 * 720        # v4.14：720p 以上就用顯示卡解碼（以前只有 2K 以上），CPU 留給算畫面
 
 
 _KF_COLOR = ("brightness", "saturation", "blur", "filter_amount")
@@ -141,7 +142,7 @@ class VideoSource:
     def __init__(self, path, src_start, speed, fps, w, h, lt0):
         self.w, self.h, self.fps, self.lt0 = w, h, fps, lt0
         vf = f"setpts=(PTS-STARTPTS)/{max(0.01, speed):.4f},fps={fps},scale={w}:{h}:flags=bilinear"
-        hw = ["-hwaccel", "auto"] if HWACCEL and probe(path)["width"] * probe(path)["height"] > 2_500_000 else []
+        hw = ["-hwaccel", "auto"] if HWACCEL and probe(path)["width"] * probe(path)["height"] >= HWDEC_MIN_PX else []
         self.proc = popen([tool("ffmpeg"), "-v", "error", "-nostdin"] + hw + ["-ss", f"{max(0.0, src_start):.3f}",
                            "-i", path, "-an", "-sn", "-vf", vf, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4)
