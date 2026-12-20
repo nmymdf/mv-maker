@@ -218,6 +218,9 @@ class CurveSource:
             pass
 
 
+_GL_BLENDS = ("一般", "濾色", "正片疊底")    # 跟 glcomp.BLENDS 一樣
+_ID23 = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])      # 顯示卡畫整張（已經在畫布位置的圖）用
+
 # ---------------------------------------------------------------- 引擎
 def face_boxes_at(c: Clip, lt: float) -> list:
     """人臉馬賽克：片段第 lt 秒要蓋住的臉（0~1 的 [左, 上, 寬, 高]）。影片用來源時間找前後 0.2 秒內的紀錄合起來
@@ -304,18 +307,80 @@ class Engine:
         self.segmenter = None
         self._grade_cache: dict = {}
         self.prof: dict | None = None          # v4.15：輸出速度報告 {項目: 秒}（None = 不量）
+        self.gl = None                         # v4.16：顯示卡算畫面（glcomp.GLCompositor），enable_gl() 打開
+        self.gl_failed = False
+        self.gl_used = False
 
     def _prof_add(self, label: str, dt: float):
         if self.prof is not None:
             self.prof[label] = self.prof.get(label, 0.0) + dt
 
+    # ---------------------------------------------------- 顯示卡算畫面（v4.16，只有輸出用）
+    def enable_gl(self) -> bool:
+        """輸出時：這台電腦量過顯示卡比較快（或 AV_GL=1）就用 OpenGL 放照片影片、疊畫面。失敗就照舊用 CPU。"""
+        if self.preview or self.gl is not None:
+            return self.gl is not None
+        try:
+            from . import glcomp
+            if glcomp.disabled() or not glcomp.available():
+                return False
+            if os.environ.get("AV_GL") != "1":
+                from .accel import gl_ok
+                if not gl_ok():
+                    return False
+            self.gl = glcomp.GLCompositor(self.W, self.H)
+            self.gl_used = True
+        except Exception:
+            self.gl = None
+        return self.gl is not None
+
+    def _gl_off(self):
+        try:
+            self.gl.release()
+        except Exception:
+            pass
+        self.gl = None
+        self.gl_failed = True
+
     # ---------------------------------------------------- 畫面
     def frame(self, t: float) -> np.ndarray:
+        if self.gl is not None:
+            try:
+                return self._frame(t, self.gl)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                self._gl_off()                     # 顯示卡出錯：這支影片剩下的都用 CPU
+        return self._frame(t, None)
+
+    def _frame(self, t: float, gl) -> np.ndarray:
         W, H = self.W, self.H
         canvas = np.empty((H, W, 3), np.uint8)
         canvas[:] = self.bg
         self.used = set()
         p = self.p
+        st = {"fresh": True}           # 畫布還是只有背景色（上傳顯示卡時用清除就好）
+
+        def on_cpu():
+            if gl is not None and gl.where == "gpu":
+                gl.to_cpu(canvas)
+
+        def on_gpu():
+            if gl.where != "gpu":
+                if st["fresh"]:
+                    gl.clear(self.bg)
+                else:
+                    gl.to_gpu(canvas)
+
+        def put(rgb, al, blend):
+            from .glcomp import GLLayer, BLENDS
+            if gl is not None and gl.where == "gpu" and blend in BLENDS and rgb.shape[:2] == (H, W):
+                gl.draw(GLLayer(rgb, al, _ID23, 1.0, False, None, False, blend))
+            else:
+                on_cpu()
+                fx.composite(canvas, rgb, al, blend, 1.0)
+            st["fresh"] = False
+
         for tr in p.visual_order():
             if tr.hidden:
                 continue
@@ -325,7 +390,9 @@ class Engine:
                 _t0 = time.perf_counter() if self.prof is not None else 0.0
                 if c.kind == "adjust":
                     try:
+                        on_cpu()
                         self._adjust(canvas, c, t)
+                        st["fresh"] = False
                     except Exception:
                         import traceback
                         traceback.print_exc()
@@ -334,36 +401,49 @@ class Engine:
                     from . import cards
                     rect = cards.shrink_rect(c.card, t - c.start, c.dur, W, H)
                     if rect:
+                        on_cpu()
                         x, y, w, h = rect
                         small = _acc.resize(canvas, (max(2, w), max(2, h)), interpolation=cv2.INTER_AREA)
                         canvas[:] = 0
                         canvas[y:y + small.shape[0], x:x + small.shape[1]] = small[:H - y, :W - x]
+                        st["fresh"] = False
                 try:
-                    lay = self.clip_layer(c, t)
+                    lt = t - c.start
+                    in_trans = bool(c.trans and c.trans != "無" and lt < c.trans_dur)
+                    sig = bool(c.sig and c.sig != "無")
+                    use_gl = gl is not None and not in_trans and not sig and c.blend in _GL_BLENDS
+                    lay = self.clip_layer(c, t, gl=use_gl)
                     if lay is None:
                         continue
-                    if c.sig and c.sig != "無":
-                        from .signature import apply as _sig
-                        lay = _sig(self, c, t, lay)
-                    lt = t - c.start
-                    if c.trans and c.trans != "無" and lt < c.trans_dur:
-                        _t1 = time.perf_counter() if self.prof is not None else 0.0
-                        prev = p.prev_adjacent(c)
-                        A = self.clip_layer(prev, t) if prev else None
-                        A = A[:2] if A else None
-                        rgb, al = fx.transition(c.trans, A, lay[:2], lt / max(0.05, c.trans_dur), W, H)
-                        fx.composite(canvas, rgb, al, c.blend, 1.0)
-                        if self.prof is not None:
-                            dt_ = time.perf_counter() - _t1
-                            self._prof_add(f"轉場「{c.trans}」", dt_)
-                            _t0 += dt_                    # 轉場的時間不要再算到片段
+                    if use_gl and not isinstance(lay, tuple):       # GLLayer：顯示卡直接畫
+                        on_gpu()
+                        gl.draw(lay)
+                        st["fresh"] = False
                     else:
-                        fx.composite(canvas, lay[0], lay[1], c.blend, 1.0)
+                        if sig:
+                            from .signature import apply as _sig
+                            lay = _sig(self, c, t, lay)
+                        if in_trans:
+                            _t1 = time.perf_counter() if self.prof is not None else 0.0
+                            prev = p.prev_adjacent(c)
+                            A = self.clip_layer(prev, t) if prev else None
+                            A = A[:2] if A else None
+                            rgb, al = fx.transition(c.trans, A, lay[:2], lt / max(0.05, c.trans_dur), W, H)
+                            put(rgb, al, c.blend)
+                            if self.prof is not None:
+                                dt_ = time.perf_counter() - _t1
+                                self._prof_add(f"轉場「{c.trans}」", dt_)
+                                _t0 += dt_                    # 轉場的時間不要再算到片段
+                        else:
+                            put(lay[0], lay[1], c.blend)
                 except Exception:
+                    if gl is not None:
+                        raise                     # 顯示卡模式出錯：整格改用 CPU 重算
                     import traceback
                     traceback.print_exc()
                 if self.prof is not None:
                     self._prof_add(prof_label(c), time.perf_counter() - _t0)
+        on_cpu()
         # 關掉沒用到的影片來源
         for cid in list(self.sources):
             if cid not in self.used:
@@ -395,8 +475,9 @@ class Engine:
             fx.composite(canvas, out, None, "一般", a)
 
     # ---------------------------------------------------- 單一片段
-    def clip_layer(self, c: Clip, t: float):
-        """回傳 (rgb, alpha) 已放到畫布位置；alpha=None 表示整張不透明。"""
+    def clip_layer(self, c: Clip, t: float, gl: bool = False):
+        """回傳 (rgb, alpha) 已放到畫布位置；alpha=None 表示整張不透明。
+        gl=True：可以的話回傳 glcomp.GLLayer（還沒放到畫布，交給顯示卡放）。"""
         W, H = self.W, self.H
         lt = t - c.start
         tf = interp_keyframes(c, min(lt, c.dur))
@@ -583,6 +664,18 @@ class Engine:
             x0, y0 = M[0, 2], M[1, 2]
             x1, y1 = x0 + w * M[0, 0], y0 + h * M[1, 1]
             covers = x0 <= 1.5 and y0 <= 1.5 and x1 >= W - 1.5 and y1 >= H - 1.5
+        # 動態模糊要不要做（動得很快才做）：先算好，顯示卡模式遇到要做的格子就交回 CPU
+        mb = None
+        if c.kind in ("video", "photo") and c.keyframes and c.motion_blur and lt > 0.0:
+            pv = interp_keyframes(c, max(0.0, min(lt, c.dur) - 1.0 / 30))
+            dx, dy = (x - pv["x"]) * W, (y - pv["y"]) * H
+            dz = tf["scale"] / max(1e-3, pv["scale"]) - 1
+            if abs(dz) > 0.006 or dx * dx + dy * dy > 4:
+                mb = (dx, dy, dz)
+        if gl and not identity and self.gl is not None and max(h, w) <= self.gl.max_tex and mb is None \
+                and not (c.fit == "模糊背景" and c.kind in ("video", "photo") and c.scene in ("", "無")):
+            from .glcomp import GLLayer
+            return GLLayer(rgb, alpha, M, opacity, covers, c.id, s < 0.6, c.blend)
         if identity:
             out_rgb = rgb
             out_a = alpha
@@ -600,11 +693,9 @@ class Engine:
             if opaque and rot % 360 == 0 and out_a.min() == 255:
                 out_a = None
         # ---- 動態模糊：關鍵影格動得很快時（甩入、衝擊推近），畫面跟著拉出殘影，比較有專業感
-        if c.kind in ("video", "photo") and c.keyframes and c.motion_blur and lt > 0.0:
+        if mb is not None:
             from .fx3 import dir_blur, zoom_blur
-            pv = interp_keyframes(c, max(0.0, min(lt, c.dur) - 1.0 / 30))
-            dx, dy = (x - pv["x"]) * W, (y - pv["y"]) * H
-            dz = tf["scale"] / max(1e-3, pv["scale"]) - 1
+            dx, dy, dz = mb
             k = 0.9 * c.motion_blur
             if abs(dz) > 0.006:
                 out_rgb = zoom_blur(out_rgb, min(0.25, abs(dz) * 2.2 * k), cx, cy, 4 if self.preview else 6)
@@ -863,6 +954,9 @@ class Engine:
             return None
 
     def close(self):
+        if self.gl is not None:
+            self._gl_off()
+            self.gl_failed = False
         for _, s in self.sources.values():
             s.close()
         self.sources.clear()

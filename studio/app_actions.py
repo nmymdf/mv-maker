@@ -1015,6 +1015,11 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v4.16 新功能】",
+            "‧ 輸出時「放照片影片到畫面上、一層一層疊起來」改用顯示卡（OpenGL）算，CPU 輕鬆很多。",
+            "  第一次開程式會先比一次：畫面跟 CPU 算的一樣、而且比較快才用；出任何問題自動改回 CPU，影片一定輸出得出來。",
+            "  匯出設定「算畫面用顯示卡」可以選「不使用」。說明視窗最下面看得到這台電腦有沒有用。",
+            "",
             "【v4.15 新功能】",
             "‧ 左邊素材區改成 Filmora 的樣子：上面 9 個大圖示分頁（媒體、音訊、標題、轉場、效果、濾鏡、貼圖、範本、AI），",
             "  每一頁左邊是分類（點了展開，有我的最愛、最近用過），上面可以搜尋；轉場也分好類了（基礎溶解、推移、擦除、3D…）。",
@@ -2086,6 +2091,11 @@ class Actions:
         self.pause()
         t0 = time.time()
         from . import export as ex
+        # v4.16：「算畫面用顯示卡」— 輸出的子行程會照環境變數
+        if getattr(self.exp, "gl", "") == "不使用":
+            os.environ["AV_GL"] = "0"
+        elif os.environ.get("AV_GL") == "0":
+            os.environ.pop("AV_GL", None)
 
         from .app import ALSO_RATIOS
         extra = [r for r in ALSO_RATIOS.get(getattr(self.exp, "also", "不要"), []) if r != self.p.ratio] if not audio else []

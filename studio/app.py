@@ -195,6 +195,7 @@ class ExportSettings:
     bitrate: str = "自動（依畫質）"
     abitrate: str = "256 kbps"
     also: str = "不要"            # 同時輸出其他比例（直式、方形）
+    gl: str = "自動（比較快才用）"   # v4.16：放照片影片、疊畫面用顯示卡（OpenGL）
 
 
 ALSO_RATIOS = {"不要": [], "加一支直式 9:16（抖音）": ["9:16"], "加一支方形 1:1（IG）": ["1:1"],

@@ -214,6 +214,7 @@ def _render_chunk(args):
     p = P.from_json(proj_json)
     eng = Engine(p, W, H, fps)
     eng.prof = {}
+    eng.enable_gl()           # v4.16：量過顯示卡比較快才會打開
     enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
@@ -231,10 +232,13 @@ def _render_chunk(args):
         eng.close()
     if rc != 0:
         raise RuntimeError(enc.error())
+    if eng.prof is not None:
+        eng.prof["__gl__"] = 2.0 if eng.gl_used else 0.0
     return eng.prof
 
 
 LAST_REPORT: list = []      # 最近一次輸出的速度報告 [(項目, 秒, 百分比)]
+LAST_GL = False             # v4.16：最近一次輸出有沒有用顯示卡（OpenGL）放照片影片
 
 
 def speed_report(profs: list, wall: float) -> list:
@@ -242,6 +246,8 @@ def speed_report(profs: list, wall: float) -> list:
     tot: dict = {}
     for pr in profs:
         for k, v in (pr or {}).items():
+            if k.startswith("__"):
+                continue
             tot[k] = tot.get(k, 0.0) + v
     s = sum(tot.values()) or 1.0
     rows = sorted(tot.items(), key=lambda kv: -kv[1])
@@ -359,11 +365,13 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
                     time.sleep(0.25)
                 profs = [f.result() for f in futs]
             mgr.shutdown()
-        global LAST_REPORT
+        global LAST_REPORT, LAST_GL
         LAST_REPORT = speed_report(profs, time.time() - t0)
+        LAST_GL = any((pr or {}).get("__gl__") for pr in profs)
         if log:
             st = speed_text(LAST_REPORT)
-            log(f"畫面完成（{time.time() - t0:.0f} 秒），正在混音與合併…" + (f"　最花時間：{st}" if st else ""))
+            log(f"畫面完成（{time.time() - t0:.0f} 秒{'，放照片影片用顯示卡' if LAST_GL else ''}），正在混音與合併…"
+                + (f"　最花時間：{st}" if st else ""))
 
         # 接起來
         lst = os.path.join(tmp, "list.txt")
@@ -430,6 +438,7 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
     p = Project.from_json(proj_json)
     eng = Engine(p, W, H, fps)
     eng.prof = {}
+    eng.enable_gl()           # v4.16：量過顯示卡比較快才會打開
     enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
@@ -449,6 +458,8 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
         eng.close()
     if rc != 0:
         raise RuntimeError(enc.error())
+    if eng.prof is not None:
+        eng.prof["__gl__"] = 2.0 if eng.gl_used else 0.0
     return eng.prof
 
 

@@ -237,7 +237,7 @@ def plan(force: bool = False) -> dict:
         if not force:
             try:
                 p = json.load(open(_plan_file(), encoding="utf-8"))
-                if p.get("key") != key or p.get("v") != 3:
+                if p.get("key") != key or p.get("v") != 4:
                     p = None
             except Exception:
                 p = None
@@ -256,7 +256,14 @@ def plan(force: bool = False) -> dict:
             # 每一種運算：顯示卡快 1.1 倍以上就交給顯示卡（盡量讓顯示卡幫忙，但不會讓輸出變慢）
             ops = {op: bool(v and v[1] > 0 and v[0] / max(0.05, v[1]) >= 1.1) for op, v in bench.items()}
             ocl = (bool(gpu_ms) and cpu_ms / max(0.1, gpu_ms) >= 1.1 or any(ops.values())) and not no_gpu
-            p = {"v": 3, "key": key, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
+            gl = {"ok": False, "why": "設定不使用"}
+            if not no_gpu:
+                try:
+                    from .glcomp import bench_and_check
+                    gl = bench_and_check(1920, 1080)
+                except Exception as ex:
+                    gl = {"ok": False, "why": f"{type(ex).__name__}"}
+            p = {"v": 4, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
                  "cores": cores, "ram_gb": round(ram, 1),
                  "gpu": ad.get("name", ""), "vram_mb": ad.get("vram_mb", 0),
                  "ocl_cpu_ms": round(cpu_ms, 1), "ocl_gpu_ms": round(gpu_ms, 1), "ocl": ocl,
@@ -292,6 +299,15 @@ def export_workers() -> int:
     return int(p.get("workers") or 1)
 
 
+def gl_ok() -> bool:
+    """v4.16：輸出時放照片影片、疊畫面用顯示卡（OpenGL）嗎？量過：畫面一樣、比 CPU 快才用。"""
+    try:
+        p = _STATE["plan"] or plan()
+        return bool((p.get("gl") or {}).get("ok"))
+    except Exception:
+        return False
+
+
 def summary_lines() -> list[str]:
     p = _STATE["plan"] or plan()
     out = [f"CPU {p['cores']} 核心、記憶體 {p['ram_gb']}GB → 輸出時同時算 {p['workers']} 段"]
@@ -312,6 +328,14 @@ def summary_lines() -> list[str]:
         out.append("　各項：" + "、".join(
             f"{names.get(k, k)} {'顯示卡' if (p.get('ops') or {}).get(k) else 'CPU'}"
             f"（{v[0] / max(0.05, v[1]):.1f} 倍）" for k, v in oms.items()))
+    g = p.get("gl") or {}
+    if g.get("gpu_ms"):
+        out.append(f"放照片影片、疊畫面（OpenGL）：{'顯示卡' if g.get('ok') else 'CPU'}"
+                   f"（顯示卡 {g['gpu_ms']:.0f}ms、CPU {g.get('cpu_ms', 0):.0f}ms"
+                   + ("，這台是軟體模擬不算" if g.get("soft") else "")
+                   + (f"，畫面差 {g.get('diff')}" if g.get("diff", 0) >= 2 else "") + "）")
+    else:
+        out.append(f"放照片影片、疊畫面（OpenGL）：CPU（{g.get('why', '沒量')}）")
     ai = p.get("ai_ms") or {}
     if "gpu" in ai and "cpu" in ai:
         out.append(f"AI 去背 / 3D：{'顯示卡' if ai['gpu'] < ai['cpu'] else 'CPU'}"
