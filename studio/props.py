@@ -126,7 +126,7 @@ def _export_rows():
 def _settings_rows():
     from .ai_local import WHISPER_MODELS
     return [("§", "外觀"), ("theme", "主題", "combo", ["深色", "淺色"]), ("font_size", "字體大小", "combo", ["最小", "較小", "小", "標準", "大", "特大"]),
-            ("ui_zoom", "介面縮放（重開生效）", "combo", ["跟 Windows 一樣", "90%", "80%", "70%", "110%", "125%"]),
+            ("ui_zoom", "介面縮放（重開生效）", "combo", ["自動（依螢幕）", "跟 Windows 一樣", "70%", "80%", "90%", "110%", "125%", "150%", "175%", "200%"]),
             ("ui_scale", "時間軸高度", "combo", ["小", "標準", "大", "特大"]),
             ("preview_q", "預覽畫質", "combo", ["流暢", "標準", "清晰"]),
             ("§", "AI"), ("whisper", "語音辨識模型", "combo", list(WHISPER_MODELS)),

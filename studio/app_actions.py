@@ -704,6 +704,7 @@ class Actions:
             b.setVisible(not audio)
         for name in ("裁切", "定格", "分離音訊"):
             if name in getattr(self, "tl_btns", {}):
+                self.tl_btns[name]._force_hidden = audio       # 一排按鈕放不下時也照這個
                 self.tl_btns[name].setVisible(not audio)
         self.b_magnet.setVisible(not audio)
         self.b_more_ratio.setVisible(not audio)
@@ -1013,6 +1014,13 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v4.15 新功能】",
+            "‧ 左邊素材區改成 Filmora 的樣子：上面 9 個大圖示分頁（媒體、音訊、標題、轉場、效果、濾鏡、貼圖、範本、AI），",
+            "  每一頁左邊是分類（點了展開，有我的最愛、最近用過），上面可以搜尋；轉場也分好類了（基礎溶解、推移、擦除、3D…）。",
+            "‧ 字和按鈕變大：預設字體「標準」，大螢幕（例如 2560×1440）自動放大到跟 Filmora 差不多；「版面 ▾」或設定裡可以自己調（介面縮放到 200%）。",
+            "‧ 縮圖變大；左邊素材區預設寬一點；右上角「輸出影片」改叫「匯出」。",
+            "‧ 輸出完成時會說「最花時間」的是哪幾樣（例如 元素「太陽光束」45%），想輸出快一點可以從那裡下手。",
             "",
             "【v4.14 新功能】",
             "‧ 輸出時讓顯示卡多幫忙：內附的 ffmpeg 換成 8.1 版，GTX 10 系列（例如 GTX 1050 Ti）也能用顯示卡壓縮影片（NVENC）；",
@@ -2099,7 +2107,9 @@ class Actions:
                               bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
                 return
             names = "、".join(os.path.basename(x) for x in outs)
-            self.say(f"輸出完成：{names}（{(time.time() - t0) / 60:.1f} 分鐘）", "ok")
+            st = ex.speed_text(ex.LAST_REPORT, 3) if not audio else ""
+            self.say(f"輸出完成：{names}（{(time.time() - t0) / 60:.1f} 分鐘）"
+                     + (f"。最花時間：{st}" if st else ""), "ok")
 
         if audio:
             self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done)

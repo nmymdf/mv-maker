@@ -386,3 +386,10 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   GTX 10 系列(Pascal)最高 580 驅動 → 9 版永遠開不起 NVENC(Archie 的 GTX 1050 Ti 驅動 582.78);8.1 用 SDK 13.0 只要 570+。workflow 備用下載也改 n8.1。
   export.HW_REASON/hw_reason_text(ffmpeg 錯誤 → 中文原因,顯示在輸出狀態);engine.HWDEC_MIN_PX 720p 以上就 -hwaccel auto;
   accel 量測 v3:_bench_ops 模糊/縮放/移動旋轉/扭曲分開量,快 1.1 倍以上就交給顯示卡(_STATE["ops"]、_use(img, op)),summary_lines 列各項。smoke s_v414。
+- v4.15.0(F148-1,Archie 12/20 說動手):左邊素材區 Filmora 式:library.LibTabButton(程式畫圖示 _tab_icon,選到青綠 _TAB_COL+底線)9 個分頁 媒體/音訊/標題/轉場/效果/濾鏡/貼圖/範本/AI,
+  LibTabPage(左 QTreeWidget#libcats 側欄:每項 全部/★我的最愛/最近用過/分類,選到的才展開;上面 QLineEdit#libsearch 搜尋=分類∩名字;右邊放舊頁);舊 13 頁照舊建(self.old_pages),
+  _tidy_old_pages 藏舊頁的標題/分段/分類選單(_fx_page 新增 w.switch/w.picks/w.segw/w.cat_stack/w.title_lab/w.head_row);_tab_spec 對應表;show_page(舊頁名) → self.pages[舊名]=(分頁, 項目);
+  transition_cats() 依名字關鍵字分 10 類+其他。app.auto_zoom(依主螢幕寬:≥2400→1.5、≥2000→1.25、≥3400→2;建立 QApplication 前用 GetSystemMetrics),
+  UI_ZOOM 加 自動/150/175/200%,預設 字體「標準」、介面縮放「自動（依螢幕）」(ui_v415 一次性把舊預設「小」「跟 Windows 一樣」改掉);layout_sizes_v415(舊版面不沿用),預設左邊 0.4;
+  fxgrid.THUMB 132×74;「輸出影片」→「匯出」。輸出速度報告:Engine.prof/_prof_add/prof_label(爆款場景/元素/字卡/文字/照片影片(特效)/轉場分開),子行程回傳 prof,
+  export.speed_report/speed_text/LAST_REPORT,輸出完成訊息加「最花時間」。smoke s_v415。還沒做:上面選單 檔案/編輯/工具/檢視/說明。

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QAbstractItemView, 
 from .jobs import np_qimage
 
 MIME = "application/x-av-fx"
-THUMB = QSize(108, 61)
+THUMB = QSize(132, 74)          # v4.15：縮圖大一點（像 Filmora）
 NF = 10                       # 縮圖動畫幾張
 DEMO_W, DEMO_H, DEMO_NF = 640, 360, 48
 DEMO_FPS = 12                 # 示範用真實速度播放

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 import subprocess
 from functools import lru_cache
 
@@ -271,6 +272,28 @@ def apply_face_mosaic(src: np.ndarray, boxes: list, mode: str = "馬賽克") -> 
     return out
 
 
+def prof_label(c: Clip) -> str:
+    """輸出速度報告裡的名字（同一種東西合在一起算）。"""
+    if getattr(c, "scene", "") and c.scene not in ("", "無"):
+        return f"爆款場景「{c.scene}」"
+    if c.kind == "element":
+        return f"元素「{c.elem}」"
+    if c.kind == "card":
+        return f"字卡「{c.card}」"
+    if c.kind == "text":
+        return "文字字幕"
+    if c.kind == "adjust":
+        return "調整圖層"
+    if c.kind in ("photo", "video"):
+        base = "照片" if c.kind == "photo" else "影片"
+        extra = [x for x in (c.effect if c.effect not in ("", "無") else "",
+                             c.sig if getattr(c, "sig", "") not in ("", "無") else "",
+                             getattr(c, "person_fx", "") if getattr(c, "person_fx", "") not in ("", "無") else "",
+                             getattr(c, "photo3d", "") if getattr(c, "photo3d", "") not in ("", "無") else "") if x]
+        return base + (f"（{'、'.join(extra)}）" if extra else "")
+    return c.kind
+
+
 class Engine:
     def __init__(self, project: Project, W: int, H: int, fps: int = 30, preview: bool = False):
         self.p, self.W, self.H, self.fps, self.preview = project, W, H, fps, preview
@@ -280,6 +303,11 @@ class Engine:
         self.bg = fx.hex_rgb(project.bg_color)
         self.segmenter = None
         self._grade_cache: dict = {}
+        self.prof: dict | None = None          # v4.15：輸出速度報告 {項目: 秒}（None = 不量）
+
+    def _prof_add(self, label: str, dt: float):
+        if self.prof is not None:
+            self.prof[label] = self.prof.get(label, 0.0) + dt
 
     # ---------------------------------------------------- 畫面
     def frame(self, t: float) -> np.ndarray:
@@ -294,6 +322,7 @@ class Engine:
             for c in p.track_clips(tr.id):
                 if not (c.start <= t < c.end):
                     continue
+                _t0 = time.perf_counter() if self.prof is not None else 0.0
                 if c.kind == "adjust":
                     try:
                         self._adjust(canvas, c, t)
@@ -318,16 +347,23 @@ class Engine:
                         lay = _sig(self, c, t, lay)
                     lt = t - c.start
                     if c.trans and c.trans != "無" and lt < c.trans_dur:
+                        _t1 = time.perf_counter() if self.prof is not None else 0.0
                         prev = p.prev_adjacent(c)
                         A = self.clip_layer(prev, t) if prev else None
                         A = A[:2] if A else None
                         rgb, al = fx.transition(c.trans, A, lay[:2], lt / max(0.05, c.trans_dur), W, H)
                         fx.composite(canvas, rgb, al, c.blend, 1.0)
+                        if self.prof is not None:
+                            dt_ = time.perf_counter() - _t1
+                            self._prof_add(f"轉場「{c.trans}」", dt_)
+                            _t0 += dt_                    # 轉場的時間不要再算到片段
                     else:
                         fx.composite(canvas, lay[0], lay[1], c.blend, 1.0)
                 except Exception:
                     import traceback
                     traceback.print_exc()
+                if self.prof is not None:
+                    self._prof_add(prof_label(c), time.perf_counter() - _t0)
         # 關掉沒用到的影片來源
         for cid in list(self.sources):
             if cid not in self.used:

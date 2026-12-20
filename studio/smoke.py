@@ -7399,6 +7399,87 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v410")
 
+    def s_v415():
+        """v4.15：Filmora 式素材區（9 個大分頁、左邊分類欄、搜尋）、依螢幕自動放大、輸出速度報告。"""
+        bad, res = [], []
+        try:
+            from . import library as _lb415, app as _ap415, export as _ex415, fx as _fx415
+            from .engine import Engine as _En415
+            lib_ = w.library
+            names_ = [lib_.group.button(i).name for i in range(len(lib_.tab_pages))]
+            if names_ != ["媒體", "音訊", "標題", "轉場", "效果", "濾鏡", "貼圖", "範本", "AI"]:
+                bad.append(f"tabs {names_}")
+            for old_ in ("素材", "爆款", "音樂", "音效", "文字", "字卡", "轉場", "濾鏡", "特效", "元素", "貼圖", "範本", "一鍵\nAI"):
+                if old_ not in lib_.pages:
+                    bad.append("old page " + old_.replace("\n", ""))
+                    continue
+                lib_.show_page(old_)
+                app.processEvents()
+                ti_, ei_ = lib_.pages[old_]
+                tp_ = lib_.tab_pages[ti_]
+                if lib_.stack.currentIndex() != ti_ or tp_.stack.currentWidget() is None:
+                    bad.append("show " + old_)
+            # 轉場分類：每個轉場剛好一類
+            tc_ = _lb415.transition_cats()
+            alln_ = [n_ for v_ in tc_.values() for n_ in v_]
+            if sorted(alln_) != sorted(n_ for n_ in _fx415.TRANSITIONS if n_ != "無") or len(alln_) != len(set(alln_)):
+                bad.append("trans cats")
+            res.append("transcats=" + ",".join(f"{k_}{len(v_)}" for k_, v_ in tc_.items()))
+            # 分類＋搜尋
+            lib_.show_page("轉場")
+            tp_ = lib_.tab_pages[lib_.pages["轉場"][0]]
+            g_ = tp_.entries[0]["grid"]
+            tp_.select(0, "基礎溶解")
+            vis_ = {n_ for n_, it_ in g_._items.items() if not it_.isHidden()}
+            if vis_ != set(tc_["基礎溶解"]):
+                bad.append("cat filter")
+            tp_.search.setText("淡")
+            vis_ = {n_ for n_, it_ in g_._items.items() if not it_.isHidden()}
+            if not vis_ or any("淡" not in n_ for n_ in vis_):
+                bad.append("search")
+            tp_.search.setText("")
+            tp_.select(0, "全部")
+            if any(it_.isHidden() for it_ in g_._items.values()):
+                bad.append("all")
+            shot("44_library_trans")()
+            # 每一頁的格子沒有被擠到看不見
+            for tp2_ in lib_.tab_pages:
+                if tp2_.tree.width() > lib_.width() * 0.6:
+                    bad.append("tree too wide " + tp2_.name)
+            # 上面的選單（Filmora 式）：按鈕在、選單裡用到的功能都在
+            for b_ in ("b_file", "b_menu_edit", "b_menu_tools", "b_menu_view", "b_menu_help"):
+                if not getattr(w, b_, None) or not getattr(w, b_).isVisible():
+                    bad.append("menu " + b_)
+            for m_ in ("undo", "redo", "cut", "copy", "paste", "duplicate", "delete_selected", "split_at_playhead", "select_all",
+                       "copy_fx", "paste_fx", "wizard_open", "ai_autofix_toggle", "open_subs", "make_music",
+                       "snap_cuts_to_beats", "pick_best_media", "show_help", "check_update"):
+                if not callable(getattr(w, m_, None)):
+                    bad.append("menu fn " + m_)
+            # 依螢幕自動放大
+            if _ap415.auto_zoom(2560, 1440) != "1.5" or _ap415.auto_zoom(1920, 1080) != "" or _ap415.auto_zoom(3840, 2160) != "2":
+                bad.append("auto zoom")
+            if _ap415.Settings().font_size != "標準" or _ap415.Settings().ui_zoom != "自動（依螢幕）":
+                bad.append("defaults")
+            # 輸出速度報告
+            e_ = _En415(w.p, 320, 180, 30)
+            e_.prof = {}
+            try:
+                for k_ in range(6):
+                    e_.frame(1.0 + k_ * 0.5)
+            finally:
+                e_.close()
+            res.append("prof=" + ",".join(sorted(e_.prof)))
+            if not e_.prof:
+                bad.append("prof empty")
+            rep_ = _ex415.speed_report([{"甲": 3.0, "乙": 1.0}, {"甲": 1.0}], 5)
+            if rep_[0][0] != "甲" or rep_[0][2] != 80 or "甲 80%" not in _ex415.speed_text(rep_):
+                bad.append(f"report {rep_}")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        report.append("v415 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v415")
+
     def s_v414():
         """v4.14：顯示卡分工（每種運算分開判斷）、編碼器開不起來的中文原因、720p 以上影片用顯示卡解碼。"""
         bad = []
@@ -8479,7 +8560,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

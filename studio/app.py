@@ -33,15 +33,148 @@ from .timeline import Timeline, kind_track
 PREVIEW_Q = {"流暢": 360, "標準": 480, "清晰": 720}
 UI_SCALE = {"小": 0.8, "標準": 1.0, "大": 1.25, "特大": 1.5}
 FONT_SCALE = {"最小": 0.7, "較小": 0.78, "小": 0.86, "標準": 1.0, "大": 1.15, "特大": 1.3}
-UI_ZOOM = {"跟 Windows 一樣": "", "90%": "0.9", "80%": "0.8", "70%": "0.7", "110%": "1.1", "125%": "1.25"}
+UI_ZOOM = {"自動（依螢幕）": "auto", "跟 Windows 一樣": "", "70%": "0.7", "80%": "0.8", "90%": "0.9", "110%": "1.1",
+           "125%": "1.25", "150%": "1.5", "175%": "1.75", "200%": "2"}
+
+
+def auto_zoom(logical_w: int, logical_h: int = 0) -> str:
+    """v4.15：依螢幕大小自動放大（像 Filmora）：2560×1440（Windows 100%）→ 1.5 倍。
+    回傳 QT_SCALE_FACTOR 字串，""=不放大。logical_w 是 Windows 縮放之後的寬度。"""
+    if logical_w >= 3400:
+        return "2"
+    if logical_w >= 2400:
+        return "1.5"
+    if logical_w >= 2000:
+        return "1.25"
+    return ""
+
+
+def _screen_logical_size():
+    """建立 QApplication 之前讀主螢幕大小（Windows：還沒宣告 DPI 感知時拿到的就是縮放後的大小）。"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            return int(u.GetSystemMetrics(0)), int(u.GetSystemMetrics(1))
+        except Exception:
+            return 0, 0
+    try:
+        return tuple(int(x) for x in os.environ.get("AV_SCREEN", "0x0").split("x"))[:2]
+    except Exception:
+        return 0, 0
+
+
+class OverflowRow(QWidget):
+    """一排按鈕：寬度不夠時，從「彈性空白」前面那一段的最後面開始收進「»」選單（滑鼠點了一樣能用）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.lay = QHBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(4)
+        self.more = QPushButton("»")
+        self.more.setObjectName("tool")
+        self.more.setToolTip("更多工具")
+        self.more.clicked.connect(self._show_more)
+        self.more.hide()
+        self._hidden = []
+
+    def finish(self):
+        # 彈性空白前面是可以收起來的工具；後面（吸附、縮放）一直顯示
+        self.left = []
+        for i in range(self.lay.count()):
+            it = self.lay.itemAt(i)
+            if it.spacerItem() is not None and it.spacerItem().expandingDirections() & Qt.Horizontal:
+                self.lay.insertWidget(i, self.more)
+                break
+            if it.widget() is not None:
+                self.left.append(it.widget())
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit(e.size().width())
+
+    def _fit(self, W):
+        sp = self.lay.spacing()
+        right = 0
+        seen_more = False
+        for i in range(self.lay.count()):
+            it = self.lay.itemAt(i)
+            w = it.widget()
+            if w is self.more:
+                seen_more = True
+                continue
+            if seen_more and w is not None:
+                right += w.sizeHint().width() + sp
+        avail = W - right - self.more.sizeHint().width() - 3 * sp
+        used, self._hidden = 0, []
+        for w in self.left:
+            need = w.sizeHint().width() + sp
+            if used + need <= avail and not self._hidden:
+                w.setVisible(not getattr(w, "_force_hidden", False))
+                used += need
+            else:
+                w.setVisible(False)
+                if isinstance(w, QPushButton):
+                    self._hidden.append(w)
+        if not self._hidden:                        # 全部放得下：不要「»」，空間也還回去
+            for w in self.left:
+                w.setVisible(not getattr(w, "_force_hidden", False))
+        self.more.setVisible(bool(self._hidden))
+
+    def _show_more(self):
+        m = QMenu(self)
+        for b in self._hidden:
+            if getattr(b, "_force_hidden", False):
+                continue
+            m.addAction(b.text(), b.click)
+        m.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
+
+
+class TriSplit:
+    """v4.15：兩層分隔線（上面 素材｜預覽，再加右邊整條屬性）當成以前的三欄 [素材, 預覽, 屬性] 來用。"""
+
+    def __init__(self, top, outer):
+        self.top, self.outer = top, outer
+
+    def sizes(self):
+        t, o = self.top.sizes(), self.outer.sizes()
+        return [t[0], t[1], o[1]] if len(t) >= 2 and len(o) >= 2 else [0, 0, 0]
+
+    def setSizes(self, sz):
+        a, b, c = (list(sz) + [0, 0, 0])[:3]
+        hw = self.top.handleWidth()
+        self.outer.setSizes([max(1, a + b + (hw if a > 0 else 0)), c])
+        self.top.setSizes([a, b])
+
+    def width(self):
+        return self.outer.width()
+
+    @property
+    def splitterMoved(self):
+        return _BothMoved(self.top, self.outer)
+
+
+class _BothMoved:
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+
+    def connect(self, fn):
+        self.a.splitterMoved.connect(fn)
+        self.b.splitterMoved.connect(fn)
 
 
 @dataclass
 class Settings:
     theme: str = "深色"
     ui_scale: str = "標準"
-    font_size: str = "小"
-    ui_zoom: str = "跟 Windows 一樣"
+    font_size: str = "標準"
+    ui_zoom: str = "自動（依螢幕）"
     preview_q: str = "標準"
     whisper: str = "標準（small）"
     api_key: str = ""
@@ -185,8 +318,15 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         title.setObjectName("appTitle")
         th.addWidget(title)
         th.addSpacing(10)
-        self.b_file = tbtn("檔案 ▾", self._file_menu, obj="")
+        self.b_file = tbtn("檔案", self._file_menu, obj="menubtn")
         th.addWidget(self.b_file)
+        # v4.15：Filmora 式選單：編輯、工具、檢視、說明
+        self.b_menu_edit = tbtn("編輯", lambda: self._top_menu("編輯"), obj="menubtn")
+        self.b_menu_tools = tbtn("工具", lambda: self._top_menu("工具"), obj="menubtn")
+        self.b_menu_view = tbtn("檢視", lambda: self._top_menu("檢視"), obj="menubtn")
+        self.b_menu_help = tbtn("說明", lambda: self._top_menu("說明"), obj="menubtn")
+        for b_ in (self.b_menu_edit, self.b_menu_tools, self.b_menu_view, self.b_menu_help):
+            th.addWidget(b_)
         th.addSpacing(10)
         self.mode_group = QButtonGroup(self)
         for i, name in enumerate(["影片剪輯", "只剪音樂"]):
@@ -212,7 +352,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.b_layout = tbtn("版面 ▾", self._layout_menu, "預設、大預覽、大時間軸、隱藏屬性、字體大小", obj="")
         th.addWidget(self.b_layout)
         th.addWidget(tbtn("設定", lambda: self.show_right("settings"), obj=""))
-        self.b_export = tbtn("輸出影片", lambda: self.show_right("export"), "輸出成 MP4 等影片檔（只剪音樂模式是音樂檔）", obj="gold")
+        self.b_export = tbtn("匯出", lambda: self.show_right("export"), "輸出成 MP4 等影片檔（只剪音樂模式是音樂檔）", obj="gold")
         th.addWidget(self.b_export)
         author = QLabel(f"作者：ArchieKUO　v{VERSION}")
         author.setObjectName("author")
@@ -228,13 +368,18 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.vsplit = QSplitter(Qt.Vertical)
         self.vsplit.setChildrenCollapsible(False)
         self.vsplit.setHandleWidth(10)
-        self.hsplit = QSplitter(Qt.Horizontal)
-        self.hsplit.setChildrenCollapsible(False)
-        self.hsplit.setHandleWidth(10)
+        # v4.15：Filmora 經典版面：右邊屬性從上到下整條；左邊上面是素材＋預覽、下面是時間軸
+        self.outer_split = QSplitter(Qt.Horizontal)
+        self.outer_split.setChildrenCollapsible(False)
+        self.outer_split.setHandleWidth(10)
+        self.top_split = QSplitter(Qt.Horizontal)
+        self.top_split.setChildrenCollapsible(False)
+        self.top_split.setHandleWidth(10)
+        self.hsplit = TriSplit(self.top_split, self.outer_split)     # [素材, 預覽, 屬性] 三個寬度（舊程式照用）
 
         self.library = Library(self)
         self.library.setMinimumWidth(300)
-        self.hsplit.addWidget(self.library)
+        self.top_split.addWidget(self.library)
 
         # 預覽 / 波形
         self.center_stack = CurrentStack()
@@ -290,7 +435,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.demo_view = DemoView(self)
         self.demo_view.closed.connect(self.close_demo)
         self.center_stack.addWidget(self.demo_view)
-        self.hsplit.addWidget(self.center_stack)
+        self.top_split.addWidget(self.center_stack)
 
         # 右邊
         self.right = QFrame()
@@ -359,11 +504,9 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.b_do_export.setMinimumHeight(48)
         rl.addWidget(self.b_do_export)
         self.right_mode = "props"
-        self.hsplit.addWidget(self.right)
-        self.hsplit.setStretchFactor(0, 3)
-        self.hsplit.setStretchFactor(1, 6)
-        self.hsplit.setStretchFactor(2, 3)
-        self.vsplit.addWidget(self.hsplit)
+        self.top_split.setStretchFactor(0, 1)
+        self.top_split.setStretchFactor(1, 1)
+        self.vsplit.addWidget(self.top_split)
 
         # 時間軸
         tlw = QFrame()
@@ -371,8 +514,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         tv = QVBoxLayout(tlw)
         tv.setContentsMargins(6, 6, 6, 6)
         tv.setSpacing(4)
-        tb = QHBoxLayout()
-        tb.setSpacing(4)
+        tbw = OverflowRow()                         # v4.15：放不下的按鈕收進最右邊「»」（像 Filmora）
+        tb = tbw.lay
         self.tl_btns = {}
         for text, fn, tip in [("↶", self.undo, "復原（Ctrl+Z）"), ("↷", self.redo, "重做（Ctrl+Y）"), ("|", None, ""),
                               ("✂ 分割", self.split_at_playhead, "在播放位置剪開（S 或 Ctrl+B）"),
@@ -421,7 +564,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         tb.addWidget(self.zoom_slider)
         tb.addWidget(tbtn("＋", lambda: self.timeline.set_zoom(self.timeline.pps * 1.4), "放大時間軸（Ctrl+滾輪）"))
         tb.addWidget(tbtn("全部", lambda: self.timeline.zoom_fit(), "整個時間軸放進畫面（Ctrl+0）"))
-        tv.addLayout(tb)
+        tbw.finish()
+        tv.addWidget(tbw)
         self.timeline = Timeline(self)
         self.timeline.seek.connect(self.set_playhead)
         self.timeline.context.connect(self._clip_menu)
@@ -433,7 +577,11 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.vsplit.splitterMoved.connect(lambda *_: self._layout_timer.start())
         self.vsplit.setStretchFactor(0, 5)
         self.vsplit.setStretchFactor(1, 4)
-        bv.addWidget(self.vsplit, 1)
+        self.outer_split.addWidget(self.vsplit)
+        self.outer_split.addWidget(self.right)
+        self.outer_split.setStretchFactor(0, 4)
+        self.outer_split.setStretchFactor(1, 1)
+        bv.addWidget(self.outer_split, 1)
         v.addWidget(body, 1)
 
         # ---- 下方工作列
@@ -463,9 +611,17 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         h = QHBoxLayout()
         h.setSpacing(6)
         if not mini:
+            # v4.15：像 Filmora 分兩排：上面 時間｜格線、截圖、畫質、全螢幕；下面 播放按鈕置中（預覽區可以比較窄）
+            outer = QVBoxLayout()
+            outer.setSpacing(4)
+            top = QHBoxLayout()
+            top.setSpacing(6)
             self.time_label = QLabel("00:00.0 / 00:00.0")
             self.time_label.setObjectName("time")
-            h.addWidget(self.time_label)
+            top.addWidget(self.time_label)
+            top.addStretch(1)
+            outer.addLayout(top)
+            outer.addLayout(h)
         h.addStretch(1)
         for b in (tbtn("⇤", lambda: self.set_playhead(0), "回到開頭（Home）", obj="big"),
                   tbtn("◀", lambda: self.step(-1), "上一格（←）", obj="big")):
@@ -485,11 +641,12 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         h.addStretch(1)
         if not mini:
             self.b_grid = tbtn("格線", lambda: self._grid(), "顯示三分線和安全框", checkable=True)
-            h.addWidget(self.b_grid)
-            h.addWidget(tbtn("截圖", self.snapshot, "把目前畫面存成圖片"))
+            top.addWidget(self.b_grid)
+            top.addWidget(tbtn("截圖", self.snapshot, "把目前畫面存成圖片"))
             self.b_pq = tbtn(f"畫質：{self.cfg.preview_q} ▾", self._pq_menu, "預覽畫質：電腦慢就選「流暢」（不影響輸出）")
-            h.addWidget(self.b_pq)
-            h.addWidget(tbtn("⛶", self.fullscreen_preview, "全螢幕播放（F11，Esc 離開）", obj="big"))
+            top.addWidget(self.b_pq)
+            top.addWidget(tbtn("⛶", self.fullscreen_preview, "全螢幕播放（F11，Esc 離開）", obj="big"))
+            return outer
         else:
             self.time_label2 = QLabel("")
             self.time_label2.setObjectName("time")
@@ -503,7 +660,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             QTimer.singleShot(0, self._initial_sizes)
 
     def _initial_sizes(self):
-        saved = self.qs.value("layout_sizes", "")
+        saved = self.qs.value("layout_sizes_v415b", "")
         if saved:
             try:
                 d = json.loads(saved)
@@ -519,13 +676,39 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
 
     def _save_layout(self):
         try:
-            self.qs.setValue("layout_sizes", json.dumps({"h": self.hsplit.sizes(), "v": self.vsplit.sizes(),
+            self.qs.setValue("layout_sizes_v415b", json.dumps({"h": self.hsplit.sizes(), "v": self.vsplit.sizes(),
                                                          "right": self.right.isVisible(),
                                                          "left": self.library.isVisible()}))
         except Exception:
             pass
 
-    def _layout_menu(self):
+    def _top_menu(self, which):
+        """上面的選單（檔案在 _file_menu）。"""
+        if which == "檢視":
+            return self._layout_menu(self.b_menu_view)
+        m = QMenu(self)
+        if which == "編輯":
+            for t, fn in [("復原　Ctrl+Z", self.undo), ("重做　Ctrl+Y", self.redo), (None, None),
+                          ("剪下　Ctrl+X", self.cut), ("複製　Ctrl+C", self.copy), ("貼上　Ctrl+V", self.paste),
+                          ("複製一份　Ctrl+D", self.duplicate), ("刪除　Delete", self.delete_selected), (None, None),
+                          ("在播放位置分割　Ctrl+B", self.split_at_playhead), ("全選　Ctrl+A", self.select_all), (None, None),
+                          ("複製效果　Ctrl+Alt+C", self.copy_fx), ("貼上效果　Ctrl+Alt+V", self.paste_fx)]:
+                m.addSeparator() if t is None else m.addAction(t, fn)
+            b_ = self.b_menu_edit
+        elif which == "工具":
+            for t, fn in [("影片精靈（選資料夾做成影片）", self.wizard_open), ("一鍵 AI 修圖　Alt+Shift+A", self.ai_autofix_toggle),
+                          (None, None), ("字幕表（整批編輯字幕）", self.open_subs), ("產生配樂", self.make_music),
+                          ("剪接點對齊拍子", self.snap_cuts_to_beats), ("挑最好的照片", self.pick_best_media), (None, None),
+                          ("設定", lambda: self.show_right("settings"))]:
+                m.addSeparator() if t is None else m.addAction(t, fn)
+            b_ = self.b_menu_tools
+        else:
+            m.addAction("使用說明與快速鍵　F1", self.show_help)
+            m.addAction("★ 更新到新版", self.check_update)
+            b_ = self.b_menu_help
+        m.exec(b_.mapToGlobal(b_.rect().bottomLeft()))
+
+    def _layout_menu(self, anchor=None):
         m = QMenu(self)
         for name, tip in [("預設", "左邊素材、中間預覽、右邊屬性、下面時間軸"), ("大預覽", "預覽畫面最大"),
                           ("大時間軸", "時間軸最高，方便剪輯"), ("大素材區", "左邊素材格子比較寬")]:
@@ -543,7 +726,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             a = fm.addAction(n, lambda n=n: self.set_font_size(n))
             a.setCheckable(True)
             a.setChecked(self.cfg.font_size == n)
-        zm = m.addMenu("介面縮放（整個畫面變小 = 工作區變大，重新開啟後生效）")
+        zm = m.addMenu("介面縮放（整個畫面放大縮小，重新開啟後生效）")
         for n in UI_ZOOM:
             a = zm.addAction(n, lambda n=n: self._set_zoom(n))
             a.setCheckable(True)
@@ -555,7 +738,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             a.setChecked(self.cfg.ui_scale == n)
         m.addSeparator()
         m.addAction("每條分隔線都可以用滑鼠拖曳調整大小，會自動記住").setEnabled(False)
-        m.exec(self.b_layout.mapToGlobal(self.b_layout.rect().bottomLeft()))
+        anchor = anchor if isinstance(anchor, QWidget) else self.b_layout      # 按鈕 clicked 會傳 False 進來
+        m.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _set_zoom(self, n):
         self.cfg.ui_zoom = n
@@ -608,11 +792,12 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             self.hsplit.setSizes([left, W - left - right, right])
             self.vsplit.setSizes([int(H * 0.56), H - int(H * 0.56)])
         else:
-            left = max(400, int(W * 0.28))
-            right = max(320, int(W * 0.22))
+            # v4.15：照 Filmora 經典版面的比例：素材 38%、預覽 39%、右邊屬性 23%（整條）；上面 57%
+            left = max(420, int(W * 0.38))
+            right = max(300, int(W * 0.23))
             if W < 1250:            # 小螢幕（1366 寬）：兩邊窄一點，預覽才不會太小
-                left, right = max(330, int(W * 0.26)), max(270, int(W * 0.2))
-            top = 0.66 if H < 720 else 0.56     # 矮螢幕（768 高）：上面大一點
+                left, right = max(380, int(W * 0.34)), max(270, int(W * 0.21))
+            top = 0.64 if H < 720 else 0.57     # 矮螢幕（768 高）：上面大一點
             self.hsplit.setSizes([left, W - left - right, right])
             self.vsplit.setSizes([int(H * top), H - int(H * top)])
         self.timeline.zoom_fit()
@@ -1343,8 +1528,19 @@ def main():
         except Exception:
             pass
     try:
-        _cfg0 = json.loads(QSettings("ArchieKUO", APP_NAME).value("settings", "{}") or "{}")
-        z = UI_ZOOM.get(_cfg0.get("ui_zoom", ""), "")
+        _qs0 = QSettings("ArchieKUO", APP_NAME)
+        _cfg0 = json.loads(_qs0.value("settings", "{}") or "{}")
+        if _cfg0 and not _qs0.value("ui_v415"):
+            # v4.15：以前預設太小（字「小」、不放大）→ 改成「標準」＋「自動（依螢幕）」；自己改過的不動
+            if _cfg0.get("font_size", "小") == "小":
+                _cfg0["font_size"] = "標準"
+            if _cfg0.get("ui_zoom", "跟 Windows 一樣") == "跟 Windows 一樣":
+                _cfg0["ui_zoom"] = "自動（依螢幕）"
+            _qs0.setValue("settings", json.dumps(_cfg0, ensure_ascii=False))
+        _qs0.setValue("ui_v415", "1")
+        z = UI_ZOOM.get(_cfg0.get("ui_zoom", "自動（依螢幕）"), "auto")
+        if z == "auto":
+            z = auto_zoom(*_screen_logical_size())
         if z and not os.environ.get("QT_SCALE_FACTOR"):
             os.environ["QT_SCALE_FACTOR"] = z
     except Exception:
@@ -1366,7 +1562,7 @@ def main():
     except Exception:
         cfg = {}
     dark = os.environ.get("AV_THEME", "dark" if cfg.get("theme", "深色") == "深色" else "light") == "dark"
-    apply_theme(app, dark, FONT_SCALE.get(cfg.get("font_size", "小"), 0.86))
+    apply_theme(app, dark, FONT_SCALE.get(cfg.get("font_size", "標準"), 1.0))
     w = MainWindow()
     try:
         from .accel import start_background

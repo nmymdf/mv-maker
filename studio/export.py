@@ -213,10 +213,14 @@ def _render_chunk(args):
     from .engine import Engine
     p = P.from_json(proj_json)
     eng = Engine(p, W, H, fps)
+    eng.prof = {}
     enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
-            enc.write(eng.frame(i / fps).tobytes())
+            fr = eng.frame(i / fps).tobytes()
+            t_ = time.perf_counter()
+            enc.write(fr)
+            eng._prof_add("壓縮影片（送給編碼器）", time.perf_counter() - t_)
             if q is not None and (i - f0) % 10 == 9:
                 q.put(10)
         rc = enc.close()
@@ -227,6 +231,26 @@ def _render_chunk(args):
         eng.close()
     if rc != 0:
         raise RuntimeError(enc.error())
+    return eng.prof
+
+
+LAST_REPORT: list = []      # 最近一次輸出的速度報告 [(項目, 秒, 百分比)]
+
+
+def speed_report(profs: list, wall: float) -> list:
+    """各段子行程量的時間合起來 → 最花時間的前幾名 [(項目, 秒, 百分比)]。"""
+    tot: dict = {}
+    for pr in profs:
+        for k, v in (pr or {}).items():
+            tot[k] = tot.get(k, 0.0) + v
+    s = sum(tot.values()) or 1.0
+    rows = sorted(tot.items(), key=lambda kv: -kv[1])
+    return [(k, round(v, 1), round(100 * v / s)) for k, v in rows]
+
+
+def speed_text(rows: list, top: int = 4) -> str:
+    rows = [r for r in rows if r[2] >= 3][:top]
+    return "、".join(f"{k} {p}%" for k, _v, p in rows)
 
 
 def export_video_safe(*a, progress=None, cancelled=lambda: False, log=None, **kw) -> str:
@@ -311,8 +335,8 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
             ctx_q = _ListQueue()
             fut_res = None
             # 同一個行程直接算（方便除錯，也避免小片段開行程的負擔）
-            _render_one_inline(proj_json, W, H, fps, 0, n, parts[0], crf, encoder, progress, cancelled, n,
-                               hevc and direct)
+            profs = [_render_one_inline(proj_json, W, H, fps, 0, n, parts[0], crf, encoder, progress, cancelled, n,
+                                        hevc and direct)]
         else:
             mgr = mp.Manager()
             q = mgr.Queue()
@@ -333,11 +357,13 @@ def export_video(p: Project, out_path: str, fmt: str = "MP4（H.264，最通用�
                     if all(f.done() for f in futs):
                         break
                     time.sleep(0.25)
-                for f in futs:
-                    f.result()
+                profs = [f.result() for f in futs]
             mgr.shutdown()
+        global LAST_REPORT
+        LAST_REPORT = speed_report(profs, time.time() - t0)
         if log:
-            log(f"畫面完成（{time.time() - t0:.0f} 秒），正在混音與合併…")
+            st = speed_text(LAST_REPORT)
+            log(f"畫面完成（{time.time() - t0:.0f} 秒），正在混音與合併…" + (f"　最花時間：{st}" if st else ""))
 
         # 接起來
         lst = os.path.join(tmp, "list.txt")
@@ -403,12 +429,16 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
     from .engine import Engine
     p = Project.from_json(proj_json)
     eng = Engine(p, W, H, fps)
+    eng.prof = {}
     enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
     try:
         for i in range(f0, f1):
             if cancelled():
                 raise Cancelled()
-            enc.write(eng.frame(i / fps).tobytes())
+            fr = eng.frame(i / fps).tobytes()
+            t_ = time.perf_counter()
+            enc.write(fr)
+            eng._prof_add("壓縮影片（送給編碼器）", time.perf_counter() - t_)
             if progress and i % 10 == 0:
                 progress(min(0.97, (i - f0) / max(1, n)))
         rc = enc.close()
@@ -419,6 +449,7 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
         eng.close()
     if rc != 0:
         raise RuntimeError(enc.error())
+    return eng.prof
 
 
 def _kill_children():

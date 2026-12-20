@@ -127,6 +127,17 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#rail {{ border: none; background: transparent; color: {c['text2']}; padding: 3px 2px;
                         font-size: 11pt; min-height: 36px; }}
     QPushButton#rail:checked {{ color: {c['gold']}; background: {c['panel3']}; font-weight: bold; }}
+    QPushButton#menubtn {{ background: transparent; border: none; padding: 4px 10px; min-height: 28px; }}
+    QPushButton#menubtn:hover {{ background: {c['panel3']}; }}
+    QFrame#libtabs {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QPushButton#libtab {{ border: none; background: transparent; padding: 0; min-height: 0; border-radius: 6px; }}
+    QPushButton#libtab:hover {{ background: {c['panel3']}; }}
+    QPushButton#libtab:checked {{ background: transparent; border: none; }}
+    QTreeWidget#libcats {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; padding: 4px 2px; }}
+    QTreeWidget#libcats::item {{ padding: 5px 4px; border-radius: 6px; }}
+    QTreeWidget#libcats::item:selected {{ background: {c['panel3']}; color: {c['text']}; }}
+    QTreeWidget#libcats::item:hover {{ background: {c['panel2']}; }}
+    QLineEdit#libsearch {{ padding: 6px 10px; border-radius: 8px; background: {c['panel2']}; border: 1px solid {c['border']}; }}
     QPushButton#tool {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
     QPushButton#tool:hover {{ border-color: {c['border']}; background: {c['panel3']}; }}
     QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}
