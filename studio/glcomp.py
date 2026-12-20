@@ -149,6 +149,28 @@ vec4 fetch(sampler2D t, vec2 q) {          // 跟 cv2.warpAffine(BORDER_CONSTANT
     }
     return r;
 }
+vec4 fetch2(sampler2D t, vec2 q, int sm, ivec4 rc) {   // v4.19：只取一塊（sm 1 = 方框）或斜線的一邊（2 上、3 下，只影響 alpha）
+    vec2 f = floor(q);
+    vec2 w = q - f;
+    ivec2 i = ivec2(f);
+    ivec2 sz = ivec2(size);
+    vec4 r = vec4(0.0);
+    for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+        ivec2 j = i + ivec2(dx, dy);
+        float ww = (dx == 1 ? w.x : 1.0 - w.x) * (dy == 1 ? w.y : 1.0 - w.y);
+        if (j.x >= 0 && j.y >= 0 && j.x < sz.x && j.y < sz.y && ww > 0.0) {
+            vec4 v = texelFetch(t, j, 0);
+            if (sm == 1 && (j.x < rc.x || j.y < rc.y || j.x >= rc.z || j.y >= rc.w)) v = vec4(0.0);
+            if (sm >= 2) {
+                float xx = float(j.x) / max(1.0, size.x - 1.0), yy = float(j.y) / max(1.0, size.y - 1.0);
+                bool up = yy < 1.0 - xx;
+                if ((sm == 2) != up) v.a = 0.0;
+            }
+            r += ww * v;
+        }
+    }
+    return r;
+}
 vec4 over(vec4 top, vec4 bot) { return vec4(bot.rgb * (1.0 - top.a) + top.rgb * top.a, max(top.a, bot.a)); }
 
 void main() {
@@ -205,6 +227,20 @@ void main() {
         o.rgb = o.rgb * (1.0 - k2);
     } else if (kind == 17) {                          // 頁面滑出（v4.19）
         o = over(fetch(ta, q + vec2(W * e, 0.0)), B);
+    } else if (kind == 18) {                          // 四塊分割（v4.19）
+        o = B;
+        int w2 = int(W) / 2, h2 = int(H) / 2;
+        for (int k = 0; k < 4; k++) {
+            int bx = k % 2, by = k / 2;
+            ivec4 rc = ivec4(bx == 0 ? 0 : w2, by == 0 ? 0 : h2, bx == 0 ? w2 : int(W), by == 0 ? h2 : int(H));
+            vec2 sh = vec2(float(bx == 0 ? -1 : 1) * e * float(w2), float(by == 0 ? -1 : 1) * e * float(h2));
+            o = over(fetch2(ta, q - sh, 1, rc), o);
+        }
+    } else if (kind == 19) {                          // 對角分割（v4.19）
+        o = B;
+        vec2 sh = vec2(e * W * 0.7, e * H * 0.7);
+        o = over(fetch2(ta, q + sh, 2, ivec4(0)), o);
+        o = over(fetch2(ta, q - sh, 3, ivec4(0)), o);
     } else if (kind == 15) {                          // 遮罩轉場（直向百葉窗、棋盤格、愛心展開…、像素溶解）
         vec3 m = texelFetch(tm, iq, 0).rgb;
         o = vec4(A.rgb * (vec3(1.0) - m) + B.rgb * m, A.a * (1.0 - m.r) + B.a * m.r);
@@ -238,6 +274,8 @@ for _n in MASK_FX2 + MASK_FX:
     TRANS[_n] = 15
 TRANS["閃黑"] = 16
 TRANS["頁面滑出"] = 17
+TRANS["四塊分割"] = 18
+TRANS["對角分割"] = 19
 _NOISE: dict = {}
 
 

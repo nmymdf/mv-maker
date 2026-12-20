@@ -7526,7 +7526,7 @@ def run_smoke(app, w):
             from . import app_trans as _at419
             q_ = _cp419.deepcopy(w.p)
             seams_ = _at419.seam_clips(q_)
-            mn_ = list(_gl419.MASK_FX2 + _gl419.MASK_FX)
+            mn_ = list(_gl419.MASK_FX2 + _gl419.MASK_FX) + ["閃黑", "頁面滑出", "四塊分割", "對角分割"]
             for i_, c_ in enumerate(seams_):
                 c_.trans = mn_[(i_ * 5) % len(mn_)]
                 c_.trans_dur = min(1.0, max(0.3, c_.dur * 0.4))

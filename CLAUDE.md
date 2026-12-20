@@ -404,5 +404,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   grade_of(prm, c) 影片調色(_lut 查表 256×1 貼圖/飽和/暗角/3D 調色表 LUT texture3d 在 _FS 裡;special/模糊/銳利/顆粒/降噪/天空/曲線HSL色輪比對美顏/特效/去背 交回 CPU;**取樣器單元在 __init__ 固定(tex 0、lut 1、lut3 4),不同種類放同單元整個畫不出來也不報錯**),engine clip_layer gl_grade、_frame 轉場 GL 路徑;
   bench_and_check 也比 diff_grade/diff_trans,accel plan v5;smoke s_v418。**分支判斷(像 p<0.5)在 Python 算好當 uniform 傳(first_half),shader 裡 float32 在 0.5 附近會判斷不同**;沒用到的 uniform 會被拿掉,設值會 KeyError。
 - v4.19.0(dev,還沒發布,Archie 說先不要打包):F149 第三階段:glcomp 全部 9 種混合(XBLENDS 變亮/變暗/加亮/差異/疊加/柔光 用 _snap_base 複製畫布當 basetex、shader xblend 照 fx._blend8)、
-  只有調色的調整圖層(engine._adjust_gl → GLCompositor.adjust)、遮罩轉場 15 種(kind 15:MASK_FX2 用 fx2._MIXCAP 只拿 _mix 的遮罩、MASK_FX 像素/顆粒溶解同一個亂數;閃黑 kind 16、頁面滑出 kind 17,共 42 種在顯示卡)、
+  只有調色的調整圖層(engine._adjust_gl → GLCompositor.adjust)、遮罩轉場 15 種(kind 15:MASK_FX2 用 fx2._MIXCAP 只拿 _mix 的遮罩、MASK_FX 像素/顆粒溶解同一個亂數;閃黑 16、頁面滑出 17、四塊分割 18、對角分割 19(fetch2 只取一塊),共 44 種在顯示卡)、
   模糊背景(GLLayer.under 底圖,_blur_fill(copy=False),不透明+一般混合+沒有顯示卡調色才做);smoke s_v419。
