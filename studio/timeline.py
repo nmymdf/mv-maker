@@ -61,6 +61,7 @@ class Timeline(QAbstractScrollArea):
         self.snap_x = None
         self.rubber = None
         self.drop_hint = None
+        self.trans_drop = None        # 拖轉場時滑鼠附近的接縫（片段 id；"" = 沒有）
         self.thumbs = AsyncCache(2)
         self.thumbs.updated.connect(lambda k: self.viewport().update())
         self.waves = AsyncCache(1)
@@ -149,6 +150,43 @@ class Timeline(QAbstractScrollArea):
                     return c, "right"
                 return c, "move"
         return None, None
+
+    # ------------------------------------------------------------ 轉場小方塊（v4.17，照 Filmora）
+    def trans_marker(self, c: Clip, y0, h) -> QRectF:
+        sz = max(16.0, min(30.0, h - 14.0))
+        x = self.t2x(c.start)
+        return QRectF(x - sz / 2, y0 + h / 2 - sz / 2, sz, sz)
+
+    def trans_at(self, pos):
+        """滑鼠在轉場小方塊上：回傳 (片段, "body") 或在轉場範圍右邊 (片段, "edge")。"""
+        r = self.row_at(pos.y())
+        if not r or pos.x() < HEADER_W or r[0].kind != "video":
+            return None, None
+        t, y0, h = r
+        for c in reversed(self.p.track_clips(t.id)):
+            if not c.trans or c.trans == "無":
+                continue
+            if self.trans_marker(c, y0, h).adjusted(-3, -3, 3, 3).contains(QPointF(pos)):
+                return c, "body"
+            xe = self.t2x(c.start + min(c.trans_dur, c.dur))
+            if abs(pos.x() - xe) <= 5 and xe - self.t2x(c.start) > 18 and y0 + 3 <= pos.y() <= y0 + h - 3:
+                return c, "edge"
+        return None, None
+
+    def seam_at(self, pos, rad: float = 18.0):
+        """拖轉場時：滑鼠附近的接縫（後面那一段）。沒有接縫但在片段上 → 那一段（放在它開頭）。"""
+        r = self.row_at(pos.y())
+        if not r or pos.x() < HEADER_W or r[0].kind != "video":
+            return None
+        t, y0, h = r
+        best, bd = None, rad
+        for c in self.p.track_clips(t.id):
+            if c.start <= 0.01 or not self.p.prev_adjacent(c) or c.kind in ("text", "card", "adjust"):
+                continue
+            d = abs(pos.x() - self.t2x(c.start))
+            if d <= bd:
+                best, bd = c, d
+        return best
 
     # ------------------------------------------------------------ 捲動 / 縮放
     def update_scroll(self):
@@ -246,6 +284,7 @@ class Timeline(QAbstractScrollArea):
                 if r.right() < HEADER_W or r.left() > W:
                     continue
                 self._paint_clip(p, c, r, c.id in sel, t)
+        self._paint_trans(p, rows, H)
         # 選取的空白
         g = getattr(self.app, "sel_gap", None)
         if g:
@@ -310,6 +349,40 @@ class Timeline(QAbstractScrollArea):
             a, b = self.t2x(io[0]), self.t2x(io[1])
             p.fillRect(QRectF(max(HEADER_W, a), RULER_H - 6, max(0, b - max(HEADER_W, a)), 6), QColor(C["gold"]))
         p.end()
+
+    def _paint_trans(self, p, rows, H):
+        """接縫上的轉場小方塊；拖轉場時每個接縫亮一點，滑鼠附近那個最亮。"""
+        st = getattr(self.app, "sel_trans", "")
+        drop = getattr(self, "trans_drop", None)
+        dragging = drop is not None
+        for t, y0, h in rows:
+            if t.kind != "video" or y0 + h < RULER_H or y0 > H:
+                continue
+            for c in self.p.track_clips(t.id):
+                has = bool(c.trans and c.trans != "無")
+                seam = c.start > 0.01 and self.p.prev_adjacent(c) is not None
+                if dragging and seam:
+                    x = self.t2x(c.start)
+                    hot = drop == c.id
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor(32, 201, 180, 150 if hot else 60))
+                    p.drawRoundedRect(QRectF(x - (5 if hot else 2.5), y0 + 2, 10 if hot else 5, h - 4), 3, 3)
+                if not has:
+                    continue
+                mr = self.trans_marker(c, y0, h)
+                sel = st == c.id
+                p.setPen(QPen(QColor(theme.C["gold"]), 3) if sel else QPen(QColor(0, 0, 0, 160), 1.2))
+                p.setBrush(QColor(20, 150, 135) if not sel else QColor(32, 201, 180))
+                if self.hover == "trans:" + c.id and not sel:
+                    p.setBrush(QColor(28, 180, 162))
+                p.drawRoundedRect(mr, 5, 5)
+                # 蝴蝶結圖示（兩個相對的三角形）
+                k = mr.width() * 0.26
+                cx, cy = mr.center().x(), mr.center().y()
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#FFFFFF"))
+                p.drawPolygon(QPolygonF([QPointF(cx - k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx - k * 1.2, cy + k)]))
+                p.drawPolygon(QPolygonF([QPointF(cx + k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx + k * 1.2, cy + k)]))
 
     def _paint_ruler(self, p, W):
         C = theme.C
@@ -522,9 +595,11 @@ class Timeline(QAbstractScrollArea):
         if c.trans and c.trans != "無":
             tw = min(r.width(), c.trans_dur * self.pps)
             g = QLinearGradient(r.left(), 0, r.left() + tw, 0)
-            g.setColorAt(0, QColor(232, 184, 74, 200))
-            g.setColorAt(1, QColor(232, 184, 74, 0))
+            g.setColorAt(0, QColor(32, 201, 180, 130))
+            g.setColorAt(1, QColor(32, 201, 180, 30))
             p.fillRect(QRectF(r.left(), r.top(), tw, r.height()), g)
+            p.setPen(QPen(QColor(32, 201, 180, 200), 2))
+            p.drawLine(QPointF(r.left() + tw, r.top() + 4), QPointF(r.left() + tw, r.bottom() - 4))
         # 文字標籤
         if c.kind == "text":
             label = c.text.replace("\n", " ")
@@ -604,6 +679,10 @@ class Timeline(QAbstractScrollArea):
             self.app._track_menu()
             return
         if e.button() == Qt.RightButton:
+            tc, tw = self.trans_at(pos)
+            if tc is not None and tw == "body":
+                self.app.trans_menu(tc, e.globalPosition().toPoint())
+                return
             c, _ = self.clip_at(pos)
             r = self.row_at(pos.y())
             if c and c.id not in self.app.sel:
@@ -646,6 +725,14 @@ class Timeline(QAbstractScrollArea):
                         self.app.after_edit(audio=(i == 1))
                         return
                 self.app.select_track(t.id)
+            return
+        tc, tw = self.trans_at(pos)
+        if tc is not None:
+            tr_ = self.p.track(tc.track)
+            self.app.select_trans(tc.id, seek=tw == "body")
+            if tw == "edge" and not (tr_ and tr_.locked):
+                self.drag = {"mode": "trans_dur", "x0": pos.x(), "y0": pos.y(), "started": False, "clip": tc.id,
+                             "dur0": tc.trans_dur}
             return
         c, where = self.clip_at(pos)
         if c and where in ("left", "right") and (e.modifiers() & Qt.ControlModifier):
@@ -744,6 +831,15 @@ class Timeline(QAbstractScrollArea):
                 self.viewport().update()
             return
         if not d:
+            tc, tw = self.trans_at(pos)
+            if tc is not None:
+                if self.hover != "trans:" + tc.id:
+                    self.hover = "trans:" + tc.id
+                    self.viewport().update()
+                self.viewport().setCursor(Qt.SizeHorCursor if tw == "edge" else Qt.PointingHandCursor)
+                self.setToolTip(f"轉場「{tc.trans}」{tc.trans_dur:g} 秒　點一下改、右鍵選單、拉右邊改長度")
+                return
+            self.setToolTip("")
             c, where = self.clip_at(pos)
             hid = c.id if c else None
             if hid != self.hover:
@@ -764,6 +860,20 @@ class Timeline(QAbstractScrollArea):
             return
         if d["mode"] == "rubber":
             self.rubber = QRectF(QPointF(d["x0"], d["y0"]), QPointF(pos)).normalized()
+            self.viewport().update()
+            return
+        if d["mode"] == "trans_dur":
+            c = self.p.clip(d["clip"])
+            if c is None:
+                return
+            if not d["started"]:
+                if abs(pos.x() - d["x0"]) < 3:
+                    return
+                d["started"] = True
+                self.app.checkpoint()
+            self.app.set_trans_dur(c, d["dur0"] + (pos.x() - d["x0"]) / self.pps)
+            self.app.say(f"轉場長度 {c.trans_dur:g} 秒")
+            self.app.live_update()
             self.viewport().update()
             return
         if not d["started"]:
@@ -788,6 +898,10 @@ class Timeline(QAbstractScrollArea):
             return
         if d["mode"] == "vol":
             self.app.after_edit(audio=True, refresh_props=False)
+            return
+        if d["mode"] == "trans_dur":
+            if d.get("started"):
+                self.app.after_edit(audio=False)
             return
         if d["mode"] == "rubber":
             if self.rubber and (self.rubber.width() > 4 or self.rubber.height() > 4):
@@ -1043,6 +1157,16 @@ class Timeline(QAbstractScrollArea):
     def dragMoveEvent(self, e):
         pos = e.position().toPoint()
         fxk = self._fx_of(e.mimeData())
+        if fxk and fxk[0] == "trans":
+            # 轉場：接縫發亮（照 Filmora）；不在接縫上但在片段上 → 片段發亮（放在它的開頭）
+            sc = self.seam_at(pos)
+            self.trans_drop = sc.id if sc else ""
+            c, _ = (None, None) if sc else self.clip_at(pos)
+            self.hover = c.id if c else None
+            self.drop_hint = None
+            self.viewport().update()
+            e.acceptProposedAction()
+            return
         if fxk and fxk[0] not in ("sticker", "card", "element", "pack"):
             # 效果類：拖到片段上，那個片段發亮
             c, _ = self.clip_at(pos)
@@ -1061,6 +1185,7 @@ class Timeline(QAbstractScrollArea):
 
     def dragLeaveEvent(self, e):
         self.drop_hint = None
+        self.trans_drop = None
         self.viewport().update()
 
     def dropEvent(self, e):
@@ -1073,6 +1198,15 @@ class Timeline(QAbstractScrollArea):
             r = self.row_at(pos.y())
             t = self.x2t(max(HEADER_W, pos.x()))
             k, n = fxk
+            self.trans_drop = None
+            if k == "trans":
+                sc = self.seam_at(pos)
+                if sc is None and c is not None and c.is_visual() and c.kind not in ("text", "card", "adjust"):
+                    sc = c
+                self.app.apply_trans_at(n, sc)
+                e.acceptProposedAction()
+                self.viewport().update()
+                return
             if k in ("sticker", "card", "element", "pack"):
                 self.app.fx_apply(k, n, t=t, track=r[0].id if r else None)
             elif k in ("template", "quick"):

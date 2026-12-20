@@ -1135,6 +1135,9 @@ class MoreActions:
             pass
         if t is not None:
             self.set_playhead(t)
+        if kind == "trans" and clip is None and not self.sel and getattr(self, "sel_trans", "") and self.trans_clip():
+            self.apply_trans_at(name, self.trans_clip())        # v4.17：選著轉場小方塊時雙擊 = 換種類
+            return
         if kind == "sig":
             from .signature import NEEDS_PERSON
             if name in NEEDS_PERSON and not getattr(self, "_model_ok", {}).get("person"):

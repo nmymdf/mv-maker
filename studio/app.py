@@ -225,6 +225,7 @@ from .app_actions import Actions
 from .app_ai import AIActions
 from .app_more import MoreActions
 from .app_edit import EditActions
+from .app_trans import TransActions
 
 
 class CurrentStack(QStackedWidget):
@@ -239,7 +240,7 @@ class CurrentStack(QStackedWidget):
         return w.minimumSizeHint() if w else super().minimumSizeHint()
 
 
-class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
+class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
@@ -477,6 +478,15 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.tab_btns[0].setChecked(True)
         self.tab_group.idClicked.connect(self.set_prop_tab)
         rl.addWidget(self.tab_wrap)
+        # v4.17：選到時間軸上的轉場小方塊時：前後兩段的名字、轉場縮圖
+        self.trans_info = QLabel("")
+        self.trans_info.setObjectName("muted")
+        self.trans_info.setWordWrap(True)
+        rl.addWidget(self.trans_info)
+        self.trans_pic = QLabel()
+        self.trans_pic.setAlignment(Qt.AlignCenter)
+        self.trans_pic.setMinimumHeight(60)
+        rl.addWidget(self.trans_pic)
         from .colorpanel import ColorPanel, SpeedPanel
         self.prop_stack = CurrentStack()
         self.props = PropTable(self)
@@ -501,6 +511,17 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.right_hint.setObjectName("muted")
         self.right_hint.setWordWrap(True)
         rl.addWidget(self.right_hint)
+        self.trans_wrap = QWidget()
+        twl = QHBoxLayout(self.trans_wrap)
+        twl.setContentsMargins(0, 0, 0, 0)
+        twl.setSpacing(6)
+        self.b_trans_all = tbtn("套用到全部接縫", lambda: self.trans_to_all_seams(), "同一軌每一個接縫都用這個轉場（種類和長度）", obj="")
+        self.b_trans_del = tbtn("拿掉這個轉場", lambda: self.remove_trans(), "Delete 也可以", obj="")
+        twl.addWidget(self.b_trans_all, 1)
+        twl.addWidget(self.b_trans_del, 1)
+        rl.addWidget(self.trans_wrap)
+        for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
+            w_.hide()
         self.b_do_export = tbtn("開始輸出…", self.do_export, obj="gold")
         self.b_do_export.setMinimumHeight(48)
         rl.addWidget(self.b_do_export)
@@ -1108,6 +1129,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.sel = list(dict.fromkeys(ids))
         self.sel_track = ""
         self.sel_gap = None
+        self.sel_trans = ""
         self.timeline.viewport().update()
         if self.right_mode != "props":
             self.show_right("props")
@@ -1116,6 +1138,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.canvas.update()
 
     def select_gap(self, gap):
+        self.sel_trans = ""
         self.sel = []
         self.sel_track = ""
         self.sel_gap = gap
@@ -1126,6 +1149,7 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
             self.refresh_props()
 
     def select_track(self, tid):
+        self.sel_trans = ""
         self.sel = []
         self.sel_gap = None
         self.sel_track = tid
@@ -1194,6 +1218,17 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
         self.set_prop_tab(tab)
 
     def refresh_props(self):
+        for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
+            w_.hide()
+        if not self.sel and self.sel_trans:
+            tc = self.trans_clip()
+            if tc is not None:
+                self.kf_wrap.hide()
+                self._update_tabs(None)
+                self.prop_stack.setCurrentIndex(0)
+                self.show_trans_props(tc)
+                return
+            self.sel_trans = ""
         c = self.primary_clip()
         self.kf_wrap.setVisible(bool(c and c.is_visual()))
         self._update_tabs(c)
@@ -1225,6 +1260,8 @@ class MainWindow(EditActions, MoreActions, AIActions, Actions, QMainWindow):
                 self.hsplit.setSizes(self._hs_saved)
                 self._hs_saved = None
         self.right_mode = mode
+        for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
+            w_.hide()
         self.b_back.setVisible(mode != "props")
         self.b_do_export.setVisible(mode == "export")
         if mode == "props":

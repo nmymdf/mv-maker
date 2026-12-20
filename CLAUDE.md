@@ -397,3 +397,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   moderngl 的 enable 要用 moderngl.BLEND 不是 GL 數字)。Engine.enable_gl(只 preview=False;accel.gl_ok() 或 AV_GL=1;AV_GL=0 關)、frame→_frame(t, gl):畫布在 CPU/GPU 之間搬(clear 只有背景色時不上傳),
   clip_layer(gl=True) 可以就回傳 GLLayer;轉場/招牌鏡頭/調整圖層/字卡縮小/要做動態模糊的那格/模糊背景 → CPU;出錯整格 CPU 重算並關掉 gl。
   accel plan v4 "gl"=bench_and_check(1920,1080)(畫面差 <2、不是軟體模擬、比 CPU 快);匯出設定 gl「算畫面用顯示卡」;export LAST_GL;workflow 加 moderngl、--collect-all glcontext。smoke s_v416。
+- v4.17.0(dev,不打包):F148-2 轉場照 Filmora `app_trans.py`(TransActions mixin:sel_trans、select_trans(播放頭到轉場中間)、show_trans_props(props kind "transition":種類/長度,太長標紅不存)、
+  remove_trans、trans_to_all_seams(同一軌,長度不超過 max_trans=前後兩段較短)、apply_trans_at、trans_menu 右鍵);timeline trans_marker/trans_at(body/edge)/seam_at、_paint_trans 青綠小方塊+蝴蝶結,
+  拖轉場時接縫亮(trans_drop),拉右邊線 drag mode "trans_dur";右邊 trans_info/trans_pic/trans_wrap 兩顆按鈕;Delete 選著轉場=拿掉;選著轉場時轉場頁雙擊=換種類。轉場仍存在後一段 c.trans。smoke s_v417。

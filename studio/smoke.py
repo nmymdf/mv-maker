@@ -7399,6 +7399,71 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v410")
 
+    def s_v417():
+        """v4.17（F148-2）：轉場拖到接縫、接縫上的小方塊、點它右邊改種類/長度、套用到全部接縫、拿掉。"""
+        bad, res = [], []
+        try:
+            from PySide6.QtCore import QPoint as _QP417
+            from . import app_trans as _at417
+            p_ = w.p
+            seams_ = _at417.seam_clips(p_)
+            res.append(f"seams={len(seams_)}")
+            if not seams_:
+                bad.append("no seams")
+            else:
+                c_ = seams_[0]
+                tl_ = w.timeline
+                w.timeline.ensure_visible(c_.start)
+                app.processEvents()
+                row_ = next(r for r in tl_.rows() if r[0].id == c_.track)
+                pt_ = _QP417(int(tl_.t2x(c_.start)) + 4, int(row_[1] + row_[2] / 2))
+                if tl_.seam_at(pt_) is not c_:
+                    bad.append("seam_at")
+                w.apply_trans_at("淡入淡出", c_)
+                if c_.trans != "淡入淡出" or w.sel_trans != c_.id or w.props.kind != "transition":
+                    bad.append(f"apply {c_.trans} {w.sel_trans} {w.props.kind}")
+                if not w.trans_wrap.isVisible() or w.right_title.text() != "轉場":
+                    bad.append("panel")
+                hit_, where_ = tl_.trans_at(pt_)
+                if hit_ is not c_ or where_ != "body":
+                    bad.append(f"trans_at {where_}")
+                # 長度：太長標紅不存
+                r_ = next(i for i, r in enumerate(w.props.rows) if r[0] == "trans_dur")
+                if w.props.set_value(r_, "value", "99") is not False and c_.trans_dur > 5:
+                    bad.append("dur too long saved")
+                if w.props.set_value(r_, "value", "0.6") is False:
+                    bad.append("dur 0.6")
+                app.processEvents()
+                if abs(c_.trans_dur - 0.6) > 1e-6:
+                    bad.append(f"dur {c_.trans_dur}")
+                w.set_trans_dur(c_, 100)
+                if c_.trans_dur > _at417.max_trans(p_, c_) + 1e-6:
+                    bad.append("max")
+                w.set_trans_dur(c_, 0.8)
+                shot("45_transition")()
+                # 換種類：選著小方塊時在轉場頁雙擊
+                w.fx_apply("trans", "黑場過渡")
+                if c_.trans != "黑場過渡":
+                    bad.append("swap")
+                w.trans_to_all_seams()
+                same_ = [o for o in _at417.seam_clips(p_, c_.track) if o.trans == "黑場過渡"]
+                res.append(f"all={len(same_)}")
+                if len(same_) != len(_at417.seam_clips(p_, c_.track)):
+                    bad.append("all seams")
+                w.select_trans(c_.id)
+                w.delete_selected()
+                if c_.trans != "無" or w.sel_trans:
+                    bad.append("delete")
+                w.undo()
+                if (w.p.clip(c_.id) or c_).trans != "黑場過渡":
+                    bad.append("undo")
+                w.select([])
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        report.append("v417 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v417")
+
     def s_v416():
         """v4.16：顯示卡（OpenGL）放照片影片、疊畫面 — 畫面要跟 CPU 一樣；開不起來或出錯要退回 CPU。"""
         res, bad = [], []
@@ -8622,7 +8687,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

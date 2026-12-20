@@ -174,6 +174,9 @@ def rows_for(kind: str) -> list:
         return _export_rows()[1]
     if kind == "settings":
         return _settings_rows()
+    if kind == "transition":          # v4.17：點時間軸上的轉場小方塊
+        return [("§", "轉場"), ("trans", "種類", "combo", fx.TRANSITIONS),
+                ("trans_dur", "長度（秒）", "number", N(0.1, 5, 1))]
     return []
 
 
@@ -502,6 +505,10 @@ class PropTable(ExcelTable):
                 setattr(t, k, v)
             QTimer.singleShot(0, lambda: self.app.settings_changed(k))
             return True
+        if self.kind == "transition" and k == "trans_dur":
+            from .app_trans import max_trans
+            if any(v > max_trans(self.app.p, t) + 1e-6 for t in self.targets):
+                return False                  # 比前後兩段長：標紅不存
         self.app.checkpoint()
         for t in self.targets:
             if not hasattr(t, k):
@@ -517,7 +524,8 @@ class PropTable(ExcelTable):
                 setattr(t, k, type(cur)(v) if cur is not None and not isinstance(cur, bool) else v)
             except (TypeError, ValueError):
                 setattr(t, k, v)
-        QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur", "scene")))
+        QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur", "scene")
+                                                     or self.kind == "transition"))
         return True
 
     def _set_scene_media(self, k, text):

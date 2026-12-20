@@ -392,6 +392,9 @@ class Actions:
     def delete_selected(self, ripple=False):
         ripple = ripple or self.ripple
         ids = set(self.sel)
+        if not ids and getattr(self, "sel_trans", "") and self.trans_clip() is not None:
+            self.remove_trans()                 # v4.17：選到的是轉場小方塊
+            return
         if not ids and self.sel_gap:
             self.close_gap()
             return
@@ -1014,6 +1017,11 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v4.17 新功能】",
+            "‧ 轉場用法跟 Filmora 一樣：從左邊「轉場」頁把縮圖拖到時間軸上兩段影片中間的接縫（接縫會發亮），放開就套用。",
+            "‧ 接縫上會出現青綠色的轉場小方塊：點它，右邊變成「轉場」，可以改種類、長度，或按「套用到全部接縫」「拿掉這個轉場」。",
+            "‧ 小方塊右邊那條線可以拖，直接改轉場長度；選著小方塊按 Delete 拿掉、右鍵有選單；選著小方塊時在轉場頁雙擊就換成那一種。",
             "",
             "【v4.16 新功能】",
             "‧ 輸出時「放照片影片到畫面上、一層一層疊起來」改用顯示卡（OpenGL）算，CPU 輕鬆很多。",
