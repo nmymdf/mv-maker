@@ -425,7 +425,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   說明裡【v5.1 新功能】是一鍵更新看的總整理。
   打包時修正:engine.apply_face_mosaic 模糊橢圓參數要整數(OpenCV 4.14);預覽顯示卡不再跟著 AV_GL/AV_GL_PREVIEW=1 開(兩條執行緒同時開 OpenGL 在 Windows 會當,測試改用 RenderWorker.force_gl);
   CI 的 Windows 開不起 OpenGL(GL 測試會自己跳過);smoke 開 faulthandler、workflow 失敗時印出 progress/report。zip 約 338MB(4 個 part)。
-- v5.2.0(dev,不打包,Archie:「免費做得到的 Filmora 功能現在就做」):audio.EQS 等化器 10 種(Clip.eq,_clip_chain 加在 atrim 前;propsui AUDIOEQ);
+- v5.2.0(12/21 第 2 版發布,Archie:「免費做得到的 Filmora 功能現在就做」):audio.EQS 等化器 10 種(Clip.eq,_clip_chain 加在 atrim 前;propsui AUDIOEQ);
   Alt+Shift+Y app_edit.audio_sync(_onset_env/sync_offset:8kHz 起音包絡 FFT 互相關,不明確回 None);`chapters.py` 章節進度條(chapter_list 標記→章節/倒數字卡/旅行字卡,
   Project.chapter_bar,匯出設定 chapter_bar,engine 最後畫);Clip.deflicker(VideoSource vf deflicker);Clip.matte 軌道遮罩(engine.MATTES/_find_mattes/matte_alpha,正上方軌當形狀);
   Ctrl+Shift+E 歌比影片短 → app_edit._music_extend(副歌對齊小節重複 k 次+原本結尾,多的修掉淡出,_remix/_remix_of 再按接回);smoke s_v52。
