@@ -285,7 +285,8 @@ class MoreActions:
         from .accel import summary_lines
         lines = ["【硬體自動分工】"] + ["・" + x for x in summary_lines()] + ["", f"顯示卡：{gpu.summary()}",
                  f"AI 模型（去背、人聲分離、畫質增強）：{gpu.ort_providers()[1]}",
-                 f"影片編碼：{('顯示卡（' + enc + '）') if enc else 'CPU'}"]
+                 f"影片編碼：{('顯示卡（' + enc + '）') if enc else 'CPU'}",
+                 f"預覽畫面：{'顯示卡幫忙放照片影片' if getattr(getattr(self, 'renderer', None), 'gl_on', False) else 'CPU'}"]
         if gpu.nvidia_count() > 0:
             if gpu.cuda_failed():
                 lines.append("語音辨識：CPU（顯示卡試過不能用）")

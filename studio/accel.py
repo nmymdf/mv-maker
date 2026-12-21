@@ -237,7 +237,7 @@ def plan(force: bool = False) -> dict:
         if not force:
             try:
                 p = json.load(open(_plan_file(), encoding="utf-8"))
-                if p.get("key") != key or p.get("v") != 5:
+                if p.get("key") != key or p.get("v") != 6:
                     p = None
             except Exception:
                 p = None
@@ -263,7 +263,7 @@ def plan(force: bool = False) -> dict:
                     gl = bench_and_check(1920, 1080)
                 except Exception as ex:
                     gl = {"ok": False, "why": f"{type(ex).__name__}"}
-            p = {"v": 5, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
+            p = {"v": 6, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
                  "cores": cores, "ram_gb": round(ram, 1),
                  "gpu": ad.get("name", ""), "vram_mb": ad.get("vram_mb", 0),
                  "ocl_cpu_ms": round(cpu_ms, 1), "ocl_gpu_ms": round(gpu_ms, 1), "ocl": ocl,
@@ -308,6 +308,24 @@ def gl_ok() -> bool:
         return False
 
 
+def gl_ok_now():
+    """v4.22：預覽用，不等量測：量好了回 True/False，還在量回 None。"""
+    p = _STATE["plan"]
+    if p is None:
+        return None
+    return bool((p.get("gl") or {}).get("ok"))
+
+
+def gl_yuv_ok() -> bool:
+    """v4.22：量過顯示卡轉 YUV 跟 CPU 一樣（舊的量測結果沒有這項：當作可以，engine 出錯會自己改回 CPU）"""
+    try:
+        p = _STATE["plan"] or plan()
+        g = p.get("gl") or {}
+        return bool(g.get("ok")) and bool(g.get("yuv", True))
+    except Exception:
+        return False
+
+
 def summary_lines() -> list[str]:
     p = _STATE["plan"] or plan()
     out = [f"CPU {p['cores']} 核心、記憶體 {p['ram_gb']}GB → 輸出時同時算 {p['workers']} 段"]
@@ -334,6 +352,9 @@ def summary_lines() -> list[str]:
                    f"（顯示卡 {g['gpu_ms']:.0f}ms、CPU {g.get('cpu_ms', 0):.0f}ms"
                    + ("，這台是軟體模擬不算" if g.get("soft") else "")
                    + (f"，畫面差 {g.get('diff')}" if g.get("diff", 0) >= 2 else "") + "）")
+        if g.get("ok") and "yuv" in g:
+            out.append(f"　畫面直接在顯示卡上轉成影片格式再交給編碼器：{'是' if g.get('yuv') else '否（轉出來不一樣）'}"
+                       + (f"（{g['yuv_ms']:.0f}ms）" if g.get("yuv_ms") else ""))
     else:
         out.append(f"放照片影片、疊畫面（OpenGL）：CPU（{g.get('why', '沒量')}）")
     ai = p.get("ai_ms") or {}

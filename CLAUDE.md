@@ -416,3 +416,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   右邊封面(背景執行緒 cover.best_time n=8)、摘要、gpu_text、projtools.preflight(錯誤不能按匯出)、_ratio 不合給「畫面改成 9:16」按鈕;
   狀態 edit/run/done:進度、已花/還要、停止(jobs.cancel)、打開資料夾;export_speed(QSettings)記速度給預估時間;ExportSettings filename/folder/dest,export_cfg 記住(檔名每次重取)。
   app_actions.do_export 拆成 export_plan/export_start(path, on_all, on_fail)。smoke s_v421(真的匯出 1 秒 480p)。
+- v4.22.0(dev,不打包):F149 收尾:glcomp.read_yuv(_YFS/_UVFS:畫面在顯示卡上轉 YUV 4:2:0 BT.601 有限範圍,跟 ffmpeg swscale 差 0.05,
+  U/V 2×2 平均)、rgb_to_i420(CPU 同公式,cv2.transform+INTER_AREA;cv2 的 COLOR_RGB2YUV_I420 不是平均,不要用);Engine.frame_yuv(最後在 CPU 的格子也送上去轉);
+  export.use_yuv(gl 有開、寬高雙數、accel.gl_yuv_ok)→ _Encoder in_fmt "yuv420p",prof "__yuv__";bench_and_check 加 diff_yuv/yuv_ms,accel plan v6;
+  預覽也用顯示卡:RenderWorker._try_gl(accel.gl_ok_now 不等量測、use_gl 跟匯出設定「算畫面用顯示卡」、AV_GL_PREVIEW=0/1),
+  Engine.enable_gl(allow_preview, checked),GL 資源只在預覽執行緒放掉(_close_all);說明視窗「預覽畫面」。smoke s_v422/s_v422b。

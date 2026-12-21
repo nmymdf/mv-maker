@@ -343,6 +343,52 @@ def grade_of(prm: dict, c=None, fine: bool = True):
     return (lut, s if abs(s) > 1e-3 else 0.0, v if v > 0.01 else 0.0, l3)
 
 
+# v4.22（F149 第三階段）：畫面算好後直接在顯示卡上轉成編碼器要的 YUV 4:2:0（BT.601 有限範圍，跟 ffmpeg 預設一樣），
+# 只拿回一半的資料、ffmpeg 也不用再轉格式。Y 一個像素一個；U、V 每 2×2 像素平均一次。
+_YFS = """
+#version 330
+uniform sampler2D src;
+out vec4 color;
+void main() {
+    vec3 c = texelFetch(src, ivec2(gl_FragCoord.xy), 0).rgb * 255.0;
+    float y = 0.256788 * c.r + 0.504129 * c.g + 0.097906 * c.b + 16.0;
+    color = vec4(floor(y + 0.5) / 255.0, 0.0, 0.0, 1.0);
+}
+"""
+_UVFS = """
+#version 330
+uniform sampler2D src;
+layout(location = 0) out vec4 cu;
+layout(location = 1) out vec4 cv;
+void main() {
+    ivec2 q = ivec2(gl_FragCoord.xy) * 2;
+    vec3 c = (texelFetch(src, q, 0).rgb + texelFetch(src, q + ivec2(1, 0), 0).rgb
+              + texelFetch(src, q + ivec2(0, 1), 0).rgb + texelFetch(src, q + ivec2(1, 1), 0).rgb) * (255.0 / 4.0);
+    float u = -0.148223 * c.r - 0.290993 * c.g + 0.439216 * c.b + 128.0;
+    float v = 0.439216 * c.r - 0.367788 * c.g - 0.071427 * c.b + 128.0;
+    cu = vec4(floor(clamp(u, 0.0, 255.0) + 0.5) / 255.0, 0.0, 0.0, 1.0);
+    cv = vec4(floor(clamp(v, 0.0, 255.0) + 0.5) / 255.0, 0.0, 0.0, 1.0);
+}
+"""
+
+
+def rgb_to_i420(rgb: np.ndarray) -> bytes:
+    """CPU 版（同樣的公式）：畫面在 CPU 時用，跟顯示卡轉的一樣。"""
+    import cv2
+    rgb = np.ascontiguousarray(rgb)
+    h, w = rgb.shape[:2]
+    y = cv2.transform(rgb.astype(np.float32), _MY)[:, :, 0] + 16.5
+    half = cv2.resize(rgb.astype(np.float32), (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    uv = cv2.transform(half, _MUV)[:, :, :2] + 128.5
+    y8 = np.clip(y, 0, 255).astype(np.uint8)
+    uv8 = np.clip(uv, 0, 255).astype(np.uint8)
+    return y8.tobytes() + uv8[:, :, 0].tobytes() + uv8[:, :, 1].tobytes()
+
+
+_MY = np.float32([[0.256788, 0.504129, 0.097906], [0, 0, 0], [0, 0, 0]])
+_MUV = np.float32([[-0.148223, -0.290993, 0.439216], [0.439216, -0.367788, -0.071427], [0, 0, 0]])
+
+
 class GLLayer:
     """一層等著在顯示卡上畫的圖：來源 rgb（H×W×3 uint8）＋ alpha（或 None）＋ 2×3 矩陣（來源→畫布）。"""
     __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode", "grade", "under")
@@ -421,6 +467,36 @@ class GLCompositor:
         canvas[:] = np.frombuffer(data, np.uint8).reshape(self.H, self.W, 3)
         self.where = "cpu"
         self.stats["sync"] += 1
+
+    def read_yuv(self) -> bytes:
+        """v4.22：畫面在顯示卡上直接轉成 YUV 4:2:0 再拿回來（Y、U、V 三塊接在一起，ffmpeg yuv420p 的排法）。"""
+        if self.where != "gpu":
+            raise RuntimeError("畫面不在顯示卡上")
+        ctx, W, H = self.ctx, self.W, self.H
+        if getattr(self, "_yuv", None) is None:
+            yp = ctx.program(vertex_shader=_VS, fragment_shader=_YFS)
+            up = ctx.program(vertex_shader=_VS, fragment_shader=_UVFS)
+            yt = ctx.texture((W, H), 1, dtype="f1")
+            ut = ctx.texture((W // 2, H // 2), 1, dtype="f1")
+            vt = ctx.texture((W // 2, H // 2), 1, dtype="f1")
+            yf = ctx.framebuffer(color_attachments=[yt])
+            uf = ctx.framebuffer(color_attachments=[ut, vt])
+            self._yuv = (yp, up, yt, ut, vt, yf, uf, ctx.vertex_array(yp, [(self.vbo, "2f", "pos")]),
+                         ctx.vertex_array(up, [(self.vbo, "2f", "pos")]))
+        yp, up, yt, ut, vt, yf, uf, yva, uva = self._yuv
+        ctx.disable(self._BLEND)
+        self.canvas_tex.use(7)
+        yp["src"].value = 7
+        up["src"].value = 7
+        yf.use()
+        yva.render(mode=0x0005)
+        uf.use()
+        uva.render(mode=0x0005)
+        out = yf.read(components=1, alignment=1) + uf.read(components=1, alignment=1, attachment=0) \
+            + uf.read(components=1, alignment=1, attachment=1)
+        self.fbo.use()
+        self.stats["yuv"] = self.stats.get("yuv", 0) + 1
+        return out
 
     def _snap_base(self):
         """v4.19：把現在的畫布複製一份（給其他混合模式、調整圖層讀「下面的畫面」）"""
@@ -691,6 +767,10 @@ class GLCompositor:
 
     def release(self):
         try:
+            if getattr(self, "_yuv", None) is not None:
+                for o in self._yuv[::-1]:
+                    o.release()
+                self._yuv = None
             if self.base_tex is not None:
                 self.base_tex.release()
                 self.base_tex = None
@@ -810,6 +890,14 @@ def bench_and_check(W: int = 1920, H: int = 1080) -> dict:
             gc.to_cpu(gt)
             dt = max(dt, float(np.abs(gt.astype(np.int16) - ct.astype(np.int16)).mean()))
         out["diff_grade"], out["diff_trans"] = round(dg, 2), round(dt, 2)
+        # v4.22：顯示卡轉 YUV 給編碼器，也要跟 CPU 轉的一樣
+        gc.to_gpu(ct)
+        t = time.perf_counter()
+        yg = np.frombuffer(gc.read_yuv(), np.uint8)
+        out["yuv_ms"] = round((time.perf_counter() - t) * 1000, 1)
+        yc = np.frombuffer(rgb_to_i420(ct), np.uint8)
+        out["diff_yuv"] = round(float(np.abs(yg.astype(np.int16) - yc.astype(np.int16)).mean()), 3)
+        out["yuv"] = out["diff_yuv"] < 0.5
         out["diff"] = max(out["diff"], out["diff_grade"], out["diff_trans"])
         soft = any(k in out["renderer"].lower() for k in ("llvmpipe", "softpipe", "swrast", "microsoft basic", "gdi generic"))
         out["soft"] = soft

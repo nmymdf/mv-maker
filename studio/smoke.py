@@ -7579,6 +7579,119 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v419")
 
+    def s_v422():
+        """v4.22（F149）：畫面在顯示卡上直接轉 YUV 4:2:0 交給編碼器 — 跟 CPU 轉的一樣，輸出的影片也正常。"""
+        bad, res = [], []
+        old_ = os.environ.get("AV_GL")
+        try:
+            import copy as _cp422
+            import shutil
+            import tempfile as _tf422
+            import numpy as _np422
+            from .engine import Engine as _En422
+            from . import glcomp as _gl422, export as _ex422
+            p_ = _cp422.deepcopy(w.p)
+            os.environ["AV_GL"] = "1"
+            a_, b_ = _En422(p_, 480, 270, 30), _En422(p_, 480, 270, 30)
+            try:
+                on_ = b_.enable_gl()
+                res.append(f"gl={on_} yuv={_ex422.use_yuv(b_, 480, 270)}")
+                dm_ = 0.0
+                vis_ = [c_ for c_ in p_.clips if c_.kind in ("video", "photo")][:8]
+                for c_ in vis_:
+                    t_ = c_.start + c_.dur * 0.4
+                    ya_ = _np422.frombuffer(_gl422.rgb_to_i420(a_.frame(t_)), _np422.uint8).astype(int)
+                    yb_ = _np422.frombuffer(b_.frame_yuv(t_), _np422.uint8).astype(int)
+                    if len(ya_) != len(yb_) or len(yb_) != 480 * 270 * 3 // 2:
+                        bad.append(f"len {len(ya_)} {len(yb_)}")
+                        break
+                    dm_ = max(dm_, float(_np422.abs(ya_ - yb_).mean()))
+                res.append(f"frames={len(vis_)} gpu_yuv={getattr(b_, 'gl_yuv', 0)} maxdiff={dm_:.2f}")
+                if on_ and (dm_ > 2.5 or b_.gl_failed or (vis_ and not getattr(b_, "gl_yuv", 0))):
+                    bad.append(f"yuv diff={dm_:.2f} failed={b_.gl_failed}")
+            finally:
+                a_.close()
+                b_.close()
+            # 真的輸出一小段（yuv420p 進 ffmpeg）
+            if on_:
+                d_ = _tf422.mkdtemp()
+                out_ = os.path.join(d_, "yuv.mp4")
+                try:
+                    pr_ = _ex422._render_one_inline(p_.to_json(), 320, 180, 30, 0, 20, out_, 23, None,
+                                                   None, lambda: False, 20)
+                    ok_ = os.path.exists(out_) and os.path.getsize(out_) > 1000
+                    res.append(f"export ok={ok_} yuv_frames={int((pr_ or {}).get('__yuv__', 0))}")
+                    if not ok_ or not (pr_ or {}).get("__yuv__"):
+                        bad.append("export yuv")
+                finally:
+                    shutil.rmtree(d_, ignore_errors=True)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        finally:
+            if old_ is None:
+                os.environ.pop("AV_GL", None)
+            else:
+                os.environ["AV_GL"] = old_
+        report.append("v422 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v422")
+
+    def s_v422b():
+        """v4.22（F149）：預覽也用顯示卡 — 預覽畫面跟 CPU 一樣；設定「不使用」就不用。"""
+        bad, res = [], []
+        old_ = os.environ.get("AV_GL_PREVIEW")
+        try:
+            import copy as _cp422b
+            import numpy as _np422b
+            from .engine import Engine as _En422b
+            from .render import RenderWorker as _RW422b
+            p_ = _cp422b.deepcopy(w.p)
+            os.environ["AV_GL_PREVIEW"] = "1"
+            rw_ = _RW422b()
+            rw_._p = p_
+            W_, H_ = p_.size(360)
+            b_ = rw_._engine(W_, H_)
+            a_ = _En422b(p_, W_, H_, 30, preview=True)
+            try:
+                res.append(f"gl_on={rw_.gl_on}")
+                dm_ = 0.0
+                vis_ = [c_ for c_ in p_.clips if c_.kind in ("video", "photo")][:8]
+                for c_ in vis_:
+                    t_ = c_.start + c_.dur * 0.6
+                    dm_ = max(dm_, float(_np422b.abs(a_.frame(t_).astype(int) - b_.frame(t_).astype(int)).mean()))
+                st_ = b_.gl.stats if b_.gl else {}
+                res.append(f"frames={len(vis_)} draws={st_.get('draw', 0)} maxdiff={dm_:.2f}")
+                if rw_.gl_on and (dm_ > 2.5 or b_.gl_failed or (vis_ and not st_.get("draw"))):
+                    bad.append(f"preview diff={dm_:.2f}")
+                if hasattr(__import__("studio.glcomp").glcomp, "available") and __import__("studio.glcomp").glcomp.available() and not rw_.gl_on:
+                    bad.append("preview gl not on")
+            finally:
+                a_.close()
+                rw_._close_all()
+            # 設定「不使用」→ 預覽不用顯示卡
+            rw2_ = _RW422b()
+            rw2_._p = p_
+            rw2_.use_gl = False
+            e2_ = rw2_._engine(W_, H_)
+            res.append(f"off_gl={e2_.gl is not None}")
+            if e2_.gl is not None:
+                bad.append("use_gl=False still gl")
+            rw2_._close_all()
+            if not hasattr(w.renderer, "use_gl"):
+                bad.append("no renderer.use_gl")
+            if "預覽畫面" not in w.gpu_info_text():
+                bad.append("gpu info")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        finally:
+            if old_ is None:
+                os.environ.pop("AV_GL_PREVIEW", None)
+            else:
+                os.environ["AV_GL_PREVIEW"] = old_
+        report.append("v422b " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v422b")
+
     def s_v421():
         """v4.21（F148-4）：匯出頁（整頁、左邊要放到哪裡、中間設定、右邊摘要、輸出前檢查、進度、完成）。"""
         bad, res = [], []
@@ -9068,7 +9181,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

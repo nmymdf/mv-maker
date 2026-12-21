@@ -121,8 +121,9 @@ def hw_reason_text(err: str) -> str:
 class _Encoder:
     """把畫面送給 ffmpeg。顯示卡編碼器開不起來（例如同時太多段）就自動改用 CPU 編碼，重送已經送出的畫面。"""
 
-    def __init__(self, W, H, fps, out, encoder, crf, hevc):
+    def __init__(self, W, H, fps, out, encoder, crf, hevc, in_fmt="rgb24"):
         self.W, self.H, self.fps, self.out, self.crf, self.hevc = W, H, fps, out, crf, hevc
+        self.in_fmt = in_fmt            # v4.22：顯示卡轉好格式時是 yuv420p
         self.buf = []
         self.checked = encoder is None
         self.errf = tempfile.TemporaryFile()
@@ -130,7 +131,7 @@ class _Encoder:
 
     def _open(self, encoder):
         self.encoder = encoder
-        cmd = [tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.W}x{self.H}",
+        cmd = [tool("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", self.in_fmt, "-s", f"{self.W}x{self.H}",
                "-r", str(self.fps), "-i", "-"] + venc_args(encoder, self.crf, self.hevc) + ["-pix_fmt", "yuv420p", self.out]
         self.errf.seek(0)
         self.errf.truncate()
@@ -202,6 +203,19 @@ class _Encoder:
             pass
 
 
+def use_yuv(eng, W: int, H: int) -> bool:
+    """v4.22：顯示卡有開、畫面寬高是雙數 → 畫面在顯示卡上轉成 YUV 再交給編碼器（AV_GL_YUV=0 關掉）。"""
+    if eng.gl is None or W % 2 or H % 2 or os.environ.get("AV_GL_YUV") == "0":
+        return False
+    if os.environ.get("AV_GL") == "1":
+        return True
+    try:
+        from .accel import gl_yuv_ok
+        return gl_yuv_ok()
+    except Exception:
+        return False
+
+
 def _render_chunk(args):
     try:
         from .accel import plan as _plan
@@ -215,10 +229,11 @@ def _render_chunk(args):
     eng = Engine(p, W, H, fps)
     eng.prof = {}
     eng.enable_gl()           # v4.16：量過顯示卡比較快才會打開
-    enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
+    yuv = use_yuv(eng, W, H)  # v4.22：顯示卡直接轉好 YUV 給編碼器
+    enc = _Encoder(W, H, fps, out, encoder, crf, hevc, "yuv420p" if yuv else "rgb24")
     try:
         for i in range(f0, f1):
-            fr = eng.frame(i / fps).tobytes()
+            fr = eng.frame_yuv(i / fps) if yuv else eng.frame(i / fps).tobytes()
             t_ = time.perf_counter()
             enc.write(fr)
             eng._prof_add("壓縮影片（送給編碼器）", time.perf_counter() - t_)
@@ -234,6 +249,7 @@ def _render_chunk(args):
         raise RuntimeError(enc.error())
     if eng.prof is not None:
         eng.prof["__gl__"] = 2.0 if eng.gl_used else 0.0
+        eng.prof["__yuv__"] = float(getattr(eng, "gl_yuv", 0))
     return eng.prof
 
 
@@ -439,12 +455,13 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
     eng = Engine(p, W, H, fps)
     eng.prof = {}
     eng.enable_gl()           # v4.16：量過顯示卡比較快才會打開
-    enc = _Encoder(W, H, fps, out, encoder, crf, hevc)
+    yuv = use_yuv(eng, W, H)  # v4.22：顯示卡直接轉好 YUV 給編碼器
+    enc = _Encoder(W, H, fps, out, encoder, crf, hevc, "yuv420p" if yuv else "rgb24")
     try:
         for i in range(f0, f1):
             if cancelled():
                 raise Cancelled()
-            fr = eng.frame(i / fps).tobytes()
+            fr = eng.frame_yuv(i / fps) if yuv else eng.frame(i / fps).tobytes()
             t_ = time.perf_counter()
             enc.write(fr)
             eng._prof_add("壓縮影片（送給編碼器）", time.perf_counter() - t_)
@@ -460,6 +477,7 @@ def _render_one_inline(proj_json, W, H, fps, f0, f1, out, crf, encoder, progress
         raise RuntimeError(enc.error())
     if eng.prof is not None:
         eng.prof["__gl__"] = 2.0 if eng.gl_used else 0.0
+        eng.prof["__yuv__"] = float(getattr(eng, "gl_yuv", 0))
     return eng.prof
 
 

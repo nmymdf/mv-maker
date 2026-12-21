@@ -322,15 +322,16 @@ class Engine:
             self.prof[label] = self.prof.get(label, 0.0) + dt
 
     # ---------------------------------------------------- 顯示卡算畫面（v4.16，只有輸出用）
-    def enable_gl(self) -> bool:
-        """輸出時：這台電腦量過顯示卡比較快（或 AV_GL=1）就用 OpenGL 放照片影片、疊畫面。失敗就照舊用 CPU。"""
-        if self.preview or self.gl is not None:
+    def enable_gl(self, allow_preview: bool = False, checked: bool = False) -> bool:
+        """輸出時：這台電腦量過顯示卡比較快（或 AV_GL=1）就用 OpenGL 放照片影片、疊畫面。失敗就照舊用 CPU。
+        v4.22：預覽也可以用（allow_preview=True，由預覽執行緒自己打開、自己關）。"""
+        if (self.preview and not allow_preview) or self.gl is not None or self.gl_failed:
             return self.gl is not None
         try:
             from . import glcomp
             if glcomp.disabled() or not glcomp.available():
                 return False
-            if os.environ.get("AV_GL") != "1":
+            if os.environ.get("AV_GL") != "1" and not checked:
                 from .accel import gl_ok
                 if not gl_ok():
                     return False
@@ -359,7 +360,25 @@ class Engine:
                 self._gl_off()                     # 顯示卡出錯：這支影片剩下的都用 CPU
         return self._frame(t, None)
 
-    def _frame(self, t: float, gl) -> np.ndarray:
+    def frame_yuv(self, t: float) -> bytes:
+        """v4.22（F149 第三階段）：輸出用，直接給編碼器 YUV 4:2:0。畫面最後在顯示卡上就在顯示卡上轉格式
+        （只拿回一半資料），在 CPU 上就用同一個公式轉。任何錯誤都改回 CPU。"""
+        from .glcomp import rgb_to_i420
+        if self.gl is not None:
+            try:
+                r = self._frame(t, self.gl, yuv=True)
+                if not isinstance(r, bytes):        # 這格最後在 CPU（例如爆款場景）：送上去轉，比 CPU 轉快
+                    self.gl.to_gpu(r)
+                    r = self.gl.read_yuv()
+                self.gl_yuv = getattr(self, "gl_yuv", 0) + 1
+                return r
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                self._gl_off()
+        return rgb_to_i420(self._frame(t, None))
+
+    def _frame(self, t: float, gl, yuv: bool = False):
         W, H = self.W, self.H
         canvas = np.empty((H, W, 3), np.uint8)
         canvas[:] = self.bg
@@ -477,12 +496,17 @@ class Engine:
                     traceback.print_exc()
                 if self.prof is not None:
                     self._prof_add(prof_label(c), time.perf_counter() - _t0)
-        on_cpu()
+        out = canvas
+        if yuv and gl is not None and gl.where == "gpu":
+            out = gl.read_yuv()                    # v4.22：在顯示卡上轉好格式再拿回來
+            gl.where = "cpu"                       # 下一格重新開始（畫布用不到了）
+        else:
+            on_cpu()
         # 關掉沒用到的影片來源
         for cid in list(self.sources):
             if cid not in self.used:
                 self.sources.pop(cid)[1].close()
-        return canvas
+        return out
 
     def _adjust_gl(self, c: Clip, t: float):
         """v4.19：調整圖層能不能在顯示卡上做 → (grade, 透明度) 或 None"""

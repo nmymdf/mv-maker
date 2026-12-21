@@ -26,6 +26,8 @@ class RenderWorker(QThread):
         self._p = None
         self.busy = False
         self.last_ms = 0.0
+        self.use_gl = True        # v4.22：預覽也用顯示卡（量過比較快才用；設定「不使用」時主視窗會關掉）
+        self.gl_on = False        # 現在預覽有沒有用顯示卡（說明視窗、測試看）
 
     # 主執行緒呼叫
     def request(self, rev, project, t, short, seq=0):
@@ -43,6 +45,8 @@ class RenderWorker(QThread):
             self._stop = True
             self._cv.notify()
         self.wait(3000)
+        if self.isRunning():
+            return                # 還在算：讓執行緒自己收（顯示卡的東西只能在自己的執行緒放掉）
         for e in self._engines.values():
             try:
                 e.close()
@@ -67,7 +71,42 @@ class RenderWorker(QThread):
             self._engines[key] = e
         e.p = self._p
         e.bg = fx.hex_rgb(self._p.bg_color)
+        self._try_gl(e)
         return e
+
+    def _try_gl(self, e):
+        """v4.22（F149）：預覽也讓顯示卡放照片影片、疊畫面。量測還沒好就先用 CPU，下次再試。"""
+        if e.gl is not None or e.gl_failed or getattr(e, "_gl_no", False):
+            self.gl_on = e.gl is not None
+            return
+        import os
+        want = self.use_gl and os.environ.get("AV_GL") != "0" and os.environ.get("AV_GL_PREVIEW") != "0"
+        if not want:
+            self.gl_on = False
+            return
+        if os.environ.get("AV_GL") == "1" or os.environ.get("AV_GL_PREVIEW") == "1":
+            ok = True
+        else:
+            try:
+                from .accel import gl_ok_now
+                ok = gl_ok_now()
+            except Exception:
+                ok = False
+        if ok is None:
+            return                      # 還在量：下一格再問
+        if ok:
+            e.enable_gl(allow_preview=True, checked=True)
+        if e.gl is None:
+            e._gl_no = True
+        self.gl_on = e.gl is not None
+
+    def _close_all(self):
+        for e in self._engines.values():
+            try:
+                e.close()
+            except Exception:
+                pass
+        self._engines = {}
 
     def run(self):
         while True:
@@ -75,6 +114,7 @@ class RenderWorker(QThread):
                 while self._req is None and not self._stop:
                     self._cv.wait()
                 if self._stop:
+                    self._close_all()
                     return
                 rev, snap, t, short, seq = self._req
                 self._req = None

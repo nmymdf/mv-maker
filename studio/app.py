@@ -297,6 +297,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self._shown_seq = 0
         self.p_rev = 0
         self.renderer = RenderWorker(self)
+        self.renderer.use_gl = getattr(self.exp, "gl", "") != "不使用"     # v4.22：預覽也用顯示卡
         self.renderer.ready.connect(self._frame_ready)
         self.renderer.start()
         QApplication.instance().aboutToQuit.connect(self.renderer.stop)
