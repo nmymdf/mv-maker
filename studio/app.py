@@ -453,6 +453,11 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         rh.addStretch(1)
         self.b_back = tbtn("返回屬性", lambda: self.show_right("props"), obj="")
         rh.addWidget(self.b_back)
+        self.props_view = QSettings("ArchieKUO", APP_NAME).value("props_view", "分區") or "分區"
+        self.b_view = tbtn("完整表格", self._toggle_props_view, "切換看法：分區（像 Filmora）／完整表格（全部項目一張表）",
+                           obj="", checkable=True)
+        self.b_view.setChecked(self.props_view == "表格")
+        rh.addWidget(self.b_view)
         rl.addLayout(rh)
         self.kf_bar = QHBoxLayout()
         self.kf_bar.setSpacing(6)
@@ -488,10 +493,23 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.trans_pic.setMinimumHeight(60)
         rl.addWidget(self.trans_pic)
         from .colorpanel import ColorPanel, SpeedPanel
+        # v4.18：Filmora 式 大分頁＋小分頁（分區看法）
+        from .propsui import PropNav, SectionPanel, ai_page
+        self.prop_nav = PropNav(self)
+        self.prop_nav.changed.connect(self._apply_nav)
+        self.prop_nav.hide()
+        rl.addWidget(self.prop_nav)
         self.prop_stack = CurrentStack()
         self.props = PropTable(self)
         self.props.setMinimumHeight(120)
-        self.prop_stack.addWidget(self.props)
+        self.props_page = CurrentStack()
+        self.section_panel = SectionPanel(self)
+        self.props_page.addWidget(self.section_panel)
+        self.props_page.addWidget(self.props)
+        self.ai_props = ai_page(self)
+        self.props_page.addWidget(self.ai_props)
+        self.props_page.setCurrentWidget(self.props)
+        self.prop_stack.addWidget(self.props_page)
         self.color_panel = ColorPanel(self)
         self.prop_stack.addWidget(self.color_panel)
         self.speed_panel = SpeedPanel(self)
@@ -870,7 +888,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         if not self.right.isVisible():
             self.right.show()
         try:
-            self.props.focus_key("crop_l")
+            self.focus_prop_key("crop_l")
         except Exception:
             pass
         self.say("右邊「裁切左 / 右 / 上 / 下」輸入要裁掉的百分比，按 Enter 確定")
@@ -1177,9 +1195,62 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
 
     def focus_props(self):
         self.show_right("props")
-        self.props.setFocus()
+        if self.props_page.currentWidget() is self.section_panel:
+            self.section_panel.setFocus()
+        else:
+            self.props.setFocus()
 
-    def set_prop_tab(self, i):
+    def _sections_mode(self) -> bool:
+        return getattr(self, "props_view", "分區") != "表格"
+
+    def _toggle_props_view(self):
+        self.props_view = "表格" if self.b_view.isChecked() else "分區"
+        self.qs.setValue("props_view", self.props_view)
+        self.section_panel.clear()
+        self.refresh_props()
+
+    def _props_refreshed(self):
+        sp = getattr(self, "section_panel", None)
+        if sp is not None and self.props_page.currentWidget() is sp:
+            sp.refresh_values()
+
+    def _apply_nav(self):
+        """分區看法：依大分頁／小分頁決定右邊顯示什麼。"""
+        c = self.primary_clip()
+        if not (self._sections_mode() and c and not self.prop_nav.isHidden() and self.prop_nav.kind == c.kind):
+            self.props_page.setCurrentWidget(self.props)
+            return
+        _sname, (page, secs) = self.prop_nav.current()
+        if page == "sec":
+            self.props_page.setCurrentWidget(self.section_panel)
+            self.section_panel.load(secs)
+            self.set_prop_tab(0, sync=False)
+        elif page == "ai":
+            self.props_page.setCurrentWidget(self.ai_props)
+            self.set_prop_tab(0, sync=False)
+        else:
+            self.set_prop_tab({"color": 1, "speed": 2, "kf": 3}[page], sync=False)
+
+    def focus_prop_key(self, key) -> bool:
+        """跳到某一個屬性讓使用者輸入（分區看法會先切到那一區、打開它）。"""
+        c = self.primary_clip()
+        if self._sections_mode() and c and not self.prop_nav.isHidden():
+            hit = self.prop_nav.find_key(key)
+            if hit:
+                self.prop_nav.pick(*hit)
+                return self.section_panel.focus_key(key)
+        return self.props.focus_key(key)
+
+    def set_prop_tab(self, i, sync=True):
+        if sync and self._sections_mode() and getattr(self, "prop_nav", None) is not None and not self.prop_nav.isHidden():
+            want = {1: "color", 2: "speed", 3: "kf"}.get(i)
+            if want and self.prop_nav.select_page(want):
+                pass
+            elif i == 0:
+                _sn, (pg, _s) = self.prop_nav.current()
+                if pg not in ("sec", "ai"):
+                    self.prop_nav.pick(self.prop_nav.tabs()[0])
+                    return
         self.prop_tab = i
         for k, b in enumerate(self.tab_btns):
             b.setChecked(k == i)
@@ -1205,6 +1276,16 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.kf_panel.load(c)
 
     def _update_tabs(self, c):
+        if self._sections_mode():
+            self.tab_wrap.hide()
+            if c is not None and self.right_mode == "props" and self.prop_nav.load(c.kind):
+                return                      # 等屬性表換好再 _apply_nav（refresh_props 後面）
+            self.prop_nav.hide()
+            self.props_page.setCurrentWidget(self.props)
+            self.set_prop_tab(0, sync=False)
+            return
+        self.prop_nav.hide()
+        self.props_page.setCurrentWidget(self.props)
         can_color = bool(c and c.kind in ("video", "photo", "adjust")) and self.right_mode == "props"
         can_speed = bool(c and c.kind in ("video", "audio")) and self.right_mode == "props"
         self.tab_btns[1].setVisible(can_color)
@@ -1235,6 +1316,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         if c:
             same = [x for cid in self.sel if (x := self.p.clip(cid)) and x.kind == c.kind]
             self.props.set_targets(c.kind, same)
+            if self._sections_mode() and not self.prop_nav.isHidden():
+                self._apply_nav()
             name = {"video": "影片", "photo": "照片", "audio": "聲音", "text": "文字", "color": "色塊",
                     "adjust": "調整圖層", "element": "元素", "card": "字卡"}.get(c.kind, c.kind)
             self.right_title.setText(f"屬性：{name}" + (f"（{len(same)} 個）" if len(same) > 1 else ""))
@@ -1263,6 +1346,10 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
             w_.hide()
         self.b_back.setVisible(mode != "props")
+        self.b_view.setVisible(mode == "props")
+        if mode != "props":
+            self.prop_nav.hide()
+            self.props_page.setCurrentWidget(self.props)
         self.b_do_export.setVisible(mode == "export")
         if mode == "props":
             self.refresh_props()

@@ -218,6 +218,12 @@ class PropTable(ExcelTable):
                 self.setSpan(i, 0, 1, 2)
         self.scrollToTop()
 
+    def refresh(self):
+        super().refresh()
+        cb = getattr(self.app, "_props_refreshed", None)       # v4.18：分區畫面跟著更新
+        if cb is not None:
+            cb()
+
     def _scene_rows(self):
         """爆款場景：字的欄位顯示範例；用到的每張素材一列（選素材裡的檔案就換掉）。"""
         t = self.targets[0] if len(self.targets) == 1 else None

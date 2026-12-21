@@ -3935,7 +3935,7 @@ class EditActions:
         c = self.primary_clip()
         if c:
             self.show_right("props")
-            self.props.focus_key("name")
+            self.focus_prop_key("name")
 
     def reveal_clip(self):
         c = self.primary_clip()

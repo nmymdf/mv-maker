@@ -406,3 +406,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v4.19.0(dev,還沒發布,Archie 說先不要打包):F149 第三階段:glcomp 全部 9 種混合(XBLENDS 變亮/變暗/加亮/差異/疊加/柔光 用 _snap_base 複製畫布當 basetex、shader xblend 照 fx._blend8)、
   只有調色的調整圖層(engine._adjust_gl → GLCompositor.adjust)、遮罩轉場 15 種(kind 15:MASK_FX2 用 fx2._MIXCAP 只拿 _mix 的遮罩、MASK_FX 像素/顆粒溶解同一個亂數;閃黑 16、頁面滑出 17、四塊分割 18、對角分割 19(fetch2 只取一塊),共 44 種在顯示卡)、
   模糊背景(GLLayer.under 底圖,_blur_fill(copy=False),不透明+一般混合+沒有顯示卡調色才做);smoke s_v419。
+- v4.20.0(dev,不打包,Archie 12/20 說可以動手):F148-3 右邊屬性 Filmora 式 `propsui.py`:LAYOUT(依片段種類:大分頁→小分頁→(頁種類 sec/color/speed/kf/ai, 區塊));區塊 S(標題, 欄位, 開關 None/"def"/(欄位, 關的值));
+  PropNav(大分頁 bigtab+小分頁 subtab,select_page/find_key)、SectionPanel(QScrollArea,load 同簽名只 refresh、收合記 QSettings props_open、jump_from Enter 跳下一區、toggle_section 取消勾=回預設且記住、再勾還原)、
+  SecTable(ExcelTable:名稱|拉桿 NoWheelSlider|數字|◇◆,非數字列跨兩格;顯示/檢查/存檔全交給 PropTable 同一列 → 輸入方式同一種)、ai_page(照片小幫手)。
+  app:props_page(CurrentStack:section_panel/props/ai_props)放在 prop_stack index 0;b_view「完整表格」(QSettings props_view 分區/表格);_apply_nav、focus_prop_key、set_prop_tab(sync=);PropTable.refresh → app._props_refreshed。
+  smoke s_v420(含每種片段 rows_for 的每一項都有放在某一區)。

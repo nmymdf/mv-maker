@@ -143,6 +143,16 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}
     QPushButton#big {{ font-size: 16pt; font-weight: bold; padding: 2px 8px; min-width: 28px; }}
     QPushButton#seg {{ border-radius: 0; padding: 6px 10px; }}
+    QFrame#bigtabs {{ border-bottom: 1px solid {c['border']}; }}
+    QPushButton#bigtab {{ border: none; border-radius: 0; background: transparent; padding: 6px 4px; font-size: 13pt;
+                          border-bottom: 3px solid transparent; }}
+    QPushButton#bigtab:hover {{ color: {c['gold']}; }}
+    QPushButton#bigtab:checked {{ background: transparent; color: #20C9B4; border-bottom: 3px solid #20C9B4; font-weight: bold; }}
+    QPushButton#subtab {{ padding: 4px 16px; border-radius: 8px; min-height: 30px; }}
+    QPushButton#sechead {{ text-align: left; border: none; border-radius: 6px; background: {c['panel3']}; min-height: 38px; padding: 0; }}
+    QPushButton#sechead:hover {{ background: {c['panel2']}; }}
+    QLabel#sectitle {{ font-weight: bold; background: transparent; }}
+    QFrame#propsec QTableWidget {{ border: none; border-radius: 0; }}
     QPushButton#play {{ border-radius: 26px; min-width: 52px; max-width: 52px; min-height: 52px; max-height: 52px;
                         background: {c['text']}; color: {c['bg']}; font-size: 18pt; border: none; }}
     QToolTip {{ background: {c['panel3']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 6px; }}

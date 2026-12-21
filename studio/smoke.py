@@ -7579,6 +7579,129 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v419")
 
+    def s_v420():
+        """v4.20（F148-3）：右邊屬性分區（大分頁、小分頁、可收起來的區塊、拉桿＋數字、◆）。"""
+        bad, res = [], []
+        try:
+            from . import propsui as _pu418
+            ph_ = next((c for c in w.p.clips if c.kind == "photo"), None)
+            if ph_ is None:
+                bad.append("no photo")
+            else:
+                w.show_right("props")
+                if w.b_view.isChecked():
+                    w.b_view.setChecked(False)
+                    w._toggle_props_view()
+                w.select([ph_.id])
+                app.processEvents()
+                nav_ = w.prop_nav
+                res.append("tabs=" + "/".join(nav_.tabs()))
+                if nav_.tabs()[:3] != ["照片", "調色", "動畫"] or nav_.isHidden():
+                    bad.append("tabs")
+                if w.props_page.currentWidget() is not w.section_panel:
+                    bad.append("not sections")
+                titles_ = [x.title for x in w.section_panel.sections]
+                res.append("secs=" + ",".join(titles_))
+                if titles_[:3] != ["片段", "變形", "合成"]:
+                    bad.append("sec order")
+                tr_ = next(x for x in w.section_panel.sections if x.title == "變形")
+                if not tr_.table.sliders:
+                    bad.append("no slider")
+                # 在分區表裡打數字：大小 150%
+                r_ = next(i for i, k in enumerate(tr_.table.idx) if w.props.rows[k][0] == "scale")
+                w.checkpoint()
+                if tr_.table.set_value(r_, "value", "150") is False:
+                    bad.append("set scale")
+                app.processEvents()
+                ph_ = w.p.clip(ph_.id)
+                if abs(ph_.scale - 1.5) > 1e-6:
+                    bad.append(f"scale {ph_.scale}")
+                if tr_.table.set_value(r_, "value", "99999") is not False:
+                    bad.append("bad value saved")
+                if "150" not in tr_.table.cell_text(r_, "value"):
+                    bad.append("cell text")
+                # 區塊的勾：取消＝回到預設，再勾＝還原
+                tr_.check.setChecked(False)
+                w.section_panel.toggle_section(tr_, False)
+                ph_ = w.p.clip(ph_.id)
+                if abs(ph_.scale - 1.0) > 1e-6:
+                    bad.append("toggle off")
+                tr_ = next(x for x in w.section_panel.sections if x.title == "變形")
+                w.section_panel.toggle_section(tr_, True)
+                ph_ = w.p.clip(ph_.id)
+                if abs(ph_.scale - 1.5) > 1e-6:
+                    bad.append("toggle on")
+                mo_ = next(x for x in w.section_panel.sections if x.title == "動態效果")
+                w.section_panel.toggle_section(mo_, False)
+                if w.p.clip(ph_.id).motion != "無":
+                    bad.append("motion off")
+                w.section_panel.toggle_section(mo_, True)
+                if w.p.clip(ph_.id).motion == "無":
+                    bad.append("motion on")
+                # 切分頁
+                nav_.pick("調色", "基本")
+                app.processEvents()
+                ct_ = [x.title for x in w.section_panel.sections]
+                if ct_[:2] != ["濾鏡", "調整"]:
+                    bad.append(f"color tab {ct_} {nav_.tab} {nav_.current()[0]} {w.props_page.currentWidget() is w.section_panel}")
+                nav_.pick_sub("曲線・HSL・色輪")
+                if w.prop_tab != 1 or w.prop_stack.currentIndex() != 1:
+                    bad.append("color panel")
+                nav_.pick("AI")
+                if w.props_page.currentWidget() is not w.ai_props or len(w.ai_props.inner.buttons) < 10:
+                    bad.append("ai page")
+                nav_.pick("照片", "基本")
+                w.set_prop_tab(3)
+                if nav_.tab != "動畫" or w.prop_stack.currentIndex() != 4:
+                    bad.append("kf sync")
+                w.set_prop_tab(0)
+                app.processEvents()
+                if w.props_page.currentWidget() is not w.section_panel:
+                    bad.append("back to sections")
+                # 跳到裁切
+                if not w.focus_prop_key("crop_l"):
+                    bad.append("focus crop")
+                app.processEvents()
+                nav_.pick("照片", "基本")
+                w.section_panel.verticalScrollBar().setValue(0)
+                app.processEvents()
+                shot("46_props_sections")()
+                # 完整表格看法
+                w.b_view.setChecked(True)
+                w._toggle_props_view()
+                if w.props_page.currentWidget() is not w.props or not nav_.isHidden():
+                    bad.append("table view")
+                w.b_view.setChecked(False)
+                w._toggle_props_view()
+                # 其他種類也有分頁
+                for k_ in ("text", "video", "audio"):
+                    c_ = next((c for c in w.p.clips if c.kind == k_), None)
+                    if c_:
+                        w.select([c_.id])
+                        app.processEvents()
+                        if nav_.isHidden() or not w.section_panel.sections:
+                            bad.append("kind " + k_)
+                # 每一種片段：屬性表裡每一項都在某一區（不會不見）
+                from .props import rows_for as _rf418
+                for k_, lay_ in _pu418.LAYOUT.items():
+                    keys_ = {kk for _n, subs_ in lay_ for _s, (_p, secs_) in subs_.items() for sec_ in secs_ for kk in sec_[1]}
+                    miss_ = [r[0] for r in _rf418(k_) if r[0] != "§" and r[0] not in keys_]
+                    if miss_:
+                        bad.append(f"missing {k_}: {miss_}")
+                w.undo()
+                w.select([])
+            # 拿掉的按鈕、區塊不能變成獨立的小視窗
+            from PySide6.QtWidgets import QApplication as _QA418
+            app.processEvents()
+            tops_ = [type(t_).__name__ for t_ in _QA418.topLevelWidgets() if t_.isVisible() and t_ is not w]
+            if tops_:
+                bad.append(f"stray windows {tops_}")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        report.append("v420 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v420")
+
     def s_v417():
         """v4.17（F148-2）：轉場拖到接縫、接縫上的小方塊、點它右邊改種類/長度、套用到全部接縫、拿掉。"""
         bad, res = [], []
@@ -8867,7 +8990,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
