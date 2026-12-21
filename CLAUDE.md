@@ -423,3 +423,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Engine.enable_gl(allow_preview, checked),GL 資源只在預覽執行緒放掉(_close_all);說明視窗「預覽畫面」。smoke s_v422/s_v422b。
 - v5.1.0(12/21 發布,Archie:「可以 V5.1 版了」,含 v4.15~v4.22):Filmora 式介面四步(素材區、轉場接縫、右邊屬性分區、匯出頁)+ 顯示卡算畫面(放照片影片/轉場 44/調色/混合/YUV/預覽);
   說明裡【v5.1 新功能】是一鍵更新看的總整理。
+  打包時修正:engine.apply_face_mosaic 模糊橢圓參數要整數(OpenCV 4.14);預覽顯示卡不再跟著 AV_GL/AV_GL_PREVIEW=1 開(兩條執行緒同時開 OpenGL 在 Windows 會當,測試改用 RenderWorker.force_gl);
+  CI 的 Windows 開不起 OpenGL(GL 測試會自己跳過);smoke 開 faulthandler、workflow 失敗時印出 progress/report。zip 約 338MB(4 個 part)。
