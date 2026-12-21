@@ -7700,6 +7700,150 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v422b")
 
+    def s_v52():
+        """v5.2：等化器、聲音對齊、章節進度條、去閃爍、軌道遮罩（Filmora 有、以前沒有的）。"""
+        bad, res = [], []
+        try:
+            import copy as _cp52, tempfile as _tf52, wave as _wv52
+            import numpy as _np52
+            from .model import Clip as _C52, Marker as _M52
+            from .engine import Engine as _E52
+            from . import audio as _au52, app_edit as _ae52, chapters as _ch52
+            p_ = _cp52.deepcopy(w.p)
+            # 等化器：每一種都能混音
+            mus_ = next((c for c in p_.clips if c.kind == "audio"), None)
+            if mus_:
+                for eq_ in list(_au52.EQS)[1:4]:
+                    mus_.eq = eq_
+                    out_ = os.path.join(_tf52.mkdtemp(), "eq.wav")
+                    _au52.render_audio(p_, out_, None, 0, 2.0)
+                    if not os.path.exists(out_) or os.path.getsize(out_) < 1000:
+                        bad.append("eq " + eq_)
+                mus_.eq = "無"
+            # 聲音對齊：同一段亂數聲音，一段晚 4.37 秒開始
+            d_ = _tf52.mkdtemp()
+            rng_ = _np52.random.default_rng(1)
+            sr_ = 22050
+            sig_ = _np52.zeros(sr_ * 25, _np52.float32)
+            k_ = 0
+            while k_ < len(sig_) - 6000:
+                L_ = int(rng_.integers(500, 6000))
+                sig_[k_:k_ + L_] += (rng_.random(L_) - 0.5) * rng_.random() * _np52.hanning(L_)
+                k_ += int(rng_.integers(1000, 15000))
+
+            def _wr52(path_, x_):
+                f_ = _wv52.open(path_, "wb")
+                f_.setnchannels(1)
+                f_.setsampwidth(2)
+                f_.setframerate(sr_)
+                f_.writeframes((_np52.clip(x_, -1, 1) * 32000).astype(_np52.int16).tobytes())
+                f_.close()
+            _wr52(os.path.join(d_, "a.wav"), sig_)
+            _wr52(os.path.join(d_, "b.wav"), sig_[int(4.37 * sr_):] * 0.5)
+            a_ = _C52("audio", "t", 2.0, 20, os.path.join(d_, "a.wav"))
+            b_ = _C52("audio", "t", 0, 15, os.path.join(d_, "b.wav"))
+            off_ = _ae52.sync_offset(a_, b_)
+            res.append(f"sync={off_}")
+            if off_ is None or abs(off_ - 4.37) > 0.02:
+                bad.append(f"sync {off_}")
+            # 章節進度條
+            p2_ = _cp52.deepcopy(w.p)
+            p2_.markers = [_M52(0, "開場"), _M52(p2_.duration() / 2, "第二段")]
+            e1_ = _E52(p2_, 320, 180, 30, False)
+            f1_ = e1_.frame(p2_.duration() * 0.6)
+            e1_.close()
+            p2_.chapter_bar = True
+            e2_ = _E52(p2_, 320, 180, 30, False)
+            f2_ = e2_.frame(p2_.duration() * 0.6)
+            e2_.close()
+            diff_ = _np52.abs(f1_.astype(int) - f2_.astype(int)).mean(axis=(1, 2))
+            if diff_[-20:].mean() < 5 or diff_[:100].mean() > 0.5:
+                bad.append("chapter bar")
+            if [n for _t, n in _ch52.chapter_list(p2_)] != ["開場", "第二段"]:
+                bad.append("chapter list")
+            # 去閃爍（影片）
+            v_ = next((c for c in p_.clips if c.kind == "video"), None)
+            if v_:
+                v_.deflicker = True
+                e3_ = _E52(p_, 320, 180, 30, False)
+                fr_ = e3_.frame(v_.start + min(1.0, v_.dur / 2))
+                e3_.close()
+                if fr_.max() == 0:
+                    bad.append("deflicker black")
+            # 軌道遮罩：照片用上面的文字當遮罩 → 字以外的地方看到背景（黑）
+            p3_ = _cp52.deepcopy(w.p)
+            ph_ = next(c for c in p3_.clips if c.kind == "photo")
+            t3_ = ph_.start + ph_.dur / 2
+            for c in list(p3_.clips):
+                if c is not ph_ and c.kind != "audio" and c.start <= t3_ < c.end:
+                    p3_.clips.remove(c)
+            # 照片放最上面的影片軌，文字放在正上方那一軌（最下面的文字軌；前面的測試可能多加了軌道）
+            top_v_ = [tr for tr in p3_.tracks if tr.kind == "video"][0]
+            txt_tr_ = [tr for tr in p3_.tracks if tr.kind == "text"][-1]
+            top_v_.hidden = txt_tr_.hidden = False
+            ph_.track = top_v_.id
+            p3_.clips.append(_C52("text", txt_tr_.id, ph_.start, ph_.dur, text="遮罩", font_size=400))
+            ph_.matte = "上一軌的形狀"
+            e4_ = _E52(p3_, 320, 180, 30, False)
+            fm_ = e4_.frame(t3_)
+            e4_.close()
+            ph_.matte = "無"
+            e5_ = _E52(p3_, 320, 180, 30, False)
+            fn_ = e5_.frame(t3_)
+            e5_.close()
+            dark_ = float((fm_.max(axis=2) < 8).mean())
+            res.append(f"matte_dark={dark_:.2f}")
+            if not (0.3 < dark_ < 0.98) or _np52.array_equal(fm_, fn_):
+                bad.append(f"matte {dark_:.2f}")
+            # 音樂接長：歌比影片短 → 副歌重複，結尾對齊影片；再按接回
+            from . import music as _mu52
+            vis_ = [c for c in w.p.clips if c.is_visual() and c.kind in ("photo", "video")]
+            mus_ = [c for c in w.p.clips if c.kind == "audio" and c.dur >= 8 and c.path and os.path.exists(c.path)]
+            if vis_ and mus_:
+                keep_ = _cp52.deepcopy(w.p.clips)
+                mc_ = max(mus_, key=lambda c: c.dur)
+                vend_ = max(c.end for c in vis_)
+                mc_.start, mc_.src_in = 0.0, 0.0
+                mc_.dur = 14.0 if vend_ < 30 else round(vend_ * 0.5, 3)
+                L_ = mc_.dur
+                sec_ = [[0, L_ * 0.3, "主歌", 0.5], [L_ * 0.3, L_ * 0.7, "副歌", 0.9], [L_ * 0.7, L_, "尾奏", 0.3]]
+                fake_ = _mu52.Music(bpm=120, beats=[k * 0.5 for k in range(int(L_ * 2))],
+                                    downbeats=[k * 2.0 for k in range(int(L_ / 2))], bars=[k * 2.0 for k in range(int(L_ / 2))],
+                                    energy=[0.5] * int(L_ / 2), sections=sec_, drops=[], duration=L_)
+                old_an_ = _mu52.analyze
+                _mu52.analyze = lambda *_a, **_k: fake_
+                n0_ = len(w.p.clips)
+                try:
+                    if vend_ <= mc_.end + 1:
+                        res.append(f"extend skip {vend_:.1f}")
+                    else:
+                        w.music_remix_toggle()
+                        parts_ = [c for c in w.p.clips if getattr(c, "_remix_of", None) == mc_.id]
+                        ends_ = max([mc_.end] + [c.end for c in parts_])
+                        gaps_ = sorted([mc_] + parts_, key=lambda c: c.start)
+                        cont_ = all(abs(a.end - b.start) < 0.01 for a, b in zip(gaps_, gaps_[1:]))
+                        res.append(f"extend={len(parts_)} end={ends_:.2f}/{vend_:.2f}")
+                        if not parts_ or abs(ends_ - vend_) > 0.1 or not cont_:
+                            bad.append(f"extend {len(parts_)} {ends_} {vend_} {cont_}")
+                        w.music_remix_toggle()
+                        if len(w.p.clips) != n0_ or abs(mc_.dur - L_) > 0.01:
+                            bad.append("extend undo")
+                finally:
+                    _mu52.analyze = old_an_
+                    w.p.clips = keep_
+                    w.after_edit()
+            # 屬性表和小幫手
+            from .props import rows_for as _rf52
+            if not {"eq", "deflicker", "matte"} <= {r[0] for r in _rf52("video")}:
+                bad.append("props rows")
+            if not callable(getattr(w, "audio_sync", None)):
+                bad.append("audio_sync")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        report.append("v52 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v52")
+
     def s_v421():
         """v4.21（F148-4）：匯出頁（整頁、左邊要放到哪裡、中間設定、右邊摘要、輸出前檢查、進度、完成）。"""
         bad, res = [], []
@@ -9189,7 +9333,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

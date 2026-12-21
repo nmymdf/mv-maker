@@ -1119,10 +1119,11 @@ HELPERS = [
     ("音樂小幫手", [
         ("卡點閃光", "Ctrl+Shift+H", "flash_beats_toggle", "副歌、爆點的強拍加白光閃"),
         ("剪接點對齊拍子", "音樂頁", "snap_cuts_to_beats", "主軌的剪接點對齊音樂拍子"),
-        ("音樂配影片長度", "Ctrl+Shift+E", "music_remix_toggle", "音樂中間自動拿掉小節，結尾剛好配影片"),
+        ("音樂配影片長度", "Ctrl+Shift+E", "music_remix_toggle", "歌太長：中間自動拿掉小節；歌太短：副歌多唱幾次。結尾剛好配影片"),
         ("跟音樂快慢", "Ctrl+Shift+T", "rhythm_durations", "副歌照片換快、前奏慢"),
         ("文字對齊拍子", "Ctrl+Shift+Y", "text_beat_toggle", "標題、字卡的出現和消失對齊拍子"),
         ("精彩處慢動作", "Ctrl+Shift+N", "slowmo_peak_toggle", "影片最精彩的一刻自動慢動作"),
+        ("聲音對齊", "Alt+Shift+Y", "audio_sync", "影片＋另外錄的聲音（或兩台相機）照聲音自動對齊；先選片段，第一段當基準"),
     ]),
 ]
 

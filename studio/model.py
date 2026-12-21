@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -63,6 +63,9 @@ class Clip:
     pitch: float = 0.0                # 半音
     denoise: bool = False
     voice: str = "原聲"               # 變聲
+    eq: str = "無"                    # v5.2 等化器（audio.EQS）
+    deflicker: bool = False           # v5.2 影片去閃爍
+    matte: str = "無"                 # v5.2 軌道遮罩（engine.MATTES）
     # 畫面
     x: float = 0.0                    # 位移（畫面寬高的比例，0 = 置中）
     y: float = 0.0
@@ -234,6 +237,7 @@ class Project:
     master_volume: float = 1.0
     note: str = ""                # 專案說明（Claude 做的專案會寫做法、用了哪些素材）
     made_by: str = ""             # "Claude" = Claude 在對話裡做的
+    chapter_bar: bool = False     # v5.2 匯出時畫章節進度條（只在匯出用的複本打開）
     path: str = ""
 
     # ---------------------------------------------------------- 建立

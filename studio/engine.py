@@ -140,9 +140,11 @@ _KF_COLOR = ("brightness", "saturation", "blur", "filter_amount")
 class VideoSource:
     """用 ffmpeg 依序讀影片畫面（已經套用速度）。"""
 
-    def __init__(self, path, src_start, speed, fps, w, h, lt0):
+    def __init__(self, path, src_start, speed, fps, w, h, lt0, deflicker=False):
         self.w, self.h, self.fps, self.lt0 = w, h, fps, lt0
         vf = f"setpts=(PTS-STARTPTS)/{max(0.01, speed):.4f},fps={fps},scale={w}:{h}:flags=bilinear"
+        if deflicker:                          # v5.2 去閃爍（日光燈、縮時攝影一亮一暗）
+            vf += ",deflicker=size=7:mode=pm"
         hw = ["-hwaccel", "auto"] if HWACCEL and probe(path)["width"] * probe(path)["height"] >= HWDEC_MIN_PX else []
         self.proc = popen([tool("ffmpeg"), "-v", "error", "-nostdin"] + hw + ["-ss", f"{max(0.0, src_start):.3f}",
                            "-i", path, "-an", "-sn", "-vf", vf, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
@@ -216,6 +218,41 @@ class CurveSource:
             self.proc.wait(timeout=2)
         except Exception:
             pass
+
+
+MATTES = ["無", "上一軌的形狀", "上一軌的亮度", "上一軌的形狀（反過來）", "上一軌的亮度（反過來）"]
+
+
+def _find_mattes(p, t):
+    """v5.2 軌道遮罩（Filmora「Track Matte」）：片段設了遮罩，就用正上方那一軌同時間的片段當遮罩，
+    那個片段本身不畫。回傳 ({片段 id: 遮罩片段}, {不畫的片段 id})。"""
+    mattes, consumed = {}, set()
+    order = [tr for tr in p.visual_order() if not tr.hidden]
+    for i, tr in enumerate(order):
+        for c in p.track_clips(tr.id):
+            if getattr(c, "matte", "無") in ("", "無") or not (c.start <= t < c.end) or i + 1 >= len(order):
+                continue
+            above = [m for m in p.track_clips(order[i + 1].id)
+                     if m.start <= t < m.end and m.kind != "adjust" and m.id not in consumed]
+            if above:
+                mattes[c.id] = above[0]
+                consumed.add(above[0].id)
+    return mattes, consumed
+
+
+def matte_alpha(lay, ml, mode, H, W):
+    """片段的透明度 × 遮罩（上一軌的形狀＝透明度，亮度＝黑白）。"""
+    base = lay[1].astype(np.float32) if lay[1] is not None else np.full((H, W), 255, np.float32)
+    if ml is None:
+        m = np.zeros((H, W), np.float32)
+    elif "亮度" in mode:
+        g = cv2.cvtColor(ml[0], cv2.COLOR_RGB2GRAY).astype(np.float32)
+        m = g * (ml[1].astype(np.float32) / 255 if ml[1] is not None else 1.0)
+    else:
+        m = ml[1].astype(np.float32) if ml[1] is not None else np.full((H, W), 255, np.float32)
+    if "反過來" in mode:
+        m = 255 - m
+    return (base * m / 255).clip(0, 255).astype(np.uint8)
 
 
 _GL_BLENDS = ("一般", "濾色", "正片疊底", "變亮", "變暗", "加亮", "差異", "疊加", "柔光")    # 跟 glcomp.ALL_BLENDS 一樣（v4.19 全部）
@@ -406,12 +443,15 @@ class Engine:
                 fx.composite(canvas, rgb, al, blend, 1.0)
             st["fresh"] = False
 
+        mattes, consumed = _find_mattes(p, t)     # v5.2 軌道遮罩
         for tr in p.visual_order():
             if tr.hidden:
                 continue
             for c in p.track_clips(tr.id):
                 if not (c.start <= t < c.end):
                     continue
+                if c.id in consumed:
+                    continue                      # 當遮罩用的片段本身不畫
                 _t0 = time.perf_counter() if self.prof is not None else 0.0
                 if c.kind == "adjust":
                     if gl is not None:
@@ -444,6 +484,14 @@ class Engine:
                         st["fresh"] = False
                 try:
                     lt = t - c.start
+                    if c.id in mattes:
+                        lay = self.clip_layer(c, t)
+                        if lay is not None:
+                            ml = self.clip_layer(mattes[c.id], t)
+                            put(lay[0], matte_alpha(lay, ml, c.matte, H, W), c.blend)
+                        if self.prof is not None:
+                            self._prof_add(prof_label(c), time.perf_counter() - _t0)
+                        continue
                     in_trans = bool(c.trans and c.trans != "無" and lt < c.trans_dur)
                     sig = bool(c.sig and c.sig != "無")
                     # v4.18：常用轉場也在顯示卡上做（兩段各畫成透明圖層、混合、疊上去）
@@ -496,6 +544,16 @@ class Engine:
                     traceback.print_exc()
                 if self.prof is not None:
                     self._prof_add(prof_label(c), time.perf_counter() - _t0)
+        if getattr(p, "chapter_bar", False):      # v5.2 章節進度條（匯出才有）
+            try:
+                from . import chapters as _chp
+                if getattr(self, "_chap", None) is None:
+                    self._chap = (_chp.chapter_list(p), p.duration())
+                on_cpu()
+                _chp.draw(canvas, t, self._chap[1], self._chap[0])
+            except Exception:
+                import traceback
+                traceback.print_exc()
         out = canvas
         if yuv and gl is not None and gl.where == "gpu":
             out = gl.read_yuv()                    # v4.22：在顯示卡上轉好格式再拿回來
@@ -861,7 +919,8 @@ class Engine:
             return img, (vw * base_fit) / iw
         path, start, speed, pretimed = video_route(c, self.preview)
         curve = bool(c.speed_curve) and not pretimed
-        sig = (path, round(start, 3), round(speed, 4), dw, dh, repr(c.speed_curve) if curve else "")
+        sig = (path, round(start, 3), round(speed, 4), dw, dh, repr(c.speed_curve) if curve else "",
+               bool(getattr(c, "deflicker", False)))
         ent = self.sources.get(c.id)
         src = None
         if ent and ent[0] == sig:
@@ -876,7 +935,8 @@ class Engine:
             if curve:
                 src = CurveSource(c, path, dw, dh, lt0, self.fps)
             else:
-                src = VideoSource(path, start + lt0 * speed, speed, self.fps, dw, dh, lt0)
+                src = VideoSource(path, start + lt0 * speed, speed, self.fps, dw, dh, lt0,
+                                  deflicker=bool(getattr(c, "deflicker", False)))
             self.sources[c.id] = (sig, src)
         self.used.add(c.id)
         return src.get(lt), (vw * base_fit) / dw

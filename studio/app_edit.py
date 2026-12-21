@@ -3817,8 +3817,10 @@ class EditActions:
             return
         mc = max(mus, key=lambda x: x.dur)
         vend = max(c.end for c in vis)
+        if mc.end < vend - 0.3:
+            return self._music_extend(mc, vend)       # v5.2：歌比影片短 → 把副歌（或中段）重複，自然接長
         if mc.end <= vend + 0.3:
-            self.say("音樂沒有比影片長，不用剪（音樂太短的話可以按 Ctrl+Alt+E 讓照片配合音樂）", "warn")
+            self.say("音樂長度剛好，不用剪", "warn")
             return
         if mc.start >= vend - 4.0:
             self.say("音樂開始得太晚，沒辦法配影片長度", "warn")
@@ -3876,6 +3878,81 @@ class EditActions:
             how = f"中間拿掉 {(b - a) / sp:.1f} 秒（{self._fmt_t(a)}→{self._fmt_t(b)} 接起來），" + how
         self.after_edit()
         self.say(f"音樂配好影片長度：{how}（再按 Ctrl+Shift+E 接回整首，Ctrl+Z 復原）", "ok")
+
+    def _music_extend(self, mc, vend):
+        """v5.2（Filmora「AI 音樂延長」）：歌比影片短時，把副歌（沒有就挑中段）整數小節重複接上，
+        結尾照原本的歌唱完；多出來一點就在影片結束時淡出。再按 Ctrl+Shift+E 接回原本。"""
+        import copy as _cp
+        import math
+        from .model import new_id
+        if mc.reverse or mc.speed_curve:
+            self.say("倒轉或有速度曲線的音樂沒辦法接長", "warn")
+            return
+        try:
+            from .music import analyze
+            m = analyze(mc.path)
+        except Exception as e:
+            self.say(f"音樂分析失敗：{e}", "err")
+            return
+        sp = mc.speed or 1.0
+        s0, s1 = mc.src_in, mc.src_in + mc.dur * sp
+        need = (vend - mc.start) * sp
+        bars = [b for b in (m.bars or []) if s0 + 3.0 <= b <= s1 - 5.0]
+        if len(bars) < 3:
+            self.say("這首歌太短或聽不出小節，沒辦法自然接長（可以改成讓照片配合音樂：Ctrl+Alt+E）", "warn")
+            return
+        snap = lambda x: min(bars, key=lambda b: abs(b - x))
+        L0 = L1 = None
+        for a, b, lab, _e in m.sections or []:
+            if lab == "副歌" and a >= s0 + 3.0 and b <= s1 - 2.0 and b - a >= 6.0:
+                L0, L1 = snap(a), snap(b)
+                if L1 - L0 >= 6.0:
+                    break
+                L0 = L1 = None
+        if L0 is None:
+            L0, L1 = snap(s0 + (s1 - s0) * 0.35), snap(s0 + (s1 - s0) * 0.75)
+        if L1 - L0 < 4.0:
+            self.say("找不到夠長的段落可以重複", "warn")
+            return
+        short = need - (s1 - s0)
+        k = max(1, math.ceil(short / (L1 - L0)))
+        self.checkpoint()
+        old = (mc.src_in, mc.dur, mc.fade_in, mc.fade_out)
+        mc._remix = old
+        mc.dur = round((L1 - s0) / sp, 3)
+        mc.fade_out = 0.03
+        t = mc.start + mc.dur
+        pieces = [(L0, L1)] * k + [(L1, s1)]
+        last = None
+        made = []
+        for a, b in pieces:
+            c2 = _cp.deepcopy(mc)
+            c2.id = new_id()
+            c2.keyframes = []
+            c2.vol_points = []
+            c2.start, c2.src_in, c2.dur = round(t, 3), round(a, 3), round((b - a) / sp, 3)
+            c2.fade_in, c2.fade_out = 0.03, 0.03
+            c2._remix = None
+            c2._remix_of = mc.id
+            self.p.clips.append(c2)
+            t += c2.dur
+            last = c2
+            made.append(c2)
+        over = t - vend
+        how = f"副歌（{self._fmt_t(L0)}→{self._fmt_t(L1)}）多唱 {k} 次"
+        while over > 0.05 and len(made) > 1 and made[-1].dur - over < 0.5:
+            over -= made[-1].dur                      # 多出來比最後一段還長 → 整段拿掉，再修前一段
+            self.p.clips.remove(made.pop())
+            last = made[-1]
+        if over > 0.05:
+            last.dur = round(max(0.5, last.dur - over), 3)
+            last.fade_out = round(min(2.5, max(0.5, last.dur / 3)), 3)
+            how += f"，在影片結束時淡出"
+        else:
+            last.fade_out = old[3]
+            how += "，歌剛好唱完"
+        self.after_edit()
+        self.say(f"音樂接長到配好影片：{how}（再按 Ctrl+Shift+E 接回原本，Ctrl+Z 復原）", "ok")
 
     @staticmethod
     def _fmt_t(s):
@@ -3941,3 +4018,80 @@ class EditActions:
         c = self.primary_clip()
         if c and c.path:
             self.open_location(c.path)
+
+    # ---------------------------------------------------------------- v5.2 聲音對齊（Filmora「同步音訊」）
+    def audio_sync(self):
+        """選兩段以上有聲音的片段：第一段當基準，其他照聲音波形自動對齊（外接錄音、兩台相機）。"""
+        cs = [c for c in self.selected_clips() if c.has_audio() and c.path]
+        if len(cs) < 2:
+            self.say("先選兩段以上有聲音的片段（第一段當基準，例如影片＋另外錄的聲音）", "warn")
+            return
+        ref = cs[0]
+        done, skipped = 0, 0
+        self.checkpoint()
+        for c in cs[1:]:
+            lag = sync_offset(ref, c)
+            if lag is None:
+                skipped += 1
+                continue
+            new_start = ref.start + lag
+            if new_start < 0:                     # 前面多出來的剪掉
+                c.src_in += -new_start * max(0.01, c.speed)
+                c.dur = max(0.1, c.dur + new_start)
+                new_start = 0.0
+            c.start = round(new_start, 3)
+            done += 1
+        if not done:
+            self.cancel_checkpoint()
+            self.say("聽不出兩段聲音哪裡一樣（可能不是同一個時候錄的）", "warn")
+            return
+        self.after_edit()
+        self.say(f"對齊了 {done} 段聲音" + (f"，{skipped} 段聽不出來沒動" if skipped else "") + "（按復原可以改回）", "ok")
+
+
+SYNC_SR = 8000          # 對齊用的取樣率
+SYNC_HZ = 100           # 聲音起伏曲線每秒幾點
+SYNC_MAX = 60.0         # 最多看前面幾秒
+
+
+def _onset_env(c) -> "np.ndarray | None":
+    """片段聲音的「起伏」曲線（每秒 100 點，只看變大的地方）：不同麥克風音色不同，但拍手、說話開頭的位置一樣。"""
+    import numpy as np
+    from .audio import load_pcm
+    span = min(c.src_span(), SYNC_MAX)
+    if span < 1.0:
+        return None
+    a = load_pcm(c.path, SYNC_SR, True, c.src_in, span)
+    n = len(a) // (SYNC_SR // SYNC_HZ)
+    if n < SYNC_HZ:
+        return None
+    e = np.abs(a[:n * (SYNC_SR // SYNC_HZ)]).reshape(n, -1).mean(axis=1)
+    e = np.log1p(e * 50)
+    d = np.maximum(0, np.diff(e, prepend=e[0]))
+    d -= d.mean()
+    s = d.std()
+    return d / s if s > 1e-6 else None
+
+
+def sync_offset(ref, c):
+    """c 的開頭應該放在 ref 開頭後面幾秒（可能是負的）；聽不出來回傳 None。"""
+    import numpy as np
+    a, b = _onset_env(ref), _onset_env(c)
+    if a is None or b is None:
+        return None
+    n = len(a) + len(b) - 1
+    m = 1 << (n - 1).bit_length()
+    corr = np.fft.irfft(np.fft.rfft(a, m) * np.conj(np.fft.rfft(b, m)), m)
+    # corr[k] = sum a[i+k] b[i]（k 可以是負的，在陣列最後面）
+    lags = np.concatenate([np.arange(0, len(a)), np.arange(-(len(b) - 1), 0)])
+    vals = np.concatenate([corr[:len(a)], corr[m - (len(b) - 1):]])
+    i = int(np.argmax(vals))
+    best = vals[i]
+    # 要明顯比其他位置高才算（比第二高的山頭高 30% 以上、而且有一定相關）
+    mask = np.abs(lags - lags[i]) > SYNC_HZ * 0.5
+    second = vals[mask].max() if mask.any() else 0
+    if best <= 0 or best < 1.3 * max(second, 1e-9) or best / min(len(a), len(b)) < 0.08:
+        return None
+    lag = lags[i] / SYNC_HZ
+    # 片段自己的速度：來源秒 → 時間軸秒
+    return lag / max(0.01, ref.speed)

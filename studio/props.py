@@ -11,7 +11,7 @@ from mvmaker.core import parse_time
 from mvmaker.ui_table import ExcelTable, Col
 
 from . import fx, theme
-from .audio import VOICES
+from .audio import VOICES, EQS
 from .model import RATIOS, RESOLUTIONS, FPS_CHOICES
 from .text import TEXT_STYLES, available_fonts, font_label
 from . import speed as SPEED
@@ -29,6 +29,9 @@ FITS = ["填滿", "完整顯示", "模糊背景", "原尺寸"]
 ALIGNS = ["置中", "靠左", "靠右"]
 
 
+_MATTES = ["無", "上一軌的形狀", "上一軌的亮度", "上一軌的形狀（反過來）", "上一軌的亮度（反過來）"]
+
+
 def N(lo, hi, dec=2, scale=1.0, unit=""):
     return {"lo": lo, "hi": hi, "dec": dec, "scale": scale, "unit": unit}
 
@@ -43,6 +46,7 @@ R_SPEED = [("§", "速度"), ("speed", "速度（倍）", "number", N(0.1, 10, 2
 R_AUDIO = [("§", "聲音"), ("volume", "音量", "number", N(0, 300, 0, 100, "%")), ("mute", "靜音", "bool"),
            ("fade_in", "淡入（秒）", "number", N(0, 30, 1)), ("fade_out", "淡出（秒）", "number", N(0, 30, 1)),
            ("pitch", "變調（半音）", "number", N(-12, 12, 1)), ("voice", "變聲", "combo", list(VOICES)),
+           ("eq", "等化器", "combo", list(EQS)),
            ("denoise", "降噪", "bool"), ("denoise_ai", "AI 人聲降噪", "bool")]
 R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 200, 1, 100, "%")),
                ("y", "上下位置", "number", N(-200, 200, 1, 100, "%")),
@@ -51,7 +55,7 @@ R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 2
                ("flip_h", "左右翻轉", "bool"), ("flip_v", "上下翻轉", "bool"),
                ("crop_l", "裁切左", "number", N(0, 90, 0, 100, "%")), ("crop_r", "裁切右", "number", N(0, 90, 0, 100, "%")),
                ("crop_t", "裁切上", "number", N(0, 90, 0, 100, "%")), ("crop_b", "裁切下", "number", N(0, 90, 0, 100, "%")),
-               ("blend", "混合模式", "combo", fx.BLENDS)]
+               ("blend", "混合模式", "combo", fx.BLENDS), ("matte", "軌道遮罩（用正上方那一軌）", "combo", _MATTES)]
 R_MOTION = [("§", "動態與轉場"), ("motion", "動態效果", "combo", fx.MOTIONS),
             ("motion_amount", "動態幅度", "number", N(0, 100, 0, 100, "%")),
             ("trans", "進場轉場", "combo", fx.TRANSITIONS), ("trans_dur", "轉場長度（秒）", "number", N(0.1, 5, 1))]
@@ -76,7 +80,7 @@ R_EFFECT = [("§", "招牌鏡頭"), ("sig", "招牌鏡頭", "combo", _SIG), ("si
             ("person_fx", "人物特效", "combo", _PFX), ("person_color", "描邊顏色", "color"),
             ("§", "特效與去背"), ("effect", "特效", "combo", fx.EFFECTS), ("chroma", "綠幕去背", "bool"),
             ("chroma_color", "去背顏色", "color"), ("chroma_tol", "去背容許度", "number", N(0, 100, 0, 100)),
-            ("bg_remove", "人像去背（AI）", "bool"), ("mosaic", "馬賽克", "bool"),
+            ("bg_remove", "人像去背（AI）", "bool"), ("mosaic", "馬賽克", "bool"), ("deflicker", "去閃爍（影片）", "bool"),
             ("§", "遮罩"), ("mask", "遮罩形狀", "combo", fx.MASKS), ("mask_size", "遮罩大小", "number", N(5, 150, 0, 100, "%")),
             ("mask_feather", "邊緣羽化", "number", N(0, 100, 0, 100)), ("mask_invert", "反轉遮罩", "bool")]
 R_TEXT = [("§", "文字"), ("text", "文字內容", "multiline"), ("text_style", "花字樣式", "combo", ["（不套用）"] + list(TEXT_STYLES)),
@@ -118,6 +122,7 @@ def _export_rows():
              ("§", "聲音"), ("abitrate", "聲音品質", "combo", list(AUDIO_BITRATES)),
              ("§", "其他"), ("hw", "顯示卡加速", "combo", list(HW)),
              ("gl", "算畫面用顯示卡", "combo", ["自動（比較快才用）", "不使用"]),
+             ("chapter_bar", "章節進度條", "combo", ["不要", "加在畫面最下面"]),
              ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"]),
              ("also", "同時輸出其他比例", "combo", ["不要", "加一支直式 9:16（抖音）", "加一支方形 1:1（IG）", "直式＋方形都要",
                                               "加一支橫式 16:9（YouTube）"])],
@@ -137,7 +142,7 @@ def _settings_rows():
             ("§", "存檔"), ("autosave", "自動存檔", "bool")]
 
 
-AUDIO_KEYS = {"volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "denoise_ai", "speed", "curve_name",
+AUDIO_KEYS = {"eq", "volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "denoise_ai", "speed", "curve_name",
               "reverse", "start", "dur",
               "src_in", "freeze", "muted", "solo", "duck", "master_volume"}
 

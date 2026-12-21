@@ -25,7 +25,7 @@ from .model import Clip, KF_KEYS
 S = lambda title, keys, tog=None: (title, keys, tog)
 CLIP_INFO = S("片段", ["name", "start", "dur"])
 TRANSFORM = S("變形", ["scale", "x", "y", "rotation", "flip_h", "flip_v"], "def")
-COMPOSE = S("合成", ["blend", "opacity"], "def")
+COMPOSE = S("合成", ["blend", "opacity", "matte"], "def")
 FIT = S("畫面填法", ["fit"])
 CROP = S("裁切", ["crop_l", "crop_r", "crop_t", "crop_b"], "def")
 MOTION = S("動態效果", ["motion", "motion_amount"], ("motion", "無"))
@@ -34,6 +34,7 @@ MASK = S("遮罩", ["mask", "mask_size", "mask_feather", "mask_invert"], ("mask"
 CHROMA = S("綠幕去背", ["chroma", "chroma_color", "chroma_tol"], ("chroma", False))
 BGREM = S("人像去背（AI）", ["bg_remove"], ("bg_remove", False))
 MOSAIC = S("馬賽克", ["mosaic"], ("mosaic", False))
+DEFLICK = S("去閃爍", ["deflicker"], ("deflicker", False))
 BEAUTY = S("美顏", ["beauty_smooth", "beauty_white"], "def")
 EFFECT = S("特效", ["effect"], ("effect", "無"))
 SIG = S("招牌鏡頭", ["sig", "sig_text", "sig_t", "sig_n"], ("sig", "無"))
@@ -50,6 +51,7 @@ KFS = S("關鍵影格", ["kf_ease", "motion_blur"])
 SPEED = S("速度", ["speed", "curve_name", "smooth_slow", "reverse", "freeze", "src_in"])
 AUDIO = S("聲音", ["volume", "mute", "fade_in", "fade_out"])
 AUDIO2 = S("變調、降噪", ["pitch", "voice", "denoise", "denoise_ai"], "def")
+AUDIOEQ = S("等化器", ["eq"], ("eq", "無"))
 TEXT = S("文字", ["text", "text_style", "font", "font_size", "color", "bold", "italic", "align", "line_space", "letter_space"])
 STROKE = S("外框、陰影、光暈", ["stroke_color", "stroke_w", "shadow", "glow"])
 BOX = S("底框", ["box", "box_color", "box_opacity"], ("box", False))
@@ -60,15 +62,15 @@ TANIM = S("文字動畫", ["text_in", "text_out", "text_loop", "hl_color"])
 _VISUAL = {
     "基本": ("sec", [CLIP_INFO, TRANSFORM, COMPOSE, FIT, CROP, MOTION, TRANS]),
     "遮罩": ("sec", [MASK, CHROMA, BGREM, MOSAIC]),
-    "修飾": ("sec", [BEAUTY, EFFECT, SIG, SCENE, AI3D, PERSON]),
+    "修飾": ("sec", [BEAUTY, DEFLICK, EFFECT, SIG, SCENE, AI3D, PERSON]),
 }
 _COLOR = {"基本": ("sec", [FILTER, ADJUST, DETAIL, LUTS, SKY]), "曲線・HSL・色輪": ("color", [])}
 _ANIMS = {"進出場": ("sec", [ANIM, KFS]), "◆ 關鍵影格": ("kf", [])}
 LAYOUT = {
     "photo": [("照片", _VISUAL), ("調色", _COLOR), ("動畫", _ANIMS), ("AI", {"": ("ai", [])})],
-    "video": [("影片", _VISUAL), ("音訊", {"": ("sec", [AUDIO, AUDIO2])}), ("調色", _COLOR),
+    "video": [("影片", _VISUAL), ("音訊", {"": ("sec", [AUDIO, AUDIOEQ, AUDIO2])}), ("調色", _COLOR),
               ("變速", {"基本": ("sec", [SPEED]), "速度曲線": ("speed", [])}), ("動畫", _ANIMS), ("AI", {"": ("ai", [])})],
-    "audio": [("音訊", {"": ("sec", [CLIP_INFO, AUDIO, AUDIO2])}),
+    "audio": [("音訊", {"": ("sec", [CLIP_INFO, AUDIO, AUDIOEQ, AUDIO2])}),
               ("變速", {"基本": ("sec", [SPEED]), "速度曲線": ("speed", [])})],
     "text": [("文字", {"": ("sec", [TEXT, STROKE, BOX, TPOS, CLIP_INFO])}),
              ("動畫", {"文字動畫": ("sec", [TANIM, MOTION, TRANS, ANIM, KFS]), "◆ 關鍵影格": ("kf", [])})],
@@ -77,7 +79,7 @@ LAYOUT = {
               ("修飾", {"": ("sec", [EFFECT, SIG, MASK])})],
     "adjust": [("調整圖層", {"": ("sec", [CLIP_INFO, S("強度與動畫", ["opacity", "anim_in", "anim_out"])])}),
                ("調色", {"基本": ("sec", [FILTER, ADJUST, DETAIL, LUTS]), "曲線・HSL・色輪": ("color", [])}),
-               ("特效", {"": ("sec", [EFFECT, MASK, BEAUTY, SIG, AI3D, PERSON, CHROMA, BGREM, MOSAIC])})],
+               ("特效", {"": ("sec", [EFFECT, MASK, BEAUTY, SIG, AI3D, PERSON, CHROMA, BGREM, MOSAIC, DEFLICK])})],
     "element": [("元素", {"": ("sec", [S("元素", ["elem", "accent"]), CLIP_INFO, TPOS, ANIM])})],
     "card": [("字卡", {"": ("sec", [S("字卡", ["card", "text", "accent", "font"]), CLIP_INFO, TPOS])})],
 }
@@ -540,7 +542,7 @@ class SectionPanel(QScrollArea):
 
 
 # 勾起來時（之前沒有值）用的預設
-_ON_VALUE = {"motion": "慢慢放大", "trans": "淡入淡出", "mask": "圓形", "effect": "柔光", "filter": "電影感",
+_ON_VALUE = {"deflicker": True, "eq": "人聲清晰", "motion": "慢慢放大", "trans": "淡入淡出", "mask": "圓形", "effect": "柔光", "filter": "電影感",
              "sig": "", "scene": "", "photo3d": "", "person_fx": "", "chroma": True, "bg_remove": True, "mosaic": True,
              "box": True}
 

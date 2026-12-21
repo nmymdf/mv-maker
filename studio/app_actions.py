@@ -1018,6 +1018,15 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v5.2 新功能】",
+            "‧ （照 Filmora 補上以前沒有、又不用花錢的功能）",
+            "‧ 等化器：選音樂或聲音片段，右邊「音訊」→「等化器」：人聲清晰、低音加強、去掉嗡嗡聲、收音機、演唱會現場…",
+            "‧ 聲音對齊（Alt+Shift+Y）：手機和相機各錄一段，選兩段按一下，照聲音自動對齊時間（一鍵AI 頁「音樂小幫手」也有）。",
+            "‧ 音樂接長：歌比影片短時按 Ctrl+Shift+E，副歌自動多唱幾次、結尾照原本的歌唱完（歌太長時還是照舊在中間剪短）。",
+            "‧ 章節進度條：匯出設定「章節進度條：加在畫面最下面」，依標記或章節字卡在下面畫一段一段的進度條和章節名稱。",
+            "‧ 去閃爍：日光燈下拍的影片一閃一閃，右邊「修飾」→「去閃爍」打勾。",
+            "‧ 軌道遮罩：右邊「合成」→「軌道遮罩」，用正上方那一軌的文字或圖形當形狀，只露出形狀裡面的畫面。",
+            "",
             "【v5.1 新功能】",
             "‧ （v4.15～v4.22 的總整理）",
             "‧ 整個畫面改成 Filmora 的樣子，字和按鈕變大；大螢幕（例如 2560×1440）自動放大，「版面 ▾」或設定可以自己調。",
@@ -2150,6 +2159,7 @@ class Actions:
         self.qs.setValue("out_dir", os.path.dirname(path))
         a, b = (self.in_out if (self.exp.range != "全部" and self.in_out) else (0.0, self.p.duration()))
         snap = self.p.copy()
+        snap.chapter_bar = getattr(self.exp, "chapter_bar", "不要") != "不要" and not audio
         self.pause()
         t0 = time.time()
         from . import export as ex
@@ -2171,6 +2181,7 @@ class Actions:
             if extra:
                 r = extra.pop(0)
                 snap2 = self.p.copy()
+                snap2.chapter_bar = snap.chapter_bar
                 snap2.ratio = r            # 照片影片會自己照新比例填滿（和按上面比例按鈕一樣）
                 nm = {"9:16": "直式", "1:1": "方形", "16:9": "橫式"}.get(r, r.replace(":", "x"))
                 p2 = unique(os.path.splitext(path)[0] + f"_{nm}{ext}")

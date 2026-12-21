@@ -199,6 +199,7 @@ class ExportSettings:
     filename: str = ""            # v4.21 匯出頁：檔名（沒有副檔名）
     folder: str = ""              # 保存至
     dest: str = "存到電腦"          # 左邊「要放到哪裡」
+    chapter_bar: str = "不要"       # v5.2 章節進度條
 
 
 ALSO_RATIOS = {"不要": [], "加一支直式 9:16（抖音）": ["9:16"], "加一支方形 1:1（IG）": ["1:1"],
@@ -998,6 +999,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         sc("Ctrl+Shift+K", self.highlight_trim_toggle)       # 長影片只留最精彩的 6 秒（再按改回）
         sc("Ctrl+Shift+P", self.face_push_toggle)            # 照片慢慢推近人臉（再按拿掉）
         sc("Alt+Shift+B", self.beauty_toggle)                # 有人臉的照片影片自動自然美顏（再按拿掉）
+        sc("Alt+Shift+Y", self.audio_sync)                   # v5.2 聲音對齊：選的片段照聲音波形自動對齊第一段
         sc("Alt+Shift+W", self.white_balance_toggle)         # AI 白平衡：偏黃、偏藍、偏綠自動校正（再按拿掉）
         sc("Alt+Shift+S", self.ai_sharpen_toggle)            # AI 清晰：有點糊的照片影片自動加銳利（再按拿掉）
         sc("Alt+Shift+H", self.dehaze_toggle)                # AI 去霧：霧濛濛、灰灰白白的照片影片拉回清楚（再按拿掉）

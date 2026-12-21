@@ -12,6 +12,20 @@ from .model import Clip, Project
 
 SR = 48000
 
+# v5.2：等化器（Filmora「音訊等化器」）：名字 → ffmpeg 濾鏡
+EQS = {
+    "無": "",
+    "人聲清晰": "highpass=f=90,equalizer=f=250:t=q:w=1.2:g=-3,equalizer=f=3200:t=q:w=1.0:g=4",
+    "低音加強": "bass=g=6:f=100",
+    "高音明亮": "treble=g=5:f=6000",
+    "溫暖厚實": "bass=g=3:f=150,treble=g=-2:f=6000",
+    "去掉低頻嗡嗡聲": "highpass=f=120",
+    "去掉高頻嘶嘶聲": "lowpass=f=9000",
+    "收音機": "highpass=f=300,lowpass=f=4500",
+    "演唱會現場": "aecho=0.8:0.7:40|70:0.22|0.15,bass=g=2",
+    "音量平衡（壓縮）": "acompressor=threshold=-20dB:ratio=3:attack=10:release=200:makeup=2",
+}
+
 VOICES = {
     "原聲": "",
     "男聲": "pitch:-4",
@@ -187,6 +201,9 @@ def _clip_chain(c: Clip, track_vol: float, declick: tuple = (False, False)) -> t
     elif c.denoise:
         f.append("afftdn=nf=-25")
     f += extra
+    eq = EQS.get(getattr(c, "eq", "無"), "")
+    if eq:
+        f += eq.split(",")
     f.append(f"atrim=0:{c.dur:.3f}")
     f.append("asetpts=PTS-STARTPTS")
     vol = c.volume * track_vol
