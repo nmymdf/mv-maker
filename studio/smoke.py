@@ -7663,7 +7663,15 @@ def run_smoke(app, w):
                 res.append(f"frames={len(vis_)} draws={st_.get('draw', 0)} maxdiff={dm_:.2f}")
                 if rw_.gl_on and (dm_ > 2.5 or b_.gl_failed or (vis_ and not st_.get("draw"))):
                     bad.append(f"preview diff={dm_:.2f}")
-                if hasattr(__import__("studio.glcomp").glcomp, "available") and __import__("studio.glcomp").glcomp.available() and not rw_.gl_on:
+                can_ = False                 # 這台真的開得起 OpenGL 嗎（CI 的 Windows 開不起來）
+                try:
+                    from .glcomp import GLCompositor as _GLC422b
+                    _g_ = _GLC422b(16, 16)
+                    _g_.release()
+                    can_ = True
+                except Exception:
+                    pass
+                if can_ and not rw_.gl_on:
                     bad.append("preview gl not on")
             finally:
                 a_.close()
