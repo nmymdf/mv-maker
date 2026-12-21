@@ -1018,6 +1018,12 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v4.21 新功能】",
+            "‧ 按右上角「匯出」不再是小表格：整個畫面換成匯出頁（跟 Filmora 一樣），按「← 回到剪輯」回來。",
+            "‧ 左邊選要放到哪裡（存到電腦、YouTube、抖音、Facebook/IG、LINE、電視、高畫質保存、只要聲音、GIF），設定自動帶好。",
+            "‧ 中間可以直接打檔名、選保存的資料夾（不用再跳存檔視窗）；右邊有封面、尺寸、時長、預估大小和時間、顯示卡幫忙做什麼、輸出前檢查。",
+            "‧ 匯出時這一頁顯示進度、已花時間、還要多久，可以停止；完成後按「打開資料夾」。匯出設定會記住，下次打開還在。",
+            "",
             "【v4.20 新功能】",
             "‧ 右邊屬性改成 Filmora 的樣子：上面大分頁（照片／影片、音訊、調色、變速、動畫、AI），下面小分頁（基本／遮罩／修飾）。",
             "‧ 每一區（變形、合成、裁切、動態效果…）點標題可以收起來／打開；前面的勾＝打開或關掉（取消勾回到預設，再勾回來還原）。",
@@ -2110,6 +2116,23 @@ class Actions:
             return
         if not path.lower().endswith(ext):
             path += ext
+        self.export_start(path)
+
+    def export_plan(self):
+        """輸出用的格式：(只要聲音?, 聲音格式, 副檔名)。"""
+        from .export import VIDEO_FORMATS, AUDIO_ONLY
+        from .audio import AUDIO_FORMATS
+        audio = self.p.mode == "audio"
+        afmt = self.exp.afmt
+        if not audio and self.exp.fmt in AUDIO_ONLY:
+            audio, afmt = True, AUDIO_ONLY[self.exp.fmt]
+        ext = AUDIO_FORMATS[afmt][0] if audio else VIDEO_FORMATS[self.exp.fmt]["ext"]
+        return audio, afmt, ext
+
+    def export_start(self, path, on_all=None, on_fail=None):
+        """v4.21：開始輸出到 path（匯出頁和舊的存檔對話框共用）。on_all(檔案清單, 秒數) 全部好了時呼叫。"""
+        from .export import BITRATES, AUDIO_BITRATES
+        audio, afmt, ext = self.export_plan()
         self.qs.setValue("out_dir", os.path.dirname(path))
         a, b = (self.in_out if (self.exp.range != "全部" and self.in_out) else (0.0, self.p.duration()))
         snap = self.p.copy()
@@ -2138,19 +2161,21 @@ class Actions:
                 p2 = unique(os.path.splitext(path)[0] + f"_{nm}{ext}")
                 self.say(f"第 {len(outs)} 支好了，接著輸出{nm}版（{r}）…", "ok")
                 self.jobs.run(f"輸出{nm}版", ex.export_video_safe, snap2, p2, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
-                              self.exp.quality, self.exp.hw, a, b, on_done=done,
+                              self.exp.quality, self.exp.hw, a, b, on_done=done, on_fail=on_fail,
                               bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
                 return
             names = "、".join(os.path.basename(x) for x in outs)
             st = ex.speed_text(ex.LAST_REPORT, 3) if not audio else ""
             self.say(f"輸出完成：{names}（{(time.time() - t0) / 60:.1f} 分鐘）"
                      + (f"。最花時間：{st}" if st else ""), "ok")
+            if on_all:
+                on_all(list(outs), time.time() - t0)
 
         if audio:
-            self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done)
+            self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done, on_fail=on_fail)
         else:
             self.jobs.run("輸出影片", ex.export_video_safe, snap, path, self.exp.fmt, self.exp.resolution, int(self.exp.fps),
-                          self.exp.quality, self.exp.hw, a, b, on_done=done,
+                          self.exp.quality, self.exp.hw, a, b, on_done=done, on_fail=on_fail,
                           bitrate=BITRATES.get(self.exp.bitrate), abitrate=AUDIO_BITRATES.get(self.exp.abitrate, "256k"))
 
     def snapshot(self):

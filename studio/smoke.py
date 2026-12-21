@@ -692,7 +692,7 @@ def run_smoke(app, w):
             w.set_font_size("小")
             # 11) 輸出設定：預設會改解析度，手改會保留
             w.show_right("export")
-            pt = w.props
+            pt = w.export_page.table
             keys = [r[0] if r else None for r in pt.rows]
             pt.set_value(keys.index("preset"), "value", "YouTube 4K")
             app.processEvents()
@@ -7579,6 +7579,84 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v419")
 
+    def s_v421():
+        """v4.21（F148-4）：匯出頁（整頁、左邊要放到哪裡、中間設定、右邊摘要、輸出前檢查、進度、完成）。"""
+        bad, res = [], []
+        try:
+            import tempfile as _tf421
+            from . import exportpage as _ep421
+            w.show_right("props")
+            w.open_export_page()
+            app.processEvents()
+            pg_ = w.export_page
+            if not w.export_page_open():
+                bad.append("not open")
+            if w.p.mode == "video" and sum(b.isVisibleTo(pg_) for b in pg_.dest_btns) != len(_ep421.DESTS):
+                bad.append("dests")
+            pg_.pick_dest([d[0] for d in _ep421.DESTS].index("YouTube"))
+            if w.exp.preset != "YouTube 1080p" or w.exp.resolution != "1080p":
+                bad.append(f"youtube {w.exp.preset} {w.exp.resolution}")
+            pg_.pick_dest([d[0] for d in _ep421.DESTS].index("GIF 動圖"))
+            if w.exp.fmt != "GIF 動圖" or not pg_.target_path().endswith(".gif"):
+                bad.append("gif")
+            pg_.pick_dest(0)
+            if w.exp.fmt == "GIF 動圖":
+                bad.append("back to mp4")
+            keys_ = [r[0] for r in pg_.table.rows]
+            if pg_.table.set_value(keys_.index("filename"), "value", "a/b") is not False:
+                bad.append("bad name saved")
+            if pg_.table.set_value(keys_.index("folder"), "value", "/沒有這個資料夾") is not False:
+                bad.append("bad folder saved")
+            tmp_ = _tf421.mkdtemp()
+            w.exp.folder = tmp_
+            pg_.table.set_value(keys_.index("filename"), "value", "測試匯出")
+            app.processEvents()
+            if w.exp.filename != "測試匯出":
+                bad.append(f"name {w.exp.filename}")
+            pg_.refresh()
+            for k_, l_ in pg_.sum_labels.items():
+                if k_ != "顯示卡" and not l_.text():
+                    bad.append("summary " + k_)
+            if "MB" not in pg_.foot.text():
+                bad.append("foot")
+            t_ = time.time()
+            while time.time() - t_ < 20 and not pg_._info:
+                app.processEvents()
+                time.sleep(0.05)
+            res.append("cover=" + ("ok" if pg_._info.get("img") is not None else "none"))
+            res.append("gpu=" + pg_._info.get("gpu", "")[:30])
+            shot("47_export_page")()
+            # 真的匯出 1 秒（480p）
+            w.in_out = (0.0, 1.0)
+            w.exp.range = "選取範圍（入點到出點）"
+            w.exp.resolution = "480p"
+            w.exp.also = "不要"
+            pg_.refresh()
+            pg_.start()
+            if pg_.state != "run":
+                bad.append("not running " + pg_.check.text()[:120])
+            t_ = time.time()
+            while pg_.state == "run" and time.time() - t_ < 180:
+                app.processEvents()
+                time.sleep(0.05)
+            res.append(f"state={pg_.state} {pg_.run_lab.text()[:60]}")
+            out_ = os.path.join(tmp_, "測試匯出.mp4")
+            if pg_.state != "done" or not os.path.exists(out_) or os.path.getsize(out_) < 1000:
+                bad.append("export failed")
+            shot("48_export_done")()
+            if not w.qs.value("export_speed", 0):
+                bad.append("speed not saved")
+            w.close_export_page()
+            if w.export_page_open():
+                bad.append("close")
+            w.exp.range = "全部"
+            w.in_out = None
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        report.append("v421 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v421")
+
     def s_v420():
         """v4.20（F148-3）：右邊屬性分區（大分頁、小分頁、可收起來的區塊、拉桿＋數字、◆）。"""
         bad, res = [], []
@@ -8990,7 +9068,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

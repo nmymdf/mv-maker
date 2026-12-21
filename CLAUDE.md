@@ -411,3 +411,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   SecTable(ExcelTable:名稱|拉桿 NoWheelSlider|數字|◇◆,非數字列跨兩格;顯示/檢查/存檔全交給 PropTable 同一列 → 輸入方式同一種)、ai_page(照片小幫手)。
   app:props_page(CurrentStack:section_panel/props/ai_props)放在 prop_stack index 0;b_view「完整表格」(QSettings props_view 分區/表格);_apply_nav、focus_prop_key、set_prop_tab(sync=);PropTable.refresh → app._props_refreshed。
   smoke s_v420(含每種片段 rows_for 的每一項都有放在某一區)。
+- v4.21.0(dev,不打包,Archie 12/21 說可以動手):F148-4 匯出頁 `exportpage.py`(ExportPage:app.main_stack 第 2 頁,show_right("export")/Ctrl+E/匯出按鈕 → open_export_page;
+  DESTS 9 個要放到哪裡(一鍵預設+另外設定),中間 PropTable("export") 多了「存檔」檔名/保存至(export_folders 最近資料夾+📁 選資料夾…,不存在/壞檔名標紅不存),
+  右邊封面(背景執行緒 cover.best_time n=8)、摘要、gpu_text、projtools.preflight(錯誤不能按匯出)、_ratio 不合給「畫面改成 9:16」按鈕;
+  狀態 edit/run/done:進度、已花/還要、停止(jobs.cancel)、打開資料夾;export_speed(QSettings)記速度給預估時間;ExportSettings filename/folder/dest,export_cfg 記住(檔名每次重取)。
+  app_actions.do_export 拆成 export_plan/export_start(path, on_all, on_fail)。smoke s_v421(真的匯出 1 秒 480p)。

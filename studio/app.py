@@ -196,6 +196,9 @@ class ExportSettings:
     abitrate: str = "256 kbps"
     also: str = "不要"            # 同時輸出其他比例（直式、方形）
     gl: str = "自動（比較快才用）"   # v4.16：放照片影片、疊畫面用顯示卡（OpenGL）
+    filename: str = ""            # v4.21 匯出頁：檔名（沒有副檔名）
+    folder: str = ""              # 保存至
+    dest: str = "存到電腦"          # 左邊「要放到哪裡」
 
 
 ALSO_RATIOS = {"不要": [], "加一支直式 9:16（抖音）": ["9:16"], "加一支方形 1:1（IG）": ["1:1"],
@@ -251,6 +254,15 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.cfg = Settings(**{k: v for k, v in json.loads(self.qs.value("settings", "{}") or "{}").items()
                                if k in Settings.__dataclass_fields__})
         self.exp = ExportSettings()
+        try:                                  # v4.21：記住上次的匯出設定
+            _ec = json.loads(self.qs.value("export_cfg", "{}") or "{}")
+            for _k, _v in _ec.items():
+                if hasattr(self.exp, _k):
+                    setattr(self.exp, _k, _v)
+            if self.exp.filename:
+                self.exp.filename = ""       # 檔名每次重新取（不要蓋掉上次的檔）
+        except Exception:
+            pass
         self.p = Project.new()
         self.hist = History()
         self.sel: list[str] = []
@@ -621,7 +633,11 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.outer_split.addWidget(self.right)
         self.outer_split.setStretchFactor(0, 4)
         self.outer_split.setStretchFactor(1, 1)
-        bv.addWidget(self.outer_split, 1)
+        # v4.21：匯出頁（整個主畫面換成匯出頁，不跳視窗）
+        self.main_stack = QStackedWidget()
+        self.main_stack.addWidget(self.outer_split)
+        self.export_page = None
+        bv.addWidget(self.main_stack, 1)
         v.addWidget(body, 1)
 
         # ---- 下方工作列
@@ -1333,7 +1349,59 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.right_title.setText("專案設定")
             self.right_hint.setText("點時間軸上的片段，這裡就會顯示它的屬性。")
 
+    # ---------------------------------------------------------------- v4.21 匯出頁
+    def open_export_page(self):
+        if self.export_page is None:
+            from .exportpage import ExportPage
+            self.export_page = ExportPage(self)
+            self.main_stack.addWidget(self.export_page)
+        self.pause()
+        self.main_stack.setCurrentWidget(self.export_page)
+        self.export_page.load()
+
+    def close_export_page(self):
+        if self.export_page is not None and self.export_page.state == "run":
+            self.say("匯出中：要先按「停止」才能回到剪輯（或等它做完）", "warn")
+            return
+        self.main_stack.setCurrentWidget(self.outer_split)
+        if self.export_page is not None and self.export_page.state == "done":
+            self.export_page._set_state("edit")
+
+    def export_page_open(self) -> bool:
+        return self.export_page is not None and self.main_stack.currentWidget() is self.export_page
+
+    def export_folders(self) -> list:
+        from .exportpage import FOLDER_PICK, _videos_dir
+        try:
+            lst = json.loads(self.qs.value("out_dirs", "[]") or "[]")
+        except Exception:
+            lst = []
+        cur = self.exp.folder
+        out = [d for d in [cur] + lst + [_videos_dir()] if d and os.path.isdir(d)]
+        return list(dict.fromkeys(out))[:8] + [FOLDER_PICK]
+
+    def export_pick_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "保存至哪個資料夾", self.exp.folder or self._start_dir("out_dir"))
+        if d:
+            self.exp.folder = d
+            self.settings_changed("folder")
+
+    def save_export_cfg(self):
+        try:
+            self.qs.setValue("export_cfg", json.dumps(asdict(self.exp), ensure_ascii=False))
+            if self.exp.folder:
+                lst = json.loads(self.qs.value("out_dirs", "[]") or "[]")
+                lst = [self.exp.folder] + [d for d in lst if d != self.exp.folder]
+                self.qs.setValue("out_dirs", json.dumps(lst[:8], ensure_ascii=False))
+        except Exception:
+            pass
+
     def show_right(self, mode):
+        if mode == "export":                 # v4.21：匯出改成整頁
+            self.open_export_page()
+            return
+        if self.export_page_open() and self.export_page.state != "run":
+            self.close_export_page()          # 按設定、屬性…：回到剪輯畫面
         if mode not in ("subs", "wizard") and getattr(self, "_vs_saved", None):
             self.vsplit.setSizes(self._vs_saved)
             self._vs_saved = None
@@ -1445,9 +1513,10 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self._eng_key = None
             self.b_pq.setText(f"畫質：{self.cfg.preview_q} ▾")
             self.render_timer.start()
-        elif key in ("resolution", "fps", "preset", "fmt") and self.right_mode == "export":
-            self._exp_touched = True
-            self.show_right("export")
+        if self.export_page_open():
+            self.save_export_cfg()
+            self.export_page.changed(key)
+            self.export_page.table.refresh()
         self.props.refresh()
 
     # ================================================================ 預覽 / 播放

@@ -97,6 +97,7 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QLabel#appTitle {{ font-size: 17pt; font-weight: bold; }}
     QLabel#author {{ color: {c['gold']}; font-style: italic; font-size: 13pt; }}
     QLabel#h2 {{ font-size: 14pt; font-weight: bold; }}
+    QLabel#h1 {{ font-size: 20pt; font-weight: bold; }}
     QLabel#h3 {{ font-size: 13pt; font-weight: bold; color: {c['gold']}; padding-top: 4px; }}
     QLabel#muted {{ color: {c['text2']}; }}
     QFrame#vsep {{ color: {c['border']}; max-width: 1px; margin: 4px 4px; }}
@@ -143,6 +144,13 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}
     QPushButton#big {{ font-size: 16pt; font-weight: bold; padding: 2px 8px; min-width: 28px; }}
     QPushButton#seg {{ border-radius: 0; padding: 6px 10px; }}
+    QPushButton#dest {{ text-align: left; border: 1px solid {c['border']}; border-radius: 10px; background: {c['panel2']}; padding: 0; min-height: 3.5em; }}
+    QPushButton#dest:hover {{ border-color: #20C9B4; }}
+    QPushButton#dest:checked {{ border: 2px solid #20C9B4; background: rgba(32,201,180,0.18); }}
+    QLabel#destname {{ font-size: 14pt; font-weight: bold; background: transparent; }}
+    QLabel#destsub {{ color: {c['text2']}; background: transparent; }}
+    QLabel#desticon {{ font-size: 18pt; color: #20C9B4; background: transparent; }}
+    QLabel#cover {{ background: {c['panel2']}; border-radius: 8px; color: {c['text2']}; }}
     QFrame#bigtabs {{ border-bottom: 1px solid {c['border']}; }}
     QPushButton#bigtab {{ border: none; border-radius: 0; background: transparent; padding: 6px 4px; font-size: 13pt;
                           border-bottom: 3px solid transparent; }}

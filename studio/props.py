@@ -109,7 +109,8 @@ R_TRACK = [("§", "軌道"), ("name", "軌道名稱", "text"), ("hidden", "隱�
 def _export_rows():
     from .export import VIDEO_FORMATS, QUALITY, HW, PRESETS, BITRATES, AUDIO_BITRATES, AUDIO_ONLY
     from .audio import AUDIO_FORMATS
-    return ([("§", "一鍵預設"), ("preset", "用途", "combo", list(PRESETS)),
+    return ([("§", "存檔"), ("filename", "檔名", "text"), ("folder", "保存至", "combo", []),
+             ("§", "一鍵預設"), ("preset", "用途", "combo", list(PRESETS)),
              ("§", "影片"), ("fmt", "格式", "combo", list(VIDEO_FORMATS) + list(AUDIO_ONLY)),
              ("resolution", "解析度", "combo", list(RESOLUTIONS)),
              ("fps", "每秒張數", "combo", [str(f) for f in FPS_CHOICES]), ("quality", "畫質", "combo", list(QUALITY)),
@@ -120,7 +121,8 @@ def _export_rows():
              ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"]),
              ("also", "同時輸出其他比例", "combo", ["不要", "加一支直式 9:16（抖音）", "加一支方形 1:1（IG）", "直式＋方形都要",
                                               "加一支橫式 16:9（YouTube）"])],
-            [("§", "輸出音樂"), ("afmt", "格式", "combo", list(AUDIO_FORMATS)),
+            [("§", "存檔"), ("filename", "檔名", "text"), ("folder", "保存至", "combo", []),
+             ("§", "輸出音樂"), ("afmt", "格式", "combo", list(AUDIO_FORMATS)),
              ("range", "輸出範圍", "combo", ["全部", "選取範圍（入點到出點）"])])
 
 
@@ -282,6 +284,8 @@ class PropTable(ExcelTable):
 
     def options_for(self, r, col):
         row = self.rows[r]
+        if row[0] == "folder" and self.kind in ("export", "export_audio"):
+            return self.app.export_folders()
         if str(row[0]).startswith("scene_m:"):
             names = [os.path.basename(m) for m in self._scene_choices()]
             return names + [SCENE_PICK] + (["（拿掉這張）"] if row[0] != "scene_m:new" else [])
@@ -506,6 +510,18 @@ class PropTable(ExcelTable):
             v = int(text)
         else:
             v = text
+        if k == "folder" and self.kind in ("export", "export_audio"):
+            from .exportpage import FOLDER_PICK
+            if text == FOLDER_PICK:
+                QTimer.singleShot(0, self.app.export_pick_folder)
+                return True
+            if not os.path.isdir(text):
+                return False                      # 資料夾不存在：標紅不存
+        if k == "filename" and self.kind in ("export", "export_audio"):
+            from .exportpage import BAD_CHARS
+            if not text.strip() or BAD_CHARS.search(text):
+                return False                      # 空的或有不能用的字：標紅不存
+            v = text.strip()
         if self.kind in NO_HISTORY:
             for t in self.targets:
                 setattr(t, k, v)
