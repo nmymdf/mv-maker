@@ -421,3 +421,5 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   export.use_yuv(gl 有開、寬高雙數、accel.gl_yuv_ok)→ _Encoder in_fmt "yuv420p",prof "__yuv__";bench_and_check 加 diff_yuv/yuv_ms,accel plan v6;
   預覽也用顯示卡:RenderWorker._try_gl(accel.gl_ok_now 不等量測、use_gl 跟匯出設定「算畫面用顯示卡」、AV_GL_PREVIEW=0/1),
   Engine.enable_gl(allow_preview, checked),GL 資源只在預覽執行緒放掉(_close_all);說明視窗「預覽畫面」。smoke s_v422/s_v422b。
+- v5.1.0(12/21 發布,Archie:「可以 V5.1 版了」,含 v4.15~v4.22):Filmora 式介面四步(素材區、轉場接縫、右邊屬性分區、匯出頁)+ 顯示卡算畫面(放照片影片/轉場 44/調色/混合/YUV/預覽);
+  說明裡【v5.1 新功能】是一鍵更新看的總整理。
