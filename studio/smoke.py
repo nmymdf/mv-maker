@@ -7646,8 +7646,8 @@ def run_smoke(app, w):
             from .engine import Engine as _En422b
             from .render import RenderWorker as _RW422b
             p_ = _cp422b.deepcopy(w.p)
-            os.environ["AV_GL_PREVIEW"] = "1"
             rw_ = _RW422b()
+            rw_.force_gl = True
             rw_._p = p_
             W_, H_ = p_.size(360)
             b_ = rw_._engine(W_, H_)

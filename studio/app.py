@@ -1765,6 +1765,11 @@ def main():
     except Exception:
         pass
     if os.environ.get("AV_SMOKE"):
+        try:                         # 測試時程式整個當掉（顯示卡驅動、Qt）也印出卡在哪一行
+            import faulthandler
+            faulthandler.enable(all_threads=True)
+        except Exception:
+            pass
         from .smoke import run_smoke
         run_smoke(app, w)
     else:

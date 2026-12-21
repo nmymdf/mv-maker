@@ -84,8 +84,8 @@ class RenderWorker(QThread):
         if not want:
             self.gl_on = False
             return
-        if os.environ.get("AV_GL") == "1" or os.environ.get("AV_GL_PREVIEW") == "1":
-            ok = True
+        if getattr(self, "force_gl", False):
+            ok = True                   # 測試用（不用環境變數：環境變數會讓正在跑的預覽也跟著開，兩條執行緒同時開 OpenGL 在 Windows 會當）
         else:
             try:
                 from .accel import gl_ok_now

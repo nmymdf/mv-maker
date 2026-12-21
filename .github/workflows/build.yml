@@ -76,6 +76,11 @@ jobs:
           AV_SIZE: 1366x768
           PYTHONIOENCODING: utf-8
         run: python main.py
+      - name: Show progress (when a smoke test crashed)
+        if: failure()
+        shell: bash
+        run: |
+          for f in shots/progress_*.txt shots/report_*.txt; do echo "== $f"; tail -n 40 "$f"; echo; done
       - name: Check reports
         shell: bash
         run: |

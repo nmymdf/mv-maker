@@ -269,7 +269,7 @@ def apply_face_mosaic(src: np.ndarray, boxes: list, mode: str = "馬賽克") -> 
             k = max(3, int(max(x1 - x0, y1 - y0) * 0.18))
             bl = cv2.GaussianBlur(reg, (0, 0), k)
             m = np.zeros((y1 - y0, x1 - x0), np.float32)
-            cv2.ellipse(m, ((x1 - x0) / 2, (y1 - y0) / 2), ((x1 - x0) * 0.92, (y1 - y0) * 0.92), 0, 0, 360, 1.0, -1)
+            cv2.ellipse(m, ((x1 - x0) // 2, (y1 - y0) // 2), (max(1, int((x1 - x0) * 0.46)), max(1, int((y1 - y0) * 0.46))), 0, 0, 360, 1.0, -1)
             m = cv2.GaussianBlur(m, (0, 0), max(1, (x1 - x0) * 0.06))[..., None]
             out[y0:y1, x0:x1, :3] = (bl * m + reg * (1 - m)).astype(np.uint8)
         else:
