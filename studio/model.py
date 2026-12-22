@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "5.4.0"
+VERSION = "5.5.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -212,6 +212,7 @@ class Track:
     solo: bool = False
     duck: bool = False            # 有旁白/人聲時自動降低這軌的音量
     volume: float = 1.0
+    pan: float = 0.0              # v5.5 混音台：-1 全左～1 全右
     height: int = 64
 
 
@@ -235,6 +236,8 @@ class Project:
     media: list[str] = field(default_factory=list)      # 素材庫
     mode: str = "video"           # video / audio（只剪音樂）
     master_volume: float = 1.0
+    master_pan: float = 0.0       # v5.5 混音台：總音量的左右
+    limiter: bool = True          # v5.5 總音量太大自動壓住，不破音
     note: str = ""                # 專案說明（Claude 做的專案會寫做法、用了哪些素材）
     made_by: str = ""             # "Claude" = Claude 在對話裡做的
     chapter_bar: bool = False     # v5.2 匯出時畫章節進度條（只在匯出用的複本打開）

@@ -115,6 +115,8 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton:checked {{ background: {c['accent']}; color: white; border-color: {c['accent']}; font-weight: bold; }}
     QPushButton#gold {{ background: {c['gold']}; color: #2A1D00; border: none; font-weight: bold; }}
     QPushButton#gold:hover {{ background: #F3C862; }}
+    QPushButton#gold:disabled {{ background: {c['panel3']}; color: {c['text3']}; }}
+    QPushButton#danger:disabled {{ border-color: {c['border']}; color: {c['text3']}; }}
     QPushButton#goldline {{ border: 1px solid {c['gold']}; color: {c['gold']}; background: transparent; }}
     QPushButton#goldline:hover {{ background: {c['panel3']}; }}
     QPushButton#danger {{ border: 1px solid #E05A5A; color: #E05A5A; background: transparent; }}
@@ -141,6 +143,13 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QTreeWidget#libcats::item:hover {{ background: {c['panel2']}; }}
     QPushButton#libsmall {{ padding: 2px 9px; min-height: 24px; border-radius: 8px; background: {c['panel2']}; }}
     QPushButton#libsmall:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
+    QFrame#mixstrip {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 8px; }}
+    QFrame#mixmaster {{ background: {c['panel2']}; border: 1px solid {c['gold']}; border-radius: 8px; }}
+    QLineEdit#numcell {{ padding: 2px 6px; min-height: 24px; border-radius: 6px; border: 1px solid {c['border']}; background: {c['panel']}; }}
+    QLineEdit#numcell:focus {{ border: 2px solid #20C9B4; }}
+    QPushButton#mixmute, QPushButton#mixsolo {{ padding: 0; min-height: 28px; border-radius: 6px; }}
+    QPushButton#mixmute:checked {{ background: #C0392B; border-color: #C0392B; color: white; }}
+    QPushButton#mixsolo:checked {{ background: {c['gold']}; border-color: {c['gold']}; color: #2A1D00; }}
     QPushButton#helper {{ padding: 0; min-height: 0; border-radius: 8px; background: {c['panel2']}; }}
     QPushButton#helper:hover {{ border-color: #20C9B4; background: {c['panel3']}; }}
     QPushButton#helpergold {{ padding: 0; min-height: 0; border-radius: 8px; border: none; background: {c['gold']}; }}

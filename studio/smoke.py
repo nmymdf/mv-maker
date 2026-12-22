@@ -7700,6 +7700,243 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v422b")
 
+    def s_v55():
+        """v5.5：F153 混音台（左右、總音量、限制器、一鍵、一次復原、打錯不存、滾輪不改值、音量表）；F152 匯出清單（真的匯出 3 支、同名、錯字、停止）。"""
+        bad, res = [], []
+        try:
+            import tempfile as _tf55, numpy as _np55
+            from PySide6.QtCore import QPoint as _QP55, QPointF as _QF55, Qt as _Q55
+            from PySide6.QtGui import QWheelEvent as _WE55
+            from . import mixer as _mx55, audio as _au55, exportqueue as _eq55
+            # ---- 數字
+            for tx_, v_ in (("-6", -6.0), ("+3.5 dB", 3.5), ("沒聲音", -40.0), ("99", None), ("abc", None), ("nan", None), ("", None)):
+                if _mx55.parse_db(tx_) != v_:
+                    bad.append(f"db {tx_} {_mx55.parse_db(tx_)}")
+            for tx_, v_ in (("中", 0.0), ("左 30", -0.3), ("右20", 0.2), ("-50", -0.5), ("右 200", None), ("哈", None)):
+                if _mx55.parse_pan(tx_) != v_:
+                    bad.append(f"pan {tx_} {_mx55.parse_pan(tx_)}")
+            if _mx55.db_gain(-40) != 0 or abs(_mx55.gain_db(_mx55.db_gain(-7.3)) + 7.3) > 0.02:
+                bad.append("gain")
+            # ---- 真的混音：左右、總音量、太大聲壓住
+            p_ = Project.new("16:9")
+            mus_ = next(t for t in p_.tracks if t.name == "音樂")
+            song_ = next((c.path for c in w.p.clips if c.kind == "audio" and os.path.exists(c.path)), None)
+            d_ = _tf55.mkdtemp()
+            if song_:
+                p_.clips.append(Clip("audio", mus_.id, 0, 3, song_))
+                f_ = os.path.join(d_, "a.wav")
+
+                def lv_():
+                    _au55.render_audio(p_, f_)
+                    return _mx55.envelope_of(f_).max(axis=0)
+                a0_ = lv_()
+                mus_.pan = -1.0
+                a1_ = lv_()
+                if a1_[1] > 0.002 or abs(a1_[0] - a0_[0]) > 0.02:
+                    bad.append(f"pan mix {a0_} {a1_}")
+                mus_.pan, p_.master_volume = 0.0, 0.5
+                a2_ = lv_()
+                if abs(a2_[0] * 2 - a0_[0]) > 0.02:
+                    bad.append(f"master {a2_} {a0_}")
+                p_.master_volume = 40.0
+                a3_ = lv_()
+                if a3_.max() > 0.985:
+                    bad.append(f"limiter {a3_}")
+                p_.limiter = False
+                if lv_().max() < 0.985:
+                    bad.append("limiter off")
+                env_ = _mx55.track_envelope(p_, mus_.id)
+                if abs(env_.max() - a0_.max()) > 0.06 or len(env_) < 55:
+                    bad.append(f"env {env_.max():.2f} {a0_.max():.2f} {len(env_)}")
+                q_ = Project.from_json(p_.to_json())
+                if q_.limiter or q_.master_volume != 40.0:
+                    bad.append("save")
+            # ---- 混音台畫面
+            keep_ = w.p.to_json()
+            w.show_right("mixer")
+            app.processEvents()
+            m_ = w.mixer_panel
+            if not m_.strips or w.prop_stack.currentWidget() is not m_ or not w.kf_wrap.isHidden():
+                bad.append("mixer open")
+            res.append(f"strips={len(m_.strips)}")
+            s_ = m_.strips[0]
+            n0_ = len(w.hist.undo_stack)
+            for k_ in (-3.0, -8.0, -12.0):                    # 拉一次＝一個復原
+                s_.fader._set(k_)
+            s_.fader.released.emit()
+            if len(w.hist.undo_stack) != n0_ + 1 or abs(_mx55.gain_db(s_.vol()) + 12) > 0.05 or s_.num.text() != "-12.0":
+                bad.append(f"drag undo {len(w.hist.undo_stack) - n0_} {s_.num.text()}")
+            y0_ = s_.vol()
+            app.sendEvent(s_.fader, _WE55(_QF55(5, 5), _QF55(5, 5), _QP55(0, 0), _QP55(0, 120), _Q55.NoButton, _Q55.NoModifier,
+                                          _Q55.NoScrollPhase, False))
+            if s_.vol() != y0_:
+                bad.append("wheel")
+            s_.num.setText("abc")
+            if s_.num.commit() or s_.vol() != y0_ or "4A1B1B" not in s_.num.styleSheet():
+                bad.append("bad number saved")
+            s_.num.bad = False
+            s_.num.setText("-6")
+            s_.num.commit()
+            s_.pan.setText("右 30")
+            s_.pan.commit()
+            if abs(s_.panv() - 0.3) > 1e-6 or abs(s_.vol() - 0.5) > 0.01:
+                bad.append("cell save")
+            w.undo()
+            app.processEvents()
+            if abs(m_.strips[0].panv()) > 1e-6 or w.right_mode != "mixer":
+                bad.append("undo")
+            for k_ in ("voice", "music", "level", "zero"):
+                m_.preset(k_)
+                t0_ = time.time()
+                while m_._want_level and time.time() - t0_ < 40:
+                    app.processEvents()
+                    time.sleep(0.02)
+                if m_._want_level:
+                    bad.append("level timeout")
+            if any(x.vol() != 1.0 or x.panv() for x in m_.strips + [m_.master]):
+                bad.append("zero")
+            m_.set_flag(m_.strips[0].tid, "solo", True)
+            for k_ in range(3):
+                m_.feed(1.0, True, 0.5, 0.4)
+            if len(m_.strips) > 1 and max(m_.strips[1].fader.lv.v) > -90:
+                bad.append("solo meter")
+            for b_ in m_.quick:
+                if b_.isVisible() and b_.name_lbl.width() < b_.name_lbl.sizeHint().width():
+                    bad.append("cut " + b_.text())
+            w.meter.lv.feed(0.9, 0.3)
+            shot("55_mixer")()
+            on_ = w.meter.isHidden()
+            w.toggle_meter()
+            if w.meter.isHidden() == on_:
+                bad.append("meter toggle")
+            w.toggle_meter()
+            m_.stop()
+            w.p = Project.from_json(keep_)
+            w.refresh_all()
+            w.show_right("props")
+            # ---- 匯出清單
+            w.exp.folder = d_
+            w.exp.resolution, w.exp.fps = "480p", 30
+            w.open_export_page()
+            pg_ = w.export_page
+            pg_.pick_dest(0)
+            w.exp.resolution = "480p"
+            pg_.show_tab(1)
+            q_ = pg_.queue
+            q_.items.clear()
+            old_p_ = w.p
+            sm_ = Project.new("16:9")                          # 短短的專案，真的匯出
+            ph_ = [x for x in old_p_.media if x.lower().endswith((".jpg", ".png"))]
+            sm_.name = "清單測試"
+            sm_.clips.append(Clip("photo", sm_.main_track().id, 0, 1.0, ph_[0]))
+            if song_:
+                sm_.clips.append(Clip("audio", next(t for t in sm_.tracks if t.name == "音樂").id, 0, 1.0, song_))
+            fp_ = os.path.join(d_, "別的專案.avproj")
+            open(fp_, "w", encoding="utf-8").write(sm_.to_json())
+            w.p = sm_
+            w.new_token()
+            w.refresh_all()
+            a_ = q_.add("")
+            b_ = q_.add("", say=False)
+            T_ = q_.table
+            T_.commit_text(1, _eq55.C_DEST, "抖音 / Shorts")
+            b_["cfg"].resolution = "480p"
+            c_ = q_.add(fp_, say=False)
+            T_.commit_text(2, _eq55.C_DEST, "只要聲音")
+            app.processEvents()
+            if b_["ratio"] != "9:16" or b_["name"] != "清單測試_直式" or not q_.is_audio(c_) or c_["pname"] != "別的專案":
+                bad.append(f"queue rows {b_['ratio']} {b_['name']} {c_['pname']}")
+            if T_.rowCount() != 4 or not T_.item(3, _eq55.C_PROJ).text().startswith("＋") or T_.item(3, _eq55.C_NAME).text():
+                bad.append("blank row")
+            T_.commit_text(1, _eq55.C_NAME, "a:b")
+            app.processEvents()
+            if "要匯出 2 支" not in q_.foot.text():
+                bad.append("count " + q_.foot.text())
+            if T_.columnWidth(_eq55.C_NAME) < 200:
+                bad.append(f"name narrow {T_.columnWidth(_eq55.C_NAME)}")
+            if b_["name"] != "清單測試_直式" or (1, _eq55.C_NAME) not in T_.errors or q_.row_state(b_) != "bad":
+                bad.append("bad name")
+            T_.commit_text(1, _eq55.C_NAME, a_["name"])
+            app.processEvents()
+            if (1, _eq55.C_NAME) not in T_.errors:
+                bad.append("same name")
+            a_["on"], c_["on"] = False, False
+            q_.move(-1)                                        # 錯誤要跟著那一支走
+            if q_.items[0] is not b_ or (0, _eq55.C_NAME) not in T_.errors or (1, _eq55.C_NAME) in T_.errors:
+                bad.append("error follows")
+            T_.commit_text(0, _eq55.C_NAME, "直的")
+            app.processEvents()
+            if T_.errors or b_["name"] != "直的":
+                bad.append("fix name")
+            T_.commit_text(3, _eq55.C_PROJ, _eq55.NONE)         # 空白列點開又離開：不能多一支
+            app.processEvents()
+            if len(q_.items) != 3:
+                bad.append("blank adds")
+            # 改了專案 → 快照跟著改；換了專案 → 不能跟著變
+            sm_.clips[0].dur = 1.2
+            q_.sync_live()
+            w.p = old_p_
+            w.new_token()
+            w.refresh_all()
+            q_.load()
+            if abs(q_.project(a_).clips[0].dur - 1.2) > 1e-6 or q_.live(a_) or q_.project(a_).name != "清單測試":
+                bad.append("snapshot")
+            q_.items.append(dict(q_._new(fp_, q_._cfg(), "16:9"), name="壞的", on=True))
+            q_.items[-1]["src"] = os.path.join(d_, "沒有這個.avproj")
+            q_._check_all(True)
+            app.processEvents()
+            if q_.row_state(q_.items[-1]) != "bad" or "3 支" not in q_.b_go.text():
+                bad.append(f"missing file {q_.b_go.text()}")
+            shot("55_queue")()
+            if os.environ.get("AV_EXPORT_TEST") or os.environ.get("AV_ONLY"):
+                if pg_.state != "edit":
+                    bad.append("state0")
+                q_.start()
+                if pg_.state != "run" or not q_.running or pg_.b_back.isEnabled():
+                    bad.append("run state")
+                t0_ = time.time()
+                while q_.running and time.time() - t0_ < 150:
+                    app.processEvents()
+                    time.sleep(0.02)
+                st_ = [x["state"] for x in q_.items]
+                if st_[:3] != ["done"] * 3 or st_[3] == "done" or pg_.state != "edit":
+                    bad.append(f"queue run {st_} {[x['msg'] for x in q_.items]}")
+                from mvmaker.media import probe as _pb55
+                wh_ = [(_pb55(x["out"]).get("width"), _pb55(x["out"]).get("height")) for x in q_.items[:2] if x["out"]]
+                if len(wh_) == 2 and not (wh_[0][0] < wh_[0][1] and wh_[1][0] > wh_[1][1]):
+                    bad.append(f"sizes {wh_}")
+                if not q_.items[2]["out"].endswith(".mp3") or os.path.getsize(q_.items[2]["out"]) < 1000:
+                    bad.append("mp3")
+                res.append(f"queue 3 in {time.time() - t0_:.0f}s")
+            # 存起來再讀
+            n_ = len(q_.items)
+            q_._save()
+            q2_ = _eq55.QueuePage(pg_)
+            if len(q2_.items) != n_ - 1:                        # 找不到檔案的那一支不留
+                bad.append(f"reload {len(q2_.items)}/{n_}")
+            q2_._tick.stop()
+            q2_.deleteLater()
+            q_._check_all(True)
+            asked_ = []
+            old_cf_ = w.confirm
+            w.confirm = lambda t: bool(asked_.append(t)) or len(asked_) > 1      # 第一次按取消、第二次確定
+            q_.delete_checked()
+            if len(q_.items) != n_:
+                bad.append("delete without yes")
+            q_.delete_checked()
+            w.confirm = old_cf_
+            if q_.items or not asked_:
+                bad.append("delete")
+            q_.items.clear()
+            q_.changed()
+            pg_.show_tab(0)
+            w.close_export_page()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-1100:])
+        report.append("v55 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v55")
+
     def s_v54():
         """v5.4：圖表數據字卡（各比例、時間、怪資料）、字幕補滿空白、剪同款列不把示範擠小、字幕表 / 精靈不放用不到的按鈕。"""
         bad, res = [], []
@@ -7748,7 +7985,7 @@ def run_smoke(app, w):
             ph_ = next((c for c in w.p.clips if c.kind in ("photo", "video")), None)
             if ph_:
                 w.select([ph_.id])
-            for m_ in ("subs", "wizard", "settings"):
+            for m_ in ("subs", "wizard", "mixer", "settings"):
                 w.show_right(m_)
                 app.processEvents()
                 if not w.kf_wrap.isHidden():
@@ -9480,7 +9717,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

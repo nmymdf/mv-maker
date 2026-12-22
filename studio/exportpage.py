@@ -14,7 +14,7 @@ import time
 from PySide6.QtCore import Qt, QTimer, Signal, QObject
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, QProgressBar,
-                               QScrollArea, QSizePolicy, QButtonGroup, QGridLayout)
+                               QScrollArea, QSizePolicy, QButtonGroup, QGridLayout, QStackedWidget)
 
 from .model import RESOLUTIONS
 from .jobs import np_qimage
@@ -23,7 +23,7 @@ from .jobs import np_qimage
 DESTS = [
     ("存到電腦", "自己選格式", "自訂", {}, "💻"),
     ("YouTube", "1080p 橫式", "YouTube 1080p", {}, "▶"),
-    ("抖音 / Shorts / Reels", "直式 9:16", "抖音 / Shorts / Reels（直式）", {}, "♪"),
+    ("抖音 / Shorts", "直式 9:16，IG 也能用", "抖音 / Shorts / Reels（直式）", {}, "♪"),
     ("Facebook / IG", "1080p", "Facebook / IG", {}, "f"),
     ("LINE / 手機分享", "720p 小檔案", "手機 / LINE 分享（小檔案）", {}, "✉"),
     ("電視播放", "60 格", "電視播放（60 格）", {}, "▣"),
@@ -49,6 +49,24 @@ def fmt_dur_words(sec: float) -> str:
         return f"{m} 分 {s} 秒" if s else f"{m} 分鐘"
     h, m = divmod(m, 60)
     return f"{h} 小時 {m} 分"
+
+
+def apply_dest(exp, name):
+    """「要放到哪裡」→ 把格式、解析度、位元率…帶好（單支和匯出清單共用）。"""
+    from .export import PRESETS, AUDIO_ONLY
+    d = next((x for x in DESTS if x[0] == name), DESTS[0])
+    exp.dest = d[0]
+    if d[2] and d[2] in PRESETS:
+        exp.preset = d[2]
+        for k, v in PRESETS[d[2]].items():
+            if not k.startswith("_"):
+                setattr(exp, k, int(v) if k == "fps" else v)
+    else:
+        exp.preset = "自訂"
+    for k, v in d[3].items():
+        setattr(exp, k, v)
+    if d[0] == "存到電腦" and (exp.fmt == "GIF 動圖" or exp.fmt in AUDIO_ONLY):
+        exp.fmt = "MP4（H.264，最通用）"
 
 
 class _Bridge(QObject):
@@ -81,13 +99,36 @@ class ExportPage(QWidget):
         t = QLabel("匯出")
         t.setObjectName("h1")
         hd.addWidget(t)
+        hd.addSpacing(16)
+        self.tabs = QButtonGroup(self)
+        for i, (tx, tip) in enumerate((("這一支", "把現在開著的專案匯出成一支影片"),
+                                       ("匯出清單", "一次匯出好幾支：不同尺寸、不同專案，一支接一支做"))):
+            b = QPushButton(tx)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            b.setMinimumWidth(130)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            self.tabs.addButton(b, i)
+            hd.addWidget(b)
+        self.tabs.button(0).setChecked(True)
+        self.tabs.idClicked.connect(self.show_tab)
         hd.addStretch(1)
         v.addLayout(hd)
+
+        # ---- 兩頁：這一支 / 匯出清單（v5.5）
+        self.body = QStackedWidget()
+        v.addWidget(self.body, 1)
+        single = QWidget()
+        v1 = QVBoxLayout(single)
+        v1.setContentsMargins(0, 0, 0, 0)
+        v1.setSpacing(10)
+        self.body.addWidget(single)
 
         # ---- 三欄
         cols = QHBoxLayout()
         cols.setSpacing(10)
-        v.addLayout(cols, 1)
+        v1.addLayout(cols, 1)
 
         left = QFrame()
         left.setObjectName("panel")
@@ -229,15 +270,47 @@ class ExportPage(QWidget):
         self.b_go.setMinimumHeight(52)
         self.b_go.clicked.connect(self.start)
         bl.addWidget(self.b_go)
-        v.addWidget(bar)
+        v1.addWidget(bar)
+
+        from .exportqueue import QueuePage
+        self.queue = QueuePage(self)
+        self.queue.count_changed.connect(self._tab_text)
+        self.body.addWidget(self.queue)
+        self._tab_text()
 
         self._tick = QTimer(self, interval=1000, timeout=self._update_run)
         app.jobs.progress.connect(self._on_progress)
+
+    # ------------------------------------------------------------ 這一支 / 匯出清單
+    def show_tab(self, i):
+        if self.state == "run":                     # 匯出中不換頁
+            self.tabs.button(self.body.currentIndex()).setChecked(True)
+            return
+        self.tabs.button(i).setChecked(True)
+        self.body.setCurrentIndex(i)
+        if i == 1:
+            self.queue.load()
+        else:
+            self.refresh()
+
+    def _tab_text(self):
+        n = len(self.queue.items)
+        self.tabs.button(1).setText("匯出清單" + (f"　{n}" if n else ""))
+
+    def queue_running(self, on):
+        """匯出清單正在做：不能回到剪輯、不能換頁（跟單支匯出一樣）。"""
+        self.state = "run" if on else "edit"
+        self.b_back.setEnabled(not on)
+        self.tabs.button(0).setEnabled(not on)
+        if not on:
+            self.refresh()
 
     # ------------------------------------------------------------ 打開 / 設定
     def load(self):
         app = self.app
         exp = app.exp
+        if exp.dest == "抖音 / Shorts / Reels":       # v5.5 改短名字
+            exp.dest = "抖音 / Shorts"
         if not getattr(exp, "folder", ""):
             exp.folder = app._start_dir("out_dir") if app.qs.value("out_dir", "") else _videos_dir()
         self.auto_name(force=not exp.filename)
@@ -249,6 +322,8 @@ class ExportPage(QWidget):
         if self.state != "run":
             self._set_state("edit")
         self.refresh()
+        if self.body.currentIndex() == 1:
+            self.queue.load()
 
     def auto_name(self, force=False):
         """檔名：專案名_比例_解析度_v1（已經有就 v2、v3…）。自己改過檔名就不動。"""
@@ -264,22 +339,7 @@ class ExportPage(QWidget):
         self._auto = exp.filename
 
     def pick_dest(self, i):
-        from .export import PRESETS
-        name, _sub, pre, extra, _ic = DESTS[i]
-        exp = self.app.exp
-        exp.dest = name
-        if pre and pre in PRESETS:
-            exp.preset = pre
-            for k, v in PRESETS[pre].items():
-                if not k.startswith("_"):
-                    setattr(exp, k, int(v) if k == "fps" else v)
-        else:
-            exp.preset = "自訂"
-        for k, v in extra.items():
-            setattr(exp, k, v)
-        from .export import AUDIO_ONLY
-        if name == "存到電腦" and (exp.fmt == "GIF 動圖" or exp.fmt in AUDIO_ONLY):
-            exp.fmt = "MP4（H.264，最通用）"
+        apply_dest(self.app.exp, DESTS[i][0])
         self.auto_name()
         self.app.save_export_cfg()
         self.load()
@@ -326,9 +386,9 @@ class ExportPage(QWidget):
         self._preflight(a, b)
         self._want_info()
 
-    def size_mb(self, dur, W, H, audio):
+    def size_mb(self, dur, W, H, audio, exp=None):
         from .export import BITRATES
-        exp = self.app.exp
+        exp = exp or self.app.exp
         if audio:
             kb = {"MP3": 256, "M4A（AAC）": 256}.get(exp.afmt, 1411)
             return kb * dur / 8 / 1000
@@ -338,7 +398,7 @@ class ExportPage(QWidget):
             exp.quality, 1.0) * 8 * (W * H) / (1920 * 1080) * (int(exp.fps) / 30) ** 0.5
         return (mbps + 0.3) * dur / 8
 
-    def time_est(self, dur, W, H, audio):
+    def time_est(self, dur, W, H, audio, exp=None):
         """上次匯出的速度（每 1080p 一秒影片花幾秒）× 這次的長度、畫面大小。"""
         if audio:
             return max(2.0, dur * 0.02)
@@ -348,7 +408,16 @@ class ExportPage(QWidget):
             k = 0.0
         if k <= 0:
             return 0
-        return k * dur * (W * H) / (1920 * 1080) * (int(self.app.exp.fps) / 30)
+        return k * dur * (W * H) / (1920 * 1080) * (int((exp or self.app.exp).fps) / 30)
+
+    def learn_speed(self, secs, dur, W, H, exp):
+        """記住這台電腦匯出的速度（下次預估時間用）。"""
+        try:
+            k = secs / (max(0.1, dur) * (W * H) / (1920 * 1080) * (int(exp.fps) / 30))
+            if 0 < k < 100:
+                self.app.qs.setValue("export_speed", round(k, 3))
+        except Exception:
+            pass
 
     def _also(self):
         from .app import ALSO_RATIOS
@@ -484,7 +553,7 @@ class ExportPage(QWidget):
             self._tick.stop()
 
     def _on_progress(self, f):
-        if self.state == "run":
+        if self.state == "run" and not self.queue.running:
             self._frac = max(0.0, min(1.0, float(f)))
             self.prog.setValue(int(self._frac * 1000))
 
@@ -500,10 +569,8 @@ class ExportPage(QWidget):
         try:
             a, b = self._range()
             W, H = app.p.size(RESOLUTIONS.get(app.exp.resolution, 1080))
-            dur = max(0.1, b - a) * max(1, len(outs))
-            k = secs / (dur * (W * H) / (1920 * 1080) * (int(app.exp.fps) / 30))
-            if app.export_plan()[0] is False and 0 < k < 100:
-                app.qs.setValue("export_speed", round(k, 3))
+            if app.export_plan()[0] is False:
+                self.learn_speed(secs, max(0.1, b - a) * max(1, len(outs)), W, H, app.exp)
         except Exception:
             pass
         self._set_state("done")

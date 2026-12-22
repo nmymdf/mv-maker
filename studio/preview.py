@@ -239,6 +239,11 @@ class AudioPrep(QThread):
             from .audio import render_audio
             p = Project.from_json(self.pj)
             render_audio(p, self.path)
+            try:
+                from .mixer import envelope_of
+                self.env = envelope_of(self.path)          # 音量表用
+            except Exception:
+                self.env = None
             self.ready.emit(self.sig, self.path)
         except Exception as ex:
             import traceback
@@ -246,10 +251,14 @@ class AudioPrep(QThread):
             self.ready.emit(self.sig, "")
 
 
+AUDIO_KEYS = ("path", "start", "dur", "src_in", "speed", "volume", "mute", "fade_in", "fade_out", "pitch", "voice",
+              "denoise", "reverse", "track", "freeze", "kind", "denoise_ai", "eq", "vol_points", "speed_curve")
+
+
 def audio_signature(p: Project) -> str:
-    keys = ("path", "start", "dur", "src_in", "speed", "volume", "mute", "fade_in", "fade_out", "pitch", "voice",
-            "denoise", "reverse", "track", "freeze", "kind")
+    keys = AUDIO_KEYS
     d = {"c": sorted([[getattr(c, k) for k in keys] for c in p.clips if c.has_audio()], key=str),
-         "t": [[t.id, t.muted, t.solo, t.duck, t.volume] for t in p.tracks], "m": p.master_volume,
+         "t": [[t.id, t.muted, t.solo, t.duck, t.volume, t.pan] for t in p.tracks],
+         "m": [p.master_volume, p.master_pan, p.limiter],
          "d": round(p.duration(), 2)}
     return json.dumps(d, ensure_ascii=False, sort_keys=True)

@@ -875,6 +875,7 @@ class AIActions:
                 setattr(title, kk, v)
             p.clips.append(title)
             self.p = p
+            self.new_token()
             self.sel, self.in_out, self.playhead = [], None, 0.0
             self.audio_sig = ""
             self.refresh_all()

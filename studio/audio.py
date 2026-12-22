@@ -226,6 +226,13 @@ def _clip_chain(c: Clip, track_vol: float, declick: tuple = (False, False)) -> t
     return args, f
 
 
+def pan_filter(pan: float) -> str:
+    """左右平衡：偏左＝右邊變小聲（另一邊不變大，不會破音）。"""
+    if abs(pan) < 0.005:
+        return ""
+    return f"pan=stereo|c0={min(1.0, 1.0 - pan):.3f}*c0|c1={min(1.0, 1.0 + pan):.3f}*c1"
+
+
 def build_graph(p: Project, first_input: int, total: float | None = None,
                 start: float = 0.0, end: float | None = None) -> tuple[list[str], str, str]:
     """回傳 (輸入參數, filter_complex, 輸出標籤)。start/end 只輸出一段。"""
@@ -239,6 +246,9 @@ def build_graph(p: Project, first_input: int, total: float | None = None,
     for c in clips:
         tr = p.track(c.track)
         a, f = _clip_chain(c, tr.volume if tr else 1.0, dk.get(c.id, (False, False)))
+        pf = pan_filter(tr.pan if tr else 0.0)
+        if pf:
+            f.append(pf)
         inputs += a
         lab = f"c{idx}"
         filters.append(f"[{idx}:a]" + ",".join(f) + f"[{lab}]")
@@ -264,7 +274,8 @@ def build_graph(p: Project, first_input: int, total: float | None = None,
         mix(main or duck, "mixed")
     end = end if end is not None else total
     filters.append(f"[mixed]apad,atrim={start:.3f}:{end:.3f},asetpts=PTS-STARTPTS,"
-                   f"volume={p.master_volume:.3f},alimiter=limit=0.97:level=false[aout]")
+                   + (pan_filter(p.master_pan) + "," if pan_filter(p.master_pan) else "")
+                   + f"volume={p.master_volume:.3f}" + (",alimiter=limit=0.97:level=false" if p.limiter else "") + "[aout]")
     return inputs, ";".join(filters), "aout"
 
 

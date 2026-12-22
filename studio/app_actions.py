@@ -1018,6 +1018,13 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v5.5 新功能】",
+            "‧ 一次匯出好幾支：匯出頁上面「匯出清單」，按「＋ 加入這一支」，同一支可以列好幾種（YouTube、直式、LINE、只要聲音），也可以加別的專案檔。",
+            "  勾選後按「開始匯出」就一支接一支做完；檔名打錯或找不到檔案的會標紅、不會匯出，其他照樣做。清單關掉再開還在。",
+            "‧ 音量表：時間軸右邊窄窄一條，播放時跟著跳，綠＝剛好、黃＝偏大、紅＝快破音。不想看可以在「檢視」關掉。",
+            "‧ 混音台：點音量表（或「檢視」→「混音台」），一軌一條拉桿，也可以直接打數字；「左右」讓聲音偏一邊，「靜」不出聲，「獨」只聽這一軌。",
+            "  一鍵調好：說話清楚、音樂為主、各軌一樣大、全部回到 0。播放中調整，放開滑鼠後會重新混音再接著播。",
+            "",
             "【v5.4 新功能】",
             "‧ 會動的圖表：標題 ▸ 字卡 ▸「圖表數據」6 種（長條圖、排行榜、圓餅圖、折線圖、進度圓環、數字跳動）；右邊改字，第一行標題，下面一行一筆「名稱 數字」，負數自動變紅。",
             "‧ 字幕表：按鈕改成有圖示的小卡片；工具 ▸「補滿空白」讓兩句中間不會閃一下。",
@@ -1981,12 +1988,19 @@ class Actions:
                 continue
         self.p = Project.new()
 
+    def new_token(self):
+        """換了一個專案（開新的、開舊檔）：匯出清單用這個分辨「現在開著的還是不是同一支」。"""
+        import uuid
+        self.proj_token = uuid.uuid4().hex[:12]
+        self.qs.setValue("proj_token", self.proj_token)
+
     def new_project(self):
         if self.p.clips and not self.confirm("開新專案？目前的專案已自動存檔，可以從「最近的專案」或自動存檔找回。"):
             return
         self.pause()
         self.checkpoint()
         self.p = Project.new(self.p.ratio)
+        self.new_token()
         self.sel, self.in_out, self.playhead = [], None, 0.0
         self.audio_sig = ""
         self.refresh_all()
@@ -2042,6 +2056,7 @@ class Actions:
         self.checkpoint()
         p.path = path
         self.p = p
+        self.new_token()
         self.sel, self.in_out, self.playhead = [], None, 0.0
         self.audio_sig = ""
         self._remember(path)
@@ -2154,16 +2169,38 @@ class Actions:
             path += ext
         self.export_start(path)
 
-    def export_plan(self):
+    def export_plan(self, exp=None, mode=None):
         """輸出用的格式：(只要聲音?, 聲音格式, 副檔名)。"""
         from .export import VIDEO_FORMATS, AUDIO_ONLY
         from .audio import AUDIO_FORMATS
-        audio = self.p.mode == "audio"
-        afmt = self.exp.afmt
-        if not audio and self.exp.fmt in AUDIO_ONLY:
-            audio, afmt = True, AUDIO_ONLY[self.exp.fmt]
-        ext = AUDIO_FORMATS[afmt][0] if audio else VIDEO_FORMATS[self.exp.fmt]["ext"]
+        exp = exp or self.exp
+        audio = (mode or self.p.mode) == "audio"
+        afmt = exp.afmt
+        if not audio and exp.fmt in AUDIO_ONLY:
+            audio, afmt = True, AUDIO_ONLY[exp.fmt]
+        ext = AUDIO_FORMATS[afmt][0] if audio else VIDEO_FORMATS[exp.fmt]["ext"]
         return audio, afmt, ext
+
+    def _export_gl(self, exp):
+        """「算畫面用顯示卡」— 輸出的子行程會照環境變數（v4.16）。"""
+        self.renderer.use_gl = getattr(self.exp, "gl", "") != "不使用"
+        if getattr(exp, "gl", "") == "不使用":
+            os.environ["AV_GL"] = "0"
+        elif os.environ.get("AV_GL") == "0":
+            os.environ.pop("AV_GL", None)
+
+    def export_job(self, p, exp, path, a, b, title, on_done, on_fail):
+        """輸出一支（匯出清單用）：p 是複本，照 exp 的設定存到 path。"""
+        from . import export as ex
+        audio, afmt, _ext = self.export_plan(exp, p.mode)
+        p.chapter_bar = getattr(exp, "chapter_bar", "不要") != "不要" and not audio
+        self._export_gl(exp)
+        if audio:
+            self.jobs.run(title, ex.export_audio, p, path, afmt, a, b, on_done=on_done, on_fail=on_fail)
+        else:
+            self.jobs.run(title, ex.export_video_safe, p, path, exp.fmt, exp.resolution, int(exp.fps), exp.quality, exp.hw, a, b,
+                          on_done=on_done, on_fail=on_fail, bitrate=ex.BITRATES.get(exp.bitrate),
+                          abitrate=ex.AUDIO_BITRATES.get(exp.abitrate, "256k"))
 
     def export_start(self, path, on_all=None, on_fail=None):
         """v4.21：開始輸出到 path（匯出頁和舊的存檔對話框共用）。on_all(檔案清單, 秒數) 全部好了時呼叫。"""
@@ -2176,12 +2213,7 @@ class Actions:
         self.pause()
         t0 = time.time()
         from . import export as ex
-        # v4.16：「算畫面用顯示卡」— 輸出的子行程會照環境變數
-        self.renderer.use_gl = getattr(self.exp, "gl", "") != "不使用"
-        if getattr(self.exp, "gl", "") == "不使用":
-            os.environ["AV_GL"] = "0"
-        elif os.environ.get("AV_GL") == "0":
-            os.environ.pop("AV_GL", None)
+        self._export_gl(self.exp)
 
         from .app import ALSO_RATIOS
         extra = [r for r in ALSO_RATIOS.get(getattr(self.exp, "also", "不要"), []) if r != self.p.ratio] if not audio else []
@@ -2328,6 +2360,7 @@ class Actions:
         p.path = None
         p.media = list(dict.fromkeys(self.p.media + p.media))
         self.p = p
+        self.new_token()
         self.sel, self.in_out, self.playhead = [], None, 0.0
         self.audio_sig = ""
         self.refresh_all()
@@ -2404,6 +2437,8 @@ class Actions:
         if self._eng:
             self._eng.close()
         self.renderer.stop()
+        self.meter_timer.stop()
+        self.mixer_panel.stop()
         from .fxgrid import shutdown
         shutdown()
         super().closeEvent(e)

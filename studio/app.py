@@ -95,6 +95,10 @@ class OverflowRow(QWidget):
     def minimumSizeHint(self):
         return QSize(0, super().minimumSizeHint().height())
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, lambda: self._fit(self.width()))      # 字體套好之後再算一次
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._fit(e.size().width())
@@ -249,6 +253,9 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
         self.qs = QSettings("ArchieKUO", APP_NAME)
+        self.proj_token = str(self.qs.value("proj_token", "") or "")
+        if not self.proj_token:
+            self.new_token()
         from . import packs as _packs
         if self.qs.value("pack_dir"):
             _packs.set_dir(str(self.qs.value("pack_dir")))
@@ -537,6 +544,10 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         from .wizard import WizardPanel
         self.wizard_panel = WizardPanel(self)
         self.prop_stack.addWidget(self.wizard_panel)      # 第 6 頁（index 5）：影片精靈
+        from .mixer import MixerPanel, MeterBar
+        self.master_env = None                            # 預覽混音檔的音量（音量表用）
+        self.mixer_panel = MixerPanel(self)
+        self.prop_stack.addWidget(self.mixer_panel)       # 第 7 頁（index 6）：混音台
         self.prop_tab = 0
         rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
@@ -624,7 +635,15 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.timeline.seek.connect(self.set_playhead)
         self.timeline.context.connect(self._clip_menu)
         self.timeline.files_dropped.connect(self.add_media_at)
-        tv.addWidget(self.timeline, 1)
+        tlr = QHBoxLayout()
+        tlr.setSpacing(6)
+        tlr.addWidget(self.timeline, 1)
+        self.meter = MeterBar(self)                       # v5.5：時間軸右邊的音量表
+        self.meter.setVisible(str(self.qs.value("show_meter", "1")) != "0")
+        tlr.addWidget(self.meter)
+        tv.addLayout(tlr, 1)
+        self.meter_timer = QTimer(self, interval=50, timeout=self._meter_tick)
+        self.meter_timer.start()
         self.vsplit.addWidget(tlw)
         self._layout_timer = QTimer(self, singleShot=True, interval=500, timeout=self._save_layout)
         self.hsplit.splitterMoved.connect(lambda *_: self._layout_timer.start())
@@ -775,6 +794,10 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         a = m.addAction("顯示右邊屬性", lambda: self.toggle_panel("right"))
         a.setCheckable(True)
         a.setChecked(self.right.isVisible())
+        a = m.addAction("顯示音量表（時間軸右邊）", self.toggle_meter)
+        a.setCheckable(True)
+        a.setChecked(not self.meter.isHidden())
+        m.addAction("混音台…", lambda: self.show_right("mixer"))
         a = m.addAction("顯示左邊素材", lambda: self.toggle_panel("left"))
         a.setCheckable(True)
         a.setChecked(self.library.isVisible())
@@ -1126,6 +1149,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.refresh_props()
         elif self.right_mode == "props":
             self.props.refresh()
+        elif self.right_mode == "mixer" and refresh_props:
+            self.mixer_panel.load()
         self.save_timer.start()
         self.update_time_label()
 
@@ -1318,6 +1343,9 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.set_prop_tab(tab)
 
     def refresh_props(self):
+        if self.right_mode == "mixer":           # 混音台開著（復原、換專案）：重新列軌道
+            self.mixer_panel.load()
+            return
         for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
             w_.hide()
         if not self.sel and self.sel_trans:
@@ -1488,6 +1516,14 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.prop_stack.setCurrentIndex(5)
             self.wizard_panel.form.refresh()
             self.right_hint.setText("")
+        elif mode == "mixer":
+            self.right.show()
+            self.kf_wrap.hide()
+            self._update_tabs(None)
+            self.right_title.setText("混音台")
+            self.prop_stack.setCurrentIndex(6)
+            self.right_hint.setText("")
+            self.mixer_panel.load()
         elif mode == "settings":
             self.kf_wrap.hide()
             self._update_tabs(None)
@@ -1637,15 +1673,45 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.say("準備聲音失敗", "error")
             return
         self.audio_sig, self.audio_file = sig, path
+        self.master_env = getattr(self.audio_prep, "env", None)
+        if self.right_mode == "mixer":
+            self.mixer_panel.sync()
         if old and old != path:
-            try:
-                os.remove(old)
-            except OSError:
-                pass
+            import glob
+            for f in glob.glob(os.path.join(proxy.cache_dir(), "preview_*.wav")):
+                if os.path.normpath(f) != os.path.normpath(path):       # 播放器還開著的刪不掉，下一次再刪（不會越積越多）
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
         if self.want_play:
             self.want_play = False
             self.say("")
             self._start_playback()
+
+    def remix_soon(self):
+        """混音台改了：正在播就在背後重新混音，混好從現在的位置接著播（這段時間先聽舊的）。"""
+        if self.playing or self.want_play:
+            self.want_play = True
+            self._prep_audio(audio_signature(self.p))
+
+    def toggle_meter(self):
+        on = self.meter.isHidden()
+        self.meter.setVisible(on)
+        self.qs.setValue("show_meter", "1" if on else "0")
+
+    def _meter_tick(self):
+        """每 1/20 秒：音量表和混音台跟著播放跳；沒在播就慢慢掉到底。"""
+        mix = self.right_mode == "mixer" and self.mixer_panel.isVisible()
+        if not mix and (not self.meter.isVisible() or (not self.playing and self.meter.lv.idle())):
+            return
+        from .mixer import at
+        t = self.player.position() / 1000 if (self.playing and self.player) else 0.0
+        l, r = at(self.master_env, t) if self.playing else (0.0, 0.0)
+        self.meter.lv.feed(l, r)
+        self.meter.update()
+        if mix:
+            self.mixer_panel.feed(t, self.playing, l, r)
 
     def _start_playback(self):
         if getattr(self, "_player_src", "") != self.audio_file:
