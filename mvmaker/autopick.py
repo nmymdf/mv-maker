@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 
 import cv2
 import numpy as np
@@ -20,14 +21,34 @@ def _face_detector():
 
 _SMILE = None
 _YUNET = None
+# OpenCV 的偵測器不能兩個執行緒同時用（會寫壞記憶體，Windows 上整個 App 直接關掉）：全部排隊用
+_DET_LOCK = threading.RLock()
 
 
-def detect_faces(rgb):
-    """人臉框 [(x, y, w, h), …]（大的在前）。有 YuNet 模型（data/face_yunet.onnx）用它，準很多；否則用 Haar。"""
+class _Locked:
+    """包一層：detectMultiScale 一次只讓一個執行緒用。"""
+
+    def __init__(self, det):
+        self._det = det
+
+    def detectMultiScale(self, *a, **k):
+        with _DET_LOCK:
+            return self._det.detectMultiScale(*a, **k)
+
+
+def _yunet_detect(bgr):
+    """YuNet 找臉（設定大小和偵測要一起鎖住）。"""
+    with _DET_LOCK:
+        _YUNET.setInputSize((bgr.shape[1], bgr.shape[0]))
+        return _YUNET.detect(bgr)[1]
+
+
+def _load_yunet():
     global _YUNET
-    import numpy as np
-    if _YUNET is None:
-        _YUNET = False
+    with _DET_LOCK:
+        if _YUNET is not None:
+            return
+        got = False
         try:
             from .media import _app_dir
             for d in (os.path.join(_app_dir(), "data"),
@@ -35,17 +56,22 @@ def detect_faces(rgb):
                 p = os.path.join(d, "face_yunet.onnx")
                 if os.path.exists(p) and hasattr(cv2, "FaceDetectorYN"):
                     buf = np.frombuffer(open(p, "rb").read(), np.uint8)      # 用記憶體載入：中文路徑也可以
-                    _YUNET = cv2.FaceDetectorYN.create("onnx", buf, np.array([], np.uint8), (320, 320), 0.85, 0.3, 50)
+                    got = cv2.FaceDetectorYN.create("onnx", buf, np.array([], np.uint8), (320, 320), 0.85, 0.3, 50)
                     break
         except Exception:
-            _YUNET = False
+            got = False
+        _YUNET = got
+
+
+def detect_faces(rgb):
+    """人臉框 [(x, y, w, h), …]（大的在前）。有 YuNet 模型（data/face_yunet.onnx）用它，準很多；否則用 Haar。"""
+    _load_yunet()
     if rgb.ndim == 2:
         rgb = cv2.cvtColor(rgb, cv2.COLOR_GRAY2RGB)
     if _YUNET:
         try:
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            _YUNET.setInputSize((bgr.shape[1], bgr.shape[0]))
-            _, fs = _YUNET.detect(bgr)
+            fs = _yunet_detect(bgr)
             if fs is None:
                 return []
             out = [tuple(int(v) for v in f[:4]) for f in fs if f[2] >= 16 and f[3] >= 16]
@@ -69,8 +95,7 @@ def detect_eyes(rgb):
         if rgb.ndim == 2:
             rgb = cv2.cvtColor(rgb, cv2.COLOR_GRAY2RGB)
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-        _YUNET.setInputSize((bgr.shape[1], bgr.shape[0]))
-        _, fs = _YUNET.detect(bgr)
+        fs = _yunet_detect(bgr)
         if fs is None or not len(fs):
             return None
         f = max(fs, key=lambda r: r[2] * r[3])
@@ -164,7 +189,7 @@ def _cascade(fname):
             except Exception:
                 return None
             if not det.empty():
-                return det
+                return _Locked(det)
             # Windows：OpenCV 讀不了中文路徑（例如解壓到「影音工坊」資料夾），複製到英文路徑再讀
             import shutil
             import tempfile
@@ -176,7 +201,7 @@ def _cascade(fname):
                     shutil.copyfile(p, q)
                     det = cv2.CascadeClassifier(q)
                     if not det.empty():
-                        return det
+                        return _Locked(det)
                 except Exception:
                     continue
     return None

@@ -7751,6 +7751,28 @@ def run_smoke(app, w):
                 q_ = Project.from_json(p_.to_json())
                 if q_.limiter or q_.master_volume != 40.0:
                     bad.append("save")
+            # ---- 人臉偵測：四個執行緒同時用不能當掉、結果要一樣（以前 Windows 會整個關掉）
+            import threading as _th55
+            import cv2 as _cv55
+            from mvmaker import autopick as _ap55
+            from . import demo as _dm55
+            fs_ = [x for x in _dm55._show_files() if os.path.basename(x).startswith("p_")][:4]
+            ims_ = [_cv55.cvtColor(_cv55.imdecode(_np55.fromfile(x, _np55.uint8), 1), _cv55.COLOR_BGR2RGB) for x in fs_]
+            ims_ = [_cv55.resize(x, (200 + 60 * i, 160 + 40 * i)) for i, x in enumerate(ims_)]
+            want_ = [_ap55.detect_faces(x) for x in ims_]
+            diff_ = []
+
+            def hit_(k):
+                for n in range(25):
+                    i = (k + n) % len(ims_)
+                    if _ap55.detect_faces(ims_[i]) != want_[i]:
+                        diff_.append(i)
+                    _ap55.faces(_cv55.cvtColor(ims_[i], _cv55.COLOR_RGB2GRAY))
+            ths_ = [_th55.Thread(target=hit_, args=(k,)) for k in range(4)]
+            [x.start() for x in ths_]
+            [x.join() for x in ths_]
+            if diff_:
+                bad.append(f"face threads {len(diff_)}")
             # ---- 混音台畫面
             keep_ = w.p.to_json()
             w.show_right("mixer")

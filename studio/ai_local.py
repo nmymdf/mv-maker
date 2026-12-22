@@ -13,6 +13,7 @@ from .proxy import imwrite_u as _imwrite_u
 import difflib
 import math
 import os
+import threading
 import re
 import subprocess
 import sys
@@ -98,6 +99,7 @@ class _Session:
     def __init__(self, path):
         from . import gpu
         self.path = path
+        self._lock = threading.Lock()          # 顯示卡（DirectML）的模型不能兩個執行緒同時跑
         self.sess, self.device = gpu.ort_session(path)
         LAST_DEVICE["onnx"] = self.device
 
@@ -108,6 +110,10 @@ class _Session:
         return self.sess.get_providers()
 
     def run(self, outs, feed):
+        with self._lock:
+            return self._run(outs, feed)
+
+    def _run(self, outs, feed):
         try:
             return self.sess.run(outs, feed)
         except Exception as ex:
