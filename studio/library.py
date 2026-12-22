@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, Q
 
 from mvmaker.core import IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, fmt_time
 from . import fx, theme
+from .fxgrid import CardList
 from .jobs import AsyncCache, np_qimage
 from .text import TEXT_STYLES, render_text
 from .model import Clip
@@ -76,24 +77,13 @@ def _filter_list(lst, names):
         it.setHidden(it.data(Qt.UserRole) not in names)
 
 
-class MediaList(QListWidget):
-    """可以拖到時間軸的素材清單。"""
+class MediaList(CardList):
+    """可以拖到時間軸的素材清單（v5.3：跟其他頁一樣的縮圖卡，一排剛好排滿）。"""
 
     def __init__(self, icon_mode=True):
         super().__init__()
-        self.setDragEnabled(True)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        if icon_mode:
-            self.setViewMode(QListWidget.IconMode)
-            self.setIconSize(QSize(132, 74))           # v4.15：卡片大小跟其他頁一樣
-            self.setGridSize(QSize(142, 114))
-            self.setResizeMode(QListWidget.Adjust)
-            self.setMovement(QListWidget.Static)
-            self.setWordWrap(True)
-        else:
-            self.setIconSize(QSize(48, 48))
-        self.setSpacing(4)
-        self.setMinimumHeight(120)
+        self.setMinimumHeight(100)
         # 注意：setMovement(Static) 會把拖曳關掉，所以一定要放在最後再打開
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragOnly)
@@ -205,7 +195,7 @@ class Library(QWidget):
                       E("一鍵成片", "範本", 0, {c: v for c in PRO_CATS if (v := [n for n in pro_names if PRO[n]["cat"] == c])}),
                       E("風格範本", "範本", 1, {c: [n for n, t in TEMPLATES.items() if t["cat"] == c]
                                               for c in TEMPLATE_CATS if c != "全部"})]),
-            ("AI", [E("一鍵 AI", "一鍵\nAI")]),
+            ("AI", [E("一鍵 AI", "一鍵\nAI", cats={k: None for k in self.ai_heads})]),
         ]
 
     def _switch(self, i):
@@ -224,14 +214,14 @@ class Library(QWidget):
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
-        h = QGridLayout()
-        h.setSpacing(4)
-        h.addWidget(btn("＋ 匯入素材", self.app.import_media, "gold", "匯入影片、照片、音樂"), 0, 0)
-        h.addWidget(btn("＋ 資料夾", self.app.import_folder, tip="整個資料夾一起匯入"), 0, 1)
-        h.addWidget(btn("★ 挑最好的照片", self.app.pick_best_media,
-                        tip="素材很多時：自動挑出最清楚、有人臉笑臉、不重複的幾張，選取起來給範本用"), 1, 0, 1, 2)
-        v.addLayout(h)
-        seg = QHBoxLayout()
+        v.setSpacing(6)
+        v.addWidget(HelperGrid([
+            CardButton("匯入素材", "folder", self.app.import_media, "匯入影片、照片、音樂（也可以從檔案總管把檔案拖進來）", gold=True),
+            CardButton("匯入資料夾", "folder", self.app.import_folder, "整個資料夾一起匯入"),
+            CardButton("挑好照片", "star", self.app.pick_best_media,
+                       "素材很多時：自動挑出最清楚、有人臉笑臉、不重複的幾張，選取起來給範本用")]))
+        segw = QWidget()                          # 全部 / 影片 / 照片 / 音樂：改由左邊分類欄負責
+        seg = QHBoxLayout(segw)
         seg.setSpacing(0)
         self.filter_group = QButtonGroup(self)
         for i, name in enumerate(["全部", "影片", "照片", "音樂"]):
@@ -242,8 +232,9 @@ class Library(QWidget):
             seg.addWidget(b)
         self.filter_group.button(0).setChecked(True)
         self.filter_group.idClicked.connect(lambda _: self.refresh_media())
-        seg.addStretch(1)
-        v.addLayout(seg)
+        w.segw = segw
+        segw.hide()
+        v.addWidget(segw)
         self.media_list = MediaList()
         self.media_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
         self.media_list.itemClicked.connect(lambda it: media_kind(it.data(Qt.UserRole)) in ("video", "photo")
@@ -251,36 +242,28 @@ class Library(QWidget):
         self.media_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.media_list.customContextMenuRequested.connect(self._media_menu)
         v.addWidget(self.media_list, 1)
-        tip = QLabel("雙擊加到時間軸，或直接拖到想放的軌道。也可以從檔案總管把檔案拖進來。")
-        tip.setObjectName("muted")
-        tip.setWordWrap(True)
-        v.addWidget(tip)
-        v.addWidget(heading("錄製與其他"))
-        r1 = QHBoxLayout()
-        self.b_screen = btn("● 錄螢幕", self.app.toggle_screen_record, tip="錄下電腦畫面（再按一次停止），錄好自動匯入")
-        self.b_cam = btn("● 錄鏡頭", self.app.toggle_cam_record, tip="用電腦的攝影機錄影（再按一次停止）")
-        r1.addWidget(self.b_screen, 1)
-        r1.addWidget(self.b_cam, 1)
-        v.addLayout(r1)
-        r2 = QHBoxLayout()
-        r2.addWidget(btn("＋ 調整圖層", self.app.add_adjustment_layer,
-                         tip="一條透明的圖層：放在影片上面，下面所有畫面一起調色、套特效"), 1)
-        r2.addWidget(btn("分割畫面 ▾", self.app.split_screen_menu, tip="兩格、三格、四格同時播放"), 1)
-        v.addLayout(r2)
+        self.media_list.setToolTip("雙擊加到時間軸，或直接拖到想放的軌道。也可以從檔案總管把檔案拖進來。")
+        self.b_screen = CardButton("錄螢幕", "rec", self.app.toggle_screen_record, "錄下電腦畫面（再按一次停止），錄好自動匯入")
+        self.b_cam = CardButton("錄鏡頭", "camera", self.app.toggle_cam_record, "用電腦的攝影機錄影（再按一次停止）")
+        v.addWidget(HelperGrid([
+            self.b_screen, self.b_cam,
+            CardButton("調整圖層", "layers", self.app.add_adjustment_layer,
+                       "一條透明的圖層：放在影片上面，下面所有畫面一起調色、套特效"),
+            CardButton("分割畫面", "split", self.app.split_screen_menu, "兩格、三格、四格同時播放")], maxcols=4))
         return w
 
     def set_screen_recording(self, which, on):
         b = self.b_screen if which == "screen" else self.b_cam
         name = "錄螢幕" if which == "screen" else "錄鏡頭"
-        b.setText(("■ 停止" + name) if on else ("● " + name))
-        b.setStyleSheet("background:#C0392B;color:white;font-weight:bold;" if on else "")
+        b.setText(("停止" + name[1:]) if on else name)
+        b.set_active(on)
 
     # ------------------------------------------------------------ 貼圖
     def _page_sticker(self):
         from .stickers import STICKERS
         w = self._fx_page("貼圖", [("貼圖", "sticker", STICKERS, None,
                                     "雙擊加在播放位置；在預覽畫面上可以拖曳位置、拉角落放大縮小。")])
-        w.layout().addWidget(btn("＋ 用自己的圖", self.app.add_own_sticker, tip="PNG 透明背景的圖片最好看"))
+        w.lib_buttons = [("＋ 自己的圖", self.app.add_own_sticker, "PNG 透明背景的圖片最好看")]
         self.sticker_grid = w.grids[0]
         return w
 
@@ -303,7 +286,10 @@ class Library(QWidget):
         self.quick_grid = self.pro_grid
         from . import autopanel
         self.auto_card = autopanel.build(self.app, btn, heading)
-        w.layout().insertWidget(1, self.auto_card)
+        w.layout().insertWidget(0, self.auto_card)
+        self.auto_card.hide()              # v5.3：平常收起來，按搜尋框旁邊的「★ 自動成片」才打開（範本先看得到）
+        w.lib_buttons = [("★ 自動成片", lambda: self.auto_card.setVisible(self.auto_card.isHidden()),
+                          "用「素材」裡的照片、影片和音樂，電腦自己當導演：選風格、長度就做好（再按一次收起來）")]
         return w
 
     # ------------------------------------------------------------ 爆款
@@ -346,9 +332,9 @@ class Library(QWidget):
         w.title_lab = heading(title)
         h.addWidget(w.title_lab)
         h.addStretch(1)
-        for text, fn, tip in top_buttons:
-            h.addWidget(btn(text, fn, tip=tip))
+        w.lib_buttons = list(top_buttons)          # 小按鈕放在搜尋框旁邊（LibTabPage）
         v.addWidget(hw)
+        hw.hide()
         w.head_row = hw
         w.seg_changed = []
         w.picks = []
@@ -424,13 +410,7 @@ class Library(QWidget):
         v.addWidget(cat_stack)
         w.cat_stack = cat_stack
         cat_stack.setFixedHeight(cat_stack.currentWidget().sizeHint().height() if sections[0][3] else 0)
-        how = QLabel("點一下看示範・下面「剪同款」做成影片" if sections[0][1] == "hot"
-                     else "點一下看・雙擊套用・可拖曳")
-        how.setObjectName("gold_note")
-        how.setWordWrap(True)
-        how.setToolTip(tips[0] if tips else "")
-        v.addWidget(how)
-        w.how = how
+        w.how = None            # v5.3：「點一下看・雙擊套用」不再佔一行，滑鼠停在縮圖上才提示
         tip_lab.hide()          # 說明改放在中間的示範畫面下面（省空間，多放幾格）
         v.addWidget(stack, 1)
         w.grids = grids
@@ -464,7 +444,7 @@ class Library(QWidget):
                 continue
             name = os.path.basename(path)
             if k == "audio":
-                it2 = QListWidgetItem(name if len(name) < 22 else name[:20] + "…")
+                it2 = QListWidgetItem(name)
                 it2.setData(Qt.UserRole, path)
                 ic2 = self.thumbs.get(("m", path), lambda p=path: _media_thumb(p, "audio"))
                 if ic2 is not None:
@@ -474,13 +454,17 @@ class Library(QWidget):
                 self.audio_list.addItem(it2)
             if want and k != want:
                 continue
-            it = QListWidgetItem(name if len(name) < 22 else name[:20] + "…")
+            it = QListWidgetItem(name)
             it.setData(Qt.UserRole, path)
             it.setToolTip(path)
             icon = self.thumbs.get(("m", path), lambda p=path, k=k: _media_thumb(p, k))
             if icon is not None:
                 it.setIcon(QIcon(QPixmap.fromImage(icon)))
             self.media_list.addItem(it)
+        # 音樂清單：一排就只佔一排的高度（最多兩排，再多就捲動）
+        al = self.audio_list
+        rows = max(1, min(2, -(-al.count() // max(1, al.cols))))
+        al.setFixedHeight(rows * al.gridSize().height() + 6)
 
     def _thumb_ready(self, key):
         if key[0] != "m":
@@ -498,26 +482,24 @@ class Library(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        h = QGridLayout()
-        h.setSpacing(4)
-        h.addWidget(btn("＋ 匯入音樂", self.app.import_media, "gold"), 0, 0)
-        h.addWidget(btn("♪ 產生配樂", self.app.make_music,
-                        tip="沒有音樂時：電腦自己產生一首背景音樂（6 種風格，長度跟影片一樣，沒有版權問題）"), 0, 1)
-        h.addWidget(btn("♪ 剪接點對齊拍子", self.app.snap_cuts_to_beats,
-                        tip="主軌上每個剪接點移到最近的拍子上（自己剪的影片也能卡點），後面的片段跟著移"), 1, 0, 1, 2)
-        v.addLayout(h)
+        v.setSpacing(6)
+        self.b_rec = CardButton("錄音旁白", "mic", self.app.toggle_record,
+                                "用麥克風錄旁白：影片會從播放位置開始播，邊看邊說，再按一次停止")
+        v.addWidget(HelperGrid([
+            CardButton("匯入音樂", "note", self.app.import_media, "把電腦裡的歌加進來", gold=True),
+            CardButton("產生配樂", "wand", self.app.make_music,
+                       "沒有音樂時：電腦自己產生一首背景音樂（24 種風格，長度跟影片一樣，沒有版權問題）"),
+            CardButton("剪點對拍", "beat", self.app.snap_cuts_to_beats,
+                       "主軌上每個剪接點移到最近的拍子上（自己剪的影片也能卡點），後面的片段跟著移"),
+            self.b_rec], maxcols=4))
         self.audio_list = MediaList(icon_mode=True)          # v4.15：卡片式
         self.audio_list.itemDoubleClicked.connect(lambda it: self.app.add_media_at([it.data(Qt.UserRole)], None, None))
-        self.audio_list.setFixedHeight(260)
+        self.audio_list.setFixedHeight(190)
         v.addWidget(self.audio_list)
         from .songpanel import SongPanel
         self.song_panel = SongPanel(self.app, btn, heading)
         v.addWidget(self.song_panel)
         v.addSpacing(6)
-        self.b_rec = btn("● 錄音旁白", self.app.toggle_record, "gold",
-                         "用麥克風錄旁白：影片會從播放位置開始播，邊看邊說，再按一次停止")
-        self.b_rec.setMinimumHeight(44)
-        v.addWidget(self.b_rec)
         v.addWidget(heading("文字轉語音旁白"))
         self.tts_text = QPlainTextEdit()
         self.tts_text.setPlaceholderText("輸入要唸的文字，例如：歡迎收看我們一家的旅遊影片")
@@ -549,11 +531,10 @@ class Library(QWidget):
             ("循環動畫", "text_loop", [n for n in TA.ALL_LOOP if n != "無"], None, "文字一直在動（呼吸、波浪…）。雙擊套用到選取的文字。"),
         ])
         v = w.layout()
-        h2 = QGridLayout()
-        h2.setSpacing(4)
-        h2.addWidget(btn("字幕表（整批編輯）", self.app.open_subs, "gold", tip="像 Excel 一樣編輯全部字幕：時間、文字、雙語、樣式"), 0, 0)
-        h2.addWidget(btn("匯入字幕檔", self.app.import_subtitles, tip="SRT、VTT、LRC、ASS、TXT"), 1, 0)
-        v.insertLayout(1, h2)
+        v.insertWidget(0, HelperGrid([
+            CardButton("字幕表", "list", self.app.open_subs, "像 Excel 一樣整批編輯全部字幕：時間、文字、雙語、樣式"),
+            CardButton("匯入字幕檔", "import", self.app.import_subtitles, "SRT、VTT、LRC、ASS、TXT"),
+            CardButton("AI 聽寫字幕", "mic", self.app.ai_subtitles, "聽影片或旁白說的話，自動打成字幕")]))
         self.text_grids = w.grids
         return w
 
@@ -598,8 +579,8 @@ class Library(QWidget):
         return w
 
     def set_recording(self, on):
-        self.b_rec.setText("■ 停止錄音" if on else "● 錄音旁白")
-        self.b_rec.setStyleSheet("background:#C0392B;color:white;font-weight:bold;" if on else "")
+        self.b_rec.setText("停止錄音" if on else "錄音旁白")
+        self.b_rec.set_active(on)
 
     def selected_media(self):
         return [i.data(Qt.UserRole) for i in self.media_list.selectedItems()]
@@ -610,20 +591,8 @@ class Library(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(heading("音效"))
-        tip = QLabel("點一下試聽，雙擊（或按下面的按鈕）加到播放位置。全部是程式做的，沒有版權問題。")
-        tip.setObjectName("muted")
-        tip.setWordWrap(True)
-        v.addWidget(tip)
-        self.sfx_list = QListWidget()                       # v4.15：卡片式（跟其他頁一樣）
-        self.sfx_list.setViewMode(QListWidget.IconMode)
-        from .fxgrid import THUMB as _TH
-        self.sfx_list.setIconSize(_TH)
-        self.sfx_list.setGridSize(QSize(_TH.width() + 10, _TH.height() + 40))
-        self.sfx_list.setResizeMode(QListWidget.Adjust)
-        self.sfx_list.setMovement(QListWidget.Static)
-        self.sfx_list.setWordWrap(True)
-        self.sfx_list.setUniformItemSizes(True)
+        self.sfx_list = CardList()                       # 跟其他頁一樣的縮圖卡
+        self.sfx_list.setToolTip("點一下試聽，雙擊加到播放位置。全部是程式做的，沒有版權問題。")
         self.sfx_catbar = cat_bar(["全部"] + sfx.CATS, lambda c: _filter_list(self.sfx_list, set(sfx.names(c))), 4)
         v.addWidget(self.sfx_catbar)
         for n in sfx.names():
@@ -635,8 +604,8 @@ class Library(QWidget):
         self.sfx_list.itemClicked.connect(lambda it: self.app.preview_sfx(it.data(Qt.UserRole)))
         self.sfx_list.itemDoubleClicked.connect(lambda it: self.app.add_sfx(it.data(Qt.UserRole)))
         v.addWidget(self.sfx_list, 1)
-        v.addWidget(btn("＋ 加到播放位置", lambda: self.sfx_list.currentItem() and
-                        self.app.add_sfx(self.sfx_list.currentItem().data(Qt.UserRole)), "gold"))
+        w.lib_buttons = [("＋ 加入", lambda: self.sfx_list.currentItem() and
+                          self.app.add_sfx(self.sfx_list.currentItem().data(Qt.UserRole)), "把選到的音效加到播放位置")]
         return w
 
     # ------------------------------------------------------------ 字卡
@@ -709,63 +678,63 @@ class Library(QWidget):
         v.setSpacing(8)
         a = self.app
 
-        def group(title, items):
-            v.addWidget(heading(title))
-            for text, tip, fn in items:
-                b = btn(text, fn, "ai", tip)
-                b.setMinimumHeight(64 if "\n" in text else 48)
-                v.addWidget(b)
+        v.setSpacing(6)
+        self.ai_heads = {}
 
-        bw = btn("影片精靈", a.wizard_open, "gold", "選一個資料夾（旅遊、聚會、工作專案…），自動分段、挑好照片、配音樂，做成影片專案")
-        bw.setMinimumHeight(46)
-        self.wizard_btn = bw
-        v.addWidget(bw)
+        def head(title, key=None):
+            lab = heading(title)
+            v.addWidget(lab)
+            self.ai_heads[key or title] = lab
+
+        def group(title, items):
+            head(title)
+            v.addWidget(HelperGrid([CardButton(n, ic, fn, tip) for n, ic, tip, fn in items]))
+
         self.helper_btns = {}
-        note = QLabel("按一下套用，再按一下改回；沒選片段 = 全部。按鈕下面的小字是快速鍵。")
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        v.addWidget(note)
-        for title, items in HELPERS:                       # v4.12：小幫手（原本只能按快速鍵）
-            v.addWidget(heading(title))
+        head("一鍵完成")
+        bw = CardButton("影片精靈", "wand", a.wizard_open,
+                        "選一個資料夾（旅遊、聚會、工作專案…），自動分段、挑好照片、配音樂，做成影片專案", gold=True)
+        self.wizard_btn = bw
+        v.addWidget(HelperGrid([
+            bw,
+            CardButton("一鍵做 MV", "note", a.ai_mv, "選歌、歌詞、照片影片，自動排好整支 MV（字幕、轉場、跟著節拍）"),
+            CardButton("歌詞對時間", "clock", a.ai_lyrics, "把字幕軌的歌詞（或匯入的 txt）自動對準歌聲"),
+            CardButton("語音轉字幕", "mic", a.ai_subtitles, "聽影片或旁白說的話，自動打成字幕"),
+            CardButton("精華短片", "star", a.ai_highlight_reel, "長影片自動剪成 15 秒～3 分鐘的精華，可以再改成直式"),
+            CardButton("智慧挑片段", "search", a.ai_highlights, "從長影片挑出清楚、有人、穩定的好片段（本機）")]))
+        for title, items in HELPERS:                       # v4.12：小幫手（按一下套用、再按一下改回）
+            head(title, title.split("：")[-1])
             bs = []
             for name, key, meth, tip in items:
                 fn = getattr(a, meth, None)
-                b = HelperButton(name, key, fn, tip)
+                b = HelperButton(name, key, fn, tip + "\n按一下套用，再按一下改回；沒選片段 = 全部")
                 b.setEnabled(fn is not None)
                 self.helper_btns[name] = b
                 bs.append(b)
-            hg = HelperGrid(bs, self.helper_btns)            # 每一組都用全部按鈕算要不要兩欄（各組一樣寬）
-            v.addWidget(hg)
-        group("一鍵完成（原本的）", [
-            ("✦ 一鍵做 MV", "選歌、歌詞、照片影片，自動排好整支 MV（字幕、轉場、跟著節拍）", a.ai_mv),
-            ("✦ 歌詞自動對時間", "把字幕軌的歌詞（或匯入的 txt）自動對準歌聲", a.ai_lyrics),
-            ("✦ 語音自動產生字幕", "聽影片或旁白說的話，自動打成字幕", a.ai_subtitles),
-        ])
+            v.addWidget(HelperGrid(bs, self.helper_btns))    # 每一組都用全部按鈕算放幾欄（各組一樣寬）
         group("聲音", [
-            ("人聲 / 伴奏分離", "把選取的歌曲分成人聲和伴奏兩軌", a.ai_separate),
-            ("降噪（去除雜音）", "選取的片段開啟降噪", lambda: a.set_on_selected("denoise", True)),
-            ("AI 人聲降噪", "說話的影片去掉背景噪音，只留人聲（RNNoise）", lambda: a.set_on_selected("denoise_ai", True)),
-            ("刪除沒聲音的段落", "自動剪掉選取片段裡安靜的地方", a.ai_silence),
-            ("跟著節拍剪", "偵測音樂節拍，照片影片的切換點對齊拍子", a.ai_beats),
+            ("人聲伴奏分離", "wave", "把選取的歌曲分成人聲和伴奏兩軌", a.ai_separate),
+            ("降噪", "noise", "選取的片段去除雜音", lambda: a.set_on_selected("denoise", True)),
+            ("AI 人聲降噪", "mic", "說話的影片去掉背景噪音，只留人聲（RNNoise）", lambda: a.set_on_selected("denoise_ai", True)),
+            ("剪掉沒聲音", "cut", "自動剪掉選取片段裡安靜的地方", a.ai_silence),
+            ("跟著節拍剪", "beat", "偵測音樂節拍，照片影片的切換點對齊拍子", a.ai_beats),
         ])
         group("畫面", [
-            ("自動調色", "自動調整選取片段的亮度、對比、色溫", a.ai_autocolor),
-            ("防手震", "穩定選取的影片（需要一點時間）", a.ai_stabilize),
-            ("人臉追蹤裁切（直式）", "直式影片自動跟著人臉移動畫面", a.ai_reframe),
-            ("人像去背", "選取的照片 / 影片把人物去背", lambda: a.set_on_selected("bg_remove", True)),
-            ("場景偵測切段", "長影片在換場景的地方自動剪開", a.ai_scenes),
-            ("智慧挑片段（本機）", "從長影片挑出清楚、有人、穩定的好片段", a.ai_highlights),
-            ("去掉晃動／模糊的段落", "選取的影片（沒選就是主軌）自動剪掉手震、失焦糊掉、太暗的地方，後面接上來", a.ai_cut_bad),
-            ("精華短片\n（長片剪成短片）", "長影片自動剪成 15 秒～3 分鐘的精華，可以再改成直式", a.ai_highlight_reel),
-            ("畫質增強（AI 放大）", "模糊、小張的照片或影片變清楚（影片很慢）", a.ai_enhance),
-            ("平滑慢動作（補影格）", "慢動作不卡頓：用光流補出中間的畫面", a.ai_smooth_slow),
-            ("動態追蹤", "文字或貼圖跟著畫面裡的東西移動", a.ai_motion_track),
-            ("色彩比對", "讓選取的片段變成跟參考片段一樣的顏色", a.ai_color_match),
-            ("美顏", "選取片段磨皮、美白（右邊可以調強度）", lambda: a.set_many({"beauty_smooth": 0.5, "beauty_white": 0.3})),
-            ("天空替換", "把天空換成藍天白雲（右邊可以換其他天空）", lambda: a.set_on_selected("sky", "藍天白雲")),
-            ("預覽代理檔（4K 順暢）", "大影片先做小檔給預覽用，輸出時還是用原檔", a.make_proxies),
+            ("自動調色", "palette", "自動調整選取片段的亮度、對比、色溫", a.ai_autocolor),
+            ("防手震", "crop", "穩定選取的影片（需要一點時間）", a.ai_stabilize),
+            ("人臉追蹤", "face", "直式影片自動跟著人臉移動畫面（裁切）", a.ai_reframe),
+            ("人像去背", "person", "選取的照片 / 影片把人物去背", lambda: a.set_on_selected("bg_remove", True)),
+            ("場景切段", "cut", "長影片在換場景的地方自動剪開", a.ai_scenes),
+            ("去晃動模糊", "drop", "選取的影片（沒選就是主軌）自動剪掉手震、失焦糊掉、太暗的地方，後面接上來", a.ai_cut_bad),
+            ("畫質增強", "zoom", "AI 放大：模糊、小張的照片或影片變清楚（影片很慢）", a.ai_enhance),
+            ("平滑慢動作", "slow", "慢動作不卡頓：用光流補出中間的畫面", a.ai_smooth_slow),
+            ("動態追蹤", "target", "文字或貼圖跟著畫面裡的東西移動", a.ai_motion_track),
+            ("色彩比對", "contrast", "讓選取的片段變成跟參考片段一樣的顏色", a.ai_color_match),
+            ("美顏", "face", "選取片段磨皮、美白（右邊可以調強度）", lambda: a.set_many({"beauty_smooth": 0.5, "beauty_white": 0.3})),
+            ("天空替換", "cloud", "把天空換成藍天白雲（右邊可以換其他天空）", lambda: a.set_on_selected("sky", "藍天白雲")),
+            ("預覽代理檔", "layers", "4K 順暢：大影片先做小檔給預覽用，輸出時還是用原檔", a.make_proxies),
         ])
-        v.addWidget(heading("Claude（看懂內容）"))
+        head("Claude（看懂內容）", "Claude")
         self.claude_task = QComboBox()
         from .ai_claude import TASKS
         self.claude_task.addItems(list(TASKS))
@@ -773,24 +742,26 @@ class Library(QWidget):
         v.addWidget(self.claude_task)
         self.claude_req = QPlainTextEdit()
         self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「Lucy 一家回台」")
-        self.claude_req.setFixedHeight(80)
+        self.claude_req.setFixedHeight(64)
         v.addWidget(self.claude_req)
-        b1 = btn("① 匯出 AI 交換包\n（Pro 方案不另收費）",
-                 lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai",
-                 "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙")
-        b2 = btn("② 匯入 AI 回覆", a.claude_import, "ai", "Claude 回給你的 AI回覆.json")
-        b3 = btn("③ 直接送給 Claude\n（要 API 金鑰）",
-                 lambda: a.claude_api(self.claude_task.currentText(), self.claude_req.toPlainText()), "ai")
-        b1.setMinimumHeight(64)                             # 兩行字（以前一行太長，整頁被撐寬、右邊被切掉）
-        b3.setMinimumHeight(64)
-        for b in (b1, b2, b3):
-            b.setMinimumHeight(max(48, b.minimumHeight()))
-            v.addWidget(b)
+        b1 = CardButton("① 匯出交換包", "export", lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()),
+                        "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙（Pro 方案不另收費）")
+        b2 = CardButton("② 匯入回覆", "import", a.claude_import, "Claude 回給你的 AI回覆.json")
+        b3 = CardButton("③ 直接送出", "wand", lambda: a.claude_api(self.claude_task.currentText(), self.claude_req.toPlainText()),
+                        "直接送給 Claude（要 API 金鑰）")
+        v.addWidget(HelperGrid([b1, b2, b3]))
         b3.setVisible(bool(getattr(a.cfg, "api_key", "")))     # 付費 API：設定裡有填金鑰才出現
         self.api_buttons = [b3]
         v.addStretch(1)
         outer.setWidget(w)
+        self.ai_scroll = outer
         return outer
+
+    def ai_jump(self, key):
+        """AI 頁左邊分類：捲到那一組。"""
+        lab = self.ai_heads.get(key)
+        bar = self.ai_scroll.verticalScrollBar()
+        bar.setValue(0 if lab is None else max(0, lab.mapTo(self.ai_scroll.widget(), lab.rect().topLeft()).y() - 2))
 
 
 # ---------------------------------------------------------------- v4.15：Filmora 式分頁
@@ -931,8 +902,8 @@ class LibTabPage(QWidget):
         self.cat_names = None
         from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QLineEdit
         h = QHBoxLayout(self)
-        h.setContentsMargins(0, 6, 0, 0)
-        h.setSpacing(6)
+        h.setContentsMargins(0, 5, 0, 0)
+        h.setSpacing(5)
         self.tree = QTreeWidget()
         self.tree.setObjectName("libcats")
         self.tree.setHeaderHidden(True)
@@ -963,15 +934,27 @@ class LibTabPage(QWidget):
             self.items.append(top)
         if self.items:
             self.items[0].setExpanded(True)
+        if len(entries) == 1 and self.items[0].childCount():      # 只有一項：不多一層標題，直接列分類（省一行、少縮排）
+            self.tree.setRootIndex(self.tree.indexFromItem(self.items[0]))
+            self.tree.setIndentation(4)
         self.tree.itemClicked.connect(self._clicked)
         h.addWidget(self.tree)
         rv = QVBoxLayout()
-        rv.setSpacing(6)
+        rv.setSpacing(5)
         self.search = QLineEdit()
         self.search.setObjectName("libsearch")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _t: self._apply_filter())
-        rv.addWidget(self.search)
+        sr = QHBoxLayout()
+        sr.setSpacing(5)
+        sr.addWidget(self.search, 1)
+        self.extra = {}                                   # 舊頁 → 搜尋框旁邊的小按鈕（套用全部…）
+        for old in dict.fromkeys(e["old"] for e in entries):
+            for text, fn, tip in getattr(lib.old_pages[old], "lib_buttons", []):
+                b = btn(text, fn, "libsmall", tip)
+                sr.addWidget(b)
+                self.extra.setdefault(old, []).append(b)
+        rv.addLayout(sr)
         self.stack = QStackedWidget()
         self.wraps = {}
         for e in entries:
@@ -981,7 +964,7 @@ class LibTabPage(QWidget):
             wrap = QFrame()
             wrap.setObjectName("panel")
             wl = QVBoxLayout(wrap)
-            wl.setContentsMargins(10, 8, 10, 8)
+            wl.setContentsMargins(6, 6, 4, 6)
             if not isinstance(page, QScrollArea):
                 sc = QScrollArea()
                 sc.setWidgetResizable(True)
@@ -1027,6 +1010,12 @@ class LibTabPage(QWidget):
         lab = e["label"]
         self.search.setVisible(e["grid"] is not None or e["old"] == "音效")
         self.search.setPlaceholderText(f"搜尋{lab}")
+        for old, bs in self.extra.items():
+            for b in bs:
+                b.setVisible(old == e["old"])
+        if e["old"] == "一鍵\nAI":
+            self.lib.ai_jump(cat)
+            return
         # 分類
         g = e["grid"]
         if e["old"] == "素材":
@@ -1059,6 +1048,8 @@ class LibTabPage(QWidget):
 
     def _item_for(self, ei, cat):
         top = self.items[ei]
+        if cat is None and len(self.entries) == 1 and top.childCount():
+            return top.child(0)
         if cat is None:
             return top
         for k in range(top.childCount()):
@@ -1113,13 +1104,13 @@ HELPERS = [
         ("挑連拍", "Ctrl+Shift+D", "burst_best", "連拍挑最好的一張，其他選起來"),
         ("找拍糊的", "Ctrl+Alt+J", "select_blurry", "找出拍糊的照片並選起來"),
         ("找曝光壞的", "Ctrl+Shift+U", "select_bad_exposure", "找出全黑、白掉的照片並選起來"),
-        ("分散相似照片", "Ctrl+Shift+V", "spread_similar", "很像的照片不要排在一起"),
-        ("照片智慧長度", "Ctrl+Alt+P", "smart_durations", "人多、細節多的看久一點（總長不變）"),
+        ("分散相似照", "Ctrl+Shift+V", "spread_similar", "很像的照片不要排在一起"),
+        ("智慧長度", "Ctrl+Alt+P", "smart_durations", "人多、細節多的看久一點（總長不變）"),
     ]),
     ("音樂小幫手", [
         ("卡點閃光", "Ctrl+Shift+H", "flash_beats_toggle", "副歌、爆點的強拍加白光閃"),
-        ("剪接點對齊拍子", "音樂頁", "snap_cuts_to_beats", "主軌的剪接點對齊音樂拍子"),
-        ("音樂配影片長度", "Ctrl+Shift+E", "music_remix_toggle", "歌太長：中間自動拿掉小節；歌太短：副歌多唱幾次。結尾剛好配影片"),
+        ("剪接點對拍", "音樂頁", "snap_cuts_to_beats", "主軌的剪接點對齊音樂拍子"),
+        ("歌長配影片", "Ctrl+Shift+E", "music_remix_toggle", "歌太長：中間自動拿掉小節；歌太短：副歌多唱幾次。結尾剛好配影片"),
         ("跟音樂快慢", "Ctrl+Shift+T", "rhythm_durations", "副歌照片換快、前奏慢"),
         ("文字對齊拍子", "Ctrl+Shift+Y", "text_beat_toggle", "標題、字卡的出現和消失對齊拍子"),
         ("精彩處慢動作", "Ctrl+Shift+N", "slowmo_peak_toggle", "影片最精彩的一刻自動慢動作"),
@@ -1129,21 +1120,23 @@ HELPERS = [
 
 
 class HelperGrid(QWidget):
-    """小幫手按鈕格：放得下就兩欄（一樣寬），面板太窄就改一欄，字不會被切掉。"""
+    """按鈕卡片格：放得下就一行三張（一樣寬），面板窄就兩張、一張，字不會被切掉。"""
 
-    def __init__(self, buttons, peers=None):
+    def __init__(self, buttons, peers=None, maxcols=3):
         super().__init__()
         self.buttons = buttons
         self.peers = peers if peers is not None else {}
+        self.maxcols = maxcols
         self.cols = 0
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.g = QGridLayout(self)
         self.g.setContentsMargins(0, 0, 0, 0)
-        self.g.setHorizontalSpacing(6)
-        self.g.setVerticalSpacing(6)
-        self._place(2)
+        self.g.setHorizontalSpacing(5)
+        self.g.setVerticalSpacing(5)
+        self._place(min(2, maxcols))
 
-    def _need2(self):
-        return 2 * max(b.sizeHint().width() for b in list(self.buttons) + list(self.peers.values())) + 6
+    def _need(self, cols):
+        return cols * max(b.sizeHint().width() for b in list(self.buttons) + list(self.peers.values())) + 5 * (cols - 1)
 
     def _place(self, cols):
         if cols == self.cols:
@@ -1153,50 +1146,273 @@ class HelperGrid(QWidget):
             self.g.removeWidget(b)
         for i, b in enumerate(self.buttons):
             self.g.addWidget(b, i // cols, i % cols)
-        for c in range(2):
+        for c in range(self.maxcols):
             self.g.setColumnStretch(c, 1 if c < cols else 0)
+        self.updateGeometry()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self._place(2 if e.size().width() >= self._need2() else 1)
+        w = e.size().width()
+        c = next((c for c in range(self.maxcols, 1, -1) if w >= self._need(c)), 1)
+        if c == 3 and len(self.buttons) == 4:
+            c = 2                                   # 四顆排 2×2，不要孤單剩一顆
+        self._place(c)
 
     def minimumSizeHint(self):
         return QSize(max(b.sizeHint().width() for b in self.buttons), super().minimumSizeHint().height())
 
 
-class HelperButton(QPushButton):
-    """小幫手按鈕：上面名字、下面小小的灰色快速鍵，兩欄排列一樣寬（窄的左邊面板也放得下）。"""
+class CardButton(QPushButton):
+    """卡片按鈕：左邊小圖示（程式畫）、右邊名字，下面可以有灰色小字（快速鍵）。"""
 
-    def __init__(self, name, key, slot, tip):
+    def __init__(self, name, icon, slot, tip="", key="", gold=False):
         super().__init__()
-        self.setObjectName("helper")
+        self.setObjectName("helpergold" if gold else "helper")
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(f"{tip}\n快速鍵：{key}")
+        if tip:
+            self.setToolTip(tip)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        h = QVBoxLayout(self)
-        h.setContentsMargins(4, 5, 4, 5)
-        h.setSpacing(0)
+        self.icon_name, self.gold = icon, gold
+        h = QHBoxLayout(self)
+        h.setContentsMargins(6, 3, 4, 3)
+        h.setSpacing(5)
+        self.icon_lbl = QLabel()
         self.name_lbl = QLabel(name)
         self.key_lbl = QLabel(key)
         pt = self.name_lbl.font().pointSizeF()
         if pt <= 0:
             pt = 11.0
-        self.key_lbl.setStyleSheet(f"background: transparent; color: #8a8f98; font-size: {max(7.5, pt * 0.74):.1f}pt;")
-        self.name_lbl.setStyleSheet("background: transparent;")
-        for l in (self.name_lbl, self.key_lbl):
+        self.key_lbl.setStyleSheet(f"background: transparent; color: #8a8f98; font-size: {max(7.5, pt * 0.7):.1f}pt;")
+        self.name_lbl.setStyleSheet("background: transparent;" + (" color: #2A1D00; font-weight: bold;" if gold else ""))
+        tv = QVBoxLayout()
+        tv.setContentsMargins(0, 0, 0, 0)
+        tv.setSpacing(0)
+        for l in (self.icon_lbl, self.name_lbl, self.key_lbl):
             l.setAttribute(Qt.WA_TransparentForMouseEvents)
-            l.setAlignment(Qt.AlignCenter)
             l.setMinimumWidth(0)
-            h.addWidget(l)
-        self.setMinimumHeight(self.name_lbl.sizeHint().height() + self.key_lbl.sizeHint().height() + 12)
+        ip = int(self.fontMetrics().height() * 1.05)
+        self._ip = ip
+        self.icon_lbl.setFixedSize(ip, ip)
+        self.icon_lbl.setStyleSheet("background: transparent;")
+        self._draw_icon(QColor(42, 29, 0) if gold else _TAB_COL)
+        h.addWidget(self.icon_lbl)
+        tv.addStretch(1)
+        tv.addWidget(self.name_lbl)
+        if key:
+            tv.addWidget(self.key_lbl)
+        tv.addStretch(1)
+        h.addLayout(tv, 1)
+        fh = self.name_lbl.sizeHint().height()
+        self._h = fh + (self.key_lbl.sizeHint().height() + 6 if key else 15)     # 樣式表會蓋掉 minimumHeight，所以自己記
         if slot is not None:
             self.clicked.connect(lambda _=False, f=slot: f())
 
+    def _draw_icon(self, col):
+        pm = _card_icon(self.icon_name, col, self._ip * 2)
+        pm.setDevicePixelRatio(2)
+        self.icon_lbl.setPixmap(pm)
+
+    def setText(self, t):
+        self.name_lbl.setText(t)
+
+    def text(self):
+        return self.name_lbl.text()
+
+    def set_active(self, on):
+        """錄音、錄影中：整張變紅。"""
+        self.setStyleSheet("QPushButton{background:#C0392B;}" if on else "")
+        self.name_lbl.setStyleSheet("background: transparent;" + (" color: white; font-weight: bold;" if on else ""))
+        self._draw_icon(QColor(255, 255, 255) if on else _TAB_COL)
+
     def sizeHint(self):
-        return QSize(max(self.name_lbl.sizeHint().width(), self.key_lbl.sizeHint().width()) + 12, self.minimumHeight())
+        kw = self.key_lbl.sizeHint().width() if self.key_lbl.text() else 0
+        return QSize(self._ip + max(self.name_lbl.sizeHint().width(), kw) + 17, self._h)
 
     def minimumSizeHint(self):
-        return QSize(40, self.minimumHeight())
+        return QSize(40, self._h)
+
+
+_HELPER_ICONS = {
+    "一鍵 AI 修圖": "wand", "AI 補光": "sun", "AI 白平衡": "contrast", "AI 清晰": "target", "AI 去霧": "cloud", "AI 降噪": "noise",
+    "AI 鮮豔": "palette", "自然美顏": "face", "拍歪轉正": "rotate", "裁掉黑邊": "crop", "臉部對齊": "face", "對準人臉": "target",
+    "推近人臉": "zoom", "人臉馬賽克": "mosaic", "直式並排": "split", "挑連拍": "layers", "找拍糊的": "search", "找曝光壞的": "sun",
+    "分散相似照": "shuffle", "智慧長度": "clock", "卡點閃光": "flash", "剪接點對拍": "cut", "歌長配影片": "note",
+    "跟音樂快慢": "beat", "文字對齊拍子": "text", "精彩處慢動作": "slow", "聲音對齊": "wave"}
+
+
+class HelperButton(CardButton):
+    """小幫手按鈕：圖示、名字、下面小小的灰色快速鍵。"""
+
+    def __init__(self, name, key, slot, tip):
+        super().__init__(name, _HELPER_ICONS.get(name, "wand"), slot, f"{tip}\n快速鍵：{key}", key)
+
+
+_CARD_ICONS: dict = {}
+
+
+def _card_icon(name: str, col: QColor, px: int) -> QPixmap:
+    """按鈕卡片的小圖示（程式畫，28×28 的格子）。"""
+    k = (name, col.rgba(), px)
+    if k in _CARD_ICONS:
+        return QPixmap(_CARD_ICONS[k])
+    import math
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QPen, QPolygonF
+    pm = QPixmap(px, px)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(px / 28.0, px / 28.0)
+    pen = QPen(col, 2.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+
+    def L(*pts):
+        p.drawPolyline(QPolygonF([QPointF(*q) for q in pts]))
+
+    def Poly(*pts):
+        p.setBrush(col)
+        p.drawPolygon(QPolygonF([QPointF(*q) for q in pts]))
+        p.setBrush(Qt.NoBrush)
+
+    def O(x, y, r, fill=False):
+        p.setBrush(col if fill else Qt.NoBrush)
+        p.drawEllipse(QPointF(x, y), r, r)
+        p.setBrush(Qt.NoBrush)
+
+    def B(x, y, w, h, r=2, fill=False):
+        p.setBrush(col if fill else Qt.NoBrush)
+        p.drawRoundedRect(QRectF(x, y, w, h), r, r)
+        p.setBrush(Qt.NoBrush)
+
+    def star(cx, cy, R, r_, n):
+        Poly(*[(cx + (R if q % 2 == 0 else r_) * math.sin(q * math.pi / n), cy - (R if q % 2 == 0 else r_) * math.cos(q * math.pi / n))
+               for q in range(2 * n)])
+    if name == "wand":
+        L((4, 24), (16, 12))
+        star(19, 8, 6, 2, 4)
+    elif name == "star":
+        star(14, 15, 11, 4.8, 5)
+    elif name == "sun":
+        O(14, 14, 5, True)
+        for q in range(8):
+            a = q * math.pi / 4
+            L((14 + 8.5 * math.cos(a), 14 + 8.5 * math.sin(a)), (14 + 11.5 * math.cos(a), 14 + 11.5 * math.sin(a)))
+    elif name == "contrast":
+        O(14, 14, 10.5)
+        p.setBrush(col)
+        p.drawPie(QRectF(3.5, 3.5, 21, 21), 90 * 16, 180 * 16)
+    elif name == "target":
+        O(14, 14, 7)
+        O(14, 14, 1.5, True)
+        for a, b in (((14, 2), (14, 6)), ((14, 22), (14, 26)), ((2, 14), (6, 14)), ((22, 14), (26, 14))):
+            L(a, b)
+    elif name == "cloud":
+        p.setPen(Qt.NoPen)
+        O(10, 16, 6, True)
+        O(17, 13, 7, True)
+        B(6, 15, 18, 7, 3.5, True)
+    elif name == "noise":
+        p.setPen(Qt.NoPen)
+        for q, (x, y) in enumerate([(5, 5), (14, 5), (23, 5), (5, 14), (14, 14), (23, 14), (5, 23), (14, 23), (23, 23)]):
+            O(x, y, 3 if q % 2 == 0 else 1.7, True)
+    elif name == "palette":
+        O(14, 14, 11)
+        for x, y in ((9, 10), (16, 8), (20, 14)):
+            O(x, y, 1.6, True)
+        O(12, 19, 2.6, True)
+    elif name == "face":
+        O(14, 14, 11)
+        O(10, 12, 1.2, True)
+        O(18, 12, 1.2, True)
+        p.drawArc(QRectF(8.5, 9, 11, 11), 200 * 16, 140 * 16)
+    elif name == "person":
+        O(14, 8.5, 4.8, True)
+        p.setBrush(col)
+        p.drawChord(QRectF(4, 16, 20, 20), 0, 180 * 16)
+    elif name == "rotate":
+        p.drawArc(QRectF(4, 5, 19, 19), 40 * 16, 280 * 16)
+        Poly((17, 9), (25, 10), (22, 3))
+    elif name == "crop":
+        L((8, 2), (8, 20), (26, 20))
+        L((2, 8), (20, 8), (20, 26))
+    elif name == "zoom":
+        O(12, 12, 8)
+        L((18, 18), (25, 25))
+        L((8, 12), (16, 12))
+        L((12, 8), (12, 16))
+    elif name == "search":
+        O(12, 12, 8)
+        L((18, 18), (25, 25))
+    elif name == "mosaic":
+        p.setPen(Qt.NoPen)
+        for r in range(4):
+            for c in range(4):
+                if (r + c) % 2 == 0:
+                    B(3 + c * 5.6, 3 + r * 5.6, 5.2, 5.2, 0.8, True)
+    elif name == "split":
+        B(3, 4, 9.5, 20)
+        B(15.5, 4, 9.5, 20, 2, True)
+    elif name == "layers":
+        Poly((14, 3), (25, 9), (14, 15), (3, 9))
+        L((3, 14), (14, 20), (25, 14))
+        L((3, 19), (14, 25), (25, 19))
+    elif name == "shuffle":
+        L((3, 8), (8, 8), (19, 20), (24, 20))
+        L((3, 20), (8, 20), (19, 8), (24, 8))
+        L((21, 5), (24, 8), (21, 11))
+        L((21, 17), (24, 20), (21, 23))
+    elif name == "clock":
+        O(14, 14, 11)
+        L((14, 7), (14, 14), (19, 17))
+    elif name == "flash":
+        Poly((16, 2), (6, 16), (13, 16), (11, 26), (22, 11), (15, 11))
+    elif name == "cut":
+        O(7, 21, 3.5)
+        O(21, 21, 3.5)
+        L((9.5, 18), (20, 3))
+        L((18.5, 18), (8, 3))
+    elif name == "note":
+        O(8, 22, 3.3, True)
+        O(20, 19, 3.3, True)
+        L((11, 22), (11, 6), (23, 3), (23, 19))
+    elif name == "beat":
+        L((2, 14), (8, 14), (11, 5), (16, 23), (19, 14), (26, 14))
+    elif name == "text":
+        L((5, 8), (5, 4), (23, 4), (23, 8))
+        L((14, 4), (14, 24))
+        L((10, 24), (18, 24))
+    elif name == "slow":
+        O(14, 14, 11)
+        Poly((11, 9), (11, 19), (19, 14))
+    elif name == "wave":
+        for x, y in ((4, 4), (9, 9), (14, 5), (19, 10), (24, 3)):
+            L((x, 14 - y), (x, 14 + y))
+    elif name == "mic":
+        B(10, 2, 8, 14, 4, True)
+        p.drawArc(QRectF(5, 7, 18, 14), 180 * 16, 180 * 16)
+        L((14, 21), (14, 26))
+    elif name == "list":
+        for y in (6, 14, 22):
+            O(5, y, 1.4, True)
+            L((10, y), (25, y))
+    elif name in ("import", "export"):
+        L((4, 18), (4, 24), (24, 24), (24, 18))
+        L((14, 4), (14, 17))
+        L((9, 12), (14, 17), (19, 12)) if name == "import" else L((9, 9), (14, 4), (19, 9))
+    elif name == "folder":
+        L((3, 23), (3, 6), (11, 6), (14, 9), (25, 9), (25, 23), (3, 23))
+    elif name == "rec":
+        O(14, 14, 11)
+        O(14, 14, 5, True)
+    elif name == "camera":
+        B(2, 8, 16, 13)
+        Poly((20, 13), (26, 9), (26, 20), (20, 16))
+    elif name == "drop":
+        Poly((14, 3), (21, 14), (21, 19), (17, 24), (11, 24), (7, 19), (7, 14))
+    p.end()
+    _CARD_ICONS[k] = pm
+    return QPixmap(pm)
 
 
 _SOUND_COLS = {"轉場": (64, 140, 255), "介面": (120, 200, 255), "衝擊": (230, 90, 70), "趣味": (240, 180, 60),

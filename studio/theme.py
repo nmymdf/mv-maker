@@ -135,10 +135,17 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QPushButton#libtab:hover {{ background: {c['panel3']}; }}
     QPushButton#libtab:checked {{ background: transparent; border: none; }}
     QTreeWidget#libcats {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; padding: 4px 2px; }}
-    QTreeWidget#libcats::item {{ padding: 5px 4px; border-radius: 6px; }}
+    QTreeWidget#libcats {{ outline: 0; show-decoration-selected: 0; }}
+    QTreeWidget#libcats::item {{ padding: 3px 4px; border-radius: 6px; }}
     QTreeWidget#libcats::item:selected {{ background: {c['panel3']}; color: {c['text']}; }}
     QTreeWidget#libcats::item:hover {{ background: {c['panel2']}; }}
-    QLineEdit#libsearch {{ padding: 6px 10px; border-radius: 8px; background: {c['panel2']}; border: 1px solid {c['border']}; }}
+    QPushButton#libsmall {{ padding: 2px 9px; min-height: 24px; border-radius: 8px; background: {c['panel2']}; }}
+    QPushButton#libsmall:hover {{ border-color: {c['gold']}; background: {c['panel3']}; }}
+    QPushButton#helper {{ padding: 0; min-height: 0; border-radius: 8px; background: {c['panel2']}; }}
+    QPushButton#helper:hover {{ border-color: #20C9B4; background: {c['panel3']}; }}
+    QPushButton#helpergold {{ padding: 0; min-height: 0; border-radius: 8px; border: none; background: {c['gold']}; }}
+    QPushButton#helpergold:hover {{ background: #F3C862; }}
+    QLineEdit#libsearch {{ padding: 4px 10px; border-radius: 8px; background: {c['panel2']}; border: 1px solid {c['border']}; }}
     QPushButton#tool {{ background: transparent; border: 1px solid transparent; padding: 4px 10px; }}
     QPushButton#tool:hover {{ border-color: {c['border']}; background: {c['panel3']}; }}
     QPushButton#tool:checked {{ background: {c['panel3']}; color: {c['gold']}; border-color: {c['gold']}; }}

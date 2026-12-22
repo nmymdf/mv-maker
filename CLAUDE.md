@@ -429,3 +429,9 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Alt+Shift+Y app_edit.audio_sync(_onset_env/sync_offset:8kHz 起音包絡 FFT 互相關,不明確回 None);`chapters.py` 章節進度條(chapter_list 標記→章節/倒數字卡/旅行字卡,
   Project.chapter_bar,匯出設定 chapter_bar,engine 最後畫);Clip.deflicker(VideoSource vf deflicker);Clip.matte 軌道遮罩(engine.MATTES/_find_mattes/matte_alpha,正上方軌當形狀);
   Ctrl+Shift+E 歌比影片短 → app_edit._music_extend(副歌對齊小節重複 k 次+原本結尾,多的修掉淡出,_remix/_remix_of 再按接回);smoke s_v52。
+- v5.3.0(dev,F150,Archie 12/22 說可以動手):素材區省空間:fxgrid.CardList(一排幾張依寬度算 CELL_MIN/CELL_MAX,剛好排滿)+CardDelegate(圓角圖、一行名字、選到青綠框、最愛 ★);
+  FxGrid 平常只顯示一張代表畫面(_STILLS,StripWorker "still" → demo.Renderer.still,存 cache/thumb_版本/,smoke 不用快取),滑鼠移上去才算 10 張動畫(_STRIPS,_set_hover);
+  demo._SHOW 挑過的橫式照片 + show_photo(kind, name, k)(依在那一頁的順序選,相鄰不同;轉場 k=1 第二張)、_dark 文字/貼圖/進出場深色底、_PLAIN_ONES 不好看的不用、_FACES 補齊;
+  data/demo_photos 新增 n_*.jpg 59 張(WordPress CC0,tools/get_demo_media3.py + assets3.yml → assets3 分支,人工挑過);
+  library.CardButton(圖示 _card_icon 程式畫 + 名字 + 快速鍵小字,自己記高度 _h 因為樣式表會蓋掉 minimumHeight)/HelperGrid(一行三張,放不下 2、1 張;4 顆排 4 或 2×2),HelperButton 繼承它;
+  頁面 w.lib_buttons = 搜尋框旁邊的小按鈕(套用全部/＋自己的圖/★ 自動成片/＋加入);只有一項的分頁側欄直接列分類(setRootIndex);AI 頁分類 ai_heads/ai_jump。smoke s_v53。

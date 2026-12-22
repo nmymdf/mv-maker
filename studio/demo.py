@@ -150,9 +150,16 @@ _REAL_ORDER = ["p_woman_smile", "l_moraine", "c_seoul_neon", "p_man_sunset", "l_
 
 
 # 示範照片裡人臉的位置（寬、高的比例）：讓範本對準人臉、人物類招牌鏡頭只用在有人的照片
-_FACES = {"p_woman_smile": (0.45, 0.3), "p_man_sunset": (0.55, 0.18), "p_woman_forest": (0.5, 0.3),
-          "p_woman_curly": (0.45, 0.33), "p_woman_park": (0.5, 0.3), "p_hiker_sunrise": (0.6, 0.45),
-          "p_graduation_1": (0.5, 0.3), "p_graduation_2": (0.5, 0.25), "p_graduation_3": (0.7, 0.25)}
+_FACES = {
+    "p_bride_1": (0.56, 0.23), "p_family_2": (0.8, 0.54), "p_fashion_1": (0.45, 0.29), "p_fashion_10": (0.44, 0.48),
+    "p_fashion_11": (0.57, 0.28), "p_fashion_2": (0.39, 0.22), "p_fashion_3": (0.53, 0.22), "p_fashion_4": (0.48, 0.28),
+    "p_fashion_5": (0.49, 0.2), "p_fashion_6": (0.41, 0.28), "p_fashion_7": (0.49, 0.47), "p_fashion_8": (0.52, 0.28),
+    "p_fashion_9": (0.47, 0.39), "p_graduation_1": (0.47, 0.48), "p_graduation_2": (0.49, 0.4), "p_graduation_3": (0.47, 0.25),
+    "p_kids_1": (0.57, 0.48), "p_kids_2": (0.67, 0.4), "p_man_1": (0.44, 0.29), "p_man_2": (0.52, 0.34),
+    "p_man_3": (0.48, 0.36), "p_man_4": (0.48, 0.44), "p_man_sunset": (0.46, 0.3), "p_selfie_1": (0.55, 0.39),
+    "p_selfie_2": (0.51, 0.29), "p_selfie_3": (0.54, 0.35), "p_selfie_4": (0.53, 0.35), "p_selfie_5": (0.61, 0.33),
+    "p_woman_curly": (0.51, 0.43), "p_woman_park": (0.5, 0.39), "p_woman_smile": (0.54, 0.25),
+    "p_woman_forest": (0.5, 0.3), "p_hiker_sunrise": (0.6, 0.45)}
 
 
 def _demo_smart(media):
@@ -176,23 +183,84 @@ def _demo_smart(media):
 _TAGS = {
     "人物": ["p_selfie", "p_man", "p_fashion", "p_woman", "p_hiker", "p_two"], "自拍": ["p_selfie", "p_woman"],
     "時尚": ["p_fashion", "p_selfie"],
-    "旅行": ["w_travel", "l_", "w_beach", "w_mountain", "w_temple"], "風景": ["l_", "w_mountain", "w_autumn", "w_snow"],
-    "海邊": ["w_beach", "l_tropical", "l_palm"], "山": ["w_mountain", "l_alpine", "l_moraine"], "夕陽": ["sunset", "sunrise"],
-    "城市": ["c_", "w_city", "w_night"], "夜景": ["w_night", "c_", "w_concert"], "汽車": ["w_vintage"],
+    "旅行": ["n_hotairballoon", "n_venice", "n_japantemple", "n_castle", "w_travel", "l_", "w_beach", "w_mountain", "w_temple"], "風景": ["n_snowmountain", "n_waterfall", "n_lavenderfield", "n_autumnroad", "n_tropicalisland", "n_lighthouse", "l_", "w_mountain", "w_autumn", "w_snow"],
+    "海邊": ["n_sunsetbeach", "n_tropicalisland", "n_coralreef", "w_beach", "l_tropical", "l_palm"], "山": ["n_snowmountain", "n_horse", "w_mountain", "l_alpine", "l_moraine"], "夕陽": ["n_sunsetbeach", "n_hotairballoon_2", "n_citysunset", "sunset", "sunrise"],
+    "城市": ["n_skyline", "n_venice", "n_bridgenight", "c_", "w_city", "w_night"], "夜景": ["n_bridgenight", "n_neonlights", "n_milkyway", "n_northernlights", "w_night", "c_", "w_concert"], "汽車": ["n_sportscar", "n_autumnroad", "w_vintage"],
     "朋友": ["p_two", "p_kids", "w_concert", "p_graduation"], "派對": ["w_newyear", "w_concert", "w_birthday"],
     "煙火": ["w_newyear", "w_night"], "家庭": ["p_family", "p_kids", "w_couple"], "孩子": ["p_kids", "p_family"],
     "baby": ["p_kids", "p_family"], "回憶": ["w_vintage", "p_family"], "爺爺奶奶": ["p_family"],
     "情侶": ["w_couple", "w_wedding", "l_palm"], "couple": ["w_couple", "w_wedding"], "婚禮": ["p_bride", "w_wedding", "w_couple", "w_flowers"],
     "美食": ["f_", "w_food", "w_dessert"], "甜點": ["w_dessert", "w_birthday"], "咖啡": ["w_cafe", "w_dessert"],
     "生活": ["w_cafe", "w_flowers", "w_market", "w_city"], "居家": ["p_family", "w_cafe"],
-    "四季": ["w_autumn", "w_snow", "w_flowers", "l_blossom"],
-    "運動": ["p_hiker", "w_beach", "w_mountain"], "跳舞": ["w_concert", "p_fashion"], "寵物": ["w_dog", "w_cat", "h_dog"],
+    "四季": ["n_tulips", "n_cherryblossom", "n_autumnroad", "n_sunflower", "n_snowmountain", "w_autumn", "w_snow", "w_flowers", "l_blossom"],
+    "運動": ["p_hiker", "w_beach", "w_mountain"], "跳舞": ["n_dancer", "w_concert", "p_fashion"], "寵物": ["w_dog", "w_cat", "h_dog"],
     "狗": ["w_dog", "h_dog"], "貓": ["w_cat"], "聖誕": ["w_xmas", "w_snow"], "生日": ["w_birthday", "w_dessert"],
     "蛋糕": ["w_birthday", "w_dessert"], "畢業": ["p_graduation", "w_graduation"],
 }
 
 
-def all_photos() -> list[str]:
+# 不好看的（糊、太空、太暗、直式裁成橫式只剩一片天）：示範不用
+_PLAIN_ONES = {"w_beach_2", "w_beach_3", "w_beach_4", "w_beach_5", "w_cafe_2", "w_city_2", "w_concert_1", "w_dessert_2", "w_dessert_3",
+               "w_dog_3", "w_dog_6", "w_food_1", "w_food_2", "w_snow_1", "w_newyear_1", "w_xmas_2", "w_night_1", "w_birthday_5",
+               "w_mountain_3", "p_fashion_5", "w_graduation_2", "w_travel_4"}
+
+# v5.3 素材區縮圖用的漂亮橫式照片（顏色一張一張錯開，相鄰的格子看起來都不一樣）
+_SHOW = """n_hotairballoon_5 n_sunflower_6 n_northernlights_1 n_tropicalisland_4 p_selfie_1 n_tulips_5 n_japantemple_4 n_coralreef_2 p_man_2
+n_snowmountain_3 n_neonlights_5 n_lavenderfield_2 p_kids_3 n_sportscar_4 l_moraine n_dancer_4 n_sunflower_5 n_venice_3 p_graduation_2
+n_sunsetbeach_5 n_coralreef_5 n_autumnroad_3 n_bridgenight_4 l_alpine n_lanterns_4 p_selfie_5 n_milkyway_3 n_waterfall_1 n_peacock_2
+n_japantemple_1 p_man_4 n_hotairballoon_4 n_neonlights_2 n_butterfly_1 n_coralreef_4 f_pizza n_northernlights_3 n_lighthouse_3 p_kids_1
+n_skyline_1 n_fruits_3 n_snowmountain_5 n_hotairballoon_2 n_tulips_4 n_bicycle_5 n_neonlights_4 p_family_1 n_sportscar_5
+n_cherryblossom_4 n_bridgenight_6 n_desertdunes_4 n_coralreef_1 w_market_1 n_autumnroad_1 n_sunsetbeach_4 n_japantemple_3 p_fashion_11
+n_venice_5 n_lanterns_6 n_skyline_3 w_newyear_2 n_tulips_1 n_castle_6 p_hiker_sunrise n_horse_6 w_wedding_3 n_waterfall_3 n_hotairballoon_3
+n_citysunset_2 w_travel_2 n_lighthouse_6 n_northernlights_2 n_train_6 n_sunsetbeach_1 n_milkyway_1""".split()
+_SHOW_PEOPLE = "p_selfie_1 p_man_2 p_graduation_2 p_selfie_5 p_man_4 p_kids_1 p_fashion_11 p_family_1 p_graduation_3 p_kids_3".split()
+
+_ORDER: dict = {}
+
+
+def _order_of(kind, name) -> int:
+    """這個東西在它那一頁排第幾個 → 決定用哪一張照片（同一頁相鄰的都不同，而且每次都一樣）。"""
+    import zlib
+    if kind not in _ORDER:
+        names = []
+        try:
+            from . import fx, textanim, cards, elements
+            from .text import TEXT_STYLES
+            from .stickers import STICKERS
+            from .signature import NAMES
+            names = {"trans": fx.TRANSITIONS, "filter": fx.FILTERS, "effect": fx.EFFECTS, "motion": fx.MOTIONS,
+                     "anim_in": fx.CLIP_ANIMS_IN, "anim_out": fx.CLIP_ANIMS_OUT, "style": TEXT_STYLES,
+                     "text_in": textanim.ALL_IN, "text_out": textanim.ALL_OUT, "text_loop": textanim.ALL_LOOP,
+                     "sticker": STICKERS, "sig": NAMES, "card": cards.names() if kind == "card" else [],
+                     "element": elements.names() if kind == "element" else []}.get(kind, [])
+        except Exception:
+            names = []
+        _ORDER[kind] = {n: i for i, n in enumerate(n for n in names if n != "無")}
+    o = _ORDER[kind].get(name)
+    return o if o is not None else zlib.crc32(f"{kind}{name}".encode("utf-8")) % 997
+
+
+def show_photo(kind, name, k=0, people=False) -> str:
+    """縮圖 / 示範用的照片：每一格不同、都是挑過的。k=1 是轉場的第二張。"""
+    have = {os.path.splitext(os.path.basename(p))[0]: p for p in _show_files()}
+    pool = [n for n in (_SHOW_PEOPLE if people else _SHOW) if n in have]
+    if not pool:
+        sa = samples_all()
+        return sa[(_order_of(kind, name) + k) % len(sa)]
+    off = {"trans": 0, "filter": 7, "effect": 19, "motion": 31, "anim_in": 43, "anim_out": 50, "card": 25, "element": 37}.get(kind, 0)
+    return have[pool[(_order_of(kind, name) + off + k * 3) % len(pool)]]
+
+
+_SHOW_FILES: list = []
+
+
+def _show_files() -> list[str]:
+    if not _SHOW_FILES:
+        _SHOW_FILES.extend(_photo_files())
+    return _SHOW_FILES
+
+
+def _photo_files() -> list[str]:
     try:
         from .ai_local import data_file
         d = data_file("demo_photos")
@@ -201,6 +269,11 @@ def all_photos() -> list[str]:
     if not d or not os.path.isdir(d):
         return []
     return sorted(os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(".jpg"))
+
+
+def all_photos() -> list[str]:
+    """範本示範可以用的照片（不好看的不用）。"""
+    return [p for p in _photo_files() if os.path.splitext(os.path.basename(p))[0] not in _PLAIN_ONES]
 
 
 def themed(tags, key: str, n: int) -> list[str]:
@@ -299,6 +372,11 @@ def _photo(p, path, start, dur, **kw):
     return c
 
 
+def _dark(p, dur):
+    """文字、貼圖的示範底色：深色（像 Filmora，看得清楚字和圖的樣子）。"""
+    p.clips.append(Clip("color", p.main_track().id, 0, dur, "", fill_color="#23262E"))
+
+
 def _demo_lyrics():
     rows = []
     for i, t in enumerate(["回到此刻", "聽心如初", "風輕輕吹過", "我們的歌"]):
@@ -340,32 +418,32 @@ def build(kind: str, name: str):
             p.clips.extend(packs.overlay_clips(tr.id, path, 0, 4.0))
         return p, 0.0, 4.0
     if kind == "photo3d":
-        _photo(p, samples_all()[3], 0, 3.0, photo3d=name, photo3d_amount=1.4)
+        _photo(p, show_photo(kind, name, people=True), 0, 3.0, photo3d=name, photo3d_amount=1.4)
         return p, 0.0, 3.0
     if kind == "trans":
-        _photo(p, s[0], 0, 2.4)
-        _photo(p, s[1], 2.4, 2.4, trans=name, trans_dur=1.2)
+        _photo(p, show_photo(kind, name), 0, 2.4)
+        _photo(p, show_photo(kind, name, 1), 2.4, 2.4, trans=name, trans_dur=1.2)
         return p, 1.6, 4.4
     if kind == "filter":
-        _photo(p, s[0], 0, 3.0, filter=name, filter_amount=1.0)
+        _photo(p, show_photo(kind, name), 0, 3.0, filter=name, filter_amount=1.0)
         return p, 0.0, 3.0
     if kind == "effect":
-        _photo(p, s[0], 0, 3.0, effect=name)
+        _photo(p, show_photo(kind, name), 0, 3.0, effect=name)
         return p, 0.0, 3.0
     if kind == "motion":
-        _photo(p, s[1], 0, 3.0, motion=name)
+        _photo(p, show_photo(kind, name), 0, 3.0, motion=name)
         return p, 0.0, 3.0
     if kind in ("anim_in", "anim_out"):
-        _photo(p, s[2], 0, 3.0)
+        _dark(p, 3.0)
         v2 = p.add_track("video")
-        c = Clip("photo", v2.id, 0.3, 2.4, s[1], scale=0.55, **{kind: name})
+        c = Clip("photo", v2.id, 0.3, 2.4, show_photo(kind, name), scale=0.7, **{kind: name})
         p.clips.append(c)
         return p, 0.0, 3.0
     if kind in ("style", "text_in", "text_out", "text_loop"):
         from .text import TEXT_STYLES
-        _photo(p, s[0], 0, 3.4)
+        _dark(p, 3.4)
         tx = _track(p, "text")
-        c = Clip("text", tx.id, 0.2, 3.0, text="影音工坊" if kind != "style" else "文字樣式", font_size=230)
+        c = Clip("text", tx.id, 0.2, 3.0, text="影音工坊" if kind != "style" else "標題文字", font_size=370)
         st = TEXT_STYLES.get(name if kind == "style" else "金色質感", {})
         for k, v in st.items():
             if hasattr(c, k):
@@ -380,18 +458,15 @@ def build(kind: str, name: str):
         return p, 0.0, 3.4
     if kind == "sticker":
         from .stickers import sticker_path
-        _photo(p, s[1], 0, 3.0)
+        _dark(p, 3.0)
         v2 = p.add_track("video")
-        p.clips.append(Clip("photo", v2.id, 0.1, 2.8, sticker_path(name), scale=0.45, fit="完整顯示",
+        p.clips.append(Clip("photo", v2.id, 0.1, 2.8, sticker_path(name), scale=0.8, fit="完整顯示",
                             anim_in="彈出", anim_out="淡出"))
         return p, 0.0, 3.0
     if kind == "card":
         from . import cards
         d = cards.default_dur(name)
-        if cards.needs_canvas(name) if hasattr(cards, "needs_canvas") else False:
-            _photo(p, s[0], 0, d)
-        else:
-            _photo(p, s[0], 0, d)
+        _photo(p, show_photo(kind, name), 0, d)
         tx = _track(p, "text")
         p.clips.append(Clip("card", tx.id, 0, d, card=name, text=cards.sample_text(name), name=name))
         return p, 0.0, d
@@ -399,7 +474,7 @@ def build(kind: str, name: str):
         from . import elements
         bg = elements.is_background(name)
         if not bg:
-            _photo(p, s[2], 0, 3.0)
+            _photo(p, show_photo(kind, name), 0, 3.0)
             v2 = p.add_track("video")
             p.clips.append(Clip("element", v2.id, 0, 3.0, elem=name, name=name))
         else:
@@ -408,7 +483,7 @@ def build(kind: str, name: str):
     if kind == "template":
         from .templates import apply_template
         for i in range(3):
-            _photo(p, s[i], i * 2.6, 2.6)
+            _photo(p, themed(["旅行", "人物"], name, 3)[i], i * 2.6, 2.6)
         tx = _track(p, "text")
         p.clips.append(Clip("text", tx.id, 3.0, 2.2, text="我們的故事", font_size=90))
         apply_template(p, name, "我們的故事")
@@ -515,7 +590,7 @@ class Renderer:
             # 濾鏡：金線從左掃到右，左邊是套用後、右邊是原圖，一眼看出差別
             eng, t0, t1 = self._get(kind, name, W, H)
             after = eng.frame(1.0)
-            before = _plain(W, H)
+            before = _plain(W, H, show_photo(kind, name))
             f = 0.5 - 0.42 * np.cos(frac * 2 * np.pi)
             x = int(W * f)
             out = before.copy()
@@ -538,6 +613,25 @@ class Renderer:
                 out = np.asarray(im)
         return out
 
+    def still(self, kind, name, W, H) -> np.ndarray:
+        """格子平常顯示的一張：轉場＝兩張照片正在換、濾鏡＝套用後、文字＝字都出現了、範本＝最漂亮的一格。"""
+        if kind == "filter":
+            eng, _, _ = self._get(kind, name, W, H)
+            return eng.frame(1.0)
+        fr = {"trans": (0.44, 0.52, 0.36, 0.6), "anim_in": (0.17, 0.21, 0.27), "anim_out": (0.84, 0.8, 0.74),
+              "text_in": (0.17, 0.22, 0.3), "text_out": (0.84, 0.78, 0.7), "sig": (0.62, 0.45), "style": (0.5,),
+              "sticker": (0.5,), "text_loop": (0.4,), "card": (0.45, 0.6, 0.3),
+              "hot": (0.22, 0.45, 0.68), "pro": (0.25, 0.5, 0.72), "template": (0.3, 0.5, 0.7)}.get(kind, (0.5,))
+        best, score = None, -1.0
+        for f in fr:
+            im = self.frame(kind, name, W, H, f)
+            q = _liveliness(im)
+            if q > score:
+                best, score = im.copy(), q
+            if kind in ("trans", "anim_in", "anim_out", "text_in", "text_out", "card", "sig") and q > 26:
+                break                       # 這幾種照順序挑第一張看得清楚的（整片黑、整片白就換下一個時間）
+        return best
+
     def close(self):
         for eng, _, _ in self._items.values():
             try:
@@ -547,15 +641,23 @@ class Renderer:
         self._items.clear()
 
 
+def _liveliness(im) -> float:
+    """畫面豐富程度：明暗變化＋顏色鮮豔。"""
+    a = im.astype(np.float32)
+    return float(a.mean(axis=2).std() + 0.35 * (a.max(axis=2) - a.min(axis=2)).mean())
+
+
 _plain_cache: dict = {}
 
 
-def _plain(W, H):
-    k = (W, H)
+def _plain(W, H, path):
+    k = (W, H, path)
     if k not in _plain_cache:
         from .engine import load_picture
         from mvmaker.media import fit_cover
-        img = load_picture(samples()[0], max(W, H) * 2)[:, :, :3]
+        while len(_plain_cache) > 12:
+            _plain_cache.pop(next(iter(_plain_cache)))
+        img = load_picture(path, max(W, H) * 2)[:, :, :3]
         _plain_cache[k] = fit_cover(np.ascontiguousarray(img), W, H)
     return _plain_cache[k]
 

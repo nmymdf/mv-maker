@@ -64,18 +64,14 @@ def build(app, btn, heading):
     v.setContentsMargins(8, 8, 8, 8)
     v.setSpacing(5)
     v.addWidget(heading("★ 自動成片（電腦當導演）"))
-    tip = QLabel("用「素材」裡的照片、影片和音樂：電腦自己看音樂挑範本、副歌放最好的畫面、統一色調、跨天加章節。"
-                 "不用 AI 金鑰。")
-    tip.setObjectName("muted")
-    tip.setWordWrap(True)
-    v.addWidget(tip)
+    box.setToolTip("用「素材」裡的照片、影片和音樂：電腦自己看音樂挑範本、副歌放最好的畫面、統一色調、跨天加章節。不用 AI 金鑰。")
     form = AutoForm()
     v.addWidget(form)
     g = QGridLayout()
     g.setSpacing(4)
     g.addWidget(btn("★ 開始自動成片", lambda: app.auto_film(form.form["style"], form.form["length"],
                                                           form.form["title"]), "gold"), 0, 0)
-    g.addWidget(btn("📁 選素材資料夾", app.import_folder, tip="把一整個資料夾的照片、影片、音樂加進素材"), 1, 0)
+    g.addWidget(btn("📁 選資料夾", app.import_folder, tip="把一整個資料夾的照片、影片、音樂加進素材"), 0, 1)
     v.addLayout(g)
     box.form = form
     return box

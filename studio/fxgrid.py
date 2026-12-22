@@ -1,6 +1,7 @@
-"""左邊會動的縮圖格子 + 中間的示範播放。
+"""左邊的縮圖格子 + 中間的示範播放。
 
-‧ 每一格都是用真正的合成引擎算出來的小動畫（背景執行緒算，先算看得到的格子），算好就一直循環播放。
+‧ 每一格是用真正的合成引擎算的一張代表畫面（背景執行緒算，存在快取，下次打開馬上有）；
+  滑鼠移到格子上才播放小動畫（v5.3，像 Filmora：不動的時候安靜、排得緊、每格照片不同）。
 ‧ 點一下：中間大畫面播放示範；雙擊或按「套用」：套用 / 加入；也可以直接拖到時間軸（拖到片段上就套用到那個片段）。
 """
 from __future__ import annotations
@@ -12,15 +13,18 @@ from collections import OrderedDict
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QMimeData, QByteArray, QRect
-from PySide6.QtGui import QIcon, QPixmap, QDrag, QImage, QPainter, QColor, QFont
+from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QMimeData, QByteArray, QRect, QRectF
+from PySide6.QtGui import QIcon, QPixmap, QDrag, QImage, QPainter, QColor, QFont, QPainterPath, QPen
 from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QAbstractItemView, QWidget, QVBoxLayout, QHBoxLayout,
-                               QLabel, QPushButton, QSizePolicy, QFrame)
+                               QLabel, QPushButton, QSizePolicy, QFrame, QStyledItemDelegate, QStyle)
 
 from .jobs import np_qimage
 
 MIME = "application/x-av-fx"
-THUMB = QSize(132, 74)          # v4.15：縮圖大一點（像 Filmora）
+THUMB = QSize(132, 74)          # 拖曳時的小圖大小
+STORE = QSize(240, 135)         # 縮圖實際存的大小（介面放大 150% 也清楚）
+CELL_MIN = 98                   # 一格最窄多寬 → 決定一排放幾張（v5.3：排緊）
+CELL_MAX = 168
 NF = 10                       # 縮圖動畫幾張
 DEMO_W, DEMO_H, DEMO_NF = 640, 360, 48
 DEMO_FPS = 12                 # 示範用真實速度播放
@@ -28,7 +32,8 @@ DEMO_FPS = 12                 # 示範用真實速度播放
 
 class StripWorker(QThread):
     """背景算動畫：縮圖（小、10 張）和示範（大、48 張，一張一張送出去，邊算邊播）。"""
-    strip_ready = Signal(str, str, object)          # kind, name, [QImage]
+    still_ready = Signal(str, str, object)          # kind, name, QImage 或 None（格子平常顯示的那一張）
+    strip_ready = Signal(str, str, object)          # kind, name, [QImage]（滑鼠移上去才算）
     demo_frame = Signal(int, str, str, int, int, object)   # 要求編號, kind, name, 第幾張, 共幾張, QImage
 
     def __init__(self, parent=None):
@@ -41,10 +46,10 @@ class StripWorker(QThread):
         self._demo_id = 0
         self.paused = False           # 輸出影片時暫停（把電腦讓給輸出）
 
-    def want(self, kind, name, prio=0):
+    def want(self, kind, name, prio=0, strip=False):
         with self._cv:
             self._seq += 1
-            self._pending[(kind, name)] = self._seq + prio * 100000
+            self._pending[("strip" if strip else "still", kind, name)] = self._seq + prio * 100000
             self._cv.notify()
 
     def set_paused(self, on):
@@ -95,7 +100,7 @@ class StripWorker(QThread):
                 else:
                     key = max(self._pending, key=self._pending.get)
                     self._pending.pop(key)
-                    job = ("strip",) + key
+                    job = key
             try:
                 if job[0] == "demo":
                     _, did, kind, name = job
@@ -109,21 +114,74 @@ class StripWorker(QThread):
                             break
                         arr = big.frame(kind, name, DEMO_W, DEMO_H, (i + 0.5) / nf)
                         self.demo_frame.emit(did, kind, name, i, nf, np_qimage(np.ascontiguousarray(arr)))
+                elif job[0] == "still":
+                    _, kind, name = job
+                    self.still_ready.emit(kind, name, make_still(small, kind, name))
                 else:
                     _, kind, name = job
-                    W, H = int(THUMB.width() * 1.5), int(THUMB.height() * 1.5)
                     imgs = []
                     for i in range(NF):
-                        arr = small.frame(kind, name, W, H, (i + 0.5) / NF)
-                        arr = cv2.resize(arr, (THUMB.width(), THUMB.height()), interpolation=cv2.INTER_AREA)
+                        if self._stop:
+                            break
+                        arr = small.frame(kind, name, STORE.width(), STORE.height(), (i + 0.5) / NF)
                         imgs.append(np_qimage(np.ascontiguousarray(arr)))
                     self.strip_ready.emit(kind, name, imgs)
             except Exception:
                 traceback.print_exc()
                 if job[0] == "strip":
                     self.strip_ready.emit(job[1], job[2], [])
+                elif job[0] == "still":
+                    self.still_ready.emit(job[1], job[2], None)
         small.close()
         big.close()
+
+
+_NO_DISK = ("media", "hotmy", "pack", "photo3d", "person")      # 會隨素材 / AI 模型改變 → 不存檔
+
+
+def _still_dir():
+    """縮圖快取資料夾（每個版本一個，舊版的刪掉）。自動測試不用快取，才真的會算。"""
+    global _STILL_DIR
+    if _STILL_DIR is None:
+        import os
+        import shutil
+        from .model import VERSION
+        from .proxy import cache_dir
+        base = cache_dir()
+        d = os.path.join(base, "thumb_" + VERSION)
+        try:
+            for f in os.listdir(base):
+                if f.startswith("thumb_") and f != "thumb_" + VERSION:
+                    shutil.rmtree(os.path.join(base, f), ignore_errors=True)
+            os.makedirs(d, exist_ok=True)
+        except OSError:
+            d = ""
+        _STILL_DIR = "" if os.environ.get("AV_SMOKE") else d
+    return _STILL_DIR
+
+
+_STILL_DIR = None
+
+
+def make_still(renderer, kind, name):
+    """格子平常顯示的那一張（QImage）；算過的存成檔案，下次開 App 馬上有。"""
+    import hashlib
+    import os
+    d = _still_dir() if kind not in _NO_DISK else ""
+    fp = os.path.join(d, hashlib.sha1(f"{kind}|{name}".encode("utf-8")).hexdigest()[:20] + ".png") if d else ""
+    if fp and os.path.exists(fp):
+        im = QImage(fp)
+        if not im.isNull():
+            return im
+    arr = renderer.still(kind, name, STORE.width(), STORE.height())
+    im = np_qimage(np.ascontiguousarray(arr))
+    if fp:
+        im.save(fp + ".tmp", "PNG")
+        try:
+            os.replace(fp + ".tmp", fp)
+        except OSError:
+            pass
+    return im
 
 
 def favorites(kind) -> list:
@@ -156,7 +214,8 @@ def set_favorites(kind, names):
 
 _WORKER: StripWorker | None = None
 _STRIPS: OrderedDict = OrderedDict()     # (kind,name) -> [QIcon]
-_MAX_STRIPS = 260
+_MAX_STRIPS = 60
+_STILLS: dict = {}                       # (kind,name) -> QIcon 或 None（算不出來）
 _GRIDS: list = []
 
 
@@ -165,6 +224,7 @@ def worker() -> StripWorker:
     if _WORKER is None:
         _WORKER = StripWorker()
         _WORKER.strip_ready.connect(_on_strip)
+        _WORKER.still_ready.connect(_on_still)
         _WORKER.start()
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
@@ -182,6 +242,15 @@ def shutdown():
         _WORKER = None
 
 
+def _on_still(kind, name, im):
+    _STILLS[(kind, name)] = QIcon(QPixmap.fromImage(im)) if im is not None else None
+    for g in list(_GRIDS):
+        try:
+            g.still_arrived(kind, name)
+        except RuntimeError:
+            pass
+
+
 def _on_strip(kind, name, imgs):
     icons = [QIcon(QPixmap.fromImage(im)) for im in imgs]
     if not icons:
@@ -197,7 +266,102 @@ def _on_strip(kind, name, imgs):
             pass
 
 
-class FxGrid(QListWidget):
+class CardDelegate(QStyledItemDelegate):
+    """縮圖卡：圓角圖片、下面一行名字（太長就「…」），滑鼠移上去 / 選到畫青綠框，最愛右上角 ★。"""
+    TEAL = QColor(32, 201, 180)
+
+    def paint(self, p, opt, idx):
+        view = self.parent()
+        r = opt.rect.adjusted(3, 2, -3, -2)
+        w = r.width()
+        h = view.icon_h()
+        box = QRectF(r.x() + 0.5, r.y() + 0.5, w - 1, h - 1)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addRoundedRect(box, 6, 6)
+        ic = idx.data(Qt.DecorationRole)
+        p.fillPath(path, QColor(44, 48, 58))
+        if ic is not None and not ic.isNull():
+            pm = ic.pixmap(QSize(4096, 4096))
+            p.setClipPath(path)
+            # 填滿整格（比例不同就裁掉一點）
+            s_ = max(w / pm.width(), h / pm.height())
+            pw, ph = pm.width() * s_, pm.height() * s_
+            p.drawPixmap(QRectF(r.x() + (w - pw) / 2, r.y() + (h - ph) / 2, pw, ph), pm, QRectF(pm.rect()))
+            p.setClipping(False)
+        sel = bool(opt.state & QStyle.State_Selected)
+        if sel or opt.state & QStyle.State_MouseOver:
+            p.setPen(QPen(self.TEAL, 2.4 if sel else 1.4))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(box, 6, 6)
+        txt = idx.data(Qt.DisplayRole) or ""
+        fm = opt.fontMetrics
+        if txt.startswith("★ "):
+            txt = txt[2:]
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 150))
+            d = fm.height()
+            sr = QRectF(box.right() - d - 2, box.top() + 3, d, d)
+            p.drawEllipse(sr)
+            p.setPen(QColor(240, 190, 70))
+            p.setFont(opt.font)
+            p.drawText(sr, Qt.AlignCenter, "★")
+        p.setFont(opt.font)
+        p.setPen(self.TEAL if sel else view.palette().text().color())
+        p.drawText(QRect(r.x() + 1, r.y() + h + 1, w - 2, fm.height() + 2), Qt.AlignHCenter | Qt.AlignVCenter,
+                   fm.elidedText(txt, Qt.ElideRight, w - 2))
+        p.restore()
+
+    def sizeHint(self, opt, idx):
+        return self.parent().gridSize()
+
+
+class CardList(QListWidget):
+    """縮圖卡清單的底：一排放幾張依寬度算，每張一樣寬、剛好排滿，右邊不留空白（v5.3）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.setViewMode(QListWidget.IconMode)
+        self.setResizeMode(QListWidget.Adjust)
+        self.setMovement(QListWidget.Static)
+        self.setUniformItemSizes(True)
+        self.setMouseTracking(True)
+        self.setSpacing(0)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.verticalScrollBar().setSingleStep(24)
+        self.setItemDelegate(CardDelegate(self))
+        self.cols = 0
+        self._fit_cells()
+
+    def icon_h(self):
+        return int(round((self.gridSize().width() - 6) * 9 / 16))
+
+    def _fit_cells(self):
+        vw = max(CELL_MIN, self.width() - self.verticalScrollBar().sizeHint().width() - 2 * self.frameWidth() - 2)
+        n = max(2, min(vw // CELL_MIN, 12)) if vw >= CELL_MIN * 1.6 else 1
+        while vw // n > CELL_MAX:
+            n += 1
+        cw = vw // n
+        gs = QSize(cw, int(round((cw - 6) * 9 / 16)) + self.fontMetrics().height() + 9)
+        if gs != self.gridSize():
+            self.cols = n
+            self.setGridSize(gs)
+            self.setIconSize(QSize(cw - 6, int((cw - 6) * 9 / 16)))
+
+    def resizeEvent(self, e):
+        self._fit_cells()
+        super().resizeEvent(e)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() in (e.Type.FontChange, e.Type.StyleChange) and hasattr(self, "cols"):
+            self._fit_cells()
+
+
+class FxGrid(CardList):
     """一種東西的格子（轉場、濾鏡、特效、字卡…）。"""
     preview = Signal(str, str)      # 點一下：示範
     activate = Signal(str, str)     # 雙擊：套用 / 加入
@@ -206,17 +370,8 @@ class FxGrid(QListWidget):
         super().__init__()
         self.kind = kind
         self.per_kind = per_kind      # 一格一個 kind 時用：{name: kind}
-        self.setViewMode(QListWidget.IconMode)
-        self.setIconSize(THUMB)
-        self.setGridSize(QSize(THUMB.width() + 10, THUMB.height() + 40))
-        self.setResizeMode(QListWidget.Adjust)
-        self.setMovement(QListWidget.Static)
-        self.setWordWrap(True)
-        self.setUniformItemSizes(True)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setMouseTracking(True)
-        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.verticalScrollBar().setSingleStep(24)
+        self._hover = ""              # 滑鼠在哪一格（那一格才播動畫）
         # 拖曳（setMovement(Static) 會關掉，所以放在後面）
         self.setDragEnabled(drag)
         self.setDragDropMode(QAbstractItemView.DragOnly if drag else QAbstractItemView.NoDragDrop)
@@ -226,7 +381,7 @@ class FxGrid(QListWidget):
             it = QListWidgetItem(n)
             it.setData(Qt.UserRole, n)
             it.setIcon(self._ph)
-            it.setToolTip(f"{n}\n點一下看示範，雙擊套用，或拖到時間軸")
+            it.setToolTip(f"{n}\n點一下看示範，雙擊套用，或拖到時間軸（右鍵：加到我的最愛）")
             self.addItem(it)
             self._items[n] = it
         self._frame = 0
@@ -283,16 +438,40 @@ class FxGrid(QListWidget):
     # 看得到才算、才動
     def showEvent(self, e):
         super().showEvent(e)
-        self._timer.start(125)
         self._want_timer.start()
 
     def hideEvent(self, e):
         super().hideEvent(e)
-        self._timer.stop()
+        self._set_hover("")
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._want_timer.start()
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        it = self.itemAt(e.position().toPoint())
+        self._set_hover(it.data(Qt.UserRole) if it is not None else "")
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self._set_hover("")
+
+    def _set_hover(self, n):
+        """滑鼠移到另一格：上一格回到不動的畫面，這一格開始播（還沒算過就先算）。"""
+        if n == self._hover:
+            return
+        old, self._hover = self._hover, n
+        if old:
+            self.still_arrived(self.kind_of(old), old)
+        self._frame = 0
+        if not n:
+            self._timer.stop()
+            return
+        k = self.kind_of(n)
+        if (k, n) not in _STRIPS:
+            worker().want(k, n, prio=2, strip=True)
+        self._timer.start(125)
 
     def visible_items(self):
         r = self.viewport().rect()
@@ -310,33 +489,35 @@ class FxGrid(QListWidget):
         # 由下往上送，最上面的優先序最高
         for n, it in reversed(vis):
             k = self.kind_of(n)
-            if (k, n) not in _STRIPS:
+            if (k, n) not in _STILLS:
                 w.want(k, n, prio=1)
         # 接著把其他的也慢慢算（優先序低）
         if not getattr(self, "_all_queued", False):
             self._all_queued = True
             for n in reversed(list(self._items)):
                 k = self.kind_of(n)
-                if (k, n) not in _STRIPS:
+                if (k, n) not in _STILLS:
                     w.want(k, n, prio=0)
 
-    def strip_arrived(self, kind, name):
+    def still_arrived(self, kind, name):
         it = self._items.get(name)
         if it is not None and self.kind_of(name) == kind:
-            ics = _STRIPS.get((kind, name))
-            if ics and ics[0] is not None:
-                it.setIcon(ics[0])
+            ic = _STILLS.get((kind, name))
+            it.setIcon(ic if ic is not None else self._ph)
+
+    def strip_arrived(self, kind, name):
+        if name == self._hover and self.kind_of(name) == kind:
+            self._frame = 0
 
     def _tick(self):
-        if not self.isVisible():
+        it = self._items.get(self._hover)
+        if it is None or not self.isVisible():
+            self._timer.stop()
             return
-        self._frame += 1
-        for n, it in self.visible_items():
-            ics = _STRIPS.get((self.kind_of(n), n))
-            if ics and ics[0] is not None:
-                it.setIcon(ics[self._frame % len(ics)])
-            elif ics is None:
-                pass
+        ics = _STRIPS.get((self.kind_of(self._hover), self._hover))
+        if ics and ics[0] is not None:
+            it.setIcon(ics[self._frame % len(ics)])
+            self._frame += 1
 
     def set_names(self, names):
         """重新列出（素材包資料夾換了 / 加了檔案）。"""
@@ -346,9 +527,8 @@ class FxGrid(QListWidget):
         for n in names:
             it = QListWidgetItem(n)
             it.setData(Qt.UserRole, n)
-            ics = _STRIPS.get((self.kind_of(n), n))
-            it.setIcon(ics[0] if ics and ics[0] is not None else self._ph)
-            it.setToolTip(f"{n}\n點一下看示範，雙擊套用，或拖到時間軸")
+            it.setIcon(_STILLS.get((self.kind_of(n), n)) or self._ph)
+            it.setToolTip(f"{n}\n點一下看示範，雙擊套用，或拖到時間軸（右鍵：加到我的最愛）")
             self.addItem(it)
             self._items[n] = it
         self._want_timer.start()

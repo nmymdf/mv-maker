@@ -679,12 +679,12 @@ def run_smoke(app, w):
             # 9) 縮圖會動：至少有一些格子算好了
             from . import fxgrid
             t0 = time.time()
-            while len(fxgrid._STRIPS) < 6 and time.time() - t0 < 30:
+            while len(fxgrid._STILLS) < 6 and time.time() - t0 < 30:
                 app.processEvents()
                 time.sleep(0.05)
-            res.append(f"strips={len(fxgrid._STRIPS)}")
-            if len(fxgrid._STRIPS) < 6:
-                bad.append("strips")
+            res.append(f"stills={len(fxgrid._STILLS)}")
+            if len(fxgrid._STILLS) < 6:
+                bad.append("stills")
             # 10) 版面、字體
             for n in ("大預覽", "大時間軸", "大素材區", "預設"):
                 w.apply_layout(n)
@@ -7700,6 +7700,87 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v422b")
 
+    def s_v53():
+        """v5.3（F150）：素材區省空間：縮圖卡剛好排滿、每格照片不同、滑鼠移上去才動、按鈕一行三張卡、字沒被切掉。"""
+        bad, res = [], []
+        try:
+            from . import library as _lb53, fxgrid as _fg53, demo as _dm53, fx
+            lib_ = w.library
+            # 照片：每一頁相鄰的格子都不同、轉場前後兩張不同、照片真的存在
+            for kind_, names_ in (("trans", [n for n in fx.TRANSITIONS if n != "無"]), ("filter", [n for n in fx.FILTERS if n != "無"]),
+                                  ("effect", [n for n in fx.EFFECTS if n != "無"])):
+                ph_ = [_dm53.show_photo(kind_, n) for n in names_]
+                if any(a == b for a, b in zip(ph_, ph_[1:])) or len(set(ph_)) < min(len(ph_), 40):
+                    bad.append(f"same photo {kind_} {len(set(ph_))}")
+                if not all(os.path.exists(x) for x in ph_):
+                    bad.append("photo missing " + kind_)
+            if any(_dm53.show_photo("trans", n) == _dm53.show_photo("trans", n, 1) for n in fx.TRANSITIONS if n != "無"):
+                bad.append("trans same pair")
+            miss_ = [n for n in _dm53._SHOW + _dm53._SHOW_PEOPLE if not any(os.path.basename(p) == n + ".jpg" for p in _dm53._show_files())]
+            if miss_:
+                bad.append(f"missing {miss_}")
+            # 代表畫面不是整片黑 / 白
+            r_ = _dm53.Renderer(3)
+            try:
+                for kind_, n_ in (("trans", "黑場過渡"), ("trans", "白場過渡"), ("filter", "黑白"), ("style", "經典白字"),
+                                  ("text_in", "打字機"), ("sticker", "愛心"), ("card", "大標題淡入")):
+                    im_ = r_.still(kind_, n_, 240, 135)
+                    if im_.shape != (135, 240, 3) or im_.std() < 8:
+                        bad.append(f"still {kind_} {n_} {im_.std():.0f}")
+            finally:
+                r_.close()
+            # 版面：格子排滿、沒有大黃字、按鈕卡片字沒被切掉
+            for pg_ in ("轉場", "濾鏡", "文字", "貼圖", "爆款", "音效", "素材", "音樂", "一鍵\nAI"):
+                lib_.show_page(pg_)
+                app.processEvents()
+                for g_ in lib_.stack.currentWidget().findChildren(_fg53.CardList):
+                    if g_.isVisible() and g_.width() > 260:
+                        used_ = g_.cols * g_.gridSize().width()
+                        if g_.cols < 2 or g_.viewport().width() - used_ > g_.gridSize().width() * 0.4:
+                            bad.append(f"grid {pg_.strip()} {g_.cols}x{g_.gridSize().width()} / {g_.viewport().width()}")
+                        if pg_ == "轉場":
+                            res.append(f"cols={g_.cols}")
+                for b_ in lib_.stack.currentWidget().findChildren(_lb53.CardButton):
+                    if b_.isVisible() and (b_.height() < b_.name_lbl.sizeHint().height() or b_.name_lbl.width() < b_.name_lbl.sizeHint().width()):
+                        bad.append(f"card {b_.text()} {b_.width()}x{b_.height()}")
+            if not (_lb53.HelperGrid and lib_.b_rec.text() == "錄音旁白"):
+                bad.append("b_rec")
+            lib_.set_recording(True)
+            if lib_.b_rec.text() != "停止錄音":
+                bad.append("rec text")
+            lib_.set_recording(False)
+            # 滑鼠移上去才播
+            lib_.show_page("轉場")
+            app.processEvents()
+            g_ = lib_.trans_grid
+            n_ = next(iter(g_._items))
+            if g_._timer.isActive():
+                bad.append("moving without hover")
+            g_._set_hover(n_)
+            t0_ = time.time()
+            while (("trans", n_) not in _fg53._STRIPS) and time.time() - t0_ < 20:
+                app.processEvents()
+                time.sleep(0.02)
+            if ("trans", n_) not in _fg53._STRIPS or not g_._timer.isActive():
+                bad.append("hover strip")
+            g_._set_hover("")
+            if g_._timer.isActive():
+                bad.append("hover stop")
+            # AI 頁分類會捲到那一組
+            tp_ = lib_.tab_pages[lib_.pages["一鍵\nAI"][0]]
+            lib_.show_page("一鍵\nAI")
+            app.processEvents()
+            tp_.select(0, "畫面")
+            if lib_.ai_scroll.verticalScrollBar().value() <= 0:
+                bad.append("ai jump")
+            shot("53_ai_cards")()
+            tp_.select(0, "全部")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        report.append("v53 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v53")
+
     def s_v52():
         """v5.2：等化器、聲音對齊、章節進度條、去閃爍、軌道遮罩（Filmora 有、以前沒有的）。"""
         bad, res = [], []
@@ -8432,7 +8513,7 @@ def run_smoke(app, w):
                 if not b_.isEnabled():
                     bad.append("disabled " + name_)
                 if b_.isVisible():
-                    need_ = max(b_.name_lbl.sizeHint().width(), b_.key_lbl.sizeHint().width())
+                    need_ = max(b_.name_lbl.sizeHint().width(), b_.key_lbl.sizeHint().width()) + b_._ip + 6
                     vr_ = b_.visibleRegion().boundingRect()
                     if b_.width() < need_ + 8 or (vr_.height() > 0 and vr_.width() < b_.width()):
                         bad.append(f"cut {name_} {b_.width()}<{need_}")
@@ -9333,7 +9414,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
