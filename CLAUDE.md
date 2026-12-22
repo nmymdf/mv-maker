@@ -443,4 +443,4 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Track.pan、Project.master_pan/limiter,audio.pan_filter;begin/commit 一次拉動一個復原,app.remix_soon 播放中重新混音接著播;preview.AUDIO_KEYS;舊的 preview_*.wav 會清掉。
   `exportqueue.py` 匯出清單(ExportPage.body 兩頁,show_tab;QueuePage.items 存 QSettings export_queue,目前專案存快照 data_dir/匯出清單/ID.avproj,app.proj_token 分辨還是不是同一個專案,
   **換成另一個專案(開新、開檔、整支重做)要呼叫 new_token()**;QueueTable 錯誤跟著那一支走(bad)、最下面空白列選專案就加;app.export_job 一支、export_plan(exp, mode));exportpage.apply_dest 共用;
-  「抖音 / Shorts / Reels」按鈕改短成「抖音 / Shorts」(F154)。smoke s_v55。
+  「抖音 / Shorts / Reels」按鈕改短成「抖音 / Shorts」(F154);app.OverflowRow 字體變了會重新算(LayoutRequest),工具列字不再被切。smoke s_v55。

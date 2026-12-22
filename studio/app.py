@@ -95,9 +95,18 @@ class OverflowRow(QWidget):
     def minimumSizeHint(self):
         return QSize(0, super().minimumSizeHint().height())
 
-    def showEvent(self, e):
-        super().showEvent(e)
-        QTimer.singleShot(0, lambda: self._fit(self.width()))      # 字體套好之後再算一次
+    def event(self, e):
+        # 字體、樣式套好後按鈕會變寬（不會有 resize）→ 重新算哪些要收進「»」，字才不會被切掉
+        if e.type() == e.Type.LayoutRequest and hasattr(self, "left") and not getattr(self, "_wait", False):
+            sig = sum(b.sizeHint().width() for b in self.findChildren(QPushButton))
+            if sig != getattr(self, "_sig", None):
+                self._sig, self._wait = sig, True
+                QTimer.singleShot(0, self._refit)
+        return super().event(e)
+
+    def _refit(self):
+        self._wait = False
+        self._fit(self.width())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

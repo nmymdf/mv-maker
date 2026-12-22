@@ -7805,6 +7805,15 @@ def run_smoke(app, w):
                     bad.append("cut " + b_.text())
             w.meter.lv.feed(0.9, 0.3)
             shot("55_mixer")()
+            from .app import OverflowRow as _OR55              # 換字體大小後，時間軸工具列的字不能被切掉
+            for fs_ in ("特大", "標準"):
+                w.set_font_size(fs_, save=False)
+                t0_ = time.time()
+                while time.time() - t0_ < 0.4:
+                    app.processEvents()
+                for r_ in w.findChildren(_OR55):
+                    bad += [f"toolbar cut {fs_} {x_.text()}" for x_ in r_.left if x_.isVisible() and hasattr(x_, "text")
+                            and x_.width() < x_.sizeHint().width()]
             on_ = w.meter.isHidden()
             w.toggle_meter()
             if w.meter.isHidden() == on_:
