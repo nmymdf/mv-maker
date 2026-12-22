@@ -123,8 +123,10 @@ class OverflowRow(QWidget):
                 seen_more = True
                 continue
             if seen_more and w is not None:
-                right += w.sizeHint().width() + sp
-        avail = W - right - self.more.sizeHint().width() - 3 * sp
+                right += max(w.sizeHint().width(), w.minimumWidth()) + sp
+            elif seen_more:                                   # 固定的空白也要算（以前漏掉，字大時會切到字）
+                right += it.sizeHint().width() + sp
+        avail = W - right - self.more.sizeHint().width() - 5 * sp
         used, self._hidden = 0, []
         for w in self.left:
             need = w.sizeHint().width() + sp
