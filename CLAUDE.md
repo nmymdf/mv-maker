@@ -438,7 +438,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
 - v5.4.0(12/22 發布,Archie:「還有要改的嗎?一起做一做再打包」,含 v5.3):`charts.py` 圖表數據字卡 6 種(字卡 90;parse_rows「名稱 數字 單位」,負數紅,單一數列用重點色、圓餅用 CATCOL 固定順序、超過 6 項併成其他;cards.py 最後才 import);
   subs.fill_gaps(工具 ▸ 補滿空白,1.5 秒內);字幕表按鈕改 HelperGrid 4 欄;剪同款說明移到格子下面(以前直排擠小示範畫面);字幕表/精靈/設定不顯示關鍵影格按鈕;
   fxgrid.CardList 捲軸固定顯示(AsNeeded 時 Qt 多扣一次捲軸寬,少一欄)。smoke s_v54。
-- v5.5.0(12/22,F152/F153,Archie 看過示意圖說可以動手):`mixer.py` MeterBar(時間軸右邊,app.master_env=預覽混音檔的音量,AudioPrep 算好;_meter_tick 20 次/秒)、
+- v5.5.0(12/22 第 2 版發布,F152/F153,Archie 看過示意圖說可以動手):`mixer.py` MeterBar(時間軸右邊,app.master_env=預覽混音檔的音量,AudioPrep 算好;_meter_tick 20 次/秒)、
   MixerPanel(prop_stack index 6,show_right("mixer"):Strip/Fader(-40~+12dB,拉到底=沒聲音)/NumCell(Excel 式一格)/一鍵 preset/EnvWorker 背景單獨算每一軌 track_envelope),
   Track.pan、Project.master_pan/limiter,audio.pan_filter;begin/commit 一次拉動一個復原,app.remix_soon 播放中重新混音接著播;preview.AUDIO_KEYS;舊的 preview_*.wav 會清掉。
   `exportqueue.py` 匯出清單(ExportPage.body 兩頁,show_tab;QueuePage.items 存 QSettings export_queue,目前專案存快照 data_dir/匯出清單/ID.avproj,app.proj_token 分辨還是不是同一個專案,
