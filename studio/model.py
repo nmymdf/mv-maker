@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict, fields
 
-VERSION = "5.5.0"
+VERSION = "5.6.0"
 APP_NAME = "影音工坊"
 
 RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
@@ -115,6 +115,7 @@ class Clip:
     # 轉場（進場）
     trans: str = "無"
     trans_dur: float = 0.6
+    trans_at: float = 0.0             # v5.6 轉場有多少比例在接縫前面：0＝下一段開頭（舊專案）、0.5＝正中間、1＝上一段結尾
     # 文字
     text: str = ""
     font: str = ""
@@ -286,6 +287,21 @@ class Project:
             if o.track == c.track and o.id != c.id and abs(o.end - c.start) <= gap:
                 best = o
         return best
+
+    def trans_span(self, c: Clip) -> tuple[float, float] | None:
+        """轉場從第幾秒到第幾秒（沒有轉場回 None）。前面沒有接著另一段時，一律從這一段開頭開始。"""
+        if not c.trans or c.trans == "無":
+            return None
+        d = max(0.05, c.trans_dur)
+        at = max(0.0, min(1.0, c.trans_at))
+        if at > 0:
+            prev = self.prev_adjacent(c)
+            if prev is None:
+                at = 0.0
+            else:
+                pre = min(at * d, prev.dur)
+                return c.start - pre, c.start + (1 - at) * d
+        return c.start, c.start + d
 
     def free_at(self, tid: str, start: float, dur: float, ignore: set | None = None) -> bool:
         ignore = ignore or set()
@@ -462,7 +478,7 @@ def split_clip(p: Project, c: Clip, t: float) -> Clip | None:
     if c.words:
         c.words, right.words = ([w for w in c.words if w[0] < left_dur], [])
     c.dur = left_dur
-    right.trans = "無"
+    right.trans, right.trans_at = "無", 0.0
     right.fade_in = 0.0
     c.fade_out = 0.0
     # 關鍵影格分到兩邊

@@ -447,7 +447,9 @@ class Engine:
         for tr in p.visual_order():
             if tr.hidden:
                 continue
-            for c in p.track_clips(tr.id):
+            tcs = p.track_clips(tr.id)
+            early = [n for n in tcs if n.trans_at > 0 and n.trans not in ("", "無") and n.start > t]  # v5.6
+            for c in tcs:
                 if not (c.start <= t < c.end):
                     continue
                 if c.id in consumed:
@@ -492,28 +494,38 @@ class Engine:
                         if self.prof is not None:
                             self._prof_add(prof_label(c), time.perf_counter() - _t0)
                         continue
-                    in_trans = bool(c.trans and c.trans != "無" and lt < c.trans_dur)
-                    sig = bool(c.sig and c.sig != "無")
+                    # v5.6：轉場可以跨在接縫前面（trans_at）→ 還在播前一段時就開始換成下一段
+                    ta, tb, tp = None, c, 0.0          # 前一段、後一段、進度 0~1
+                    sp = p.trans_span(c)
+                    in_trans = bool(sp and t < sp[1])
+                    if in_trans:
+                        ta, tp = p.prev_adjacent(c), (t - sp[0]) / max(0.05, sp[1] - sp[0])
+                    else:
+                        for n in early:
+                            s2 = p.trans_span(n)
+                            if s2 and s2[0] <= t and n.id not in consumed and p.prev_adjacent(n) is c:
+                                in_trans, ta, tb, tp = True, c, n, (t - s2[0]) / max(0.05, s2[1] - s2[0])
+                                break
+                    sig = any(o is not None and o.sig and o.sig != "無" for o in ((ta, tb) if tb is not c else (c,)))
                     # v4.18：常用轉場也在顯示卡上做（兩段各畫成透明圖層、混合、疊上去）
-                    if gl is not None and in_trans and not sig and c.blend in _GL_BLENDS and c.trans in _gl_trans():
+                    if gl is not None and in_trans and not sig and tb.blend in _GL_BLENDS and tb.trans in _gl_trans():
                         _t1 = time.perf_counter() if self.prof is not None else 0.0
-                        lay = self.clip_layer(c, t, gl=True)
+                        lay = self.clip_layer(tb, t, gl=True)
                         if lay is None:
                             continue
-                        prev = p.prev_adjacent(c)
-                        A = self.clip_layer(prev, t, gl=True) if prev else None
+                        A = self.clip_layer(ta, t, gl=True) if ta else None
                         on_gpu()
-                        gl.transition(c.trans, A, lay, lt / max(0.05, c.trans_dur), c.blend)
+                        gl.transition(tb.trans, A, lay, tp, tb.blend)
                         st["fresh"] = False
                         if self.prof is not None:
                             dt_ = time.perf_counter() - _t1
-                            self._prof_add(f"轉場「{c.trans}」", dt_)
+                            self._prof_add(f"轉場「{tb.trans}」", dt_)
                             _t0 += dt_
                         if self.prof is not None:
                             self._prof_add(prof_label(c), time.perf_counter() - _t0)
                         continue
                     use_gl = gl is not None and not in_trans and not sig and c.blend in _GL_BLENDS
-                    lay = self.clip_layer(c, t, gl=use_gl)
+                    lay = self.clip_layer(tb if in_trans else c, t, gl=use_gl)
                     if lay is None:
                         continue
                     if use_gl and not isinstance(lay, tuple):       # GLLayer：顯示卡直接畫
@@ -523,17 +535,20 @@ class Engine:
                     else:
                         if sig:
                             from .signature import apply as _sig
-                            lay = _sig(self, c, t, lay)
+                            if tb.sig and tb.sig != "無":
+                                lay = _sig(self, tb, max(t, tb.start), lay)
                         if in_trans:
                             _t1 = time.perf_counter() if self.prof is not None else 0.0
-                            prev = p.prev_adjacent(c)
-                            A = self.clip_layer(prev, t) if prev else None
+                            A = self.clip_layer(ta, t) if ta else None
+                            if A and tb is not c and c.sig and c.sig != "無":
+                                from .signature import apply as _sig2
+                                A = _sig2(self, c, t, A)
                             A = A[:2] if A else None
-                            rgb, al = fx.transition(c.trans, A, lay[:2], lt / max(0.05, c.trans_dur), W, H)
-                            put(rgb, al, c.blend)
+                            rgb, al = fx.transition(tb.trans, A, lay[:2], tp, W, H)
+                            put(rgb, al, tb.blend)
                             if self.prof is not None:
                                 dt_ = time.perf_counter() - _t1
-                                self._prof_add(f"轉場「{c.trans}」", dt_)
+                                self._prof_add(f"轉場「{tb.trans}」", dt_)
                                 _t0 += dt_                    # 轉場的時間不要再算到片段
                         else:
                             put(lay[0], lay[1], c.blend)
@@ -614,7 +629,10 @@ class Engine:
         """回傳 (rgb, alpha) 已放到畫布位置；alpha=None 表示整張不透明。
         gl=True：可以的話回傳 glcomp.GLLayer（還沒放到畫布，交給顯示卡放）。"""
         W, H = self.W, self.H
-        lt = t - c.start
+        lt = raw = t - c.start
+        if lt < 0:                    # v5.6：轉場跨在接縫前面，這一段還沒正式開始
+            lt = 0.0
+            raw = max(raw, -self._head_room(c))
         tf = interp_keyframes(c, min(lt, c.dur))
         opacity = tf["opacity"]
         chars = None
@@ -664,7 +682,7 @@ class Engine:
             base = max(W, H) / 32
         else:
             from .signature import freeze_time
-            src, base = self._picture(c, freeze_time(c, lt))
+            src, base = self._picture(c, raw if raw < 0 else freeze_time(c, lt))
         if src is None:
             return None
         if c.kind in ("video", "photo") and c.face_mosaic not in ("", "無") and c.face_track:
@@ -891,6 +909,13 @@ class Engine:
             return bg.copy() if copy else bg
         return bg
 
+    def _head_room(self, c: Clip) -> float:
+        """影片在這一段開頭以前還有幾秒可以用（剪掉的前面）；轉場先開始時就會動，不會停住。"""
+        if c.kind != "video" or c.freeze or c.reverse or c.speed_curve or (c.scene and c.scene != "無"):
+            return 0.0
+        path, start, speed, pretimed = video_route(c, self.preview)
+        return 0.0 if pretimed else max(0.0, start / max(0.01, speed))
+
     def _picture(self, c: Clip, lt: float):
         W, H = self.W, self.H
         vw, vh = media_dims(c)
@@ -931,7 +956,7 @@ class Engine:
         elif ent:
             ent[1].close()
         if src is None:
-            lt0 = max(0.0, lt)
+            lt0 = lt if lt < 0 else max(0.0, lt)      # 小於 0：轉場先開始（_head_room 保證前面有畫面）
             if curve:
                 src = CurveSource(c, path, dw, dh, lt0, self.fps)
             else:

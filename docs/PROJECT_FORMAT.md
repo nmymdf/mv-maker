@@ -37,7 +37,7 @@
 | 想做的效果 | 欄位 |
 |---|---|
 | 照片推拉運鏡 | `keyframes`（t, scale, x, y, rot, opacity） |
-| 轉場 | 後一段的 `trans`、`trans_dur` |
+| 轉場 | 後一段的 `trans`、`trans_dur`、`trans_at`（0＝從後一段開頭開始、0.5＝接縫正中間、1＝到接縫剛好換完；不寫＝0） |
 | 招牌鏡頭 | `sig`、`sig_text`、`sig_t`、`sig_n` |
 | 爆款場景（v3.2） | `scene`、`scene_media`（素材清單，可用 "./相對路徑"）、`scene_text`（用 \| 分段）、`scene_beat`（一拍秒數）、`scene_faces`（每張的人臉位置 [x,y]） |
 | AI 3D 照片 / 人物特效 | `photo3d`、`photo3d_amount` / `person_fx`、`person_color` |

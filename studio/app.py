@@ -104,8 +104,23 @@ class OverflowRow(QWidget):
                 QTimer.singleShot(0, self._refit)
         return super().event(e)
 
+    def paintEvent(self, e):
+        # 最後一道保險（v5.6）：畫的時候發現有按鈕比自己需要的窄（字會被切掉）→ 重新算一次
+        super().paintEvent(e)
+        if hasattr(self, "left") and not getattr(self, "_wait", False):
+            bs = [b for b in self.findChildren(QPushButton) if b.isVisible()]
+            if any(b.width() < b.sizeHint().width() for b in bs):
+                key = (self.width(), sum(b.sizeHint().width() for b in bs), len(bs))
+                if key != getattr(self, "_tried", None):          # 同樣情況只試一次（真的太窄就不要一直重排）
+                    self._tried, self._wait = key, True
+                    QTimer.singleShot(0, self._refit)
+
     def _refit(self):
         self._wait = False
+        QTimer.singleShot(400, lambda: setattr(self, "_tried", None))
+        for b in self.findChildren(QPushButton):       # 版面記著套字體以前的寬度：叫它忘掉、重新量
+            b.updateGeometry()
+        self.lay.invalidate()
         self._fit(self.width())
 
     def resizeEvent(self, e):
@@ -1746,6 +1761,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.b_play2.setText("▶")
         self.render_timer.start()
         self.canvas.update()
+        self.timeline.viewport().update()             # 停下來：時間軸上還沒算好的圖繼續補
 
     def _player_state(self, on):
         if not on and self.playing:

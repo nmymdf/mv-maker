@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QToolTip
 from . import theme
 from .jobs import AsyncCache, np_qimage
 from .model import Clip, Project
+from . import tlpics
 
 HEADER_W = 196
 RULER_H = 36
@@ -61,9 +62,10 @@ class Timeline(QAbstractScrollArea):
         self.snap_x = None
         self.rubber = None
         self.drop_hint = None
-        self.trans_drop = None        # 拖轉場時滑鼠附近的接縫（片段 id；"" = 沒有）
+        self.trans_drop = None        # 拖轉場時滑鼠附近的接縫（(片段 id, 放的位置, 種類)；() = 不在接縫上）
         self.thumbs = AsyncCache(2)
         self.thumbs.updated.connect(lambda k: self.viewport().update())
+        self.pics = tlpics.TimelinePics(self)      # v5.6 文字、效果、濾鏡、範本、轉場的樣子
         self.waves = AsyncCache(1)
         self.waves.updated.connect(lambda k: self.viewport().update())
         self.font_small = QFont(self.font())
@@ -151,30 +153,45 @@ class Timeline(QAbstractScrollArea):
                 return c, "move"
         return None, None
 
-    # ------------------------------------------------------------ 轉場小方塊（v4.17，照 Filmora）
-    def trans_marker(self, c: Clip, y0, h) -> QRectF:
-        sz = max(16.0, min(30.0, h - 14.0))
-        x = self.t2x(c.start)
-        return QRectF(x - sz / 2, y0 + h / 2 - sz / 2, sz, sz)
+    # ------------------------------------------------------------ 轉場框（v5.6：畫出正在換的樣子，左右都能拉）
+    def trans_rect(self, c: Clip, y0, h, dur=None, at=None) -> QRectF:
+        """轉場在時間軸上的範圍。時間軸縮很小時也至少留一點寬度，才看得到、抓得到。"""
+        prev = self.p.prev_adjacent(c)
+        d = c.trans_dur if dur is None else dur
+        k = max(0.0, min(1.0, c.trans_at if at is None else at)) if prev is not None else 0.0
+        near = min(c.dur, prev.dur if prev is not None else c.dur) * self.pps
+        w = max(d * self.pps, min(30.0, max(10.0, near * 0.7)))
+        return QRectF(self.t2x(c.start) - w * k, y0 + 3, w, h - 6)
 
     def trans_at(self, pos):
-        """滑鼠在轉場小方塊上：回傳 (片段, "body") 或在轉場範圍右邊 (片段, "edge")。"""
+        """滑鼠在轉場上：(片段, "body")；在左右兩邊的把手上：(片段, "left" / "right")。"""
         r = self.row_at(pos.y())
         if not r or pos.x() < HEADER_W or r[0].kind != "video":
             return None, None
         t, y0, h = r
-        for c in reversed(self.p.track_clips(t.id)):
+        if pos.y() < y0 + 3 + min(14, h * 0.25):       # 最上面留給片段：轉場底下的接縫還是可以拉長短
+            seam = any(c.trans not in ("", "無") and abs(pos.x() - self.t2x(c.start)) <= EDGE
+                       for c in self.p.track_clips(t.id))
+            if seam:
+                return None, None
+        best = None
+        for c in self.p.track_clips(t.id):
             if not c.trans or c.trans == "無":
                 continue
-            if self.trans_marker(c, y0, h).adjusted(-3, -3, 3, 3).contains(QPointF(pos)):
-                return c, "body"
-            xe = self.t2x(c.start + min(c.trans_dur, c.dur))
-            if abs(pos.x() - xe) <= 5 and xe - self.t2x(c.start) > 18 and y0 + 3 <= pos.y() <= y0 + h - 3:
-                return c, "edge"
-        return None, None
+            q = self.trans_rect(c, y0, h)
+            if not (q.left() - 5 <= pos.x() <= q.right() + 5 and q.top() <= pos.y() <= q.bottom()):
+                continue
+            k = min(7.0, q.width() * 0.28)             # 框裡面留給「點一下選取」的部分
+            dl, dr = pos.x() - q.left(), q.right() - pos.x()
+            can_left = self.p.prev_adjacent(c) is not None
+            where = "left" if dl <= k and can_left else "right" if dr <= k else "body"
+            d = abs(pos.x() - q.center().x())
+            if best is None or d < best[0]:
+                best = (d, c, where)
+        return (best[1], best[2]) if best else (None, None)
 
     def seam_at(self, pos, rad: float = 18.0):
-        """拖轉場時：滑鼠附近的接縫（後面那一段）。沒有接縫但在片段上 → 那一段（放在它開頭）。"""
+        """滑鼠附近的接縫（後面那一段）。"""
         r = self.row_at(pos.y())
         if not r or pos.x() < HEADER_W or r[0].kind != "video":
             return None
@@ -188,7 +205,18 @@ class Timeline(QAbstractScrollArea):
                 best, bd = c, d
         return best
 
-    # ------------------------------------------------------------ 捲動 / 縮放
+    def seam_drop(self, pos):
+        """拖轉場時：（接縫後面那一段, 放的位置）。接縫左邊＝上一段結尾 1、上面＝正中間 0.5、右邊＝下一段開頭 0。"""
+        c = self.seam_at(pos, 90.0)
+        if c is None:
+            return None, 0.5
+        dx = pos.x() - self.t2x(c.start)
+        prev = self.p.prev_adjacent(c)
+        side = prev.dur if dx < 0 else c.dur
+        if abs(dx) > max(18.0, side * self.pps * 0.5):
+            return None, 0.5
+        return c, 0.5 if abs(dx) <= 12 else (1.0 if dx < 0 else 0.0)
+
     def update_scroll(self):
         if hasattr(self.app, "sync_zoom_slider"):
             self.app.sync_zoom_slider()
@@ -254,6 +282,7 @@ class Timeline(QAbstractScrollArea):
     # ------------------------------------------------------------ 畫
     def paintEvent(self, e):
         C = theme.C
+        self.pics.sync()
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.Antialiasing)
         W, H = self.viewport().width(), self.viewport().height()
@@ -351,38 +380,94 @@ class Timeline(QAbstractScrollArea):
         p.end()
 
     def _paint_trans(self, p, rows, H):
-        """接縫上的轉場小方塊；拖轉場時每個接縫亮一點，滑鼠附近那個最亮。"""
+        """轉場框：裡面是前後兩段正在換的樣子；拖轉場時先亮出要放的位置。"""
         st = getattr(self.app, "sel_trans", "")
         drop = getattr(self, "trans_drop", None)
-        dragging = drop is not None
+        W = self.viewport().width()
         for t, y0, h in rows:
             if t.kind != "video" or y0 + h < RULER_H or y0 > H:
                 continue
             for c in self.p.track_clips(t.id):
                 has = bool(c.trans and c.trans != "無")
-                seam = c.start > 0.01 and self.p.prev_adjacent(c) is not None
-                if dragging and seam:
+                prev = self.p.prev_adjacent(c)
+                if drop is not None and c.start > 0.01 and prev is not None:
                     x = self.t2x(c.start)
-                    hot = drop == c.id
                     p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(32, 201, 180, 150 if hot else 60))
-                    p.drawRoundedRect(QRectF(x - (5 if hot else 2.5), y0 + 2, 10 if hot else 5, h - 4), 3, 3)
+                    p.setBrush(QColor(32, 201, 180, 90))
+                    p.drawRoundedRect(QRectF(x - 2.5, y0 + 2, 5, h - 4), 3, 3)
+                if drop and drop[0] == c.id:           # 拖著轉場停在這個接縫：先畫出放開後的樣子
+                    _, at, name = drop
+                    from .app_trans import max_trans
+                    d = min(c.trans_dur or 1.0, max_trans(self.p, c, at))
+                    q = self.trans_rect(c, y0, h, max(d, 34.0 / self.pps), at)
+                    self._paint_trans_box(p, c, prev, name, q, d, True, t)
+                    from .app_trans import pos_name
+                    self._pill(p, pos_name(at), q.center().x(), q.top() + 12, QColor(theme.C["gold"]), QColor("#15171C"), W)
+                    continue
                 if not has:
                     continue
-                mr = self.trans_marker(c, y0, h)
-                sel = st == c.id
-                p.setPen(QPen(QColor(theme.C["gold"]), 3) if sel else QPen(QColor(0, 0, 0, 160), 1.2))
-                p.setBrush(QColor(20, 150, 135) if not sel else QColor(32, 201, 180))
-                if self.hover == "trans:" + c.id and not sel:
-                    p.setBrush(QColor(28, 180, 162))
-                p.drawRoundedRect(mr, 5, 5)
-                # 蝴蝶結圖示（兩個相對的三角形）
-                k = mr.width() * 0.26
-                cx, cy = mr.center().x(), mr.center().y()
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor("#FFFFFF"))
-                p.drawPolygon(QPolygonF([QPointF(cx - k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx - k * 1.2, cy + k)]))
-                p.drawPolygon(QPolygonF([QPointF(cx + k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx + k * 1.2, cy + k)]))
+                q = self.trans_rect(c, y0, h)
+                if q.right() < HEADER_W or q.left() > W:
+                    continue
+                self._paint_trans_box(p, c, prev, c.trans, q, c.trans_dur, st == c.id, t)
+
+    def _pill(self, p, s, cx, cy, bg, fg, W):
+        """小標籤（置中在 cx，不超出畫面）。"""
+        p.setFont(self.font_clip)
+        fm = QFontMetrics(self.font_clip)
+        w, h = fm.horizontalAdvance(s) + 12, fm.height() + 2
+        x = min(max(cx - w / 2, HEADER_W + 2), W - w - 2)
+        r = QRectF(x, cy - h / 2, w, h)
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawRoundedRect(r, 4, 4)
+        p.setPen(fg)
+        p.drawText(r, Qt.AlignCenter, s)
+
+    def _paint_trans_box(self, p, c, prev, name, q, dur, hot, track):
+        from . import tlpics as TP
+        hover = self.hover == "trans:" + c.id
+        path = QPainterPath()
+        path.addRoundedRect(q, 5, 5)
+        p.save()
+        p.setClipPath(path, Qt.IntersectClip)
+        p.fillPath(path, QColor(18, 92, 84))
+        n = max(1, min(5, int(q.width() / max(20.0, q.height() * 1.1))))
+        cw, got = q.width() / n, False
+        for i in range(n):
+            im = self.pics.trans(prev, c, name, i, n, q.height() * self.devicePixelRatioF())
+            if im is None:
+                continue
+            got = True
+            s_ = min(float(im.width()), im.height() * cw / max(1.0, q.height()))
+            p.drawImage(QRectF(q.left() + i * cw, q.top(), cw + 0.5, q.height()), im,
+                        QRectF((im.width() - s_) / 2, 0, s_, im.height()))
+        p.restore()
+        if not got and TP:                                # 還在算：先畫蝴蝶結圖示
+            k = min(8.0, q.width() * 0.26)
+            cx, cy = q.center().x(), q.center().y()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FFFFFF"))
+            p.drawPolygon(QPolygonF([QPointF(cx - k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx - k * 1.2, cy + k)]))
+            p.drawPolygon(QPolygonF([QPointF(cx + k * 1.2, cy - k), QPointF(cx, cy), QPointF(cx + k * 1.2, cy + k)]))
+        col = QColor(theme.C["gold"]) if hot else QColor(32, 201, 180)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(col, 3 if hot else 2.6 if hover else 2))
+        p.drawRoundedRect(q, 5, 5)
+        # 左右把手
+        p.setPen(QPen(QColor(0, 0, 0, 120), 0.8))
+        p.setBrush(col)
+        hh = min(26.0, q.height() * 0.45)
+        hw = 7.0 if q.width() >= 26 else 5.0
+        p.drawRoundedRect(QRectF(q.right() - hw / 2, q.center().y() - hh / 2, hw, hh), 2.5, 2.5)
+        if prev is not None:
+            p.drawRoundedRect(QRectF(q.left() - hw / 2, q.center().y() - hh / 2, hw, hh), 2.5, 2.5)
+        fm = QFontMetrics(self.font_clip)
+        s_ = f"{dur:.4g} 秒"
+        dragging = bool(self.drag and self.drag.get("mode") == "trans_dur" and self.drag.get("clip") == c.id)
+        if dragging or q.width() > fm.horizontalAdvance(s_) + 20:
+            self._pill(p, s_, q.center().x(), q.bottom() - fm.height() / 2 - 4, QColor(0, 0, 0, 185), QColor("#FFFFFF"),
+                       self.viewport().width())
 
     def _paint_ruler(self, p, W):
         C = theme.C
@@ -495,6 +580,98 @@ class Timeline(QAbstractScrollArea):
                 p.setPen(QPen(QColor("#FF8A8A"), 2))
                 p.drawLine(QPointF(r.left() + 5, r.bottom() - 5), QPointF(r.right() - 5, r.top() + 5))
 
+    def _paint_look(self, p, c: Clip, r: QRectF):
+        """v5.6：畫出這一段真正的樣子。回傳 "solo"（一張圖＋名字，已經畫好）、"tiles"（一格一格）或 None（照舊）。"""
+        P = self.pics
+        dpr = self.devicePixelRatioF()
+        W = self.viewport().width()
+        if tlpics.is_solo(c):
+            im = P.solo(c, r.height() * dpr)
+            if im is None or im.isNull():
+                return None
+            hh = r.height() - 6
+            ww = hh * im.width() / im.height()
+            room = r.width() - 10
+            if ww > room:
+                ww, hh = room, room * im.height() / im.width()
+            if hh < 11 or ww < 8:                     # 縮到看不清楚：用原本的文字
+                return None
+            p.fillRect(r, QColor(*tlpics.NAVY))
+            x = max(r.left() + 5, min(HEADER_W + 5.0, r.right() - ww - 5))
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(QRectF(x, r.center().y() - hh / 2, ww, hh), im)
+            nm = tlpics.tag_of(c)[0][1]
+            p.setFont(self.font_clip)
+            fm = QFontMetrics(self.font_clip)
+            left = r.right() - (x + ww + 8) - 6
+            if nm and left > fm.horizontalAdvance("字") * 2.2:
+                p.setPen(QColor(200, 205, 214))
+                p.drawText(QRectF(x + ww + 8, r.top(), left, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                           fm.elidedText(nm, Qt.ElideRight, int(left)))
+            return "solo"
+        kind = "element" if c.kind == "element" else "adjust" if c.kind == "adjust" else \
+            "frame" if c.kind in ("photo", "video") and (tlpics.is_scene(c) or tlpics.has_look(c)) else ""
+        if not kind or r.height() <= 20:
+            return None
+        cw, ch = self.p.size(144)
+        ih = r.height()
+        tw = max(18.0, ih * cw / max(1, ch))
+        x = r.left() + int(max(0, (max(r.left(), HEADER_W) - r.left()) // tw)) * tw
+        got = False
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        while x < r.right() and x < W:
+            lt = min(c.dur * 0.98, max(0.0, (x + min(tw, r.right() - x) / 2 - r.left()) / self.pps))
+            if kind == "element":
+                im = P.element(c, (int((x - r.left()) / tw) % 4) / 4 + 0.01, ih * dpr)
+            elif kind == "adjust":
+                im = P.adjust(c, c.start + lt, ih * dpr)
+            else:
+                im = P.frame(c, lt, ih * dpr, tw / self.pps)
+            if im is not None:
+                if not got and kind != "frame":
+                    p.fillRect(r, QColor(*tlpics.NAVY))
+                got = True
+                p.drawImage(QRectF(x, r.top(), tw + 0.6, ih), im)
+            x += tw
+        return "tiles" if got else None
+
+    def _paint_label(self, p, c: Clip, r: QRectF, label: str, badges: list):
+        """左上角的小標籤：種類（青綠）＋名字，後面是檔名和其他標記。"""
+        fm = QFontMetrics(self.font_clip)
+        tags = tlpics.tag_of(c) if c.kind not in ("text", "card", "audio") else []
+        x = max(r.left(), float(HEADER_W)) + 4
+        if c.kind in ("photo", "video") and c.trans not in ("", "無"):       # 不要被轉場框蓋住
+            q = self.trans_rect(c, 0, 40)
+            if q.right() + 8 > x and r.right() - q.right() > 30:
+                x = q.right() + 8
+        right = r.right() - 4
+        hh = min(fm.height() + 2.0, r.height())
+        if tags and c.kind in ("element", "adjust"):
+            label = "" if c.kind == "element" else label
+        used = {n for _, n in tags}
+        rest = [b for b in badges if b not in used and not (tags and b in ("LUT", "調色"))]
+        parts = [(QColor(56, 214, 194), t + " ", QColor("#FFFFFF"), n + "　") for t, n in tags]
+        tail = label + ("  [" + "・".join(rest) + "]" if rest else "")
+        if tail:
+            parts.append((None, "", QColor("#FFFFFF") if not tags else QColor(205, 210, 218), tail))
+        if not parts or right - x < 14:
+            return
+        total = sum(fm.horizontalAdvance(a) + fm.horizontalAdvance(b) for _, a, _, b in parts)
+        w = min(total + 8, right - x)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 150))
+        p.drawRoundedRect(QRectF(x - 2, r.top() + 2, w + 2, hh), 4, 4)
+        cx = x + 3
+        for c1, a, c2, b in parts:
+            for col, s_ in ((c1, a), (c2, b)):
+                room = right - cx - 3
+                if not s_ or room < 8:
+                    continue
+                p.setPen(col)
+                p.drawText(QRectF(cx, r.top() + 2, room, hh), Qt.AlignVCenter | Qt.AlignLeft,
+                           fm.elidedText(s_, Qt.ElideRight, int(room)))
+                cx += fm.horizontalAdvance(s_)
+
     def _paint_clip(self, p, c: Clip, r: QRectF, selected: bool, track):
         C = theme.C
         col = QColor(theme.CLIP_COLORS.get(c.kind, "#555"))
@@ -506,8 +683,9 @@ class Timeline(QAbstractScrollArea):
         p.setClipPath(path, Qt.IntersectClip)
         p.fillPath(path, col)
         ih = int(r.height())
+        solo = self._paint_look(p, c, r) if ih > 14 else None
         # 縮圖
-        if c.kind in ("video", "photo") and ih > 20:
+        if solo is None and c.kind in ("video", "photo") and ih > 20:
             tw = max(20, int(ih * 16 / 9))
             x = r.left()
             vis_l = max(r.left(), HEADER_W)
@@ -591,15 +769,6 @@ class Timeline(QAbstractScrollArea):
                 p.setBrush(QColor(255, 214, 90))
                 for t_, g in pts:
                     p.drawEllipse(QPointF(r.left() + t_ * self.pps, vy(g)), 4.5, 4.5)
-        # 轉場
-        if c.trans and c.trans != "無":
-            tw = min(r.width(), c.trans_dur * self.pps)
-            g = QLinearGradient(r.left(), 0, r.left() + tw, 0)
-            g.setColorAt(0, QColor(32, 201, 180, 130))
-            g.setColorAt(1, QColor(32, 201, 180, 30))
-            p.fillRect(QRectF(r.left(), r.top(), tw, r.height()), g)
-            p.setPen(QPen(QColor(32, 201, 180, 200), 2))
-            p.drawLine(QPointF(r.left() + tw, r.top() + 4), QPointF(r.left() + tw, r.bottom() - 4))
         # 文字標籤
         if c.kind == "text":
             label = c.text.replace("\n", " ")
@@ -608,7 +777,7 @@ class Timeline(QAbstractScrollArea):
         elif c.kind == "element":
             label = "元素：" + (c.elem or "")
         elif c.kind == "adjust":
-            label = c.name or "調整圖層"
+            label = (c.name or "調整圖層") if not tlpics.tag_of(c) else ""
         else:
             label = c.name or os.path.basename(c.path)
         badges = []
@@ -641,13 +810,8 @@ class Timeline(QAbstractScrollArea):
         if c.denoise_ai:
             badges.append("AI降噪")
         p.setFont(self.font_clip)
-        band = QRectF(r.left(), r.top(), r.width(), 18)
-        p.fillRect(band, QColor(0, 0, 0, 110))
-        p.setPen(QColor("#FFFFFF"))
-        txt = label + ("  [" + "・".join(badges) + "]" if badges else "")
-        lx = max(r.left() + 6, HEADER_W + 4)
-        p.drawText(QRectF(lx, r.top(), r.right() - lx - 4, 18), Qt.AlignVCenter | Qt.AlignLeft,
-                   QFontMetrics(self.font_clip).elidedText(txt, Qt.ElideRight, int(max(0, r.right() - lx - 4))))
+        if solo is None or solo == "tiles":
+            self._paint_label(p, c, r, label, badges)
         if c.color_label:
             p.fillRect(QRectF(r.left(), r.bottom() - 5, r.width(), 5), QColor(c.color_label))
         p.restore()
@@ -656,6 +820,8 @@ class Timeline(QAbstractScrollArea):
             p.setPen(QPen(QColor(C["gold"]), 3))
         elif self.hover == c.id:
             p.setPen(QPen(QColor(255, 255, 255, 160), 1.5))
+        elif solo is not None:                       # 畫了圖案：外框用這一類的顏色，還是分得出種類
+            p.setPen(QPen(QColor(theme.CLIP_COLORS.get(c.kind, "#555")).lighter(135), 1.8))
         else:
             p.setPen(QPen(QColor(0, 0, 0, 120), 1))
         p.setBrush(Qt.NoBrush)
@@ -729,10 +895,13 @@ class Timeline(QAbstractScrollArea):
         tc, tw = self.trans_at(pos)
         if tc is not None:
             tr_ = self.p.track(tc.track)
-            self.app.select_trans(tc.id, seek=tw == "body")
-            if tw == "edge" and not (tr_ and tr_.locked):
+            self.app.select_trans(tc.id, seek=tw == "body" and not (tr_ and tr_.hidden))
+            if tw in ("left", "right") and not (tr_ and tr_.locked):
+                q = self.trans_rect(tc, 0, 40)
+                k = tc.trans_at if self.p.prev_adjacent(tc) else 0.0
+                # 時間軸縮很小時，框會畫得比真的寬：從畫出來的寬度開始拉，拉一點點不會跳
                 self.drag = {"mode": "trans_dur", "x0": pos.x(), "y0": pos.y(), "started": False, "clip": tc.id,
-                             "dur0": tc.trans_dur}
+                             "side": tw, "dur0": tc.trans_dur, "at0": k, "extra": q.width() / self.pps - tc.trans_dur}
             return
         c, where = self.clip_at(pos)
         if c and where in ("left", "right") and (e.modifiers() & Qt.ControlModifier):
@@ -836,8 +1005,9 @@ class Timeline(QAbstractScrollArea):
                 if self.hover != "trans:" + tc.id:
                     self.hover = "trans:" + tc.id
                     self.viewport().update()
-                self.viewport().setCursor(Qt.SizeHorCursor if tw == "edge" else Qt.PointingHandCursor)
-                self.setToolTip(f"轉場「{tc.trans}」{tc.trans_dur:g} 秒　點一下改、右鍵選單、拉右邊改長度")
+                self.viewport().setCursor(Qt.SizeHorCursor if tw != "body" else Qt.PointingHandCursor)
+                from .app_trans import pos_name
+                self.setToolTip(f"轉場「{tc.trans}」{tc.trans_dur:g} 秒（{pos_name(tc.trans_at)}）　拉左右兩邊改長短、點一下換種類或位置、右鍵選單")
                 return
             self.setToolTip("")
             c, where = self.clip_at(pos)
@@ -871,7 +1041,7 @@ class Timeline(QAbstractScrollArea):
                     return
                 d["started"] = True
                 self.app.checkpoint()
-            self.app.set_trans_dur(c, d["dur0"] + (pos.x() - d["x0"]) / self.pps)
+            self.app.drag_trans(c, d, (pos.x() - d["x0"]) / self.pps)
             self.app.say(f"轉場長度 {c.trans_dur:g} 秒")
             self.app.live_update()
             self.viewport().update()
@@ -1159,8 +1329,8 @@ class Timeline(QAbstractScrollArea):
         fxk = self._fx_of(e.mimeData())
         if fxk and fxk[0] == "trans":
             # 轉場：接縫發亮（照 Filmora）；不在接縫上但在片段上 → 片段發亮（放在它的開頭）
-            sc = self.seam_at(pos)
-            self.trans_drop = sc.id if sc else ""
+            sc, at = self.seam_drop(pos)
+            self.trans_drop = (sc.id, at, fxk[1]) if sc else ()
             c, _ = (None, None) if sc else self.clip_at(pos)
             self.hover = c.id if c else None
             self.drop_hint = None
@@ -1200,10 +1370,10 @@ class Timeline(QAbstractScrollArea):
             k, n = fxk
             self.trans_drop = None
             if k == "trans":
-                sc = self.seam_at(pos)
+                sc, at = self.seam_drop(pos)
                 if sc is None and c is not None and c.is_visual() and c.kind not in ("text", "card", "adjust"):
                     sc = c
-                self.app.apply_trans_at(n, sc)
+                self.app.apply_trans_at(n, sc, at)
                 e.acceptProposedAction()
                 self.viewport().update()
                 return

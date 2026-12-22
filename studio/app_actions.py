@@ -416,7 +416,7 @@ class Actions:
 
     FX_FIELDS = ("motion", "motion_amount", "filter", "filter_amount", "brightness", "contrast", "saturation",
                  "temperature", "tint", "highlights", "shadows", "sharpen", "pdenoise", "blur", "vignette", "grain", "effect",
-                 "trans", "trans_dur", "anim_in", "anim_out", "lut", "lut_amount", "curves", "hsl", "wheels",
+                 "trans", "trans_dur", "trans_at", "anim_in", "anim_out", "lut", "lut_amount", "curves", "hsl", "wheels",
                  "beauty_smooth", "beauty_white", "blend", "mask", "mask_size", "mask_feather", "mask_invert")
     TEXT_FX_FIELDS = ("font", "font_size", "color", "stroke_color", "stroke_w", "shadow", "box", "box_color",
                       "box_opacity", "bold", "italic", "align", "line_space", "letter_space", "text_in", "text_out",
@@ -709,6 +709,9 @@ class Actions:
             if name in getattr(self, "tl_btns", {}):
                 self.tl_btns[name]._force_hidden = audio       # 一排按鈕放不下時也照這個
                 self.tl_btns[name].setVisible(not audio)
+                row = self.tl_btns[name].parentWidget()
+                if hasattr(row, "_refit"):                       # v5.6：叫出來以後要重新算放不放得下（以前全部擠在一起、字被切）
+                    row._refit()
         self.b_magnet.setVisible(not audio)
         self.b_more_ratio.setVisible(not audio)
         if audio:
@@ -1018,6 +1021,15 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v5.6 新功能】",
+            "‧ 時間軸直接看得到樣子：文字、字卡、貼圖、灰塵櫻花煙火、效果、濾鏡、範本都畫出圖案，效果和濾鏡套在你自己的照片上。",
+            "‧ 轉場框裡是你前後兩段正在換的樣子，每一種都不同，不再全部是同一個圖示。",
+            "‧ 轉場長短直接拉：左邊、右邊都能拉，框裡會顯示幾秒；時間軸縮得很小也抓得到。",
+            "‧ 轉場放哪裡看得到：拖到接縫左邊＝上一段的結尾、接縫上＝正中間、接縫右邊＝下一段的開頭，放開前會先亮出來。",
+            "  之後想改：點轉場，右邊「放在」換一個，或在轉場上按右鍵。以前做的專案，轉場位置不變。",
+            "‧ 換場時兩段影片都會繼續動，不會先停在一張畫面上（影片前後要有剪掉的部分可以用）。",
+            "‧ 修正：開專案後，時間軸上面那排按鈕有時會擠在一起、字被切到。",
+            "",
             "【v5.5 新功能】",
             "‧ 一次匯出好幾支：匯出頁上面「匯出清單」，按「＋ 加入這一支」，同一支可以列好幾種（YouTube、直式、LINE、只要聲音），也可以加別的專案檔。",
             "  勾選後按「開始匯出」就一支接一支做完；檔名打錯或找不到檔案的會標紅、不會匯出，其他照樣做。清單關掉再開還在。",
@@ -1087,7 +1099,7 @@ class Actions:
             "",
             "【v4.17 新功能】",
             "‧ 轉場用法跟 Filmora 一樣：從左邊「轉場」頁把縮圖拖到時間軸上兩段影片中間的接縫（接縫會發亮），放開就套用。",
-            "‧ 接縫上會出現青綠色的轉場小方塊：點它，右邊變成「轉場」，可以改種類、長度，或按「套用到全部接縫」「拿掉這個轉場」。",
+            "‧ 接縫上會出現轉場框：點它，右邊變成「轉場」，可以改種類、長度，或按「套用到全部接縫」「拿掉這個轉場」。",
             "‧ 小方塊右邊那條線可以拖，直接改轉場長度；選著小方塊按 Delete 拿掉、右鍵有選單；選著小方塊時在轉場頁雙擊就換成那一種。",
             "",
             "【v4.16 新功能】",
@@ -2411,6 +2423,7 @@ class Actions:
         try:
             from .fxgrid import worker
             worker().set_paused(busy)
+            self.timeline.pics.set_paused(busy)
         except Exception:
             pass
         self.progress.setVisible(busy)
@@ -2440,6 +2453,7 @@ class Actions:
         self.renderer.stop()
         self.meter_timer.stop()
         self.mixer_panel.stop()
+        self.timeline.pics.stop()
         from .fxgrid import shutdown
         shutdown()
         super().closeEvent(e)

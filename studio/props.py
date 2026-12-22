@@ -20,6 +20,9 @@ from .model import EASES
 from . import textanim as TA
 from . import elements as ELEM
 from . import cards as CARDS
+from .app_trans import POS as _POS
+
+TRANS_POS = list(_POS)          # 上一段的結尾 / 正中間 / 下一段的開頭
 
 COLORS = {"白色": "#FFFFFF", "黑色": "#000000", "金色": "#E8B84A", "紅色": "#E53935", "黃色": "#FFE14D",
           "橘色": "#FF8A00", "綠色": "#2FBF71", "藍色": "#2F80ED", "淡藍": "#9ED8FF", "紫色": "#8E44AD",
@@ -58,7 +61,8 @@ R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 2
                ("blend", "混合模式", "combo", fx.BLENDS), ("matte", "軌道遮罩（用正上方那一軌）", "combo", _MATTES)]
 R_MOTION = [("§", "動態與轉場"), ("motion", "動態效果", "combo", fx.MOTIONS),
             ("motion_amount", "動態幅度", "number", N(0, 100, 0, 100, "%")),
-            ("trans", "進場轉場", "combo", fx.TRANSITIONS), ("trans_dur", "轉場長度（秒）", "number", N(0.1, 5, 1))]
+            ("trans", "進場轉場", "combo", fx.TRANSITIONS), ("trans_dur", "轉場長度（秒）", "number", N(0.1, 5, 1)),
+            ("trans_at", "轉場放在", "combo", TRANS_POS)]
 R_COLOR = [("§", "濾鏡與調色"), ("filter", "濾鏡", "combo", list(fx.FILTERS)),
            ("filter_amount", "濾鏡強度", "number", N(0, 150, 0, 100, "%")),
            ("brightness", "亮度", "number", N(-100, 100, 0, 100)), ("contrast", "對比", "number", N(-100, 100, 0, 100)),
@@ -183,7 +187,8 @@ def rows_for(kind: str) -> list:
         return _settings_rows()
     if kind == "transition":          # v4.17：點時間軸上的轉場小方塊
         return [("§", "轉場"), ("trans", "種類", "combo", fx.TRANSITIONS),
-                ("trans_dur", "長度（秒）", "number", N(0.1, 5, 1))]
+                ("trans_dur", "長度（秒）", "number", N(0.1, 5, 1)),
+                ("trans_at", "放在", "combo", TRANS_POS)]
     return []
 
 
@@ -350,6 +355,9 @@ class PropTable(ExcelTable):
             return (v or "").replace("\n", " / ")
         if row[0] == "api_key" and v:
             return v[:7] + "…" + v[-4:] if len(v) > 14 else "已填"
+        if row[0] == "trans_at":
+            from .app_trans import pos_name
+            return pos_name(v or 0.0)
         if row[0] == "text_style" and not v:
             return "（不套用）"
         return "" if v is None else str(v)
@@ -511,6 +519,10 @@ class PropTable(ExcelTable):
                     t.text_style = ""
             QTimer.singleShot(0, lambda: self.app.after_edit(refresh_props=True))
             return True
+        elif k == "trans_at":
+            if text not in _POS:
+                return False
+            v = _POS[text]
         elif k in ("fps",):
             v = int(text)
         else:
@@ -547,10 +559,15 @@ class PropTable(ExcelTable):
                 # 改速度：長度跟著變（原始片段長度不變）
                 span = t.src_span()
                 t.dur = round(span / v, 3)
+            if k == "trans" and v not in ("", "無") and cur in ("", "無", None):
+                self.app.new_trans(t, v)
+                continue
             try:
                 setattr(t, k, type(cur)(v) if cur is not None and not isinstance(cur, bool) else v)
             except (TypeError, ValueError):
                 setattr(t, k, v)
+            if k == "trans_at":
+                self.app.set_trans_dur(t, t.trans_dur)
         QTimer.singleShot(0, lambda: self.app.after_edit(audio=k in AUDIO_KEYS, refresh_props=k in ("speed", "fit", "dur", "scene")
                                                      or self.kind == "transition"))
         return True

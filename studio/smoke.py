@@ -8460,6 +8460,189 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v420")
 
+    def s_v56():
+        """v5.6（F155）：時間軸畫出每一種的樣子；轉場放三個位置、左右都能拉、縮小也抓得到、兩段都會動。"""
+        bad, res = [], []
+        old_ = w.p
+        pps0_, xoff0_ = w.timeline.pps, w.timeline.xoff
+        try:
+            import numpy as _np56
+            from PySide6.QtCore import QPoint as _QP56, QPointF as _QF56, QEvent as _QE56, Qt as _Qt56
+            from PySide6.QtGui import QMouseEvent as _ME56
+            from .model import Project as _P56, Clip as _C56
+            from .engine import Engine as _E56
+            from .stickers import sticker_path as _sp56
+            from . import app_trans as _at56, tlpics as _tp56
+            files_ = [os.path.join(demo, x) for x in sorted(os.listdir(demo))]
+            ph_ = [f for f in files_ if f.lower().endswith((".jpg", ".png"))][:3]
+            vid_ = next((f for f in files_ if f.lower().endswith(".mp4")), None)
+            p_ = _P56()
+            tx_ = p_.add_track("text")
+            top_, ad_, ma_ = (p_.add_track("video") for _ in range(3))
+            p_.tracks = [tx_, top_, ad_, ma_]
+            p_.clips = [_C56("photo", ma_.id, 0, 4, ph_[0], name="A"), _C56("photo", ma_.id, 4, 4, ph_[1 % len(ph_)], name="B"),
+                        _C56("photo", ma_.id, 8, 6, ph_[-1], name="C", scene="照片牆滾動", scene_media=list(ph_)),
+                        _C56("photo", ma_.id, 14, 4, ph_[0], name="D", filter="黑白"),
+                        _C56("text", tx_.id, 0, 4, text="你好", text_style="金色質感"),
+                        _C56("card", tx_.id, 5, 5, card="雙線框標題", text="標題"),
+                        _C56("photo", top_.id, 0, 3, _sp56("愛心"), name="愛心", fit="完整顯示"),
+                        _C56("element", top_.id, 4, 4, elem="灰塵粒子"), _C56("element", top_.id, 9, 4, elem="漏光暖橘"),
+                        _C56("adjust", ad_.id, 0, 4, effect="老電影"), _C56("adjust", ad_.id, 5, 4, filter="復古")]
+            w.p = p_
+            w.new_token() if hasattr(w, "new_token") else None
+            w.sel = []
+            w.pause()
+            w.after_edit()
+            b_ = p_.clips[1]
+            tl_ = w.timeline
+            w.apply_trans_at("向左推", b_, 0.5)
+            w.set_trans_dur(b_, 1.0)
+            tl_.xoff, tl_.pps = 0.0, 40.0
+
+            def wait_(sec=40):
+                t0_ = time.time()
+                while time.time() - t0_ < sec:
+                    tl_.viewport().repaint()
+                    app.processEvents()
+                    time.sleep(0.02)
+                    if tl_.pics.idle() and tl_.pics.data:
+                        break
+            wait_()
+            nd_ = {k[0] for k, v in tl_.pics.data.items() if v is not None}
+            res.append(f"pics={len(tl_.pics.data)} kinds={''.join(sorted(nd_))}")
+            if {"s", "e", "f", "a", "x"} - nd_:
+                bad.append(f"missing pics {sorted({'s', 'e', 'f', 'a', 'x'} - nd_)}")
+            none_ = [k[0] for k, v in tl_.pics.data.items() if v is None]
+            if none_:
+                bad.append(f"empty pics {none_[:5]}")
+            shot("56_timeline_pictures")()
+            # 引擎：正中間＝接縫前就開始換；開頭＝接縫前不動；結尾＝到接縫就換完
+            e_ = _E56(p_, 320, 180, 30)
+            try:
+                for tr_ in (top_, ad_, tx_):
+                    tr_.hidden = True
+
+                def fr_(t_, at_, name_="向左推"):
+                    b_.trans, b_.trans_at = name_, at_
+                    return e_.frame(t_).astype(int)
+                A_, B_ = fr_(3.0, 0.0, "無"), fr_(5.0, 0.0, "無")
+                df_ = lambda a, b: float(_np56.abs(a - b).mean())
+                if df_(fr_(3.7, 0.5), A_) < 2:
+                    bad.append("center not started before seam")
+                if df_(fr_(3.7, 0.0), A_) > 1.5:
+                    bad.append("start pos moved early")
+                if df_(fr_(4.02, 1.0), B_) > 3:
+                    bad.append("end pos not finished at seam")
+                if df_(fr_(4.7, 0.5), B_) > 1.5:
+                    bad.append("center too long")
+                m1_, m2_ = fr_(3.995, 0.5), fr_(4.005, 0.5)
+                if df_(m1_, m2_) > df_(m2_, fr_(4.015, 0.5)) * 1.6 + 1.5:      # 跟旁邊同樣長的時間比，不能突然跳
+                    bad.append(f"jump at seam {df_(m1_, m2_):.1f}")
+                old_gl_ = os.environ.get("AV_GL")          # 顯示卡算的要跟 CPU 一樣
+                os.environ["AV_GL"] = "1"
+                g_ = _E56(p_, 320, 180, 30)
+                try:
+                    if g_.enable_gl():
+                        for nm_ in ("淡入淡出", "圓形展開", "向左推"):
+                            for t_ in (3.7, 4.2):
+                                c0_ = fr_(t_, 0.5, nm_)
+                                d_ = df_(g_.frame(t_).astype(int), c0_)
+                                if d_ > 2.5 or g_.gl_failed:
+                                    bad.append(f"gl {nm_} {t_} {d_:.1f}")
+                        res.append("gl")
+                finally:
+                    g_.close()
+                    os.environ.pop("AV_GL") if old_gl_ is None else os.environ.update(AV_GL=old_gl_)
+                if vid_:                    # 影片剪掉的前面還有畫面：轉場先開始時會動，不會停住
+                    v_ = _C56("video", ma_.id, 4, 3, vid_, src_in=3.0, src_len=15.0)
+                    f1_, f2_ = e_.clip_layer(v_, 3.2)[0].astype(int), e_.clip_layer(v_, 3.9)[0].astype(int)
+                    if df_(f1_, f2_) < 0.05:
+                        bad.append("video head not moving")
+            finally:
+                e_.close()
+                for tr_ in (top_, ad_, tx_):
+                    tr_.hidden = False
+            # 用滑鼠拉：時間軸縮到很小也要抓得到左右兩邊
+            row_ = next(r for r in tl_.rows() if r[0].id == ma_.id)
+            y_ = int(row_[1] + row_[2] * 0.6)
+            vp_ = tl_.viewport()
+
+            def drag_(x0, x1):
+                for typ_, x_, bt_, bs_ in ([(_QE56.MouseButtonPress, x0, _Qt56.LeftButton, _Qt56.LeftButton)]
+                                           + [(_QE56.MouseMove, x0 + (x1 - x0) * k / 6, _Qt56.NoButton, _Qt56.LeftButton) for k in range(1, 7)]
+                                           + [(_QE56.MouseButtonRelease, x1, _Qt56.LeftButton, _Qt56.NoButton)]):
+                    pt_ = _QP56(int(x_), y_)
+                    app.sendEvent(vp_, _ME56(typ_, _QF56(pt_), _QF56(vp_.mapToGlobal(pt_)), bt_, bs_, _Qt56.NoModifier))
+                app.processEvents()
+            for pps_ in (6.0, 12.0, 40.0, 120.0):
+                for side_ in ("left", "right"):
+                    for at_ in (0.0, 0.5, 1.0):
+                        b_.trans, b_.trans_at, b_.trans_dur = "淡入淡出", at_, 1.0
+                        tl_.xoff, tl_.pps = 0.0, pps_
+                        q_ = tl_.trans_rect(b_, row_[1], row_[2])
+                        x_ = q_.left() if side_ == "left" else q_.right()
+                        hit_ = tl_.trans_at(_QP56(int(round(x_)), y_))
+                        if hit_ != (b_, side_):
+                            bad.append(f"handle {pps_} {side_} {at_} {hit_[1]}")
+                            continue
+                        d_ = max(12, pps_ * 0.5)
+                        drag_(x_, x_ + (-d_ if side_ == "left" else d_))
+                        if not b_.trans_dur > 1.05:
+                            bad.append(f"longer {pps_} {side_} {at_} {b_.trans_dur}")
+                        if b_.trans_dur > _at56.max_trans(p_, b_) + 0.011:
+                            bad.append(f"over max {b_.trans_dur}")
+                        if at_ == 0.5 and b_.trans_at != 0.5:
+                            bad.append(f"center moved {b_.trans_at}")
+            tl_.pps = 40.0
+            b_.trans_at, b_.trans_dur = 0.5, 2.0
+            q_ = tl_.trans_rect(b_, row_[1], row_[2])
+            drag_(q_.right(), q_.right() - 20)
+            if not b_.trans_dur < 1.2:
+                bad.append(f"shorter {b_.trans_dur}")
+            w.undo()
+            b_ = w.p.clip(b_.id)
+            if abs(b_.trans_dur - 2.0) > 0.01:
+                bad.append(f"undo {b_.trans_dur}")
+            # 拖進來：接縫左邊／上面／右邊
+            sx_ = tl_.t2x(b_.start)
+            for dx_, want_ in ((-40, 1.0), (0, 0.5), (40, 0.0)):
+                c_, at_ = tl_.seam_drop(_QP56(int(sx_ + dx_), y_))
+                if c_ is not b_ or at_ != want_:
+                    bad.append(f"drop {dx_} {at_}")
+                tl_.trans_drop = (b_.id, at_, "圓形展開")
+                tl_.viewport().repaint()
+            tl_.trans_drop = None
+            from .app import OverflowRow as _OR56      # 工具列的字不能被擠到（v5.5 開程式後字體才套好，會窄幾個像素）
+            for r_ in w.findChildren(_OR56):
+                bad += [f"toolbar cut {x.text()}" for x in r_.findChildren(type(w.b_snap))
+                        if x.isVisible() and x.width() < x.sizeHint().width()]
+            # 右邊屬性「放在」；拿掉轉場
+            w.select_trans(b_.id)
+            r_ = next(i for i, r in enumerate(w.props.rows) if r[0] == "trans_at")
+            if w.props.set_value(r_, "value", "上一段的結尾") is False or b_.trans_at != 1.0:
+                bad.append(f"props pos {b_.trans_at}")
+            if w.props.cell_text(r_, "value") != "上一段的結尾" or w.props.set_value(r_, "value", "亂打") is not False:
+                bad.append("props pos text")
+            app.processEvents()
+            shot("56_transition")()
+            # 淺色、直式也畫得出來
+            w.p.ratio = "9:16"
+            w.after_edit()
+            wait_()
+            shot("56_vertical")()
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        finally:
+            w.p = old_
+            w.sel, w.sel_trans = [], ""
+            w.timeline.pps, w.timeline.xoff = pps0_, xoff0_
+            w.timeline.trans_drop = None
+            w.hist.undo_stack.clear()
+            w.refresh_all()
+        report.append("v56 " + " ".join(res) + f" bad={bad}")
+        if bad:
+            report.append("FAIL v56")
+
     def s_v417():
         """v4.17（F148-2）：轉場拖到接縫、接縫上的小方塊、點它右邊改種類/長度、套用到全部接縫、拿掉。"""
         bad, res = [], []
@@ -8480,7 +8663,9 @@ def run_smoke(app, w):
                 pt_ = _QP417(int(tl_.t2x(c_.start)) + 4, int(row_[1] + row_[2] / 2))
                 if tl_.seam_at(pt_) is not c_:
                     bad.append("seam_at")
-                w.apply_trans_at("淡入淡出", c_)
+                w.apply_trans_at("淡入淡出", c_, 0.5)
+                rc_ = tl_.trans_rect(c_, row_[1], row_[2])
+                pt_ = _QP417(int(rc_.center().x()), int(row_[1] + row_[2] / 2))
                 if c_.trans != "淡入淡出" or w.sel_trans != c_.id or w.props.kind != "transition":
                     bad.append(f"apply {c_.trans} {w.sel_trans} {w.props.kind}")
                 if not w.trans_wrap.isVisible() or w.right_title.text() != "轉場":
@@ -9748,7 +9933,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

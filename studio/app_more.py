@@ -1167,9 +1167,10 @@ class MoreActions:
                     return
             self.checkpoint()
             for c in cs:
+                if kind == "trans" and name != "無":
+                    self.new_trans(c, name)
+                    continue
                 setattr(c, self.FX_KEYS[kind], name)
-                if kind == "trans" and c.trans_dur <= 0:
-                    c.trans_dur = 1.0
             self.after_edit(audio=False)
             self.select([c.id for c in cs])
             self.say(f"{len(cs)} 個片段套用「{name}」", "ok")

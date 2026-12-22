@@ -991,6 +991,7 @@ class EditActions:
         # 轉場留在原來的位置（第一個的進場、接縫的轉場不跟著跑）
         a.trans, b.trans = b.trans, a.trans
         a.trans_dur, b.trans_dur = b.trans_dur, a.trans_dur
+        a.trans_at, b.trans_at = b.trans_at, a.trans_at
         self.after_edit()
         self.set_playhead(c.start)
         self.timeline.ensure_visible(c.start)
@@ -1026,7 +1027,7 @@ class EditActions:
         """把連續片段 seq 改成 order 的順序（order 是 seq 裡片段的新排列）。
         中間空白、轉場留在原來的位置，分離出來的聲音跟著走；一次復原。"""
         gaps = [round(max(0.0, b.start - a.end), 3) for a, b in zip(seq, seq[1:])]
-        trans = [(x.trans, x.trans_dur) for x in seq]
+        trans = [(x.trans, x.trans_dur, x.trans_at) for x in seq]
         self.checkpoint()
         t = seq[0].start
         for k, x in enumerate(order):
@@ -1035,7 +1036,7 @@ class EditActions:
             if lk is not None and lk.track != x.track:
                 lk.start = round(max(0.0, lk.start + ns - x.start), 3)
             x.start = ns
-            x.trans, x.trans_dur = trans[k]
+            x.trans, x.trans_dur, x.trans_at = trans[k]
             t = ns + x.dur + (gaps[k] if k < len(gaps) else 0.0)
         self.after_edit()
 
@@ -2544,6 +2545,7 @@ class EditActions:
                 c.crop_l, c.crop_t, c.crop_r, c.crop_b = d["crop"]
                 if d.get("side") == "R":
                     c.track, c.start, c.trans, c.trans_dur = d["track"], d["start"], d["trans"], d["trans_dur"]
+                    c.trans_at = d.get("trans_at", 0.0)
                     c.anim_out = d.get("anim_out", c.anim_out)
                 c._pair = None
             for tr in list(p.tracks):
@@ -2591,19 +2593,19 @@ class EditActions:
             dA, dB = A.dur, B.dur
             A._pair = dict(side="L", dur=A.dur, fit=A.fit, scale=A.scale, x=A.x, y=A.y, crop=(A.crop_l, A.crop_t, A.crop_r, A.crop_b))
             B._pair = dict(side="R", dur=B.dur, fit=B.fit, scale=B.scale, x=B.x, y=B.y, crop=(B.crop_l, B.crop_t, B.crop_r, B.crop_b),
-                           track=B.track, start=B.start, trans=B.trans, trans_dur=B.trans_dur, anim_out=B.anim_out)
+                           track=B.track, start=B.start, trans=B.trans, trans_dur=B.trans_dur, trans_at=B.trans_at, anim_out=B.anim_out)
             for c, a, xx in ((A, aA, -0.25), (B, aB, 0.25)):
                 cl, ct, cr, cb, sc = self.pair_crop(a, target, self._face_box(c.path))
                 c.crop_l, c.crop_t, c.crop_r, c.crop_b = cl, ct, cr, cb
                 c.fit, c.scale, c.x, c.y = "完整顯示", round(sc * 1.006, 4), xx, 0.0     # 多一點點，邊緣不會有 1 像素的暗線
             A.dur = round(dA + dB, 3)
             B.track, B.start, B.dur = tr.id, A.start, A.dur
-            B.trans, B.trans_dur = A.trans, A.trans_dur
+            B.trans, B.trans_dur, B.trans_at = A.trans, A.trans_dur, 0.0
         lefts = {A.id for A, _, _, _ in pairs}
         for A, _, B, _ in pairs:                                 # 後面接一般片段而且有轉場：右邊那張留到轉場做完、淡出
             nx = next((c for c in cs if abs(c.start - (A.start + A.dur)) < 0.02), None)
             if nx is not None and nx.id not in lefts and nx.trans not in ("", "無", None):
-                B.dur = round(B.dur + min(nx.trans_dur, nx.dur), 3)
+                B.dur = round(B.dur + min(nx.trans_dur * (1 - nx.trans_at), nx.dur), 3)
                 B.anim_out = "淡出"
         self.after_edit(audio=False)
         self.say(f"{len(pairs) * 2} 張直式照片兩兩並排（左右各半；總長度不變；再按一次 Alt+Shift+P 改回）", "ok")
@@ -2998,8 +3000,7 @@ class EditActions:
             return
         self.checkpoint()
         for c in cs:
-            c.trans = "淡入淡出"
-            c.trans_dur = round(max(0.2, min(0.8, c.dur * 0.4, c.trans_dur or 0.6)), 2)
+            self.new_trans(c, "淡入淡出", round(max(0.2, min(0.8, c.dur * 0.4, c.trans_dur or 0.6)), 2))
         self.after_edit(audio=False)
         self.say(f"加上轉場「淡入淡出」（{len(cs)} 個剪接點）", "ok")
 
@@ -3020,8 +3021,8 @@ class EditActions:
             return
         self.checkpoint()
         for c in targets:
-            c.trans = src.trans
-            c.trans_dur = round(max(0.1, min(src.trans_dur, c.dur * 0.5)), 2)
+            c.trans, c.trans_at = src.trans, src.trans_at
+            self.new_trans(c, src.trans, round(max(0.1, min(src.trans_dur, c.dur * 0.5)), 2))
         self.after_edit(audio=False)
         self.say(f"轉場「{src.trans}」套到 {len(targets)} 個片段（Ctrl+Z 復原）", "ok")
 
@@ -3044,8 +3045,7 @@ class EditActions:
         names = []
         for j, c in enumerate(targets):
             name = self._MIX_TRANS[(self._mix_k + j * 5) % len(self._MIX_TRANS)]
-            c.trans = name
-            c.trans_dur = round(max(0.1, min(0.6, c.dur * 0.4)), 2)
+            self.new_trans(c, name, round(max(0.1, min(0.6, c.dur * 0.4)), 2))
             names.append(name)
         self.after_edit(audio=False)
         kinds = len(set(names))
@@ -3204,8 +3204,7 @@ class EditActions:
             name, dur = pick_transition(feat(a), feat(b), b.kind, k_other)
             if name in _TRANS_ROTATE:
                 k_other += 1
-            b.trans = name
-            b.trans_dur = round(max(0.1, min(dur, a.dur * 0.4, b.dur * 0.4)), 2)
+            self.new_trans(b, name, round(max(0.1, min(dur, a.dur * 0.4, b.dur * 0.4)), 2))
             counts[name] = counts.get(name, 0) + 1
         self.after_edit(audio=False)
         txt = "、".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))

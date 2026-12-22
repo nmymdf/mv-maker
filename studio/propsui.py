@@ -29,7 +29,7 @@ COMPOSE = S("合成", ["blend", "opacity", "matte"], "def")
 FIT = S("畫面填法", ["fit"])
 CROP = S("裁切", ["crop_l", "crop_r", "crop_t", "crop_b"], "def")
 MOTION = S("動態效果", ["motion", "motion_amount"], ("motion", "無"))
-TRANS = S("進場轉場", ["trans", "trans_dur"], ("trans", "無"))
+TRANS = S("進場轉場", ["trans", "trans_dur", "trans_at"], ("trans", "無"))
 MASK = S("遮罩", ["mask", "mask_size", "mask_feather", "mask_invert"], ("mask", "無"))
 CHROMA = S("綠幕去背", ["chroma", "chroma_color", "chroma_tol"], ("chroma", False))
 BGREM = S("人像去背（AI）", ["bg_remove"], ("bg_remove", False))
@@ -526,9 +526,10 @@ class SectionPanel(QScrollArea):
                         setattr(t, k, v)
                     restored = True
                 elif tog != "def":
-                    setattr(t, tog[0], _ON_VALUE.get(tog[0], True))
-                    if tog[0] == "trans" and t.trans_dur <= 0:
-                        t.trans_dur = 1.0
+                    if tog[0] == "trans":
+                        app.new_trans(t, _ON_VALUE.get("trans", "淡入淡出"))
+                    else:
+                        setattr(t, tog[0], _ON_VALUE.get(tog[0], True))
                     restored = True
             if not restored:
                 app.cancel_checkpoint()
