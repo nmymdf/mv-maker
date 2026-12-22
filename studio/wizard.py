@@ -223,7 +223,7 @@ def seg_chapters(p, seg_of: dict, info: dict | None = None) -> int:
 
 
 # ---------------------------------------------------------------- 右邊面板
-ROWS = [("folder", "素材資料夾", "combo"), ("kind", "影片種類", "combo"), ("split", "分段方式", "combo"),
+ROWS = [("folder", "資料夾", "combo"), ("kind", "影片種類", "combo"), ("split", "分段方式", "combo"),
         ("length", "影片長度", "combo"), ("ratio", "畫面比例", "combo"), ("style", "風格", "combo"),
         ("music", "音樂", "combo"), ("title", "片名", "text"), ("seg_title", "每段標題", "combo"),
         ("fix", "AI 修圖", "combo")]
@@ -430,7 +430,7 @@ class WizardPanel(QWidget):
 
     def _update_info(self):
         if not self.items:
-            self.info.setText("先在「素材資料夾」選一個資料夾（子資料夾裡的照片影片也會一起用）。一格一格選好，"
+            self.info.setText("先在「資料夾」選一個資料夾（子資料夾裡的照片影片也會一起用）。一格一格選好，"
                               "按「★ 做成影片」：照分段排好、跟著音樂節拍、剪成要的長度，放到時間軸上可以再改。")
             return
         nph = sum(1 for x in self.items if x["kind"] == "photo")

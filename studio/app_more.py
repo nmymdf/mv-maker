@@ -740,7 +740,7 @@ class MoreActions:
         pnl = self.wizard_panel
         f = pnl.form.form
         if not f.get("folder") or not pnl.items:
-            self.say("先在「素材資料夾」選一個資料夾", "warn")
+            self.say("先在「資料夾」選一個資料夾", "warn")
             return
         segs = pnl.used_segments()
         if not segs:

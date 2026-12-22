@@ -188,6 +188,19 @@ def fix_overlaps(p: Project):
             a.dur = round(max(0.2, b.start - a.start), 3)
 
 
+def fill_gaps(p: Project, cs: list[Clip] | None = None, max_gap: float = 1.5) -> int:
+    """Filmora「自動填滿空白」：兩句中間很短的空白（1.5 秒內）補滿，前一句延長到下一句開始；比較長的停頓不動。"""
+    ids = {c.id for c in cs} if cs else None
+    n = 0
+    rows = items_of(p)
+    for a, b in zip(rows, rows[1:]):
+        gap = b.start - a.end
+        if 0.01 < gap <= max_gap and (ids is None or a.id in ids):
+            a.dur = round(b.start - a.start, 3)
+            n += 1
+    return n
+
+
 def shift(cs: list[Clip], sec: float):
     for c in cs:
         c.start = round(max(0.0, c.start + sec), 3)

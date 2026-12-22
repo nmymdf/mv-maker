@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .fx import hex_rgb
 
-CATS = ["片頭標題", "電影片頭", "電影片尾", "人名條", "地點日期", "倒數章節", "說明標註", "社群提醒", "引言金句", "祝福賀卡"]
+CATS = ["片頭標題", "電影片頭", "電影片尾", "人名條", "地點日期", "倒數章節", "說明標註", "社群提醒", "引言金句", "祝福賀卡", "圖表數據"]
 CARDS: dict[str, dict] = {}            # 名稱 → {cat, sample, dur, accent, fn}
 
 
@@ -1695,3 +1695,6 @@ def _冬至快樂(k):
     _bounce_chars(k, k.line(0), k.H * 0.66, 118 * b, (255, 255, 255), 1.0, stroke=9, stroke_col=k.acc)
     k.text(k.line(1), k.W / 2, k.H * 0.66 + 112 * k.u * b, 54 * b, (255, 230, 225), kind="round",
            alpha=k.pin(1.7, 0.5) * a, shadow=6)
+
+
+from . import charts as _charts  # noqa: E402,F401  （v5.4 圖表數據：放在最後才不會循環 import）

@@ -331,6 +331,7 @@ class CardList(QListWidget):
         self.setSpacing(0)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)      # 「需要才出現」時 Qt 會多扣一次捲軸寬，最後一欄被擠到下一排
         self.verticalScrollBar().setSingleStep(24)
         self.setItemDelegate(CardDelegate(self))
         self.cols = 0

@@ -145,24 +145,18 @@ class SubPanel(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
-        g = QGridLayout()
-        g.setHorizontalSpacing(6)
-        g.setVerticalSpacing(6)
-        g.addWidget(_btn("字幕檔 ▾", self.file_menu, tip="匯入或匯出 SRT、VTT、LRC、ASS、TXT"), 0, 0)
-        g.addWidget(_btn("工具 ▾", self.tool_menu, tip="尋找取代、自動斷行、翻譯、語音轉字幕"), 0, 1)
-        g.addWidget(_btn("全選", self.check_all, tip="全部勾選 / 全部取消"), 0, 2)
-        g.addWidget(_btn("換樣式 ▾", self.style_menu, "goldline", "勾選的字幕換樣式、動畫、位置、大小（沒勾就是全部）"), 1, 0)
-        g.addWidget(_btn("時間 ▾", self.shift_menu, "goldline", "勾選的字幕整批提早或延後（沒勾就是全部）"), 1, 1)
-        g.addWidget(_btn("合併", self.merge, "goldline", "勾選的幾句合成一句"), 1, 2)
-        g.addWidget(_btn("拆開", self.split, "goldline", "勾選的每一句從中間拆成兩句"), 2, 0)
-        g.addWidget(_btn("刪除", self.delete, "danger", "刪除勾選的字幕"), 2, 1)
-        self.lab_chk = QLabel("")
-        self.lab_chk.setObjectName("muted")
-        self.lab_chk.setAlignment(Qt.AlignCenter)
-        g.addWidget(self.lab_chk, 2, 2)
-        for c in range(3):
-            g.setColumnStretch(c, 1)
-        v.addLayout(g)
+        from .library import CardButton, HelperGrid
+        self.cards = HelperGrid([                          # v5.4：小卡片，一行四張（窄就兩張）
+            CardButton("字幕檔 ▾", "import", self.file_menu, "匯入或匯出 SRT、VTT、LRC、ASS、TXT"),
+            CardButton("工具 ▾", "wand", self.tool_menu, "尋找取代、自動斷行、補滿空白、翻譯、語音轉字幕"),
+            CardButton("樣式 ▾", "text", self.style_menu, "勾選的字幕換樣式、動畫、位置、大小（沒勾就是全部）"),
+            CardButton("時間 ▾", "clock", self.shift_menu, "勾選的字幕整批提早或延後（沒勾就是全部）"),
+            CardButton("全選", "list", self.check_all, "全部勾選 / 全部取消"),
+            CardButton("合併", "layers", self.merge, "勾選的幾句合成一句"),
+            CardButton("拆開", "split", self.split, "勾選的每一句從中間拆成兩句"),
+            CardButton("刪除", "cut", self.delete, "刪除勾選的字幕")], maxcols=4)
+        v.addWidget(self.cards)
+        v.setSpacing(6)
         self.find_row = QWidget()
         fr = QHBoxLayout(self.find_row)
         fr.setContentsMargins(0, 0, 0, 0)
@@ -187,8 +181,7 @@ class SubPanel(QWidget):
     def update_count(self):
         n = len(self.table.rows)
         k = len(self.table.checked)
-        self.app.right_title.setText(f"字幕（{n} 句）")
-        self.lab_chk.setText(f"已勾 {k} 句" if k else "沒勾＝全部")
+        self.app.right_title.setText(f"字幕（{n} 句" + (f"，已勾 {k} 句）" if k else "）"))
 
     def targets(self):
         cs = [c for c in self.table.rows if c.id in self.table.checked]
@@ -244,6 +237,7 @@ class SubPanel(QWidget):
         m.addSeparator()
         m.addAction("尋找取代", self.toggle_find)
         m.addAction("自動斷行（太長分兩行）", self.auto_break)
+        m.addAction("補滿空白（兩句中間不要閃一下）", self.fill_gaps)
         m.addAction("去掉句尾標點", self.strip_punct)
         m.addAction("簡體轉繁體", self.to_trad)
         tr = m.addMenu("翻譯（Claude）")
@@ -262,6 +256,11 @@ class SubPanel(QWidget):
         r = subs.tidy_all(self.targets_or_all(), 16 if self.app.p.ratio in ("9:16", "3:4") else 22)
         self._done("整理好了：" + "、".join(f"{k} {v} 句" for k, v in r.items() if v) if any(r.values())
                    else "字幕已經很整齊，不用改")
+
+    def fill_gaps(self):
+        self.app.checkpoint()
+        n = subs.fill_gaps(self.app.p, self.targets_or_all())
+        self._done(f"{n} 句延長到下一句開始，中間不會閃一下" if n else "句子中間沒有短空白，不用補")
 
     def fillers(self):
         self.app.checkpoint()

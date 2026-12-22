@@ -6,7 +6,7 @@ import os
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon, QPixmap, QColor, QPainter, QFont
 from PySide6.QtWidgets import (QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QListWidget, QListWidgetItem,
-                               QAbstractItemView)
+                               QAbstractItemView, QSizePolicy)
 
 MIME = "application/x-av-media"
 TH = QSize(72, 40)
@@ -133,10 +133,9 @@ class HotPanel(QFrame):
         top.addWidget(self.title)
         self.need = QLabel("點一下範本看示範，素材拖進格子")
         self.need.setObjectName("muted")
-        self.need.setWordWrap(True)
-        self.need.setMinimumWidth(60)
-        top.addWidget(self.need, 1)
-        top.addWidget(btn("⇣ 自動放素材", self.auto_fill, tip="照拍攝時間，把「素材」裡的照片影片放進格子（有選取就用選取的）"))
+        self.need.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)      # 放不下就切掉，不要把示範畫面擠小（全文在提示裡）
+        top.addStretch(1)
+        top.addWidget(btn("⇣ 自動放", self.auto_fill, tip="照拍攝時間，把「素材」裡的照片影片放進格子（有選取就用選取的）"))
         top.addWidget(btn("清空", self.clear_all, tip="把格子清空（不會刪掉素材）"))
         self.b_prev = btn("▶ 預覽", self.preview_mine, tip="用格子裡的照片先看看效果（不會改到時間軸）")
         top.addWidget(self.b_prev)
@@ -145,6 +144,7 @@ class HotPanel(QFrame):
         v.addLayout(top)
         self.strip = SlotStrip(self)
         v.addWidget(self.strip)
+        v.addWidget(self.need)
         self._thumbs = {}
         self.refresh()
 
@@ -157,9 +157,10 @@ class HotPanel(QFrame):
         self.name = name
         n = max(2, min(30, hot.slot_count(name)))
         self.slots = (keep + [""] * n)[:max(n, len(keep))]
-        self.title.setText(f"剪同款「{name}」")
+        self.title.setText("剪同款")               # 名字上面標題已經有了
         self.need.setText(hot.need_text(name).replace("（有音樂就跟著歌重複到結束）", "") + "　" + hot.need_hint(name))
-        self.need.setToolTip(hot.HOT[name]["desc"] + "\n有音樂就跟著歌重複到結束")
+        self.title.setToolTip(name)
+        self.need.setToolTip(self.need.text() + "\n" + hot.HOT[name]["desc"] + "\n有音樂就跟著歌重複到結束")
         self.refresh()
 
     # ---- 格子
@@ -234,7 +235,7 @@ class HotPanel(QFrame):
         sel = self.app.library.selected_media() if hasattr(self.app.library, "selected_media") else []
         media = [m for m in (sel or self.app.p.media) if os.path.splitext(m)[1].lower() in (IMAGE_EXT | VIDEO_EXT)]
         if not media:
-            self.app.say("先在左邊「素材」匯入照片或影片，再按「自動放素材」", "warn")
+            self.app.say("先在左邊「素材」匯入照片或影片，再按「自動放」", "warn")
             return
         if not self.slots:
             self.slots = [""] * len(media)
@@ -252,7 +253,7 @@ class HotPanel(QFrame):
             self.app.say("先點上面一款爆款範本", "warn")
             return
         if not media:
-            self.app.say("格子還是空的：把素材拖進格子，或按「⇣ 自動放素材」", "warn")
+            self.app.say("格子還是空的：把素材拖進格子，或按「⇣ 自動放」", "warn")
             return
         from . import demo
         import zlib
@@ -263,7 +264,6 @@ class HotPanel(QFrame):
         dv.show_demo("hotmy", key)
         dv.title.setText(f"用我的照片預覽：「{keep}」（{len(media)} 段素材，沒有聲音）")
         self.name = keep
-        self.title.setText(f"剪同款「{keep}」")
         self.setVisible(True)
 
     def make(self):

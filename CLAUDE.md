@@ -435,3 +435,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   data/demo_photos 新增 n_*.jpg 59 張(WordPress CC0,tools/get_demo_media3.py + assets3.yml → assets3 分支,人工挑過);
   library.CardButton(圖示 _card_icon 程式畫 + 名字 + 快速鍵小字,自己記高度 _h 因為樣式表會蓋掉 minimumHeight)/HelperGrid(一行三張,放不下 2、1 張;4 顆排 4 或 2×2),HelperButton 繼承它;
   頁面 w.lib_buttons = 搜尋框旁邊的小按鈕(套用全部/＋自己的圖/★ 自動成片/＋加入);只有一項的分頁側欄直接列分類(setRootIndex);AI 頁分類 ai_heads/ai_jump。smoke s_v53。
+- v5.4.0(12/22,Archie:「還有要改的嗎?一起做一做再打包」,含 v5.3):`charts.py` 圖表數據字卡 6 種(字卡 90;parse_rows「名稱 數字 單位」,負數紅,單一數列用重點色、圓餅用 CATCOL 固定順序、超過 6 項併成其他;cards.py 最後才 import);
+  subs.fill_gaps(工具 ▸ 補滿空白,1.5 秒內);字幕表按鈕改 HelperGrid 4 欄;剪同款說明移到格子下面(以前直排擠小示範畫面);字幕表/精靈/設定不顯示關鍵影格按鈕;
+  fxgrid.CardList 捲軸固定顯示(AsNeeded 時 Qt 多扣一次捲軸寬,少一欄)。smoke s_v54。

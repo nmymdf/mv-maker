@@ -50,7 +50,7 @@ R_AUDIO = [("§", "聲音"), ("volume", "音量", "number", N(0, 300, 0, 100, "%
            ("denoise", "降噪", "bool"), ("denoise_ai", "AI 人聲降噪", "bool")]
 R_TRANSFORM = [("§", "畫面位置"), ("x", "左右位置", "number", N(-200, 200, 1, 100, "%")),
                ("y", "上下位置", "number", N(-200, 200, 1, 100, "%")),
-               ("scale", "大小", "number", N(1, 1000, 0, 100, "%")), ("rotation", "旋轉（度）", "number", N(-3600, 3600, 1)),
+               ("scale", "大小", "number", N(1, 1000, 0, 100, "%")), ("rotation", "旋轉 °", "number", N(-3600, 3600, 1)),
                ("opacity", "不透明度", "number", N(0, 100, 0, 100, "%")), ("fit", "畫面填法", "combo", FITS),
                ("flip_h", "左右翻轉", "bool"), ("flip_v", "上下翻轉", "bool"),
                ("crop_l", "裁切左", "number", N(0, 90, 0, 100, "%")), ("crop_r", "裁切右", "number", N(0, 90, 0, 100, "%")),

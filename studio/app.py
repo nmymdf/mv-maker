@@ -1284,7 +1284,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         elif i != 3 and getattr(self, "_kf_hs", None):
             self.hsplit.setSizes(self._kf_hs)
             self._kf_hs = None
-        self.kf_wrap.setVisible(i != 3 and bool(self.primary_clip() and self.primary_clip().is_visual()))
+        self.kf_wrap.setVisible(i != 3 and self.right_mode == "props" and bool(self.primary_clip() and self.primary_clip().is_visual()))
         self.right_hint.setVisible(i != 3)
         c = self.primary_clip()
         if i == 1:
@@ -1330,7 +1330,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
                 return
             self.sel_trans = ""
         c = self.primary_clip()
-        self.kf_wrap.setVisible(bool(c and c.is_visual()))
+        self.kf_wrap.setVisible(self.right_mode == "props" and bool(c and c.is_visual()))      # 字幕表、精靈、設定用不到
         self._update_tabs(c)
         if c:
             same = [x for cid in self.sel if (x := self.p.clip(cid)) and x.kind == c.kind]
