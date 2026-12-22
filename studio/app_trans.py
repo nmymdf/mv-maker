@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMenu
 
@@ -109,7 +111,7 @@ class TransActions:
         prev = self.p.prev_adjacent(c)
         self.props.set_targets("transition", [c])
         self.right_title.setText("轉場")
-        a = (prev.name if prev and prev.name else "開頭（黑畫面）") if prev or c.start <= 0.01 else "前面"
+        a = (prev.name or os.path.basename(prev.path) or "上一段") if prev else "開頭（黑畫面）" if c.start <= 0.01 else "前面"
         self.trans_info.setText(f"{a}  →  {c.name or '這一段'}")
         self.trans_info.show()
         pm = None
