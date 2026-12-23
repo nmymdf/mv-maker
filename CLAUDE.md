@@ -445,7 +445,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   **換成另一個專案(開新、開檔、整支重做)要呼叫 new_token()**;QueueTable 錯誤跟著那一支走(bad)、最下面空白列選專案就加;app.export_job 一支、export_plan(exp, mode));exportpage.apply_dest 共用;
   「抖音 / Shorts / Reels」按鈕改短成「抖音 / Shorts」(F154);app.OverflowRow 字體變了會重新算(LayoutRequest),工具列字不再被切。
   **OpenCV 偵測器(YuNet、Haar)和 ONNX 模型不能兩個執行緒同時用**(Windows 會記憶體寫壞、App 直接關掉):autopick._DET_LOCK/_Locked、ai_local._Session._lock。smoke s_v55。
-- v5.6.0(dev,F155,Archie 12/22 看過示意圖說可以動手):時間軸畫出真正的樣子 `tlpics.py`(TimelinePics.get(slot,key,fn) + PicWorker 背景執行緒,用真的 Engine 算:job_solo 文字/字卡/貼圖去背裁切、
+- v5.6.0(12/23 發布,F155,Archie 12/22 看過示意圖說可以動手):時間軸畫出真正的樣子 `tlpics.py`(TimelinePics.get(slot,key,fn) + PicWorker 背景執行緒,用真的 Engine 算:job_solo 文字/字卡/貼圖去背裁切、
   job_element、job_frame 效果/濾鏡/範本場景/動態(影片用 _frozen 取一格、_calm 關掉 AI)、job_trans 前後兩段正在換;signature() 內容改了才重算,播放/拖曳/匯出時 sync() 先停);
   timeline._paint_look/_paint_label(tag_of 青綠小標籤)、_paint_trans_box;**轉場位置 Clip.trans_at**(比例:0=下一段開頭(舊專案、範本)、0.5=正中間(手動加的預設)、1=上一段結尾),
   Project.trans_span(c) 算範圍;engine._frame 播前一段時就開始換(early/ta/tb/tp),clip_layer lt<0 用 _head_room(影片剪掉的前面)繼續動;加轉場一律用 app.new_trans(c, name, dur),不要直接設 c.trans;
