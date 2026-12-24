@@ -1053,6 +1053,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         sc("Alt+Shift+S", self.ai_sharpen_toggle)            # AI 清晰：有點糊的照片影片自動加銳利（再按拿掉）
         sc("Alt+Shift+H", self.dehaze_toggle)                # AI 去霧：霧濛濛、灰灰白白的照片影片拉回清楚（再按拿掉）
         sc("Alt+Shift+N", self.ai_denoise_toggle)            # AI 降噪：夜景、暗處的顆粒變乾淨（再按拿掉）
+        sc("Alt+Shift+C", self.smart_filter_toggle)          # AI 智慧濾鏡：看懂照片內容挑濾鏡（再按拿掉）
         sc("Alt+Shift+V", self.vivid_toggle)                 # AI 鮮豔：灰灰淡淡的照片影片顏色變漂亮（再按拿掉）
         sc("Alt+Shift+A", self.ai_autofix_toggle)            # 一鍵 AI 修圖：白平衡＋去霧＋補光＋降噪＋清晰＋鮮豔（再按全部拿掉）
         sc("Alt+Shift+M", self.face_mosaic_toggle)           # AI 人臉馬賽克（再按改模糊，第三次拿掉）

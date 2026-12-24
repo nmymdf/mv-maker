@@ -895,9 +895,40 @@ class AIActions:
         self.jobs.run("一鍵做 MV", job, on_done=done)
 
     # ---------------------------------------------------------------- Claude
+    def claude_focus(self, task):
+        """「改這一段」：選取的片段（沒選 = 播放位置那一刻的畫面）。其他工作回傳 None。"""
+        if task != "改這一段":
+            self._claude_focus = None
+            return None
+        from .ai_claude import focus_of
+        f = focus_of(self.p, [c.id for c in self.selected_clips()], self.playhead)
+        self._claude_focus = (self.proj_token, f) if f else None
+        return f
+
+    def _focus_now(self):
+        f = getattr(self, "_claude_focus", None)
+        return f[1] if f and f[0] == self.proj_token else None
+
+    def claude_song(self, reply):
+        """Claude 寫的歌：存到音樂頁（可以複製到 Suno），下載資料夾的新歌會自動配上歌詞。"""
+        from .ai_claude import song_of
+        sg = song_of(reply)
+        if not sg:
+            return None
+        from . import songwriter as SW
+        SW.save_song(sg)
+        sp = getattr(getattr(self, "library", None), "song_panel", None)
+        if sp is not None:
+            sp.show_song(sg)
+        return sg
+
     def claude_pack(self, task, req):
         if not self.p.clips:
             self.say("時間軸上還沒有東西", "warn")
+            return
+        focus = self.claude_focus(task)
+        if task == "改這一段" and not focus:
+            self.say("先在時間軸選要改的片段（或把播放位置移到那一段）", "warn")
             return
         path, _ = QFileDialog.getSaveFileName(self, "存 AI 交換包", os.path.join(self._start_dir("out_dir"),
                                                                               f"AI交換包_{self.p.name}.zip"), "zip (*.zip)")
@@ -907,7 +938,7 @@ class AIActions:
 
         def job():
             from .ai_claude import make_exchange_pack
-            return make_exchange_pack(snap, task, req, path)
+            return make_exchange_pack(snap, task, req, path, focus)
 
         def done(res):
             self.last_out = res
@@ -930,31 +961,42 @@ class AIActions:
         except Exception as ex:
             self.say(f"看不懂這個檔案：{ex}", "error")
             return
-        self.checkpoint()
-        msgs = apply_ops(self.p, reply)
-        self.after_edit()
-        self.timeline.update_scroll()
+        sg = self.claude_song(reply)
         n = len(reply.get("ops", []))
+        if n:
+            self.checkpoint()
+        msgs = apply_ops(self.p, reply, self._focus_now())
+        if n:
+            self.after_edit()
+            self.timeline.update_scroll()
         if msgs:
             QMessageBox.information(self, "Claude 的說明", "\n\n".join(msgs))
-        self.say(f"已套用 Claude 的 {n} 個剪輯動作（不滿意可以按復原）", "ok")
+        if sg:
+            self.say(f"收到 Claude 寫的歌「{sg['title']}」：已放到「音樂」頁，按「複製歌詞」「複製風格」貼到 Suno", "ok")
+        else:
+            self.say(f"已套用 Claude 的 {n} 個剪輯動作（不滿意可以按復原）", "ok")
 
     def claude_api(self, task, req):
         if not self.cfg.api_key:
             self.say("還沒有填 Claude API 金鑰（右上角「設定」）。沒有金鑰可以用「① 匯出 AI 交換包」。", "warn")
             self.show_right("settings")
             return
+        focus = self.claude_focus(task)
+        if task == "改這一段" and not focus:
+            self.say("先在時間軸選要改的片段（或把播放位置移到那一段）", "warn")
+            return
         snap = self.p.copy()
         key, model = self.cfg.api_key, self.cfg.model
 
         def job(progress, cancelled, log):
             from .ai_claude import call_api
-            return call_api(snap, task, req, key, model, progress, cancelled, log)
+            return call_api(snap, task, req, key, model, progress, cancelled, log, focus)
 
         def done(reply):
             from .ai_claude import apply_ops
+            self.claude_song(reply)
             self.checkpoint()
-            msgs = apply_ops(self.p, reply)
+            msgs = apply_ops(self.p, reply, focus)
             self.after_edit()
             u = reply.get("_usage", {})
             if msgs:

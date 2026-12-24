@@ -2468,6 +2468,72 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"AI 鮮豔：{len(plans)} 個灰灰淡淡的片段顏色變漂亮（再按 Alt+Shift+V 拿掉，Ctrl+Z 復原）", "ok")
 
+    # ---------------------------------------------------------------- v5.9：AI 智慧濾鏡（看懂照片內容挑濾鏡）
+    def smart_filter_toggle(self):
+        """Alt+Shift+C：AI 智慧濾鏡——AI 先看懂每張照片／影片是什麼（美食、夜景、人像、海邊、雪景、花、寵物、古蹟……），
+        再套上適合的濾鏡（強度約一半，看起來自然）。看不出來、已經是黑白、自己套過濾鏡或 LUT 的不動。
+        第一次用要下載 AI 模型（約 89MB）。記在片段上 _sfilter，再按一次拿掉。一次復原。"""
+        from . import smartfilter
+        sel = [c for c in self.selected_clips() if c.kind in ("photo", "video")]
+        if not sel:
+            sel = [c for c in self.p.clips if c.kind in ("photo", "video")]
+        sel = [c for c in sel if c.path and os.path.exists(c.path) and getattr(c, "scene", "無") in ("", "無", None)
+               and not (self.p.track(c.track) and getattr(self.p.track(c.track), "locked", False))]
+        if not sel:
+            self.say("沒有照片或影片可以套智慧濾鏡", "warn")
+            return
+        done = [c for c in sel if getattr(c, "_sfilter", None)]
+        if done:
+            self.checkpoint()
+            for c in done:
+                c.filter, c.filter_amount = c._sfilter
+                c._sfilter = None
+            self.after_edit(audio=False)
+            self.say(f"拿掉 {len(done)} 個片段的 AI 智慧濾鏡（Ctrl+Z 復原）", "ok")
+            return
+        if not smartfilter.ready():
+            self.say("找不到 AI 智慧濾鏡的類別資料（data/clip_cats.npz）", "error")
+            return
+        todo = [c for c in sel if c.filter in ("", "無", None) and not getattr(c, "lut", "")]
+        if not todo:
+            self.say("選取的片段都已經套了濾鏡或 LUT，不用再套", "ok")
+            return
+        items = [(c.id, c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2) if c.kind == "video" else None) for c in todo]
+
+        def job(progress, cancelled, log):
+            log("AI 看照片內容…")
+            out = {}
+            for i, (cid, path, t) in enumerate(items):
+                if cancelled():
+                    break
+                try:
+                    out[cid] = smartfilter.pick(path, t)
+                except Exception as ex:
+                    log(f"看不懂 {os.path.basename(path)}：{ex}")
+                progress((i + 1) / len(items))
+            return out
+
+        def done_(res):
+            if not res:
+                return
+            plans = {cid: r for cid, r in res.items() if r and r[0]}
+            if not plans:
+                self.say("AI 看不太出這些照片是什麼（或已經是黑白），沒有套濾鏡", "ok")
+                return
+            self.checkpoint()
+            cats = {}
+            for c in self.p.clips:
+                if c.id in plans and c.filter in ("", "無", None):
+                    f, a, cat = plans[c.id]
+                    c._sfilter = (c.filter or "無", c.filter_amount)
+                    c.filter, c.filter_amount = f, a
+                    cats[cat] = cats.get(cat, 0) + 1
+            self.after_edit(audio=False)
+            txt = "、".join(f"{k} {v}" for k, v in sorted(cats.items(), key=lambda x: -x[1])[:5])
+            self.say(f"AI 智慧濾鏡：{sum(cats.values())} 個片段套上適合的濾鏡（{txt}；再按 Alt+Shift+C 拿掉，Ctrl+Z 復原）", "ok")
+
+        self.ensure_model("clip", lambda: self.jobs.run("AI 智慧濾鏡", job, on_done=done_), "AI 智慧濾鏡")
+
     # ---------------------------------------------------------------- v4.10：一鍵 AI 修圖（白平衡＋去霧＋補光＋降噪＋清晰＋鮮豔）
     AUTOFIX_STEPS = (("_wb", "white_balance_toggle", "白平衡"), ("_haze", "dehaze_toggle", "去霧"),
                      ("_light", "backlight_fix_toggle", "補光"), ("_pdn", "ai_denoise_toggle", "降噪"),

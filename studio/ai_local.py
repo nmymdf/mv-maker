@@ -35,6 +35,8 @@ MODELS = {
             "rvm_mobilenetv3_fp32.onnx", 14_000_000),
     "midas": ("https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx", "midas_v21_small.onnx",
               66_000_000),
+    "clip": ("https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx",
+             "clip_b32_vision_q.onnx", 89_000_000),            # v5.9 AI 智慧濾鏡：看懂照片內容
     "u2net_human": ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
                     "u2net_human_seg.onnx", 170_000_000),
 }

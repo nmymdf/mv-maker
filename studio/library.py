@@ -744,6 +744,11 @@ class Library(QWidget):
         self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「Lucy 一家回台」")
         self.claude_req.setFixedHeight(64)
         v.addWidget(self.claude_req)
+        _hints = {"改這一段": "先在時間軸選要改的片段，再寫想怎麼改，例如：這段換快一點、換成淡入淡出",
+                  "依影片寫歌詞（Suno）": "想要什麼樣的歌？例如：溫馨民謠、男女對唱、講一家人去桂林（可以不寫）",
+                  "寫故事旁白": "故事想要什麼感覺？例如：用孫子的口吻寫給阿公阿嬤（可以不寫）"}
+        _def = self.claude_req.placeholderText()
+        self.claude_task.currentTextChanged.connect(lambda t: self.claude_req.setPlaceholderText(_hints.get(t, _def)))
         b1 = CardButton("① 匯出交換包", "export", lambda: a.claude_pack(self.claude_task.currentText(), self.claude_req.toPlainText()),
                         "存成 zip，拖到 claude.ai 對話裡請 Claude 幫忙（Pro 方案不另收費）")
         b2 = CardButton("② 匯入回覆", "import", a.claude_import, "Claude 回給你的 AI回覆.json")
@@ -1090,6 +1095,7 @@ HELPERS = [
         ("AI 清晰", "Alt+Shift+S", "ai_sharpen_toggle", "有點糊的照片影片自動加銳利"),
         ("AI 去霧", "Alt+Shift+H", "dehaze_toggle", "霧濛濛、灰灰白白的畫面拉回清楚"),
         ("AI 降噪", "Alt+Shift+N", "ai_denoise_toggle", "夜景、暗處的顆粒變乾淨"),
+        ("AI 智慧濾鏡", "Alt+Shift+C", "smart_filter_toggle", "AI 看懂照片是美食、夜景、人像、海邊…自動套適合的濾鏡"),
         ("AI 鮮豔", "Alt+Shift+V", "vivid_toggle", "灰灰淡淡的照片顏色變漂亮"),
         ("自然美顏", "Alt+Shift+B", "beauty_toggle", "有人臉的照片影片輕輕磨皮提亮"),
         ("拍歪轉正", "Ctrl+Shift+L", "level_horizon_toggle", "拍歪的照片自動轉正"),

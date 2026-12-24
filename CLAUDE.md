@@ -465,4 +465,10 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   (key_lines:被別句包含/重複的句子當重點、chapters:換照片處那句當章節、00:00 開始、≥3 個、相隔 ≥10 秒、最多 12、photo_credits 讀素材資料夾 出處紀錄.csv/照片出處.txt、標籤)
   和「_封面.jpg」(cover.make_cover,拿掉 text/card 再找最好的一格);lyricmv 可放影片(_video_clip:tpl2.best_window 挑精彩段、太短放慢最多 0.5 倍、mute;撐不住一段的影片不用),
   app_more.lyric_mv 素材不含上次的「_封面」圖。smoke s_v58。
-
+- v5.9.0(dev,還沒發布):F124 `smartfilter.py` AI 智慧濾鏡 Alt+Shift+C(app_edit.smart_filter_toggle,Clip._sfilter 再按還原):CLIP 影像模型
+  (ai_local MODELS "clip",Xenova/clip-vit-base-patch32 vision_model_quantized.onnx 89MB,HuggingFace,第一次用 ensure_model 下載),
+  類別文字向量 data/clip_cats.npz(tools/make_clip_cats.py 用文字模型事先算,改 CATS 一定要重跑),CATS (類別, 英文描述, 濾鏡, 強度倍率),
+  MIN_PROB 0.30 / MIN_GAP 0.06 不確定不動、黑白不動、有 filter 或 lut 的不動,AMOUNT 0.55;
+  F146 ai_claude TASKS 加「依影片寫歌詞（Suno）」(回覆 song 欄位 → app_ai.claude_song 存 songwriter.save_song、音樂頁顯示)、「寫故事旁白」、
+  「改這一段」(focus_of 選取或播放位置的片段、task_text、交換包 專案.json focus;apply_ops(focus) 範圍外的 move/trim/delete/split/set 和 subtitles 略過;
+  app._claude_focus 記 (proj_token, focus));smoke s_v59/s_v59b(CI 沒模型只測假分類)。

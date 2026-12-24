@@ -21,7 +21,8 @@ import numpy as np
 from .model import Clip, Project, new_id, split_clip
 from .text import TEXT_STYLES
 
-OPS_DOC = """回覆格式：只回一個 JSON 物件 {"ops": [...], "message": "給使用者看的說明（繁體中文）"}。
+OPS_DOC = """回覆格式：只回一個 JSON 物件 {"ops": [...], "message": "給使用者看的說明（繁體中文）"}
+（寫歌的工作再多一個 "song": {"title", "style", "lyrics"}）。
 可用的剪輯指令（時間單位都是秒；clip 是片段編號）：
 - {"op":"move","clip":"編號","start":秒,"track":"軌道編號(可省略)"}        移動片段
 - {"op":"trim","clip":"編號","src_in":原始檔開始秒數,"dur":長度}           修剪
@@ -52,6 +53,14 @@ TASKS = {
     "翻譯字幕成韓文": "把字幕軌的每一句翻成韓文，用 subtitles 指令，每句改成「中文\\n韓文」兩行。",
     "只要英文字幕": "把字幕軌的每一句翻成自然的英文，用 subtitles 指令，只留英文。",
     "字幕改錯字、加標點": "檢查字幕軌每一句的錯字、同音字（語音辨識常見的錯），補上適當的標點，用 subtitles 指令改正。",
+    "依影片寫歌詞（Suno）": "看懂影片的畫面和字幕，為這支影片寫一首歌（主題、人物、地點、心情要跟畫面相符），"
+                       "長度配合影片長度。放在回覆的 song 欄位：{\"title\": 歌名, \"style\": Suno 風格提示詞（英文、逗號分隔、120 字元內）, "
+                       "\"lyrics\": 歌詞（用 [Verse 1] [Chorus] [Bridge] [Outro] 段落標籤，押韻、口語自然、中文用繁體字）}。不用改時間軸（ops 給空的）。",
+    "寫故事旁白": "看懂影片的畫面，把它寫成一個溫暖的小故事：依畫面分成幾段（每段約 6~12 秒、配合片段的時間），"
+             "每段一句 10~20 字的旁白，用 add_text 放在畫面下方（y 約 0.33、style 用「經典白字」），不要蓋到片頭片尾的字；"
+             "完整的故事全文寫在 message 裡（可以拿去錄旁白或配音）。",
+    "改這一段": "只改「要改的範圍」（專案.json 的 focus：片段編號和時間）裡的片段，範圍外的片段一個都不要動。"
+            "依照使用者的要求調整這一段（例如換快一點、換順序、換轉場、加字、刪掉不好的）。",
     "選配樂風格建議": "依照畫面內容建議適合的配樂風格、速度（BPM）與情緒，寫在 message 裡，不用改時間軸。",
     "用說的剪片": "",
 }
@@ -117,10 +126,32 @@ def lyrics_text(p: Project) -> str:
 
 
 # ---------------------------------------------------------------- 交換包
-def make_exchange_pack(p: Project, task: str, request: str, out_zip: str) -> str:
-    summary = project_summary(p)
-    sheets = contact_sheets(p)
+def focus_of(p: Project, clip_ids, t: float | None = None) -> dict | None:
+    """「改這一段」的範圍：選取的片段；沒選就用播放位置那一刻在畫面上的片段（不含字幕、音樂）。"""
+    ids = [c.id for c in p.clips if c.id in set(clip_ids or [])]
+    if not ids and t is not None:
+        ids = [c.id for c in p.clips if c.start - 0.01 <= t < c.end and c.kind in ("video", "photo", "text", "card", "sticker", "element")
+               and c.track != p.subtitle_track().id]
+    if not ids:
+        return None
+    cs = [p.clip(i) for i in ids]
+    return {"clips": ids, "start": round(min(c.start for c in cs), 2), "end": round(max(c.end for c in cs), 2)}
+
+
+def task_text(task: str, request: str, focus: dict | None = None) -> str:
     instr = TASKS.get(task, "") + ("\n使用者的要求：" + request if request else "")
+    if focus:
+        instr += (f"\n要改的範圍：{focus['start']:.1f} 秒到 {focus['end']:.1f} 秒，片段 " + "、".join(focus["clips"]) +
+                  "（只改這些片段，其他不要動）")
+    return instr
+
+
+def make_exchange_pack(p: Project, task: str, request: str, out_zip: str, focus: dict | None = None) -> str:
+    summary = project_summary(p)
+    if focus:
+        summary["focus"] = focus
+    sheets = contact_sheets(p)
+    instr = task_text(task, request, focus)
     readme = (
         "【給 Claude】這是「影音工坊」匯出的 AI 交換包。\n"
         f"工作：{task}\n{instr}\n\n"
@@ -159,15 +190,50 @@ SETTABLE = {"speed", "volume", "mute", "fade_in", "fade_out", "x", "y", "scale",
             "filter_amount", "brightness", "contrast", "saturation", "temperature"}
 
 
-def apply_ops(p: Project, reply: dict) -> list[str]:
+CLIP_OPS = ("move", "trim", "delete", "split", "set")
+
+
+def song_of(reply: dict) -> dict | None:
+    """回覆裡 Claude 寫的歌（song 欄位，或 message 裡「歌名：／風格：／歌詞：」）。"""
+    sg = reply.get("song")
+    if isinstance(sg, dict) and str(sg.get("lyrics", "")).strip():
+        return {"title": str(sg.get("title", "")).strip() or "Claude 寫的歌", "style": str(sg.get("style", "")).strip(),
+                "lyrics": str(sg["lyrics"]).strip()}
+    msg = str(reply.get("message", ""))
+    if "歌詞" in msg and ("歌名" in msg or "風格" in msg):
+        try:
+            from .songwriter import parse_any
+            return parse_any(msg)
+        except Exception:
+            return None
+    return None
+
+
+def apply_ops(p: Project, reply: dict, focus: dict | None = None) -> list[str]:
+    """套用 Claude 的剪輯指令。focus（改這一段）：範圍外的片段不會被動到。"""
     msgs = []
     if reply.get("message"):
         msgs.append(str(reply["message"]))
+    keep = set(focus["clips"]) if focus else None
+    skipped = 0
     for op in reply.get("ops", []):
+        if keep is not None:
+            if op.get("op") in CLIP_OPS and op.get("clip") not in keep:
+                skipped += 1
+                continue
+            if op.get("op") == "sequence":
+                op = dict(op, clips=[x for x in op.get("clips", []) if x in keep])
+                if "start" not in op:
+                    op["start"] = focus["start"]
+            if op.get("op") == "subtitles":
+                skipped += 1
+                continue
         try:
             _apply(p, op, msgs)
         except Exception as ex:
             msgs.append(f"略過一個指令（{op.get('op')}）：{ex}")
+    if skipped:
+        msgs.append(f"有 {skipped} 個指令要動範圍外的片段，已略過（只改這一段）")
     return msgs
 
 
@@ -241,7 +307,7 @@ def _style(c: Clip, name):
 
 # ---------------------------------------------------------------- API
 def call_api(p: Project, task: str, request: str, api_key: str, model: str = "claude-sonnet-5-5",
-             progress=None, cancelled=lambda: False, log=None) -> dict:
+             progress=None, cancelled=lambda: False, log=None, focus: dict | None = None) -> dict:
     if not api_key:
         raise RuntimeError("還沒有填 Claude API 金鑰（設定 → AI）")
     if log:
@@ -251,7 +317,7 @@ def call_api(p: Project, task: str, request: str, api_key: str, model: str = "cl
     for name, data in sheets[:8]:
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                     "data": base64.b64encode(data).decode()}})
-    instr = TASKS.get(task, "") + ("\n使用者的要求：" + request if request else "")
+    instr = task_text(task, request, focus)
     content.append({"type": "text", "text": f"工作：{task}\n{instr}\n\n專案：\n" +
                     json.dumps(project_summary(p), ensure_ascii=False) + "\n\n字幕：\n" + (lyrics_text(p) or "（沒有）")})
     body = {"model": model, "max_tokens": 8000, "system": SYSTEM, "messages": [{"role": "user", "content": content}]}

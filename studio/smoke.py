@@ -9992,6 +9992,175 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v57")
 
+    def s_v59():
+        """v5.9：AI 智慧濾鏡（類別資料、對應的濾鏡都存在、不確定不動、套用/再按拿掉、自己套過的不動；有模型時真的分類）。"""
+        bad = []
+        try:
+            from . import smartfilter as _sf59
+            from .model import History as _Hi59
+            from . import fx as _fx59
+            import numpy as _np59
+            if not _sf59.ready():
+                bad.append("no clip_cats.npz")
+            else:
+                z_ = _np59.load(_sf59.cats_file())
+                nm_ = [str(x) for x in z_["names"]]
+                if nm_ != [k for k, *_ in _sf59.CATS] or z_["vecs"].shape != (len(nm_), 512):
+                    bad.append(f"cats mismatch {len(nm_)} {z_['vecs'].shape}")
+            for k_, _p, f_, a_ in _sf59.CATS:
+                if f_ and f_ not in _fx59.FILTERS:
+                    bad.append(f"filter missing {f_}")
+            if "clip" not in __import__("studio.ai_local", fromlist=["x"]).MODELS:
+                bad.append("model not registered")
+            old_cl_ = _sf59.classify
+            try:
+                _sf59.classify = lambda p, t=None, progress=None: ("美食", 0.8, 0.1)
+                if _sf59.pick("x")[0] != "美食":
+                    bad.append("pick food")
+                _sf59.classify = lambda p, t=None, progress=None: ("美食", 0.35, 0.33)
+                if _sf59.pick("x")[0] is not None:
+                    bad.append("unsure picked")
+                _sf59.classify = lambda p, t=None, progress=None: ("黑白", 0.9, 0.05)
+                if _sf59.pick("x")[0] is not None:
+                    bad.append("bw picked")
+            finally:
+                _sf59.classify = old_cl_
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            ph_ = [os.path.join(dph_, n_) for n_ in ("w_food_4.jpg", "w_snow_2.jpg", "w_beach_3.jpg")]
+            if all(os.path.exists(x_) for x_ in ph_):
+                pq_ = Project.new("16:9")
+                tid_ = pq_.main_track().id
+                cs_ = [Clip("photo", tid_, k_ * 2.0, 2.0, f_) for k_, f_ in enumerate(ph_)]
+                cs_[2].filter = "復古"                            # 自己套過的不動
+                pq_.clips += cs_
+                fake_ = {ph_[0]: ("美食", 0.55, "美食"), ph_[1]: ("雪景", 0.55, "雪景"), ph_[2]: ("海洋", 0.5, "海邊")}
+                old_pk_, old_run_, old_em_ = _sf59.pick, w.jobs.run, w.ensure_model
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi59()
+                try:
+                    _sf59.pick = lambda p, t=None, progress=None: fake_[p]
+                    w.jobs.run = lambda title, job, *a, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
+                    w.ensure_model = lambda name, then, label: then()
+                    w.sel = []
+                    w.smart_filter_toggle()
+                    if [c_.filter for c_ in cs_] != ["美食", "雪景", "復古"] or cs_[0].filter_amount != 0.55:
+                        bad.append(f"apply {[c_.filter for c_ in cs_]}")
+                    w.smart_filter_toggle()
+                    if [c_.filter for c_ in cs_] != ["無", "無", "復古"]:
+                        bad.append(f"remove {[c_.filter for c_ in cs_]}")
+                finally:
+                    _sf59.pick, w.jobs.run, w.ensure_model = old_pk_, old_run_, old_em_
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                from .ai_local import has_model as _hm59
+                if _hm59("clip"):                                 # 本機有模型才真的分類（CI 不下載）
+                    real_ = [_sf59.classify(p_)[0] for p_ in ph_]
+                    if real_ != ["美食", "雪景", "海邊"]:
+                        bad.append(f"real classify {real_}")
+                else:
+                    report.append("v59 note: 沒有 CLIP 模型，跳過真的分類")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v59 bad={bad}")
+        if bad:
+            report.append("FAIL v59")
+
+    def s_v59b():
+        """v5.9：Claude 交換包新工作（依影片寫歌詞、寫故事旁白、改這一段）：範圍、範圍外不動、歌存到音樂頁、交換包內容。"""
+        bad = []
+        try:
+            import json as _js59
+            import tempfile as _tf59
+            import zipfile as _zf59
+            from . import ai_claude as _ac59
+            from . import songwriter as _sw59
+            from .model import History as _Hi59b
+            for k_ in ("依影片寫歌詞（Suno）", "寫故事旁白", "改這一段"):
+                if k_ not in _ac59.TASKS:
+                    bad.append("task " + k_)
+            pq_ = Project.new("16:9")
+            tid_ = pq_.main_track().id
+            dph_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            ph_ = sorted(x_ for x_ in os.listdir(dph_) if x_.endswith(".jpg"))[:4] if os.path.isdir(dph_) else []
+            cs_ = [Clip("photo", tid_, k_ * 3.0, 3.0, os.path.join(dph_, f_)) for k_, f_ in enumerate(ph_)]
+            pq_.clips += cs_
+            if len(cs_) == 4:
+                fo_ = _ac59.focus_of(pq_, [], 4.0)
+                if not fo_ or fo_["clips"] != [cs_[1].id] or fo_["start"] != 3.0:
+                    bad.append(f"focus playhead {fo_}")
+                fo2_ = _ac59.focus_of(pq_, [cs_[2].id, cs_[3].id])
+                if fo2_["clips"] != [cs_[2].id, cs_[3].id] or fo2_["end"] != 12.0:
+                    bad.append(f"focus sel {fo2_}")
+                if _ac59.focus_of(pq_, [], 99.0) is not None:
+                    bad.append("focus empty")
+                td_ = _tf59.mkdtemp(prefix="av_cl59_")
+                zp_ = _ac59.make_exchange_pack(pq_, "改這一段", "換快一點", os.path.join(td_, "p.zip"), fo2_)
+                with _zf59.ZipFile(zp_) as z_:
+                    js_ = _js59.loads(z_.read("專案.json").decode("utf-8"))
+                    rd_ = z_.read("請先讀我.txt").decode("utf-8")
+                if js_.get("focus") != fo2_ or "只改這些片段" not in rd_:
+                    bad.append("pack focus")
+                cp_ = pq_.copy()
+                rep_ = {"ops": [{"op": "set", "clip": cs_[0].id, "props": {"speed": 2}},
+                                {"op": "set", "clip": cs_[2].id, "props": {"filter": "復古"}},
+                                {"op": "delete", "clip": cs_[1].id}], "message": "好了"}
+                ms_ = _ac59.apply_ops(cp_, _js59.loads(_js59.dumps(rep_)), fo2_)
+                if cp_.clip(cs_[0].id).speed != 1 or cp_.clip(cs_[1].id) is None or cp_.clip(cs_[2].id).filter != "復古" \
+                        or not any("範圍外" in m_ for m_ in ms_):
+                    bad.append(f"apply focus {ms_}")
+                sg_ = _ac59.song_of({"ops": [], "song": {"title": "桂林遊", "style": "folk", "lyrics": "[Verse 1]\n山水好\n"}})
+                if not sg_ or sg_["title"] != "桂林遊":
+                    bad.append("song_of json")
+                sg2_ = _ac59.song_of({"message": "歌名：小河\n風格：ballad\n歌詞：\n[Verse 1]\n小河彎彎\n流過家門"})
+                if not sg2_ or sg2_["title"] != "小河":
+                    bad.append(f"song_of msg {sg2_}")
+                if _ac59.song_of({"message": "剪好了"}) is not None:
+                    bad.append("song_of none")
+                # 匯入回覆：寫歌（不改時間軸）→ 存到音樂頁；改這一段 → 範圍外不動
+                from PySide6.QtWidgets import QFileDialog as _QFD59, QMessageBox as _QMB59
+                rp_ = os.path.join(td_, "AI回覆.json")
+                old_open_, old_info_, old_save_ = _QFD59.getOpenFileName, _QMB59.information, _sw59.save_song
+                saved_songs_ = []
+                saved_, hist_ = w.p, w.hist
+                w.p, w.hist = pq_, _Hi59b()
+                try:
+                    _QFD59.getOpenFileName = staticmethod(lambda *a_, **k_: (rp_, ""))
+                    _QMB59.information = staticmethod(lambda *a_, **k_: None)
+                    _sw59.save_song = lambda s_: saved_songs_.append(s_)
+                    with open(rp_, "w", encoding="utf-8") as f_:
+                        _js59.dump({"ops": [], "song": {"title": "桂林遊", "style": "folk", "lyrics": "[Verse 1]\n山水好"}}, f_, ensure_ascii=False)
+                    w.claude_import()
+                    if not saved_songs_ or saved_songs_[0]["title"] != "桂林遊":
+                        bad.append("import song")
+                    sp_ = getattr(w.library, "song_panel", None)
+                    if sp_ is not None and "桂林遊" not in sp_.out.toPlainText():
+                        bad.append("song panel")
+                    w.sel = [cs_[2].id] if hasattr(w, "sel") else []
+                    w.playhead = 7.0
+                    w.sel = []
+                    w.claude_focus("改這一段")                      # 沒選：播放位置 7 秒 → 第 3 張
+                    if w._focus_now() is None or w._focus_now()["clips"] != [cs_[2].id]:
+                        bad.append(f"app focus {w._focus_now()}")
+                    with open(rp_, "w", encoding="utf-8") as f_:
+                        _js59.dump(rep_, f_, ensure_ascii=False)
+                    w.claude_import()
+                    if pq_.clip(cs_[0].id).speed != 1 or pq_.clip(cs_[2].id).filter != "復古" or pq_.clip(cs_[1].id) is None:
+                        bad.append("import focus")
+                    w.claude_focus("寫故事旁白")
+                    if w._focus_now() is not None:
+                        bad.append("focus not cleared")
+                finally:
+                    _QFD59.getOpenFileName, _QMB59.information, _sw59.save_song = old_open_, old_info_, old_save_
+                    w.p, w.hist = saved_, hist_
+                    w.sel = []
+                import shutil as _sh59
+                _sh59.rmtree(td_, ignore_errors=True)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-500:])
+        report.append(f"v59b bad={bad}")
+        if bad:
+            report.append("FAIL v59b")
+
     def s_v58():
         """v5.8：歌詞 MV 可以放影片、匯出後自動寫 YouTube 說明（章節、歌詞、出處、標籤）和封面。"""
         bad, res = [], []
@@ -10057,7 +10226,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),
