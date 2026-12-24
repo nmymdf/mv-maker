@@ -451,3 +451,14 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Project.trans_span(c) 算範圍;engine._frame 播前一段時就開始換(early/ta/tb/tp),clip_layer lt<0 用 _head_room(影片剪掉的前面)繼續動;加轉場一律用 app.new_trans(c, name, dur),不要直接設 c.trans;
   時間軸 trans_rect(縮小時至少 30px)、trans_at 回 left/right/body、seam_drop(±12px 正中間)、app_trans.drag_trans(正中間兩邊一起、其他只動一邊)、rooms/max_trans;屬性「放在」。
   修正 OverflowRow:set_mode 會把按鈕叫出來卻沒重算 → row._refit()。smoke s_v56。
+- v5.7.0(Archie 12/24 說「開始做吧」):`lyricsync.py` 歌詞逐字對時間 2.0(24 秒一段、每段移 14 秒,提示=從上一段唱到的那句開始的歌詞,
+  只取每段中間;align_chars 拼音 DP(同字 0、同音 0.2、近音 0.65、跳歌詞 1.0、跳聽到 0.6);char_times 沒對到的字內插、一字最多 0.9 秒;
+  sync → (每句 {t0,t1,chars}, 對上比例));ai_local.auto_lyrics 先用它(對上 ≥40%)、不行用 _auto_lyrics_old,chars=True 回傳逐字,LAST_SYNC;
+  size="auto"→gpu.whisper_size(NVIDIA CUDA+VRAM≥5GB medium、RAM<6GB base、其他 small);app_more._rows_from_starts 有逐字就給 words(卡拉OK)、
+  app_ai 歌詞對時間有逐字就 c.words+卡拉OK填色。`lyricmv.py` 歌詞 MV(plan_segments 換照片對在句子開始前 1.2 秒、照片多挑分數高的;
+  photo3d 有臉推近/風景左右環繞、SOFT_TRANS、亮的配太陽光束暗的金粉/散景、漏光金色、灰塵粒子、直的照片用 EditActions._face_box/_face_crop_for 裁、
+  重複的句子=副歌用金字宋體大字、片頭片尾+作者金色斜體;find_lyrics 歌旁同名 txt/lrc/srt 或資料夾唯一 txt);wizard KINDS「歌詞 MV」→ app_more.lyric_mv。
+  顯示卡:gpu.is_discrete(VRAM≥2GB、Intel Arc、NVIDIA≥900MB)、best_adapter 獨顯優先、prefer_high_performance(筆電多張顯示卡:HKCU UserGpuPreferences GpuPreference=2,只在打包版)、
+  whisper int8_float16 優先(新卡)、encoder_order 跟廠牌;accel plan v7 workers 也看 VRAM(顯示卡合成每段約 0.9GB)、summary_lines 加顯示卡種類/語音辨識/編碼順序/貼圖預算;
+  glcomp.tex_budget_mb 貼圖快取依 VRAM 1/3。smoke s_v57。
+

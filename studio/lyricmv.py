@@ -1,0 +1,224 @@
+"""歌詞 MV 一鍵完成（v5.7）：歌 + 歌詞 + 照片 → 像「見如來」那樣的 MV。
+
+- 歌詞逐字對時間（lyricsync），字幕唱到哪個字就填金色（卡拉OK填色）；重複出現的句子（副歌）用大一號的金字。
+- 照片依歌詞段落換：每段從某一句開始，長度差不多；照片太多就挑分數高的。
+- 直的照片放進橫的畫面：依人臉裁切（臉留在畫面裡）；色調往中間值統一。
+- 每張照片 AI 3D 動態（有人臉推近，風景左右/環繞輪流），柔光轉場，依畫面亮暗配光效，整支飄淡淡的光點。
+- 片頭片名、片尾，金色斜體作者。
+全部用影音工坊本身的功能（存成一般專案，每一段都還能改）。
+"""
+import os
+
+from .model import Clip, Project
+
+SOFT_TRANS = ["光暈過渡", "煙霧溶解", "漏光過渡", "亮度溶解", "疊影溶解", "散景光斑", "模糊過渡"]
+SEG_MIN, SEG_GOAL = 6.0, 10.0          # 每張照片最少幾秒、照片很多時大約幾秒換一張
+
+
+def _style(c, name):
+    from .text import TEXT_STYLES
+    for k, v in TEXT_STYLES.get(name, {}).items():
+        if hasattr(c, k):
+            setattr(c, k, v)
+    c.text_style = name
+
+
+def _wrap(txt, limit):
+    """太長斷成兩行（在最中間的標點，沒有標點就從中間）。"""
+    if len(txt) <= limit or "\n" in txt:
+        return txt
+    cuts = [j + 1 for j, ch in enumerate(txt) if ch in "，、？！；：,"]
+    m = min(cuts, key=lambda c: abs(c - len(txt) / 2)) if cuts else len(txt) // 2
+    return txt[:m] + "\n" + txt[m:]
+
+
+def plan_segments(starts, total, n_photos):
+    """照片在哪幾句換：回傳每張照片的 (開始秒, 結束秒)。換照片的時間對在某一句開始前 1.2 秒。"""
+    known = sorted(t for t in starts if t is not None)
+    n = max(1, min(n_photos, int(total // SEG_MIN)))
+    # 照片不多：每張都用（每張長一點）；照片很多：大約每 10 秒換一張；至少 2 段（歌夠長的話）
+    want = n if n_photos <= total / SEG_GOAL else int(round(total / SEG_GOAL))
+    want = max(min(n, 2), min(want, n))
+    bounds = [0.0]
+    for k in range(1, want):
+        goal = total * k / want
+        cand = [t - 1.2 for t in known if t - 1.2 > bounds[-1] + SEG_MIN]
+        t = min(cand, key=lambda x: abs(x - goal)) if cand else goal
+        if t > bounds[-1] + SEG_MIN and t < total - SEG_MIN:
+            bounds.append(round(t, 3))
+    bounds.append(total)
+    return list(zip(bounds, bounds[1:]))
+
+
+def build(photos, song, lines, sync, total, ratio="16:9", title="", author="ArchieKUO", info=None,
+          face_box=None, face_crop=None, log=None):
+    """photos：照片路徑；sync：lyricsync 每句結果（None = 那句沒對上）；total：歌長；
+    info：tpl2.smart_analyze 的結果（人臉、亮度、分數）；face_box/face_crop：app_edit 的人臉裁切工具。回傳新專案。"""
+    from .engine import media_dims
+    info = info or {}
+    p = Project.new(ratio)
+    p.name = title or os.path.splitext(os.path.basename(song))[0]
+    p.made_by = "影音工坊 歌詞 MV"
+    V1 = p.main_track().id
+    others = [t.id for t in p.tracks if t.kind == "video" and t.id != V1]
+    while len(others) < 2:
+        others.append(p.add_track("video").id)
+        V1 = p.main_track().id
+        others = [t.id for t in p.tracks if t.kind == "video" and t.id != V1]
+    V2, V3 = others[:2]
+    TX = p.subtitle_track().id
+    TX2 = p.add_track("text").id
+    AU = next(t.id for t in p.tracks if t.kind == "audio")
+    W, H = p.size(1080)
+    ar_frame = W / H
+
+    starts = [r["t0"] if r else None for r in sync]
+    # 照片太多：挑分數高的，但保持原本順序
+    segs = plan_segments(starts, total, len(photos))
+    use = list(photos)
+    if len(use) > len(segs):
+        ranked = sorted(use, key=lambda m: -info.get(m, {}).get("score", 0.5))[:len(segs)]
+        use = [m for m in photos if m in ranked]
+    # 照片不夠：輪流再用
+    while len(use) < len(segs):
+        use += photos[:len(segs) - len(use)]
+    seg_k = 0
+    for k, ((a, b), ph) in enumerate(zip(segs, use)):
+        d = info.get(ph, {})
+        last = k == len(segs) - 1
+        c = Clip("photo", V1, round(a, 3), round(b - a + (0 if last else 1.6), 3), path=ph)
+        faces = d.get("faces", 0)
+        wide = (d.get("aspect") or 1.5) >= 1.2
+        c.photo3d = "3D推近" if faces else ("3D左右" if seg_k % 2 == 0 else "3D環繞")
+        if not faces and not wide:
+            c.photo3d = "3D上下"
+        seg_k += 1
+        c.photo3d_amount = 0.7
+        c.vignette = 0.3
+        # 直的（比例不合）照片：依人臉裁切
+        if face_box and face_crop:
+            try:
+                dims = media_dims(ph)
+                arp = dims[0] / max(1, dims[1])
+                box = face_box(ph)
+                if box and abs(arp - ar_frame) > 0.05:
+                    cr = face_crop(box, arp, ar_frame)
+                    if cr:
+                        c.crop_l, c.crop_t, c.crop_r, c.crop_b = cr
+            except Exception:
+                pass
+        if k:
+            c.trans, c.trans_dur = SOFT_TRANS[(k - 1) % len(SOFT_TRANS)], 1.6
+            if hasattr(c, "trans_at"):
+                c.trans_at = 0.0
+        p.clips.append(c)
+        # 光效：亮的畫面配陽光光束，暗的配金粉/散景
+        lum = d.get("lum", 0.4)
+        fx = "太陽光束" if lum > 0.5 else ("散景光斑暖" if k % 2 else "金粉")
+        e = Clip("element", V3, round(a + 0.8, 3), round(max(2.0, b - a - 1.6), 3), elem=fx)
+        e.blend, e.opacity = "濾色", {"散景光斑暖": 0.28, "金粉": 0.45, "太陽光束": 0.4}[fx]
+        e.fade_in, e.fade_out = 1.2, 1.2
+        p.clips.append(e)
+        if k:
+            lk = Clip("element", V2, round(a + 0.2, 3), 2.4, elem="漏光金色")
+            lk.blend, lk.opacity, lk.fade_in, lk.fade_out = "濾色", 0.45, 0.8, 1.0
+            p.clips.append(lk)
+    g = Clip("element", V2, 0.0, round(total, 3), elem="灰塵粒子")
+    g.blend, g.opacity = "濾色", 0.4
+    p.clips.append(g)
+
+    # 字幕：逐字卡拉OK填色；重複的句子（副歌）大一號金字
+    from collections import Counter
+    cnt = Counter(l.strip() for l in lines)
+    limit = 15 if W >= H else 9
+    for i, (txt, r) in enumerate(zip(lines, sync)):
+        if not r:
+            continue
+        nxt = next((x["t0"] for x in sync[i + 1:] if x), r["t1"] + 1.2)
+        a = r["t0"] - 0.25
+        b = min(r["t1"] + 0.9, nxt - 0.3)
+        if b - a < 0.6:
+            b = a + 0.6
+        key = cnt[txt.strip()] > 1
+        show = _wrap(txt, limit)
+        c = Clip("text", TX, round(a, 3), round(b - a, 3), text=show, name="字幕")
+        _style(c, "金字宋體" if key else "禪意淡墨")
+        c.font_size = (96 if key else 78) if W >= H else (84 if key else 70)
+        c.y = 0.30 if "\n" in show else 0.36
+        c.text_in, c.text_out, c.hl_color = "卡拉OK填色", "淡出", "#FFD27A"
+        marks, k2 = [], 0
+        for ch, (ca, cb) in zip(txt, r["chars"]):
+            k2 += 1
+            marks.append([round(max(0.0, ca - a), 3), k2])
+        c.words = marks
+        p.clips.append(c)
+
+    # 片頭、片尾
+    first = next((r["t0"] for r in sync if r), min(8.0, total * 0.1))
+    last = max((r["t1"] for r in sync if r), default=total - 4)
+
+    def titles(t0, t1, big, small):
+        if t1 - t0 < 2.0:
+            return
+        c = Clip("text", TX2, round(t0, 3), round(t1 - t0, 3), text=big, name="片名")
+        _style(c, "金字宋體")
+        c.font_size, c.y, c.text_in, c.text_out = (150 if W >= H else 120), -0.08, "逐字模糊聚焦", "淡出"
+        p.clips.append(c)
+        if small:
+            s = Clip("text", TX2, round(t0 + 1.0, 3), round(t1 - t0 - 1.0, 3), text=small, name="副標")
+            _style(s, "禪意淡墨")
+            s.font_size, s.y, s.text_in, s.text_out = 50, 0.12, "淡入", "淡出"
+            p.clips.append(s)
+        if author:
+            cr = Clip("text", TX2, round(t0 + 1.5, 3), round(t1 - t0 - 1.5, 3), text=f"作者：{author}", name="作者")
+            _style(cr, "金色質感")
+            cr.font_size, cr.italic, cr.text_in, cr.text_out = 38, True, "淡入", "淡出"
+            cr.x, cr.y = (0.34, 0.42) if W >= H else (0.0, 0.42)
+            p.clips.append(cr)
+
+    name = title or p.name
+    titles(0.8, first - 0.6, name, "")
+    titles(last + 0.4, total, name, lines[-1] if lines else "")
+
+    au = Clip("audio", AU, 0.0, round(total, 3), path=song)
+    au.fade_in, au.fade_out = 0.5, 2.5
+    p.clips.append(au)
+    p.media = [song] + list(dict.fromkeys(photos))
+    if log:
+        log(f"歌詞 MV：{len(segs)} 段照片、{sum(1 for r in sync if r)} 句字幕")
+    return p
+
+
+def find_lyrics(song, folder=None):
+    """找歌詞：歌旁邊同名的 .txt/.lrc/.srt，沒有就找資料夾裡唯一的 .txt。回傳 (檔案, 句子清單) 或 (None, None)。"""
+    base = os.path.splitext(song)[0]
+    for ext in (".txt", ".lrc", ".srt", ".vtt"):
+        f = base + ext
+        if os.path.exists(f):
+            return f, read_lines(f)
+    folder = folder or os.path.dirname(song)
+    try:
+        txts = [os.path.join(folder, x) for x in os.listdir(folder) if x.lower().endswith(".txt")]
+    except Exception:
+        txts = []
+    if len(txts) == 1:
+        return txts[0], read_lines(txts[0])
+    return None, None
+
+
+def read_lines(path):
+    """歌詞檔 → 句子（LRC/SRT 的時間碼、[Verse] 這類標記、空行都拿掉）。"""
+    import re
+    try:
+        text = open(path, encoding="utf-8-sig").read()
+    except UnicodeDecodeError:
+        text = open(path, encoding="cp950", errors="ignore").read()
+    out = []
+    for l in text.splitlines():
+        l = re.sub(r"\[\d+:\d+(?:[.:]\d+)?\]", "", l).strip()
+        if not l or re.fullmatch(r"\d+", l) or "-->" in l:
+            continue
+        if re.fullmatch(r"[\[(（【].*[\])）】]", l):        # [Verse]、(Chorus) 之類
+            continue
+        out.append(l)
+    return out

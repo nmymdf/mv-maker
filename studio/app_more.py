@@ -43,7 +43,10 @@ def _plain_lyrics(path):
 
 
 def _rows_from_starts(lines, starts, total, ends=None):
-    if isinstance(starts, tuple):                      # auto_lyrics(spans=True) 回傳 (開始, 結束)
+    res = None
+    if isinstance(starts, tuple) and len(starts) == 3:  # auto_lyrics(chars=True) 回傳 (開始, 結束, 逐字時間)
+        starts, ends, res = starts
+    elif isinstance(starts, tuple):                    # auto_lyrics(spans=True) 回傳 (開始, 結束)
         starts, ends = starts
     known = [(i, t) for i, t in enumerate(starts) if t is not None]
     if not known:
@@ -62,7 +65,11 @@ def _rows_from_starts(lines, starts, total, ends=None):
         if ends and i < len(ends) and ends[i] is not None and starts[i] is not None:
             end = min(end, ends[i])                    # 唱完就收（間奏不掛字）
         if end - t > 0.3:
-            rows.append({"start": float(t), "end": float(end), "text": lines[i]})
+            row = {"start": float(t), "end": float(end), "text": lines[i]}
+            if res and i < len(res) and res[i]:
+                from .lyricsync import words_of
+                row["words"] = words_of(lines[i], res[i])     # 逐字時間 → 字幕卡拉OK填色
+            rows.append(row)
     return rows or None
 
 
@@ -747,6 +754,12 @@ class MoreActions:
             self.say("每一段都沒有勾選：至少勾一段", "warn")
             return
         title = f.get("title") or os.path.basename(f["folder"].rstrip("/\\"))
+        if f["kind"] == "歌詞 MV":
+            used = [m for sg in segs for m in sg["items"]]
+            self.add_to_library(used + pnl.music)
+            self.lyric_mv(used, WZ.pick_music(f["music"], pnl.music), f.get("title") or "",
+                          WZ.RATIOS.get(f["ratio"], "16:9"), f["folder"], f["fix"] == "要")
+            return
         seg_of = {}
         for k, sg in enumerate(segs):
             for m in sg["items"]:
@@ -773,6 +786,81 @@ class MoreActions:
             self.make_music(st, then=then, secs=secs + 2.0)
             return
         self._pro_film(None, auto=auto, wiz=wiz)
+
+    def lyric_mv(self, media, song, title="", ratio="16:9", folder=None, fix=False):
+        """歌詞 MV 一鍵完成：歌 + 歌詞（歌旁邊同名 .txt，或資料夾裡唯一的 .txt）+ 照片。"""
+        from mvmaker.core import IMAGE_EXT
+        from . import lyricmv
+        photos = [m for m in media if os.path.splitext(m)[1].lower() in IMAGE_EXT]
+        if not song:
+            self.say("歌詞 MV 要有一首歌：把歌（mp3）放進資料夾，或在「音樂」選下載資料夾最新的歌", "warn")
+            return
+        if not photos:
+            self.say("歌詞 MV 要有照片：資料夾裡沒有找到照片", "warn")
+            return
+        lf, lines = lyricmv.find_lyrics(song, folder)
+        if not lines:
+            name = os.path.splitext(os.path.basename(song))[0]
+            self.say(f"找不到歌詞：請把歌詞存成「{name}.txt」放在歌旁邊（一行一句），再按一次", "warn")
+            return
+        if self.offer_cuda(lambda: self.lyric_mv(media, song, title, ratio, folder, fix)):
+            return
+        if self.p.clips and not self.confirm("做歌詞 MV：時間軸會換成新的（可以按復原）。要繼續嗎？"):
+            return
+        from .app_edit import EditActions
+
+        def job(progress, cancelled, log):
+            from .ai_local import auto_lyrics
+            from .tpl2 import smart_analyze
+            from mvmaker.media import probe as _pb
+            total = _pb(song)["duration"] or 0
+            log(f"AI 正在把 {len(lines)} 句歌詞逐字對準歌聲（第一次要下載模型，可以先去喝杯茶）…")
+            r = auto_lyrics(song, lines, "auto", True, lambda f: progress(f * 0.8), cancelled, log, chars=True)
+            sync = r[2] if isinstance(r, tuple) and len(r) == 3 else [None] * len(lines)
+            if not any(sync):
+                # 逐字沒對上：用每句開始時間做成平均分的逐字時間
+                st, en = (r[0], r[1]) if isinstance(r, tuple) else (r, None)
+                sync = []
+                for i, t in enumerate(st):
+                    if t is None:
+                        sync.append(None)
+                        continue
+                    e = (en[i] if en and en[i] else t + 4) - 0.5
+                    n = max(1, len(lines[i]))
+                    sync.append({"t0": t, "t1": e, "chars": [[t + (e - t) * k / n, t + (e - t) * (k + 1) / n]
+                                                              for k in range(n)]})
+            log("挑照片、看人臉…")
+            info = smart_analyze(photos, lambda f: progress(0.8 + f * 0.15), cancelled, log)
+            p = lyricmv.build(photos, song, lines, sync, total, ratio, title, info=info,
+                              face_box=EditActions._face_box, face_crop=EditActions._face_crop_for, log=log)
+            try:
+                from . import autodirector as AD
+                AD.unify_color(p, info, 0.6)
+            except Exception:
+                pass
+            progress(1.0)
+            return p, sum(1 for x in sync if x)
+
+        def done(res):
+            p, n = res
+            self.pause()
+            self.checkpoint()
+            p.media = list(dict.fromkeys(self.p.media + p.media))
+            self.p = p
+            self.new_token()
+            self.sel, self.in_out, self.playhead = [], None, 0.0
+            self.audio_sig = ""
+            self.refresh_all()
+            self.timeline.zoom_fit()
+            if fix:
+                try:
+                    self.ai_autofix_toggle()
+                except Exception:
+                    pass
+            self.say(f"歌詞 MV 做好了：{n}/{len(lines)} 句字幕逐字對好、照片都有 AI 3D 動態和柔光轉場。每一段都還能改。", "ok")
+
+        self.jobs.run("歌詞 MV", job, on_done=done)
+        self.say("歌詞 MV：AI 先聽歌對歌詞，再排照片（要幾分鐘）")
 
     def hot_film(self, name, media=None):
         try:
@@ -883,7 +971,7 @@ class MoreActions:
                     from mvmaker.media import probe as _pb
                     lines = _plain_lyrics(lyric_file)
                     log("AI 正在把歌詞對準歌聲（可以先去喝杯茶）…")
-                    starts = auto_lyrics(music, lines, "small", True, None, cancelled, log, spans=True)
+                    starts = auto_lyrics(music, lines, "auto", True, None, cancelled, log, chars=True)
                     total = _pb(music)["duration"] or 0
                     rows = _rows_from_starts(lines, starts, total)
                 except Exception as ex:

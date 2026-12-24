@@ -389,6 +389,22 @@ _MY = np.float32([[0.256788, 0.504129, 0.097906], [0, 0, 0], [0, 0, 0]])
 _MUV = np.float32([[-0.148223, -0.290993, 0.439216], [0.439216, -0.367788, -0.071427], [0, 0, 0]])
 
 
+def tex_budget_mb() -> int:
+    """貼圖快取最多用多少顯示記憶體：顯示卡記憶體的 1/3（最少 192MB、最多 3GB）。"""
+    v = _TEXB.get("mb")
+    if v is None:
+        try:
+            from .gpu import best_adapter
+            vram = (best_adapter() or {}).get("vram_mb", 0) or 1024
+        except Exception:
+            vram = 1024
+        v = _TEXB["mb"] = int(max(192, min(3072, vram / 3)))
+    return v
+
+
+_TEXB = {}
+
+
 class GLLayer:
     """一層等著在顯示卡上畫的圖：來源 rgb（H×W×3 uint8）＋ alpha（或 None）＋ 2×3 矩陣（來源→畫布）。"""
     __slots__ = ("rgb", "alpha", "M", "opacity", "clamp", "key", "area", "mode", "grade", "under")
@@ -542,7 +558,10 @@ class GLCompositor:
             if old is not None:
                 old[2].release()
             self.texcache[L.key] = (L.rgb, L.alpha, tex)
-            if len(self.texcache) > 48:      # 太多張：最舊的先放掉
+            # 太多張、或佔的顯示記憶體超過預算（顯示記憶體的 1/3，最少 192MB）：最舊的先放掉
+            budget = tex_budget_mb() * 1024 * 1024
+            while len(self.texcache) > 1 and (len(self.texcache) > 48 or
+                                              sum(t[2].width * t[2].height * 4 for t in self.texcache.values()) > budget):
                 k0 = next(iter(self.texcache))
                 self.texcache.pop(k0)[2].release()
         return tex

@@ -237,7 +237,7 @@ def plan(force: bool = False) -> dict:
         if not force:
             try:
                 p = json.load(open(_plan_file(), encoding="utf-8"))
-                if p.get("key") != key or p.get("v") != 6:
+                if p.get("key") != key or p.get("v") != 7:
                     p = None
             except Exception:
                 p = None
@@ -263,13 +263,17 @@ def plan(force: bool = False) -> dict:
                     gl = bench_and_check(1920, 1080)
                 except Exception as ex:
                     gl = {"ok": False, "why": f"{type(ex).__name__}"}
-            p = {"v": 6, "key": key, "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
+            vram = ad.get("vram_mb", 0)
+            w_cpu = int(max(1, min(8, cores - 1, (ram - 2.5) / 0.7)))
+            # 顯示卡也在算畫面時：每一段自己開一份顯示卡畫布和貼圖，約 0.9GB 顯示記憶體一段（小顯示卡少開幾段）
+            w_gpu = int(max(1, vram // 900)) if gl.get("ok") and vram else w_cpu
+            p = {"v": 7, "key": key, "discrete": bool(ad) and _is_discrete(ad), "gl": gl, "ops": ops, "ops_ms": bench, "when": time.strftime("%Y-%m-%d %H:%M"),
                  "cores": cores, "ram_gb": round(ram, 1),
                  "gpu": ad.get("name", ""), "vram_mb": ad.get("vram_mb", 0),
                  "ocl_cpu_ms": round(cpu_ms, 1), "ocl_gpu_ms": round(gpu_ms, 1), "ocl": ocl,
                  "ai_ms": ai,
                  # 輸出同時算幾段：CPU 核心少一個；每段約 0.7GB 記憶體；顯示卡合成時多留一點給驅動
-                 "workers": int(max(1, min(8, cores - 1, (ram - 2.5) / 0.7))),
+                 "workers": min(w_cpu, w_gpu), "workers_cpu": w_cpu,
                  }
             try:
                 json.dump(p, open(_plan_file(), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -289,9 +293,24 @@ def apply(p: dict):
         pass
 
 
+def _is_discrete(ad):
+    try:
+        from .gpu import is_discrete
+        return is_discrete(ad)
+    except Exception:
+        return False
+
+
 def start_background():
-    """開程式時在背景量（第一次約 2～5 秒，之後直接讀結果）。"""
-    threading.Thread(target=lambda: plan(), daemon=True).start()
+    """開程式時在背景量（第一次約 2～5 秒，之後直接讀結果）。筆電有兩張顯示卡時，順便把程式設成用高效能那張。"""
+    def run():
+        try:
+            from .gpu import prefer_high_performance
+            _STATE["hp"] = prefer_high_performance()
+        except Exception:
+            pass
+        plan()
+    threading.Thread(target=run, daemon=True).start()
 
 
 def export_workers() -> int:
@@ -328,10 +347,20 @@ def gl_yuv_ok() -> bool:
 
 def summary_lines() -> list[str]:
     p = _STATE["plan"] or plan()
-    out = [f"CPU {p['cores']} 核心、記憶體 {p['ram_gb']}GB → 輸出時同時算 {p['workers']} 段"]
+    w = p['workers']
+    why = "（顯示記憶體限制）" if w < p.get("workers_cpu", w) else ""
+    out = [f"CPU {p['cores']} 核心、記憶體 {p['ram_gb']}GB → 輸出時同時算 {w} 段{why}"]
     if p.get("gpu"):
-        out.append(f"顯示卡：{p['gpu']}（{p['vram_mb'] // 1024 if p['vram_mb'] >= 1024 else p['vram_mb']}"
+        out.append(f"顯示卡：{p['gpu']}（{'獨立顯示卡' if p.get('discrete') else '內建顯示卡'}，"
+                   f"{p['vram_mb'] // 1024 if p['vram_mb'] >= 1024 else p['vram_mb']}"
                    f"{'GB' if p['vram_mb'] >= 1024 else 'MB'}）")
+        try:
+            from .gpu import adapters
+            if len(adapters()) > 1:
+                out.append("　這台有好幾張顯示卡：AI、OpenGL、影片編碼都用上面這張"
+                           + (f"；Windows 高效能設定：{_STATE['hp']}" if _STATE.get("hp") else ""))
+        except Exception:
+            pass
     else:
         out.append("顯示卡：沒有偵測到（全部用 CPU）")
     if p.get("ocl_gpu_ms"):
@@ -365,5 +394,18 @@ def summary_lines() -> list[str]:
         out.append(f"AI 去背 / 3D：CPU（{ai.get('cpu', 0):.0f}ms）")
     else:
         out.append("AI 去背 / 3D：第一次用到 AI 時再量")
+    try:
+        from .gpu import whisper_device, whisper_size, encoder_order, adapters
+        from .glcomp import tex_budget_mb
+        dev = whisper_device()
+        out.append(f"語音辨識 / 歌詞對時間：{dev[2]}，模型 {whisper_size('auto')}"
+                   + ("（NVIDIA 顯示卡：第一次用語音辨識時可以下載顯示卡元件，會快很多）"
+                      if dev[0] == "cpu" and any(a["vendor"] == "NVIDIA" for a in adapters()) else ""))
+        names = {"nvenc": "NVIDIA NVENC", "qsv": "Intel QSV", "amf": "AMD AMF"}
+        out.append("影片編碼：先試 " + " → ".join(names[x] for x in encoder_order()) + "，都不能用就用 CPU")
+        if (p.get("gl") or {}).get("ok"):
+            out.append(f"顯示卡貼圖快取最多 {tex_budget_mb()}MB（顯示記憶體的 1/3）")
+    except Exception:
+        pass
     out.append(f"量測時間：{p.get('when', '')}")
     return out

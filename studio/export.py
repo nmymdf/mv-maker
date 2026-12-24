@@ -56,7 +56,14 @@ def hw_encoder(hw: str, hevc: bool = False) -> str | None:
     fam = HW.get(hw, HW.get(HW_DEFAULT))
     if not fam or os.environ.get("AV_NO_GPU") == "1":
         return None
-    fams = ["nvenc", "qsv", "amf"] if fam == "auto" else [fam]
+    if fam == "auto":
+        try:
+            from .gpu import encoder_order
+            fams = encoder_order()
+        except Exception:
+            fams = ["nvenc", "qsv", "amf"]
+    else:
+        fams = [fam]
     for f in fams:
         enc = f"{'hevc' if hevc else 'h264'}_{f}"
         if enc not in _HW_OK:

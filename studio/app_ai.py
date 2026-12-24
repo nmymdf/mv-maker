@@ -57,11 +57,13 @@ class AIActions:
 
         def job(progress, cancelled, log):
             from .ai_local import auto_lyrics
-            return auto_lyrics(path, texts, model, True, progress, cancelled, log, spans=True)
+            return auto_lyrics(path, texts, model, True, progress, cancelled, log, chars=True)
 
         def done(times):
-            ends = None
-            if isinstance(times, tuple):
+            ends, res = None, None
+            if isinstance(times, tuple) and len(times) == 3:
+                times, ends, res = times
+            elif isinstance(times, tuple):
                 times, ends = times
             self.checkpoint()
             tr = self.p.subtitle_track()
@@ -86,6 +88,13 @@ class AIActions:
                 else:
                     for k, v in TEXT_STYLES["經典白字"].items():
                         setattr(c, k, v)
+                if res and i < len(res) and res[i]:
+                    # 有逐字時間：唱到哪個字就填色（卡拉OK）
+                    marks = []
+                    for k, (ch, (ca, cb)) in enumerate(zip(txt, res[i]["chars"])):
+                        marks.append([round(max(0.0, base + ca / song.speed - st), 3), k + 1])
+                    c.words = marks
+                    c.text_in = "卡拉OK填色"
                 self.p.clips.append(c)
             self.after_edit(audio=False)
             n = sum(1 for t in ts if t is not None)

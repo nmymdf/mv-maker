@@ -95,11 +95,85 @@ def _dxgi_adapters():
     return out
 
 
+def is_discrete(a: dict) -> bool:
+    """獨立顯示卡：自己的顯示記憶體 2GB 以上（Intel Arc、AMD RX、NVIDIA 都算）；
+    內建顯示卡（Intel UHD/Iris、AMD Radeon Graphics）通常只標 128MB～1GB。"""
+    name = (a.get("name") or "").lower()
+    if "arc" in name and a.get("vendor") == "Intel":
+        return True
+    if a.get("vram_mb", 0) >= 2000:
+        return True
+    return a.get("vendor") == "NVIDIA" and a.get("vram_mb", 0) >= 900       # 舊的 1GB NVIDIA 獨顯
+
+
 def best_adapter() -> dict | None:
+    """最適合算圖的顯示卡：獨立顯示卡優先，再比顯示記憶體大小。"""
     ads = adapters()
     if not ads:
         return None
-    return max(ads, key=lambda a: (a["vendor"] != "Intel", a["vram_mb"]))
+    return max(ads, key=lambda a: (is_discrete(a), a["vram_mb"]))
+
+
+def kind_text(a: dict) -> str:
+    return "獨立顯示卡" if is_discrete(a) else "內建顯示卡"
+
+
+def prefer_high_performance() -> str:
+    """筆電常有兩張顯示卡（內建 + 獨立），Windows 預設讓程式用省電的內建那張。
+    在使用者自己的設定（HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences）把 AVStudio.exe 設成「高效能」，
+    跟在 Windows「設定 → 顯示 → 圖形」手動選一樣；下次開程式生效。只在有兩張以上（含獨顯）時設定。回傳說明文字。"""
+    if disabled() or sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return ""
+    ads = adapters()
+    if len(ads) < 2 or not any(is_discrete(a) for a in ads):
+        return ""
+    try:
+        import winreg
+        exe = sys.executable
+        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\DirectX\UserGpuPreferences")
+        try:
+            cur, _ = winreg.QueryValueEx(key, exe)
+        except OSError:
+            cur = ""
+        if "GpuPreference=" in cur:
+            winreg.CloseKey(key)
+            return "已設定" if "GpuPreference=2" in cur else "使用者自己選了別的"
+        winreg.SetValueEx(key, exe, 0, winreg.REG_SZ, "GpuPreference=2;")
+        winreg.CloseKey(key)
+        _STATE["hp_new"] = True
+        return "剛設定（下次開程式生效）"
+    except Exception as ex:
+        return f"沒設定成（{type(ex).__name__}）"
+
+
+def nvidia_vram() -> int:
+    ad = next((a for a in sorted(adapters(), key=lambda a: -a["vram_mb"]) if a["vendor"] == "NVIDIA"), None)
+    return ad["vram_mb"] if ad else 0
+
+
+def whisper_size(want: str = "auto") -> str:
+    """語音辨識模型大小：「auto」依這台電腦決定——
+    NVIDIA 顯示卡能用（CUDA）且顯示記憶體 5GB 以上 → medium（最準）；
+    顯示卡 2GB 以上或 CPU 記憶體 8GB 以上 → small；記憶體很小（不到 6GB）→ base（不會把電腦拖垮）。"""
+    if want and want != "auto":
+        return want
+    try:
+        from .accel import _ram_gb
+        ram = _ram_gb()
+    except Exception:
+        ram = 8.0
+    if whisper_device()[0] == "cuda" and nvidia_vram() >= 5000 and ram >= 8:
+        return "medium"
+    if ram < 6:
+        return "base"
+    return "small"
+
+
+def encoder_order() -> list[str]:
+    """硬體編碼器先試哪一家：跟著最好的那張顯示卡（AMD → AMF、Intel Arc → QSV、NVIDIA → NVENC），其他排後面。"""
+    ad = best_adapter() or {}
+    first = {"NVIDIA": "nvenc", "AMD": "amf", "Intel": "qsv"}.get(ad.get("vendor", ""), "nvenc")
+    return [first] + [f for f in ("nvenc", "qsv", "amf") if f != first]
 
 
 # ---------------------------------------------------------------- ONNX：DirectML
@@ -211,7 +285,8 @@ def whisper_device() -> tuple[str, str, str]:
         try:
             import ctranslate2
             types = ctranslate2.get_supported_compute_types("cuda")
-            ct = "int8_float32" if "int8_float32" in types else ("float32" if "float32" in types else "")
+            # 新的顯示卡（RTX 20 以後）支援半精度：int8_float16 又快又省記憶體；舊的（像 GTX 10 系列）用 int8_float32
+            ct = next((t for t in ("int8_float16", "int8_float32", "float16", "float32") if t in types), "")
             if ct:
                 ad = next((a for a in adapters() if a["vendor"] == "NVIDIA"), None)
                 return "cuda", ct, f"顯示卡（{ad['name'] if ad else 'NVIDIA'}）"
@@ -328,6 +403,6 @@ def summary() -> str:
     ads = adapters()
     if not ads:
         return "沒有偵測到顯示卡（全部用 CPU）"
-    names = "、".join(f"{a['name']}（{a['vram_mb'] // 1024 if a['vram_mb'] >= 1024 else a['vram_mb']}"
+    names = "、".join(f"{a['name']}（{kind_text(a)}，{a['vram_mb'] // 1024 if a['vram_mb'] >= 1024 else a['vram_mb']}"
                      f"{'GB' if a['vram_mb'] >= 1024 else 'MB'}）" for a in ads)
     return names

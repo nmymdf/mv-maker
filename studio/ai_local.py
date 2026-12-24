@@ -772,9 +772,47 @@ def snap_lyrics(starts: list[float | None], ends: list[float | None] | None, bea
     return st, en
 
 
+LAST_SYNC = {}          # (歌, 歌詞) → lyricsync 每句逐字時間（字幕卡拉OK填色用）
+
+
 def auto_lyrics(song: str, lines: list[str], size="small", use_vocals=True, progress=None,
-                cancelled=lambda: False, log=None, spans=False):
-    """歌詞自動對時間：先分離人聲（更準），再語音辨識，再對齊。"""
+                cancelled=lambda: False, log=None, spans=False, chars=False):
+    """歌詞自動對時間。v5.7 先用 lyricsync（歌詞當提示、一段一段聽、拼音逐字對齊，準很多），
+    對上的字太少才用舊方法（整首聽寫再對齊）。chars=True 另外回傳每句的逐字時間（對不到的句子是 None）。
+    size="auto"：依這台電腦的顯示卡和記憶體挑模型。"""
+    try:
+        from .gpu import whisper_size
+        size = whisper_size(size)
+    except Exception:
+        size = "small" if size == "auto" else size
+    try:
+        from . import lyricsync
+        res, ratio = lyricsync.sync(song, lines, size, use_vocals, progress, cancelled, log)
+        if ratio >= 0.4:
+            LAST_SYNC[(song, tuple(lines))] = res
+            starts = [r["t0"] if r else None for r in res]
+            ends = [r["t1"] + 0.5 if r else None for r in res]
+            if not spans and not chars:
+                return starts
+            if chars:
+                return starts, ends, res
+            return starts, ends
+        if log:
+            log("逐字對齊對上的字太少，改用整首聽寫的方法…")
+    except Exception as ex:
+        if "已取消" in str(ex):
+            raise
+        if log:
+            log(f"逐字對齊沒成功，改用整首聽寫的方法（{ex}）")
+    r = _auto_lyrics_old(song, lines, size, use_vocals, progress, cancelled, log, spans or chars)
+    if chars:
+        return r[0], r[1], [None] * len(lines)
+    return r
+
+
+def _auto_lyrics_old(song: str, lines: list[str], size="small", use_vocals=True, progress=None,
+                     cancelled=lambda: False, log=None, spans=False):
+    """舊方法：先分離人聲，再整首語音辨識，再對齊。"""
     src = song
     if use_vocals:
         try:
