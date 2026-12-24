@@ -47,9 +47,10 @@ def _cost(a_ch, a_py, b_ch, b_py):
     return 1.2
 
 
-def align_chars(lyric: list[str], heard: list[tuple[float, float, str]]) -> list[int | None]:
+def align_chars(lyric: list[str], heard: list[tuple[float, float, str]], local: bool = False) -> list[int | None]:
     """lyric：歌詞字（只含要對時間的字）；heard：(開始, 結束, 字)。回傳每個歌詞字對到 heard 的第幾個（對不到 None）。
-    動態規劃（像 Needleman-Wunsch），跳過歌詞字 1.0、跳過聽到的字 0.6（Whisper 常多聽出字）。"""
+    動態規劃（像 Needleman-Wunsch），跳過歌詞字 1.0、跳過聽到的字 0.6（Whisper 常多聽出字）。
+    local=True：聽到的只是一小段，歌詞前面、後面沒唱到的部分不扣分（只找這一段對在歌詞哪裡）。"""
     import numpy as np
     n, m = len(lyric), len(heard)
     if not n or not m:
@@ -59,7 +60,7 @@ def align_chars(lyric: list[str], heard: list[tuple[float, float, str]]) -> list
     D = np.empty((n + 1, m + 1), np.float32)
     P = np.zeros((n + 1, m + 1), np.int8)
     D[0, :] = np.arange(m + 1) * 0.6
-    D[:, 0] = np.arange(n + 1) * 1.0
+    D[:, 0] = 0.0 if local else np.arange(n + 1) * 1.0
     for i in range(1, n + 1):
         ai, ac = A[i - 1], lyric[i - 1]
         prev, cur = D[i - 1], D[i]
@@ -75,6 +76,8 @@ def align_chars(lyric: list[str], heard: list[tuple[float, float, str]]) -> list
                 cur[j], P[i, j] = d3, 3
     out = [None] * n
     i, j = n, m
+    if local:                                       # 後面沒唱到的歌詞不扣分：從最好的結尾開始往回找
+        i = int(np.argmin(D[:, m]))
     while i > 0 and j > 0:
         p = P[i, j]
         if p == 1:
@@ -148,10 +151,12 @@ def listen(audio, lines, model, sr=16000, progress=None, cancelled=lambda: False
         if got and flat:
             i0 = next((i for i, o in enumerate(owner) if o >= max(0, cur - 3)), 0)
             i1 = next((i for i, o in enumerate(owner) if o > cur + 16), len(flat))
-            mt = align_chars(flat[i0:i1], got)
-            hit = [i0 + i for i, x in enumerate(mt) if x is not None]
-            if hit:
-                cur = max(cur, owner[max(hit)])
+            mt = align_chars(flat[i0:i1], got, local=True)
+            # 只看同字或同音的對法（近音可能是巧合），而且要連續對上好幾個字才算
+            good = [i0 + i for i, x in enumerate(mt)
+                    if x is not None and (flat[i0 + i] == got[x][2] or _py(flat[i0 + i]) == _py(got[x][2]))]
+            if len(good) >= 3:
+                cur = max(cur, owner[good[-3]])
         if progress:
             progress(min(0.99, (k + 1) / len(starts)))
         if log and k % 4 == 3:
@@ -170,7 +175,7 @@ def char_times(lines, heard):
     T = [None] * n
     for i, j in enumerate(mt):
         if j is not None:
-            T[i] = [heard[j][0], heard[j][1]]
+            T[i] = [float(heard[j][0]), float(heard[j][1])]
     known = [i for i in range(n) if T[i]]
     ok = len(known)
     if not known:

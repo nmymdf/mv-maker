@@ -101,6 +101,9 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
                 dims = media_dims(ph)
                 arp = dims[0] / max(1, dims[1])
                 box = face_box(ph)
+                if not box and arp < ar_frame * 0.8:
+                    # 直的照片找不到人臉（佛像、背影、風景）：主體通常在上半部，別把頭切掉
+                    box = (0.3, 0.12, 0.7, 0.42)
                 if box and abs(arp - ar_frame) > 0.05:
                     cr = face_crop(box, arp, ar_frame)
                     if cr:
@@ -116,7 +119,7 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
         lum = d.get("lum", 0.4)
         fx = "太陽光束" if lum > 0.5 else ("散景光斑暖" if k % 2 else "金粉")
         e = Clip("element", V3, round(a + 0.8, 3), round(max(2.0, b - a - 1.6), 3), elem=fx)
-        e.blend, e.opacity = "濾色", {"散景光斑暖": 0.28, "金粉": 0.45, "太陽光束": 0.4}[fx]
+        e.blend, e.opacity = "濾色", {"散景光斑暖": 0.28, "金粉": 0.3, "太陽光束": 0.4}[fx]
         e.fade_in, e.fade_out = 1.2, 1.2
         p.clips.append(e)
         if k:
