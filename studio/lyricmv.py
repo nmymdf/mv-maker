@@ -75,6 +75,10 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
     starts = [r["t0"] if r else None for r in sync]
     # 照片太多：挑分數高的，但保持原本順序
     segs = plan_segments(starts, total, len(photos))
+    # 影片太短撐不住一段（放慢一半也不夠）的就不用
+    seg_len = total / max(1, len(segs))
+    photos = [m for m in photos if not _is_video(m) or video_len(m, info.get(m)) * 2 >= min(seg_len, SEG_GOAL)] or photos
+    segs = plan_segments(starts, total, len(photos))
     use = list(photos)
     if len(use) > len(segs):
         ranked = sorted(use, key=lambda m: -info.get(m, {}).get("score", 0.5))[:len(segs)]
@@ -86,14 +90,19 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
     for k, ((a, b), ph) in enumerate(zip(segs, use)):
         d = info.get(ph, {})
         last = k == len(segs) - 1
-        c = Clip("photo", V1, round(a, 3), round(b - a + (0 if last else 1.6), 3), path=ph)
+        need = b - a + (0 if last else 1.6)
+        if _is_video(ph):
+            c = _video_clip(ph, d, V1, a, need)
+        else:
+            c = Clip("photo", V1, round(a, 3), round(need, 3), path=ph)
         faces = d.get("faces", 0)
         wide = (d.get("aspect") or 1.5) >= 1.2
-        c.photo3d = "3D推近" if faces else ("3D左右" if seg_k % 2 == 0 else "3D環繞")
-        if not faces and not wide:
-            c.photo3d = "3D上下"
-        seg_k += 1
-        c.photo3d_amount = 0.7
+        if c.kind == "photo":
+            c.photo3d = "3D推近" if faces else ("3D左右" if seg_k % 2 == 0 else "3D環繞")
+            if not faces and not wide:
+                c.photo3d = "3D上下"
+            seg_k += 1
+            c.photo3d_amount = 0.7
         c.vignette = 0.3
         # 直的（比例不合）照片：依人臉裁切
         if face_box and face_crop:
@@ -190,6 +199,54 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
     if log:
         log(f"歌詞 MV：{len(segs)} 段照片、{sum(1 for r in sync if r)} 句字幕")
     return p
+
+
+VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".webm", ".wmv")
+
+
+def _is_video(path):
+    return os.path.splitext(path)[1].lower() in VIDEO_EXT
+
+
+def video_len(path, d=None):
+    if d and d.get("dur"):
+        return float(d["dur"])
+    try:
+        from mvmaker.media import probe
+        return float(probe(path).get("duration") or 0)
+    except Exception:
+        return 0.0
+
+
+def _video_clip(path, d, track, start, need):
+    """影片段：挑最精彩、不晃、不跨換場景的那幾秒；不夠長就放慢（最慢 0.5 倍）。歌在唱，影片原音關掉。"""
+    L = video_len(path, d)
+    c = Clip("video", track, round(start, 3), round(need, 3), path=path)
+    c.src_len = L
+    c.mute = True
+    if L >= need + 0.05:
+        try:
+            from .tpl2 import best_window
+            bw = best_window(d or {}, need)
+        except Exception:
+            bw = None
+        c.src_in = round(bw if bw is not None else max(0.0, (L - need) / 2), 3)
+    else:
+        c.speed = round(max(0.5, (L - 0.05) / max(0.1, need)), 3)
+        c.src_in = 0.0
+    return c
+
+
+def usable_media(media, total, info=None):
+    """照片 + 夠長的影片（至少 2.5 秒，放慢一半也撐得住一段）。"""
+    out = []
+    for m in media:
+        if _is_video(m):
+            if video_len(m, (info or {}).get(m)) >= 2.5:
+                out.append(m)
+        else:
+            out.append(m)
+    return out
 
 
 def find_lyrics(song, folder=None):

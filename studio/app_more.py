@@ -791,12 +791,13 @@ class MoreActions:
         """歌詞 MV 一鍵完成：歌 + 歌詞（歌旁邊同名 .txt，或資料夾裡唯一的 .txt）+ 照片。"""
         from mvmaker.core import IMAGE_EXT
         from . import lyricmv
-        photos = [m for m in media if os.path.splitext(m)[1].lower() in IMAGE_EXT]
+        photos = [m for m in media if (os.path.splitext(m)[1].lower() in IMAGE_EXT or lyricmv._is_video(m))
+                  and not os.path.splitext(m)[0].endswith("_封面")]          # 上次匯出做的封面不要當素材
         if not song:
             self.say("歌詞 MV 要有一首歌：把歌（mp3）放進資料夾，或在「音樂」選下載資料夾最新的歌", "warn")
             return
         if not photos:
-            self.say("歌詞 MV 要有照片：資料夾裡沒有找到照片", "warn")
+            self.say("歌詞 MV 要有照片或影片：資料夾裡沒有找到", "warn")
             return
         lf, lines = lyricmv.find_lyrics(song, folder)
         if not lines:

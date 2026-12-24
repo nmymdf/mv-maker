@@ -461,4 +461,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   顯示卡:gpu.is_discrete(VRAM≥2GB、Intel Arc、NVIDIA≥900MB)、best_adapter 獨顯優先、prefer_high_performance(筆電多張顯示卡:HKCU UserGpuPreferences GpuPreference=2,只在打包版)、
   whisper int8_float16 優先(新卡)、encoder_order 跟廠牌;accel plan v7 workers 也看 VRAM(顯示卡合成每段約 0.9GB)、summary_lines 加顯示卡種類/語音辨識/編碼順序/貼圖預算;
   glcomp.tex_budget_mb 貼圖快取依 VRAM 1/3。smoke s_v57。
+- v5.8.0(Archie 12/24 說動手):`ytext.py` 歌詞 MV(Project.made_by 開頭「影音工坊 歌詞 MV」)匯出後 export_start.done 背景寫「_YouTube說明.txt」
+  (key_lines:被別句包含/重複的句子當重點、chapters:換照片處那句當章節、00:00 開始、≥3 個、相隔 ≥10 秒、最多 12、photo_credits 讀素材資料夾 出處紀錄.csv/照片出處.txt、標籤)
+  和「_封面.jpg」(cover.make_cover,拿掉 text/card 再找最好的一格);lyricmv 可放影片(_video_clip:tpl2.best_window 挑精彩段、太短放慢最多 0.5 倍、mute;撐不住一段的影片不用),
+  app_more.lyric_mv 素材不含上次的「_封面」圖。smoke s_v58。
 

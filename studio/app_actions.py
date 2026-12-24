@@ -1021,6 +1021,12 @@ class Actions:
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
+            "【v5.8 新功能】",
+            "‧ 歌詞 MV 匯出後，影片旁邊自動多兩個檔：「_YouTube說明.txt」（標題、說明、章節時間、完整歌詞、照片出處、標籤，",
+            "  打開複製貼上就能發布）和「_封面.jpg」（挑最好看的一格加大標題）。",
+            "  照片出處：素材資料夾裡放「出處紀錄.csv」或「照片出處.txt」，會自動整理進說明。",
+            "‧ 歌詞 MV 也能放影片：自動挑影片裡最精彩、不晃的那幾秒，影片原音關掉（歌在唱）；太短的影片會放慢一點。",
+            "",
             "【v5.7 新功能】",
             "‧ 歌詞對時間準很多：AI 把歌詞當提示、一小段一小段聽，再一個字一個字對（同音字也認得），",
             "  字幕唱到哪個字就填成金色。用在「AI 歌詞對時間」、自動成片、影片精靈。",
@@ -2263,6 +2269,16 @@ class Actions:
                      + (f"。最花時間：{st}" if st else ""), "ok")
             if on_all:
                 on_all(list(outs), time.time() - t0)
+            # v5.8：歌詞 MV 匯出好了，旁邊順便寫 YouTube 說明（標題、章節、歌詞、出處、標籤）和封面圖
+            from . import ytext
+            if not audio and outs and ytext.is_lyric_mv(snap):
+                def _yt(progress, cancelled, log):
+                    return ytext.write_extras(snap, outs[0], log=log)
+
+                def _yt_done(files):
+                    self.say("YouTube 說明和封面也做好了：" + "、".join(os.path.basename(f) for f in files)
+                             + "（在影片旁邊，打開說明檔複製貼上就好）", "ok")
+                self.jobs.run("YouTube 說明", _yt, on_done=_yt_done)
 
         if audio:
             self.jobs.run("輸出音樂", ex.export_audio, snap, path, afmt, a, b, on_done=done, on_fail=on_fail)
