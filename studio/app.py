@@ -800,7 +800,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             b_ = self.b_menu_edit
         elif which == "工具":
             for t, fn in [("影片精靈（選資料夾做成影片）", self.wizard_open), ("一鍵 AI 修圖　Alt+Shift+A", self.ai_autofix_toggle),
-                          (None, None), ("字幕表（整批編輯字幕）", self.open_subs), ("產生配樂", self.make_music),
+                          ("AI 智慧濾鏡　Alt+Shift+C", self.smart_filter_toggle), (None, None), ("字幕表（整批編輯字幕）", self.open_subs), ("產生配樂", self.make_music),
                           ("剪接點對齊拍子", self.snap_cuts_to_beats), ("挑最好的照片", self.pick_best_media), (None, None),
                           ("設定", lambda: self.show_right("settings"))]:
                 m.addSeparator() if t is None else m.addAction(t, fn)
