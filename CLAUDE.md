@@ -465,10 +465,18 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   (key_lines:被別句包含/重複的句子當重點、chapters:換照片處那句當章節、00:00 開始、≥3 個、相隔 ≥10 秒、最多 12、photo_credits 讀素材資料夾 出處紀錄.csv/照片出處.txt、標籤)
   和「_封面.jpg」(cover.make_cover,拿掉 text/card 再找最好的一格);lyricmv 可放影片(_video_clip:tpl2.best_window 挑精彩段、太短放慢最多 0.5 倍、mute;撐不住一段的影片不用),
   app_more.lyric_mv 素材不含上次的「_封面」圖。smoke s_v58。
-- v5.9.0(dev,還沒發布):F124 `smartfilter.py` AI 智慧濾鏡 Alt+Shift+C(app_edit.smart_filter_toggle,Clip._sfilter 再按還原):CLIP 影像模型
+- v5.9.0(12/25 做好,等 Archie 說可以才推 main 發布):F124 `smartfilter.py` AI 智慧濾鏡 Alt+Shift+C(app_edit.smart_filter_toggle,Clip._sfilter 再按還原):CLIP 影像模型
   (ai_local MODELS "clip",Xenova/clip-vit-base-patch32 vision_model_quantized.onnx 89MB,HuggingFace,第一次用 ensure_model 下載),
   類別文字向量 data/clip_cats.npz(tools/make_clip_cats.py 用文字模型事先算,改 CATS 一定要重跑),CATS (類別, 英文描述, 濾鏡, 強度倍率),
   MIN_PROB 0.30 / MIN_GAP 0.06 不確定不動、黑白不動、有 filter 或 lut 的不動,AMOUNT 0.55;
   F146 ai_claude TASKS 加「依影片寫歌詞（Suno）」(回覆 song 欄位 → app_ai.claude_song 存 songwriter.save_song、音樂頁顯示)、「寫故事旁白」、
   「改這一段」(focus_of 選取或播放位置的片段、task_text、交換包 專案.json focus;apply_ops(focus) 範圍外的 move/trim/delete/split/set 和 subtitles 略過;
   app._claude_focus 記 (proj_token, focus));smoke s_v59/s_v59b(CI 沒模型只測假分類)。
+  再加(12/25,Archie:「token 還 3 小時,請努力加強」「同時寫使用說明書」):
+  **說明書** 雲端版 Claude Docs(https://claude.ai/artifact/F2y1pkTKHaeL5eygwQKcuq)和 data/manual/manual.md+jpg 同一份內容,**改功能時兩邊都要改**,截圖用 tools/manual_shots.py;
+  `helpview.py` HelpWindow(F1;app.open_help("說明書"/"快速鍵"/"新功能"/"顯示卡"),內容 app.key_rows()/help_text()/gpu_info_text());以前 QMessageBox 放 945 行、高 58,425px,看不到下面。
+  `tools/fuzz.py` 亂按測試(隨機呼叫快速鍵,檢查重疊/聲音對不上/存檔/復原;一次只跑一個行程,會吃 2GB);抓到並修好:
+  model.partner_of/starts_of/follow_links(分離的聲音跟著影片移)、retime_clip(改長度/速度時後面讓開)、unstack_audio(after_edit 呼叫)、接點容許 0.02 秒、History.undo 跳過空的復原點、ripple_delete 連分離聲音;
+  剪開接續:Clip.part/joint_in/joint_out,model.joint_of,engine._joint_view(兩半還接在一起就用原本那段的時間算運鏡/進出場/場景/字卡/卡拉OK),關鍵影格 "part"(快慢曲線的一段);
+  `memcache.py` byte_lru/ByteDict(照記憶體大小淘汰,**快取大圖一律用這個,不要用 lru_cache 數張數**):load_picture/frozen_frame/_grade_cache/_bfill/_pcache/scenes._raw/text._render_cached;
+  lyricmv.MV_STYLES 6 種+pick_style(看歌詞);smartfilter.GROUPS/topic(大類+人臉)→ wizard SPLITS「依照片內容（AI）」、app_edit.select_topic;smoke s_v59c/s_v59d。

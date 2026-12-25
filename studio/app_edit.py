@@ -642,6 +642,8 @@ class EditActions:
         before = starts_of(self.p)
         for tid in {c.track for c in cs}:
             mine = sorted([c for c in cs if c.track == tid], key=lambda c: c.start)
+            # 中間夾著沒選的片段也一起接，不然後面那段會疊到它上面
+            mine = [c for c in self.p.track_clips(tid) if mine[0].start <= c.start <= mine[-1].start]
             t = mine[0].start
             for c in mine:
                 c.start = round(t, 3)
