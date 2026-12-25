@@ -726,7 +726,7 @@ class Actions:
         self.timeline.visible_kinds = {"audio"} if audio else None
         self.timeline.update_scroll()
         for b in self.ratio_btns.values():
-            b.setVisible(not audio)
+            b.setVisible(not audio and not self.compact_top)
         for name in ("裁切", "定格", "分離音訊"):
             if name in getattr(self, "tl_btns", {}):
                 self.tl_btns[name]._force_hidden = audio       # 一排按鈕放不下時也照這個
@@ -772,6 +772,7 @@ class Actions:
     # ================================================================ 選單
     def _file_menu(self):
         m = QMenu(self)
+        m.addAction("開始畫面", self.show_start_page)
         m.addAction("新專案　Ctrl+N", self.new_project)
         m.addAction("開啟專案…　Ctrl+O", self.open_project)
         m.addAction("開啟 Claude 做的專案…", self.open_claude_project)
@@ -887,7 +888,7 @@ class Actions:
             m.addAction("修剪開頭到播放位置　Alt+[", lambda: self.trim_to_playhead("start"))
             m.addAction("修剪結尾到播放位置　Alt+]", lambda: self.trim_to_playhead("end"))
             m.addAction("刪除　Delete", lambda: self.delete_selected())
-            m.addAction("波紋刪除（後面往前接）　Shift+Delete", lambda: self.delete_selected(True))
+            m.addAction("刪除並接上（後面往前接）　Shift+Delete", lambda: self.delete_selected(True))
             if len(self.sel) > 1:
                 m.addAction("選取片段之間的空白接起來　Alt+Delete", self.close_gaps_selected)
             m.addSeparator()
@@ -974,16 +975,21 @@ class Actions:
             self._help_win = HelpWindow(self)
         self._help_win.open_page(page)
 
+    def open_help_at(self, name):
+        """打開說明書的某一章（或章裡的小標題）。"""
+        self.open_help("說明書")
+        self._help_win.open_at(name)
+
     def key_rows(self):
         rows = [
             ("播放", "空白鍵 播放/暫停　Ctrl+/ 停止　Home / End 開頭 / 結尾　, / . 上一格 / 下一格"),
-            ("", "J 倒退 5 秒　K 暫停　L 播放　Ctrl+↑ / ↓ 選取片段音量大 / 小 10%　N 吸附開 / 關"),
+            ("", "J 倒退 5 秒　K 暫停　L 播放　Ctrl+↑ / ↓ 選取片段音量大 / 小 10%　N 拖曳貼齊開 / 關"),
             ("", "Ctrl+Alt+F 選取片段聲音淡入淡出 1 秒（再按一次拿掉）　Ctrl+Shift+↑ / ↓ 選取片段長 / 短 0.5 秒（後面跟著移）"),
             ("", "Ctrl+Alt+L 選取的片段都改成跟第一個點的一樣長（後面跟著移）　Ctrl+Alt+R 選取的連續片段順序倒過來"),
             ("", "Ctrl+Alt+H 選取的連續片段打亂順序（每按一次都不一樣）　Ctrl+Alt+M 選取的照片加運鏡（推近、拉遠、左右飄輪流）"),
             ("", "Shift+← / → 前後 1 秒　↑ / ↓ 上一個 / 下一個剪接點　Shift+↑ / ↓ 上一個 / 下一個標記"),
             ("", "Shift+Home / End 到選取片段的頭 / 尾　Alt+Enter 或 F11 全螢幕　Ctrl+Alt+S 截圖"),
-            ("剪輯", "S 或 Ctrl+B 分割　Delete 刪除（點空白也可以）　Shift+Delete 波紋刪除　Alt+Delete 接起空白"),
+            ("剪輯", "S 或 Ctrl+B 分割　Delete 刪除（點空白也可以）　Shift+Delete 刪除並接上　Alt+Delete 接起空白"),
             ("", "Alt+[ 修剪開頭到播放位置　Alt+] 修剪結尾到播放位置　Ctrl+拉片段邊緣 = 改速度"),
             ("", "Q / W 刪掉播放位置左邊 / 右邊並自動接上（剪映）　Ctrl+Shift+B 每一軌一起分割"),
             ("", "Ctrl+X / C / V 剪下 / 複製 / 貼上　Ctrl+D 再複製一份　Ctrl+Alt+C / V 複製 / 貼上效果"),
@@ -1036,7 +1042,7 @@ class Actions:
             ("", "Ctrl+G 群組　Ctrl+Alt+G 取消群組　Ctrl+Shift+G 綠幕去背　[ / ] 上一個 / 下一個關鍵影格"),
             ("標記", "M 加標記　Alt+1~8 彩色標記　I / O 入點 / 出點　X 選片段範圍　Shift+X 或 Ctrl+Shift+X 清除範圍"),
             ("素材", "Shift+I 插入（後面往後推）　Shift+O 覆蓋　Alt+R 錄旁白　Ctrl+I 匯入"),
-            ("檔案", "Ctrl+N 新專案　Ctrl+O 開啟　Ctrl+S 儲存　Ctrl+Shift+S 另存　Ctrl+E 輸出　F2 改名　F1 說明"),
+            ("檔案", "Ctrl+N 新專案　Ctrl+O 開啟　Ctrl+S 儲存　Ctrl+Shift+S 另存　Ctrl+E 輸出　F2 改名　F1 說明　Ctrl+F 打字找功能"),
             ("時間軸", "Ctrl+= / Ctrl+- 放大 / 縮小　Shift+Z 或 Ctrl+0 整條放進畫面　Ctrl+滾輪 縮放"),
         ]
         return rows
@@ -1056,16 +1062,23 @@ class Actions:
             "",
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
-            "【做錯了】按上方 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "【做錯了】按時間軸上面的 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
             "",
             "【v5.9 新功能】",
+            "‧ 使用指引：最下面一行會提醒「現在這個怎麼用」，也會看你的影片教技巧；按「教我怎麼做」打開步驟卡，",
+            "  可以一步一步做，也可以一起做，不喜歡按一次 Ctrl+Z 全部改回。一共 32 個技巧，學會的可以不再提醒。",
+            "‧ 右下角「使用指引」開關：按一下，全部提醒和技巧都關掉，下次打開也維持關著。設定、「說明」選單也有同一個開關。",
+            "‧ 最上面「想做什麼」：用平常的話打字就找得到功能，例如「臉太暗」「音樂太長」「怎麼上字幕」（Ctrl+F）。",
+            "‧ 開始畫面：打開先選要做哪一種影片，下面可以繼續上次的。換做別支影片時，做到一半的會自動先存好。",
+            "‧ AI 分頁先列最常用的和「照片影片有什麼問題」；全部功能按「全部 AI 功能」。",
+            "‧ 時間軸工具列：「波紋刪除」改叫「刪除並接上」，三個對齊的按鈕收成「對齊與接合」，復原、重做寫出字來。",
             "‧ AI 健檢（工具選單）：把整支影片看一遍，列出太暗、拍歪、黑邊、黑畫面、直式照片被裁掉、聲音忽大忽小、音樂太長或太短、",
             "  字幕太快、結尾突然停……按確定一次修好，Ctrl+Z 一次改回。拍糊、重複的只選起來，不會自動刪。",
             "‧ AI 判斷準很多：夜景、夕陽剪影、黑底的照片不會再被硬調亮；膚色較深的人不會被當成臉太暗；草地、毛髮不會被當成雜訊抹掉。",
             "‧ 使用說明書：按 F1 打開，有圖、可以捲動、可以搜尋；「說明」選單也能直接看快速鍵、新功能、顯示卡狀態。",
             "‧ 照片很多的影片匯出穩很多：以前每張 4K 照片會多佔約 85MB 記憶體、一直不還，現在有上限，不會越做越慢或當掉。",
             "‧ 剪開更順：有運鏡、關鍵影格、卡拉OK字幕的片段剪開後，動作會接著走，不會跳回去從頭開始。",
-            "‧ 分離出來的聲音會一直跟著影片：改長短、變速、Q/W、波紋刪除、插入素材都一起動，不會對不上。",
+            "‧ 分離出來的聲音會一直跟著影片：改長短、變速、Q/W、刪除並接上、插入素材都一起動，不會對不上。",
             "‧ 變慢動作或拉長片段時，後面的片段會自己讓開，不會疊在一起。",
             "‧ 歌詞 MV 有 6 種風格：禪意金光、清新民謠、浪漫花瓣、復古底片、霓虹都市、電影黑邊；選「自動」會看歌詞內容挑。",
             "‧ 影片精靈可以「依照片內容（AI）」分段：自動分成人物、風景、城市與古蹟、美食、寵物。",
@@ -2081,8 +2094,43 @@ class Actions:
         self.qs.setValue("proj_token", self.proj_token)
 
     def new_project(self):
-        if self.p.clips and not self.confirm("開新專案？目前的專案已自動存檔，可以從「最近的專案」或自動存檔找回。"):
+        if self.p.clips and not self.confirm("開新專案？現在這一支會先存好，在「檔案 → 最近的專案」找得到。"):
             return
+        self.fresh_project()
+
+    def stash_project(self) -> str:
+        """要換成別支影片以前：做到一半、還沒存成檔案的，自動存進「影音工坊專案」並列進最近的專案。
+        （自動存檔只有一份，換了新的一支就會被蓋掉。）"""
+        if not self.p.clips:
+            return ""
+        try:
+            if self.p.path:
+                now = self.p.to_json(os.path.dirname(os.path.abspath(self.p.path)))
+                try:
+                    same = open(self.p.path, encoding="utf-8").read() == now
+                except OSError:
+                    same = False
+                if same or self.cfg.autosave:           # 關掉自動存檔的人：不動他的檔案，另外存一份
+                    if not same:
+                        self._safe_write(self.p.path, now)
+                    self._remember(self.p.path)
+                    return self.p.path
+            import time as _t
+            d = os.path.join(os.path.dirname(self.autosave_path()), "影音工坊專案")
+            os.makedirs(d, exist_ok=True)
+            nm = self.p.name if self.p.name not in ("", "未命名專案") else "做到一半的影片"
+            nm = re.sub(r'[\\/:*?"<>|]+', "", nm).strip() or "影片"
+            path = unique(os.path.join(d, f"{nm} {_t.strftime('%m月%d日 %H點%M分')}.avproj"))
+            self._safe_write(path, self.p.to_json(d))
+            self._remember(path)
+            return path
+        except OSError as ex:
+            self.say(f"存不了現在這一支：{ex}", "error")
+            return ""
+
+    def fresh_project(self):
+        """開一支空的（現在這一支先存好）。"""
+        self.stash_project()
         self.pause()
         self.checkpoint()
         self.p = Project.new(self.p.ratio)
@@ -2090,6 +2138,7 @@ class Actions:
         self.sel, self.in_out, self.playhead = [], None, 0.0
         self.audio_sig = ""
         self.refresh_all()
+        self.save_timer.start()
 
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(self, "開啟專案", self._start_dir("proj_dir"), "影音工坊專案 (*.avproj)")
@@ -2133,12 +2182,14 @@ class Actions:
         m.exec(QCursor.pos())
 
     def load_project(self, path):
+        self.stash_project()                 # 現在這一支先存好（同一個檔案再開一次也不會掉修改）
         try:
             p = Project.from_json(open(path, encoding="utf-8").read(), os.path.dirname(os.path.abspath(path)))
         except Exception as ex:
             self.say(f"開不了專案：{ex}", "error")
             return
         self.pause()
+        self.close_start_page()
         self.checkpoint()
         p.path = path
         self.p = p
@@ -2558,6 +2609,7 @@ class Actions:
             elif media_kind(f):
                 media.append(f)
         if media:
+            self.close_start_page()
             self.add_to_library(media)
 
 

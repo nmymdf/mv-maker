@@ -670,7 +670,7 @@ class EditActions:
         self.ripple = not self.ripple
         if hasattr(self, "b_ripple"):
             self.b_ripple.setChecked(self.ripple)
-        self.say("自動接合：" + ("開（刪除、修剪後，後面的片段自動往前接）" if self.ripple else "關"), "ok")
+        self.say("後面自動往前接：" + ("開（刪除、修剪後，後面的片段自動往前接）" if self.ripple else "關"), "ok")
 
     # ------------------------------------------------------------ 旋轉 / 裁切比例 / 靜音
     def rotate90(self, d):

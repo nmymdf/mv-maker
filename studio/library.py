@@ -668,6 +668,56 @@ class Library(QWidget):
 
     # ------------------------------------------------------------ AI
     def _page_ai(self):
+        """AI 頁：先看到「最常用」和「照片影片有什麼問題」，要更多再按「全部 AI 功能」。"""
+        self.ai_stack = QStackedWidget()
+        full = self._page_ai_full()
+        front = QScrollArea()
+        front.setWidgetResizable(True)
+        front.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        front.setFrameShape(QFrame.NoFrame)
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(4, 0, 6, 0)
+        v.setSpacing(6)
+        a = self.app
+        wiz = CardButton("影片精靈", "wand", a.wizard_open, "選一個資料夾，自動分段、挑好照片、配音樂，做成影片", gold=True)
+        many = lambda *fs: [f() for f in fs]
+        common = [wiz,
+                  CardButton("一鍵 AI 修圖", "sun", a.ai_autofix_toggle, "太暗、偏黃、霧霧的才會修；沒選 = 全部；再按一次改回"),
+                  CardButton("歌詞對時間", "clock", a.ai_lyrics, "歌詞自動對準歌聲"),
+                  CardButton("語音轉字幕", "mic", a.ai_subtitles, "影片裡說的話，自動打成字幕"),
+                  CardButton("精華短片", "star", a.ai_highlight_reel, "長影片自動剪成 15 秒～3 分鐘"),
+                  CardButton("去除雜音", "noise", lambda: a.set_on_selected("denoise_ai", True), "先選說話的影片：去掉背景噪音，只留人聲")]
+        probs = [CardButton("太暗、逆光", "sun", a.backlight_fix_toggle, "AI 補光；沒選 = 全部；再按一次改回"),
+                 CardButton("顏色怪怪的", "contrast", a.white_balance_toggle, "AI 白平衡：偏黃、偏藍、偏綠調回自然；再按一次改回"),
+                 CardButton("糊糊的", "target", a.ai_sharpen_toggle, "AI 清晰；沒選 = 全部；再按一次改回"),
+                 CardButton("歪了、有黑邊", "rotate", lambda: many(a.level_horizon_toggle, a.black_bars_toggle), "自動轉正，再裁掉四邊的黑邊"),
+                 CardButton("手震、晃動", "crop", a.ai_stabilize, "先選影片，再按這裡（需要一點時間）"),
+                 CardButton("頭被切掉", "face", a.face_crop_toggle, "照片填滿畫面時自動對準人臉；再按一次改回")]
+        peers = {b.text(): b for b in common + probs}
+        for title, bs in (("最常用", common), ("照片影片有什麼問題？", probs)):
+            lab = heading(title)
+            lab.setObjectName("h3")
+            v.addWidget(lab)
+            v.addWidget(HelperGrid(bs, peers))
+        v.addSpacing(8)
+        v.addWidget(HelperGrid([
+            CardButton("AI 健檢", "search", a.ai_checkup, "不知道哪裡有問題？整支影片看一遍，列出來一次修好"),
+            CardButton("全部 AI 功能", "layers", lambda: self.show_ai("全部"), "三十幾個 AI 小幫手"),
+            CardButton("請 Claude 幫忙", "export", lambda: self.show_ai("Claude"), "請 Claude 看影片內容，幫忙剪、寫歌詞、寫旁白")], peers))
+        v.addStretch(1)
+        front.setWidget(w)
+        self.ai_front, self.ai_front_btns = front, peers
+        self.ai_stack.addWidget(front)
+        self.ai_stack.addWidget(full)
+        return self.ai_stack
+
+    def show_ai(self, cat):
+        ti, ei = self.pages["一鍵\nAI"]
+        self._switch(ti)
+        self.tab_pages[ti].select(ei, cat)
+
+    def _page_ai_full(self):
         outer = QScrollArea()
         outer.setWidgetResizable(True)
         outer.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -929,6 +979,8 @@ class LibTabPage(QWidget):
             subs = []
             if e["grid"] is not None:
                 subs += ["全部", "★ 我的最愛", "最近用過"]
+            elif e["old"] == "一鍵\nAI":
+                subs += ["★ 常用", "全部"]
             elif e["cats"]:
                 subs += ["全部"]
             subs += list(e["cats"] or {})
@@ -970,7 +1022,7 @@ class LibTabPage(QWidget):
             wrap.setObjectName("panel")
             wl = QVBoxLayout(wrap)
             wl.setContentsMargins(6, 6, 4, 6)
-            if not isinstance(page, QScrollArea):
+            if not isinstance(page, (QScrollArea, QStackedWidget)):
                 sc = QScrollArea()
                 sc.setWidgetResizable(True)
                 sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1019,7 +1071,11 @@ class LibTabPage(QWidget):
             for b in bs:
                 b.setVisible(old == e["old"])
         if e["old"] == "一鍵\nAI":
-            self.lib.ai_jump(cat)
+            home = cat in (None, "★ 常用")
+            self.lib.ai_stack.setCurrentIndex(0 if home else 1)
+            self.tree.setVisible(not home)                    # 常用頁不用分類欄，比較寬
+            if not home:
+                self.lib.ai_jump(cat)
             return
         # 分類
         g = e["grid"]

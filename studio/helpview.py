@@ -196,6 +196,18 @@ class HelpWindow(QDialog):
         self.toc.setCurrentItem(g.child(0))
         self._show(g.child(0))
 
+    def open_at(self, name):
+        g = self.groups["說明書"]
+        for k in range(g.childCount()):
+            it = g.child(k)
+            t, _g, _k, body = self.pages[it.data(0, Qt.UserRole)]
+            if t == name or f"### {name}" in body:
+                self.toc.setCurrentItem(it)
+                self._show(it)
+                if t != name and self.view.find(name):
+                    self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().value() + self.view.cursorRect().top() - 20)
+                return
+
     def _show(self, it):
         i = it.data(0, Qt.UserRole)
         if i is None:

@@ -93,6 +93,30 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QScrollArea#railscroll > QWidget > QWidget {{ background: transparent; }}
     QFrame#rail {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QFrame#tlbar {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#guidecard {{ margin-top: 5px; background: {c['panel2']}; border: 2px solid {c['gold']}; border-radius: 10px; }}
+    QLabel#guidetitle {{ font-size: 16pt; font-weight: bold; color: {c['gold']}; }}
+    QLabel#guidestep {{ font-weight: bold; }}
+    QLabel#guidenum {{ background: #20B8A0; color: #06231F; font-weight: bold; }}
+    QFrame#guideline {{ background: {c['border']}; border: none; }}
+    QPushButton#guidebtn, QPushButton#guidegold {{ padding: 2px 14px; min-height: 28px; border-radius: 7px; }}
+    QPushButton#guidegold {{ background: {c['gold']}; color: #2A1D00; border: none; font-weight: bold; }}
+    QPushButton#guidegold:hover {{ background: #F3C862; }}
+    QPushButton#guidegold:disabled {{ background: {c['panel3']}; color: {c['text3']}; }}
+    QPushButton#guiderow {{ text-align: left; padding: 4px 12px; min-height: 30px; border: none; border-radius: 6px; background: transparent; }}
+    QPushButton#guiderow:hover {{ background: {c['panel3']}; }}
+    QLineEdit#findbox {{ padding: 4px 12px; min-height: 28px; border-radius: 8px; background: {c['panel2']}; border: 1px solid {c['border']}; }}
+    QLineEdit#findbox:focus {{ border: 2px solid #20C9B4; }}
+    QFrame#findpop {{ background: {c['panel2']}; border: 1px solid #20C9B4; border-radius: 8px; }}
+    QListWidget#findlist::item {{ border-radius: 6px; padding: 0; }}
+    QListWidget#findlist::item:selected {{ background: {c['panel3']}; border: none; }}
+    QLabel#findname {{ font-weight: bold; background: transparent; }}
+    QPushButton#startcard, QPushButton#startgold {{ border-radius: 12px; border: 1px solid {c['border']}; background: {c['panel2']}; padding: 0; min-height: 0; }}
+    QPushButton#startgold {{ border: 2px solid {c['gold']}; }}
+    QPushButton#startcard:hover, QPushButton#startgold:hover {{ background: {c['panel3']}; border-color: {c['gold']}; }}
+    QLabel#startask {{ font-size: 27pt; font-weight: bold; }}
+    QLabel#starttitle {{ font-size: 20pt; font-weight: bold; }}
+    QLabel#starttitlegold {{ font-size: 20pt; font-weight: bold; color: {c['gold']}; }}
+    QLabel#startname {{ font-size: 15pt; font-weight: bold; }}
     QFrame#jobbar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
     QLabel#appTitle {{ font-size: 17pt; font-weight: bold; }}
     QLabel#author {{ color: {c['gold']}; font-style: italic; font-size: 13pt; }}

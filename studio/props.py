@@ -143,7 +143,7 @@ def _settings_rows():
             ("preview_q", "預覽畫質", "combo", ["流暢", "標準", "清晰"]),
             ("§", "AI"), ("whisper", "語音辨識", "combo", list(WHISPER_MODELS)),
             ("api_key", "Claude 金鑰", "text"), ("model", "Claude 模型", "text"),
-            ("§", "存檔"), ("autosave", "自動存檔", "bool")]
+            ("§", "其他"), ("autosave", "自動存檔", "bool"), ("guide", "使用指引（提醒和技巧）", "bool")]
 
 
 AUDIO_KEYS = {"eq", "volume", "mute", "fade_in", "fade_out", "pitch", "voice", "denoise", "denoise_ai", "speed", "curve_name",

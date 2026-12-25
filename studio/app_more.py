@@ -720,6 +720,14 @@ class MoreActions:
         """一鍵AI 頁「影片精靈」：右邊出現精靈（Excel 式設定 + 每段勾選 + ★ 做成影片）。"""
         self.show_right("wizard")
 
+    def lyric_mv_open(self):
+        """影片精靈，種類先選好「歌詞 MV」。"""
+        from .wizard import ROWS
+        self.show_right("wizard")
+        f = self.wizard_panel.form
+        f.set_value([r[0] for r in ROWS].index("kind"), "value", "歌詞 MV")
+        f.refresh()
+
     def wizard_scan(self, folder):
         from . import wizard as WZ
         pnl = self.wizard_panel

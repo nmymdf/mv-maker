@@ -1,6 +1,7 @@
 """自動測試：建立範例專案、各畫面截圖、實際輸出、AI 功能測試，寫報告。
 環境變數：AV_SMOKE=1、AV_DEMO=範例資料夾、AV_SHOTS=截圖資料夾、AV_SIZE=1600x1000、
 AV_EXPORT_TEST=1（輸出影片/音樂）、AV_AI_TEST=1（節拍、人聲分離、語音辨識）"""
+import json
 import os
 import time
 import traceback
@@ -8614,7 +8615,7 @@ def run_smoke(app, w):
             tl_.trans_drop = None
             from .app import OverflowRow as _OR56      # 工具列的字不能被擠到（v5.5 開程式後字體才套好，會窄幾個像素）
             for r_ in w.findChildren(_OR56):
-                bad += [f"toolbar cut {x.text()}" for x in r_.findChildren(type(w.b_snap))
+                bad += [f"toolbar cut {x.text()} {x.width()}<{x.sizeHint().width()} row {r_.width()}" for x in r_.findChildren(type(w.b_vol))
                         if x.isVisible() and x.width() < x.sizeHint().width()]
             # 右邊屬性「放在」；拿掉轉場
             w.select_trans(b_.id)
@@ -9028,6 +9029,8 @@ def run_smoke(app, w):
             n_ = sum(len(it) for _t, it in _lb412.HELPERS)
             if len(btns) != n_:
                 bad.append(f"count {len(btns)}/{n_}")
+            w.library.show_ai("全部")
+            app.processEvents()
             for name_, b_ in btns.items():
                 if not b_.isEnabled():
                     bad.append("disabled " + name_)
@@ -10465,6 +10468,162 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v59e")
 
+    def s_v59f():
+        """v5.9：使用指引（提醒、技巧步驟卡、總開關）、開始畫面、想做什麼搜尋、AI 常用頁、換影片前先存好。"""
+        bad = []
+        saved_, hist_, sel_, tok_ = w.p, w.hist, list(w.sel), w.proj_token
+        conf_, rec_, gs_, on_ = w.confirm, w.qs.value("recent", "[]"), json.dumps(w.guide.state), w.cfg.guide
+        try:
+            from . import guide as _g59, finder as _f59
+            from .model import History as _H59
+            g_ = w.guide
+            w.confirm = lambda t_: True
+            dp_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            ph_ = [os.path.join(dp_, n_ + ".jpg") for n_ in ("w_beach_3", "w_cafe_1", "w_temple_3", "w_snow_2", "n_tulips_4", "p_man_1")]
+            ph_ = [f_ for f_ in ph_ if os.path.exists(f_)] or [os.path.join(demo, "p1.jpg")]
+            p_ = Project.new("16:9")
+            p_.clips = [Clip("photo", p_.main_track().id, k_ * 4.0, 4.0, ph_[k_ % len(ph_)]) for k_ in range(6)]
+            sg_ = os.path.join(demo, "song.mp3")
+            p_.clips.append(Clip("audio", next(t_ for t_ in p_.tracks if t_.name == "音樂").id, 0.0, 20.0, sg_, src_len=20.0))
+            w.p, w.hist, w.sel = p_, _H59(), []
+            w.new_token()
+            w.refresh_all()
+            if w.export_page_open():
+                w.close_export_page()
+            g_.state = {"seen": {}, "learned": []}
+            g_.set_on(True)
+            # 每個技巧：步驟的功能都存在、條件不會出錯
+            keys_ = [t_.key for t_ in _g59.TRICKS]
+            if len(keys_) != len(set(keys_)):
+                bad.append("dup key")
+            fx_ = _g59.Facts(w)
+            for t_ in _g59.TRICKS:
+                t_.when(fx_)
+                for s_ in t_.steps:
+                    if isinstance(s_.act, str) and not callable(getattr(w, s_.act, None)):
+                        bad.append(f"no action {t_.key} {s_.act}")
+                    if s_.done is not None:
+                        s_.done(w)
+            # 選到照片 → 提醒；看過 3 次就換成技巧
+            g_.until = 0
+            w.select([p_.clips[0].id])
+            g_.until = 0
+            g_.tick()
+            if g_.stack.currentIndex() != 1 or g_.text.full != _g59.HINTS["photo"]:
+                bad.append(f"hint {g_.text.full!r}")
+            g_.state["seen"]["photo"] = 9
+            g_.hint = ""
+            w.select([p_.clips[1].id])
+            g_.until = 0
+            g_.tick()
+            if g_.text.full != _g59.TRICK["rhythm"].line or g_.b_teach.isHidden():
+                bad.append(f"line {g_.text.full!r}")
+            # 步驟卡：一起做 → 全部打勾、一次復原、選取回到原本的
+            g_.teach()
+            app.processEvents()
+            if not g_.card_open() or g_.card.b_all is None:
+                bad.append("card")
+            js_ = w.p.to_json()
+            g_.do_all(_g59.TRICK["rhythm"])
+            t0_ = time.time()
+            while g_.running and time.time() - t0_ < 60:
+                app.processEvents()
+                time.sleep(0.02)
+            if not all(g_.step_done(s_) for s_ in _g59.TRICK["rhythm"].steps) or w.sel != [p_.clips[1].id]:
+                bad.append("do all")
+            if any(b_.isEnabled() for b_ in g_.card.step_btns):
+                bad.append("done buttons still on")
+            w.undo()
+            if w.p.to_dict()["clips"] != Project.from_json(js_).to_dict()["clips"]:
+                bad.append("one undo")
+            g_.show_all()
+            app.processEvents()
+            shot("59_guide_list")()
+            g_.card.show_trick(_g59.TRICK["rhythm"])
+            shot("59_guide_card")()
+            g_.learned("rhythm")
+            if "rhythm" in [t_.key for t_ in g_.fitting()]:
+                bad.append("learned comes back")
+            # 總開關：提醒、技巧、步驟卡全部不見，而且記得
+            g_.show_all()
+            g_.switch.click()
+            for i_ in (p_.clips[2].id, p_.clips[3].id):
+                if w.p.clip(i_):
+                    w.select([i_])
+                g_.until = 0
+                g_.tick()
+                if g_.stack.currentIndex() != 0:
+                    bad.append("still talking after off")
+            if g_.card_open() or w.cfg.guide or json.loads(w.qs.value("settings"))["guide"]:
+                bad.append("switch off")
+            w.show_right("settings")
+            r_ = next(i_ for i_, x_ in enumerate(w.props.rows) if x_[0] == "guide")
+            w.props.set_check(r_, "value", True)
+            if not g_.on or not g_.switch.isChecked():
+                bad.append("settings switch")
+            w.show_right("props")
+            # 想做什麼：平常的說法找得到
+            idx_ = _f59.build_index(w)
+            names_ = {x_[0] for x_ in idx_}
+            for k_ in _f59.WORDS:
+                if k_ not in names_:
+                    bad.append("words without action " + k_)
+            for q_, want_ in (("臉太暗", "AI 補光"), ("頭被切掉", "對準人臉"), ("音樂太長", "歌長配影片"), ("怎麼上字幕", "語音轉字幕"),
+                              ("去掉雜音", "AI 人聲降噪"), ("照片順序", "照拍攝時間排"), ("傳到LINE", "匯出"), ("不要提醒", "使用指引 開／關"),
+                              ("歪歪的", "拍歪轉正"), ("沒有音樂", "產生配樂")):
+                hit_ = [x_[0] for x_ in _f59.search(idx_, q_)]
+                if not hit_ or hit_[0] != want_:
+                    bad.append(f"find {q_} {hit_[:2]}")
+            w.finder.setText("混音")
+            w.finder.refresh()
+            if not w.finder.hits or not w.finder.pop.isVisible():
+                bad.append("finder list")
+            w.finder.run(0)
+            if w.right_mode != "mixer" or w.finder.text() or w.finder.pop.isVisible():
+                bad.append("finder run")
+            w.show_right("props")
+            # AI 常用頁沒有字被切掉
+            w.library.show_page("一鍵\nAI")
+            app.processEvents()
+            if w.library.ai_stack.currentIndex() != 0:
+                bad.append("ai front")
+            for n_, b_ in w.library.ai_front_btns.items():
+                if b_.name_lbl.width() < b_.name_lbl.sizeHint().width():
+                    bad.append("cut " + n_)
+            # 開始畫面：做到一半的先存好，才開新的
+            w.show_start_page()
+            app.processEvents()
+            shot("59_start")()
+            if not w.start_page_open() or not w.start_page.recents or w.start_page.recents[0][2] is not None:
+                bad.append("start page")
+            n_ = len(w.p.clips)
+            w.start_way("template")
+            if w.start_page_open() or w.p.clips:
+                bad.append("start way")
+            f_ = json.loads(w.qs.value("recent"))[0]
+            if not os.path.exists(f_) or len(Project.from_json(open(f_, encoding="utf-8").read(), os.path.dirname(f_)).clips) != n_:
+                bad.append("stash")
+            w.show_start_page()
+            w.start_continue(f_)
+            if w.start_page_open() or len(w.p.clips) != n_:
+                bad.append("continue")
+            os.remove(f_)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-900:])
+        finally:
+            w.confirm = conf_
+            w.qs.setValue("recent", rec_)
+            w.guide.state = json.loads(gs_)
+            w.guide.save()
+            w.guide.set_on(on_)
+            w.close_start_page()
+            w.p, w.hist, w.sel, w.proj_token = saved_, hist_, [x_ for x_ in sel_ if saved_.clip(x_)], tok_
+            w.library.show_page("素材")
+            w.refresh_all()
+        report.append(f"v59f bad={bad}")
+        if bad:
+            report.append("FAIL v59f")
+
     def s_v58():
         """v5.8：歌詞 MV 可以放影片、匯出後自動寫 YouTube 說明（章節、歌詞、出處、標籤）和封面。"""
         bad, res = [], []
@@ -10530,7 +10689,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v59f), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

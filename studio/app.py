@@ -65,14 +65,14 @@ def _screen_logical_size():
 
 
 class OverflowRow(QWidget):
-    """一排按鈕：寬度不夠時，從「彈性空白」前面那一段的最後面開始收進「»」選單（滑鼠點了一樣能用）。"""
+    """一排按鈕：寬度不夠時，從「彈性空白」前面那一段的最後面開始收進「更多 ▾」選單（滑鼠點了一樣能用）。"""
 
     def __init__(self):
         super().__init__()
         self.lay = QHBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(4)
-        self.more = QPushButton("»")
+        self.more = QPushButton("更多 ▾")
         self.more.setObjectName("tool")
         self.more.setToolTip("更多工具")
         self.more.clicked.connect(self._show_more)
@@ -96,7 +96,7 @@ class OverflowRow(QWidget):
         return QSize(0, super().minimumSizeHint().height())
 
     def event(self, e):
-        # 字體、樣式套好後按鈕會變寬（不會有 resize）→ 重新算哪些要收進「»」，字才不會被切掉
+        # 字體、樣式套好後按鈕會變寬（不會有 resize）→ 重新算哪些要收進「更多 ▾」，字才不會被切掉
         if e.type() == e.Type.LayoutRequest and hasattr(self, "left") and not getattr(self, "_wait", False):
             sig = sum(b.sizeHint().width() for b in self.findChildren(QPushButton))
             if sig != getattr(self, "_sig", None):
@@ -152,10 +152,12 @@ class OverflowRow(QWidget):
                 w.setVisible(False)
                 if isinstance(w, QPushButton):
                     self._hidden.append(w)
-        if not self._hidden:                        # 全部放得下：不要「»」，空間也還回去
+        if not self._hidden:                        # 全部放得下：不要「更多 ▾」，空間也還回去
             for w in self.left:
                 w.setVisible(not getattr(w, "_force_hidden", False))
         self.more.setVisible(bool(self._hidden))
+        self.lay.invalidate()
+        self.lay.activate()                          # 馬上照新的排，不要先用舊的位置畫一次（字會閃一下被切掉）
 
     def _show_more(self):
         m = QMenu(self)
@@ -210,6 +212,7 @@ class Settings:
     api_key: str = ""
     model: str = "claude-sonnet-5-5"
     autosave: bool = True
+    guide: bool = True                 # 使用指引（提醒、技巧、步驟卡）全部的開關
 
 
 @dataclass
@@ -320,6 +323,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.player = None
         self.last_out = ""
         self.jobs = JobRunner(self)
+        from .guide import Guide
+        self.guide = Guide(self)
         self._build()
         self._apply_density()
         self._shortcuts()
@@ -384,15 +389,11 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             th.addWidget(b)
         self.mode_group.idClicked.connect(lambda i: self.set_mode("video" if i == 0 else "audio"))
         th.addSpacing(10)
-        self.top_undo = [tbtn("↶", self.undo, "復原（Ctrl+Z）", obj="big"), tbtn("↷", self.redo, "重做（Ctrl+Y）", obj="big")]
-        for b_ in self.top_undo:
-            th.addWidget(b_)
-        # 小螢幕（1366 寬）：上面一列放不下，視窗右邊會被切掉；時間軸工具列也有復原／重做，這兩顆就收起來
-        scr_ = QApplication.primaryScreen()
-        if scr_ is not None and 1000 <= scr_.availableGeometry().width() < 1450:
-            for b_ in self.top_undo:
-                b_.hide()
-        th.addStretch(1)
+        from .finder import Finder                          # v5.9：想做什麼，用平常的話打字找（復原／重做在時間軸工具列）
+        self.finder = Finder(self)
+        th.addWidget(self.finder, 1)
+        th.addStretch(0)
+        th.addSpacing(6)
         self.ratio_group = QButtonGroup(self)
         self.ratio_btns = {}
         for r in ["16:9", "9:16", "1:1"]:
@@ -401,6 +402,12 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.ratio_btns[r] = b
             b.clicked.connect(lambda _=False, r=r: self.set_ratio(r))
             th.addWidget(b)
+        # 小螢幕（1366 寬）上面一列放不下：比例收成一顆「16:9 ▾」，點了一樣可以選全部
+        scr_ = QApplication.primaryScreen()
+        sw_ = int(os.environ["AV_SCREEN"].split("x")[0]) if os.environ.get("AV_SCREEN") else scr_.availableGeometry().width() if scr_ else 0
+        self.compact_top = 1000 <= sw_ < 1540
+        for b in self.ratio_btns.values():
+            b.setVisible(not self.compact_top)
         self.b_more_ratio = tbtn("▾", self._ratio_menu, "更多比例：4:3、3:4、21:9", obj="seg")
         th.addWidget(self.b_more_ratio)
         th.addSpacing(10)
@@ -611,13 +618,13 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         tv = QVBoxLayout(tlw)
         tv.setContentsMargins(6, 6, 6, 6)
         tv.setSpacing(4)
-        tbw = OverflowRow()                         # v4.15：放不下的按鈕收進最右邊「»」（像 Filmora）
+        tbw = OverflowRow()                         # v4.15：放不下的按鈕收進最右邊「更多 ▾」（像 Filmora）
         tb = tbw.lay
         self.tl_btns = {}
-        for text, fn, tip in [("↶", self.undo, "復原（Ctrl+Z）"), ("↷", self.redo, "重做（Ctrl+Y）"), ("|", None, ""),
+        for text, fn, tip in [("↶ 復原", self.undo, "回到上一步（Ctrl+Z）"), ("↷ 重做", self.redo, "剛才復原的再做一次（Ctrl+Y）"), ("|", None, ""),
                               ("✂ 分割", self.split_at_playhead, "在播放位置剪開（S 或 Ctrl+B）"),
                               ("刪除", lambda: self.delete_selected(), "刪除選取的片段或空白（Delete）"),
-                              ("波紋刪除", lambda: self.delete_selected(True), "刪除並把後面往前接上（Shift+Delete）"),
+                              ("刪除並接上", lambda: self.delete_selected(True), "刪除並把後面往前接上（Shift+Delete）"),
                               ("|", None, ""),
                               ("裁切", self.focus_crop, "裁掉畫面的上下左右"),
                               ("變速 ▾", self._speed_menu, "快轉、慢動作、速度曲線"),
@@ -636,14 +643,23 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.tl_btns[text] = b
             tb.addWidget(b)
         tb.addStretch(1)
-        self.b_snap = tbtn("吸附", lambda: self._toggle("snapping"), "拖曳時自動貼齊", checkable=True)
-        self.b_snap.setChecked(True)
-        tb.addWidget(self.b_snap)
-        self.b_magnet = tbtn("磁吸主軌", self.toggle_magnetic, "最下面的影片軌自動接在一起，拖曳變成插入", checkable=True)
-        tb.addWidget(self.b_magnet)
-        self.b_ripple = tbtn("自動接合", self.toggle_auto_ripple, "開啟後：刪除、修剪都會把後面的片段自動往前接（不留空白）",
-                             checkable=True)
-        tb.addWidget(self.b_ripple)
+        # v5.9：吸附／磁吸主軌／自動接合三顆收成一個選單（打勾 = 開著）
+        from PySide6.QtGui import QAction
+        self.align_menu = QMenu(self)
+
+        def opt(text, fn, on=False):
+            x = QAction(text, self)
+            x.setCheckable(True)
+            x.setChecked(on)
+            x.triggered.connect(lambda _=False: fn())
+            self.align_menu.addAction(x)
+            return x
+        self.b_snap = opt("拖曳時自動貼齊　N", lambda: self._toggle("snapping"), True)
+        self.b_magnet = opt("最下面的影片軌不留空白，拖曳就是插入", self.toggle_magnetic)
+        self.b_ripple = opt("刪除、修短以後，後面自動往前接", self.toggle_auto_ripple)
+        self.b_align = tbtn("對齊與接合 ▾", lambda: self.align_menu.exec(self.b_align.mapToGlobal(self.b_align.rect().bottomLeft())),
+                            "拖曳貼齊、不留空白、自動往前接：打勾就是開著")
+        tb.addWidget(self.b_align)
         self.b_vol = tbtn("音量線", self.toggle_vol_mode, "在聲音片段上點一下加點、拖曳調整音量、右鍵刪點",
                           checkable=True)
         tb.addWidget(self.b_vol)
@@ -689,6 +705,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         # v4.21：匯出頁（整個主畫面換成匯出頁，不跳視窗）
         self.main_stack = QStackedWidget()
         self.main_stack.addWidget(self.outer_split)
+        self.start_page = None
         self.export_page = None
         bv.addWidget(self.main_stack, 1)
         v.addWidget(body, 1)
@@ -701,7 +718,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         jh.setSpacing(10)
         self.status = QLabel("")
         self.status.setObjectName("status")
-        jh.addWidget(self.status, 1)
+        line, sw = self.guide.build_bar(self.status)     # v5.9 使用指引：訊息和提醒輪流用同一行，右邊是總開關
+        jh.addWidget(line, 1)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setFixedWidth(320)
@@ -713,6 +731,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.b_open = tbtn("開啟資料夾", lambda: self.open_location(self.last_out), obj="")
         self.b_open.hide()
         jh.addWidget(self.b_open)
+        jh.addWidget(sw)
         v.addWidget(jb)
         self.setAcceptDrops(True)
 
@@ -819,6 +838,12 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
                             sm.addAction(g, lambda g=g: self.select_topic(g))
             b_ = self.b_menu_tools
         else:
+            m.addAction("現在適合的技巧", self.guide.show_now)
+            m.addAction("全部技巧", self.guide.show_all)
+            x = m.addAction("使用指引（提醒和技巧）", lambda: self.guide.set_on(not self.guide.on))
+            x.setCheckable(True)
+            x.setChecked(self.guide.on)
+            m.addSeparator()
             m.addAction("使用說明書　F1", self.show_help)
             m.addAction("快速鍵　Ctrl+Alt+K", self.show_keys)
             m.addAction("新功能", lambda: self.open_help("新功能"))
@@ -988,13 +1013,14 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
 
     def _toggle(self, attr):
         setattr(self, attr, not getattr(self, attr))
-        self.say(("開啟" if getattr(self, attr) else "關閉") + {"snapping": "吸附"}.get(attr, attr))
+        self.say(("開啟" if getattr(self, attr) else "關閉") + {"snapping": "拖曳時自動貼齊"}.get(attr, attr))
 
     def _shortcuts(self):
         def sc(key, fn):
             s = QShortcut(QKeySequence(key), self)
             s.setContext(Qt.WindowShortcut)
             s.activated.connect(fn)
+        sc("Ctrl+F", lambda: self.finder.setFocus(Qt.ShortcutFocusReason))      # 想做什麼：打字找功能
         sc("Space", self.toggle_play)
         sc("S", self.split_at_playhead)
         sc("Ctrl+B", self.split_at_playhead)
@@ -1166,6 +1192,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.status.setProperty("kind", kind)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
+        self.guide.said(kind)
 
     def checkpoint(self):
         self.hist.push(self.p)
@@ -1212,6 +1239,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         for r, b in self.ratio_btns.items():
             b.setChecked(self.p.ratio == r)
         self.b_more_ratio.setChecked(self.p.ratio not in self.ratio_btns)
+        if self.compact_top:
+            self.b_more_ratio.setText(f"{self.p.ratio} ▾")
         self.library.refresh_media()
         self.set_mode(self.p.mode, quiet=True)
         self.timeline.update_scroll()
@@ -1435,6 +1464,53 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.main_stack.setCurrentWidget(self.export_page)
         self.export_page.load()
 
+    # ---------------------------------------------------------------- v5.9 開始畫面
+    def show_start_page(self):
+        if self.start_page is None:
+            from .startpage import StartPage
+            self.start_page = StartPage(self)
+            self.main_stack.addWidget(self.start_page)
+        if self.export_page_open():
+            self.close_export_page()
+            if self.export_page_open():                  # 匯出中不能離開
+                return
+        self.pause()
+        self.start_page.load()
+        self.main_stack.setCurrentWidget(self.start_page)
+
+    def start_page_open(self) -> bool:
+        return self.start_page is not None and self.main_stack.currentWidget() is self.start_page
+
+    def close_start_page(self):
+        if self.start_page_open():
+            self.main_stack.setCurrentWidget(self.outer_split)
+            QTimer.singleShot(0, self.timeline.zoom_fit)
+
+    def start_continue(self, path):
+        """繼續上次的：None = 現在開著的這一支；"?" = 選檔案。"""
+        if path == "?":
+            path, _ = QFileDialog.getOpenFileName(self, "開啟專案", self._start_dir("proj_dir"), "影音工坊專案 (*.avproj)")
+            if not path:
+                return
+        if path:
+            self.load_project(path)
+        self.close_start_page()
+
+    def start_way(self, k):
+        """四個大按鈕：開一支新的（做到一半的先存好），打開對應的地方。"""
+        if self.p.clips:
+            self.fresh_project()
+        self.close_start_page()
+        if k == "photos":
+            self.wizard_open()
+        elif k == "mv":
+            self.lyric_mv_open()
+        elif k == "template":
+            self.library.show_page("爆款")
+        else:
+            self.library.show_page("素材")
+            self.import_media()
+
     def close_export_page(self):
         if self.export_page is not None and self.export_page.state == "run":
             self.say("匯出中：要先按「停止」才能回到剪輯（或等它做完）", "warn")
@@ -1474,8 +1550,11 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
 
     def show_right(self, mode):
         if mode == "export":                 # v4.21：匯出改成整頁
+            if self.start_page_open():
+                self.close_start_page()
             self.open_export_page()
             return
+        self.close_start_page()
         if self.export_page_open() and self.export_page.state != "run":
             self.close_export_page()          # 按設定、屬性…：回到剪輯畫面
         if mode not in ("subs", "wizard") and getattr(self, "_vs_saved", None):
@@ -1577,8 +1656,13 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.right_hint.setText("Claude API 金鑰到 console.anthropic.com 申請（另外計費）。"
                                     "沒有金鑰也可以用「AI 交換包」配合 claude.ai 對話使用。")
 
+    def settings_json(self) -> str:
+        return json.dumps(asdict(self.cfg), ensure_ascii=False)
+
     def settings_changed(self, key):
-        self.qs.setValue("settings", json.dumps(asdict(self.cfg), ensure_ascii=False))
+        self.qs.setValue("settings", self.settings_json())
+        if key == "guide":
+            self.guide.set_on(self.cfg.guide)
         if key == "theme":
             apply_theme(QApplication.instance(), self.cfg.theme == "深色", FONT_SCALE.get(self.cfg.font_size, 1.0))
             self.timeline.viewport().update()
@@ -1888,5 +1972,6 @@ def main():
         run_smoke(app, w)
     else:
         QTimer.singleShot(8000, w.auto_check_update)
+        w.show_start_page()
         w.showMaximized()
     sys.exit(app.exec())

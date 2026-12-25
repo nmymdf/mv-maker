@@ -23,6 +23,7 @@ def main(demo, out):
     from mvmaker.media import probe
     apply_theme(app, True, 1.0)
     w = MainWindow()
+    w.guide.on or w.guide.set_on(True)
     w.resize(1680, 1000)
     w.show()
     ph = lambda n: os.path.join(ROOT, "data", "demo_photos", n + ".jpg")
@@ -70,6 +71,12 @@ def main(demo, out):
         else:
             print("沒有", pg, list(w.library.pages))
     w.library.show_page("一鍵\nAI")
+    w.guide.close_card()
+    w.library.show_page("素材")
+    w.guide.show_now()
+    w.guide.until = 0
+    shot("guide")
+    w.guide.close_card()
     w.show_right("wizard")
     shot("wizard")
     w.show_right("props")

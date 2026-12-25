@@ -483,3 +483,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   AI 健檢 `checkup.py`(scan 在背景跑專案複本 → Finding(key,title,ids,fix,data);report 清單文字)、app_edit.ai_checkup/apply_checkup(工具選單;用原本各自的 toggle 修、合成一次復原;拍糊/重複/曝光壞掉只選起來不刪);
   判斷修準:EditActions.light_need(=light_plan+light_keep:夜景/剪影/黑底/臉上有反光就不動;有 CLIP 模型時夜景/星空/夕陽不動)**補光一律用 light_need,不要直接用 light_plan**、
   noise_level 看最乾淨的 10% 小塊(毛草布紋不算雜訊)、bar_crop 黑邊內側要整條是畫面(黑底主角不算)。180 張示範照片誤判 補光 62→12(有模型 6)、雜訊 23→5、黑邊 5→1;smoke s_v59e。
+  使用指引 `guide.py`(Archie 12/25 說請動手):HINTS 選到/打開什麼就說一句(看過 3 次不再說)、TRICKS 32 個技巧(when(Facts) 看目前內容適不適合;Step.act 主視窗方法、sel、done、go;**再按會改回的功能一定要給 done**)、
+  GuideCard 放在 library.stack(點上面分頁就回來)、do_all 合成一次復原;總開關 cfg.guide(右下角 Switch、說明選單、設定,都走 Guide.set_on);下面一行 = 訊息(say)和指引輪流(Guide.said 決定訊息留幾秒,status.text() 照舊)。
+  `finder.py` 最上面「想做什麼」(Ctrl+F):WORDS 平常的說法 → 功能名稱,**加新功能時順便加一行**;點別的地方就放開鍵盤。`startpage.py` 開始畫面(main_stack 一頁,開程式和「檔案 → 開始畫面」);
+  換做別支影片前 stash_project() 先存好(影音工坊專案 資料夾+最近的專案)。AI 頁 ai_stack:0 常用、1 全部(show_ai(分類))。b_snap/b_magnet/b_ripple 現在是 QAction(對齊與接合選單)。
+  小螢幕(<1540)比例收成一顆「16:9 ▾」(compact_top)。smoke s_v59f。
