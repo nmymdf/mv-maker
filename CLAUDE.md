@@ -465,7 +465,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   (key_lines:被別句包含/重複的句子當重點、chapters:換照片處那句當章節、00:00 開始、≥3 個、相隔 ≥10 秒、最多 12、photo_credits 讀素材資料夾 出處紀錄.csv/照片出處.txt、標籤)
   和「_封面.jpg」(cover.make_cover,拿掉 text/card 再找最好的一格);lyricmv 可放影片(_video_clip:tpl2.best_window 挑精彩段、太短放慢最多 0.5 倍、mute;撐不住一段的影片不用),
   app_more.lyric_mv 素材不含上次的「_封面」圖。smoke s_v58。
-- v5.9.0(12/25 做好,等 Archie 說可以才推 main 發布):F124 `smartfilter.py` AI 智慧濾鏡 Alt+Shift+C(app_edit.smart_filter_toggle,Clip._sfilter 再按還原):CLIP 影像模型
+- v6.0.0(12/25 Archie:「好 請打包 v6.0」;開發時叫 v5.9,沒有單獨發布 v5.9):F124 `smartfilter.py` AI 智慧濾鏡 Alt+Shift+C(app_edit.smart_filter_toggle,Clip._sfilter 再按還原):CLIP 影像模型
   (ai_local MODELS "clip",Xenova/clip-vit-base-patch32 vision_model_quantized.onnx 89MB,HuggingFace,第一次用 ensure_model 下載),
   類別文字向量 data/clip_cats.npz(tools/make_clip_cats.py 用文字模型事先算,改 CATS 一定要重跑),CATS (類別, 英文描述, 濾鏡, 強度倍率),
   MIN_PROB 0.30 / MIN_GAP 0.06 不確定不動、黑白不動、有 filter 或 lut 的不動,AMOUNT 0.55;
