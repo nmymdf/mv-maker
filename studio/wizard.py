@@ -31,7 +31,7 @@ KIND_DEFAULTS = {
     "孩子成長": ("不分段", "回憶溫馨", "可愛童趣"),
     "工作專案": ("依子資料夾", "簡約質感", "輕快流行"),
     "活動紀錄": ("依拍攝時間", "節拍卡點", "熱血搖滾"),
-    "歌詞 MV": ("不分段", "歌詞 MV", "溫馨木吉他"),     # 歌 + 歌詞（同名 .txt）+ 照片 → 逐字卡拉OK、AI 3D、柔光轉場
+    "歌詞 MV": ("不分段", "自動（看歌詞）", "溫馨木吉他"),     # 歌 + 歌詞（同名 .txt）+ 照片 → 逐字卡拉OK、AI 3D、柔光轉場
     "其他": ("不分段", "自動（依音樂挑）", "輕快流行"),
 }
 TIME_GAP = 2 * 3600          # 「依拍攝時間」：中間隔 2 小時以上就分一段
@@ -260,6 +260,9 @@ class WizardForm(ExcelTable):
         if k == "folder":
             return [d for d in self.panel.recent_dirs() if d] + [PICK]
         if k == "style":
+            if self.form.get("kind") == "歌詞 MV":          # 歌詞 MV 有自己的一組風格
+                from .lyricmv import MV_STYLES, STYLE_AUTO
+                return [STYLE_AUTO] + list(MV_STYLES)
             from .autodirector import STYLES
             return list(STYLES)
         return {"kind": KINDS, "split": SPLITS, "length": LENGTHS, "ratio": list(RATIOS), "music": MUSICS,

@@ -758,7 +758,7 @@ class MoreActions:
             used = [m for sg in segs for m in sg["items"]]
             self.add_to_library(used + pnl.music)
             self.lyric_mv(used, WZ.pick_music(f["music"], pnl.music), f.get("title") or "",
-                          WZ.RATIOS.get(f["ratio"], "16:9"), f["folder"], f["fix"] == "要")
+                          WZ.RATIOS.get(f["ratio"], "16:9"), f["folder"], f["fix"] == "要", f["style"])
             return
         seg_of = {}
         for k, sg in enumerate(segs):
@@ -787,7 +787,7 @@ class MoreActions:
             return
         self._pro_film(None, auto=auto, wiz=wiz)
 
-    def lyric_mv(self, media, song, title="", ratio="16:9", folder=None, fix=False):
+    def lyric_mv(self, media, song, title="", ratio="16:9", folder=None, fix=False, style=""):
         """歌詞 MV 一鍵完成：歌 + 歌詞（歌旁邊同名 .txt，或資料夾裡唯一的 .txt）+ 照片。"""
         from mvmaker.core import IMAGE_EXT
         from . import lyricmv
@@ -804,7 +804,7 @@ class MoreActions:
             name = os.path.splitext(os.path.basename(song))[0]
             self.say(f"找不到歌詞：請把歌詞存成「{name}.txt」放在歌旁邊（一行一句），再按一次", "warn")
             return
-        if self.offer_cuda(lambda: self.lyric_mv(media, song, title, ratio, folder, fix)):
+        if self.offer_cuda(lambda: self.lyric_mv(media, song, title, ratio, folder, fix, style)):
             return
         if self.p.clips and not self.confirm("做歌詞 MV：時間軸會換成新的（可以按復原）。要繼續嗎？"):
             return
@@ -833,7 +833,7 @@ class MoreActions:
             log("挑照片、看人臉…")
             info = smart_analyze(photos, lambda f: progress(0.8 + f * 0.15), cancelled, log)
             p = lyricmv.build(photos, song, lines, sync, total, ratio, title, info=info,
-                              face_box=EditActions._face_box, face_crop=EditActions._face_crop_for, log=log)
+                              face_box=EditActions._face_box, face_crop=EditActions._face_crop_for, log=log, style=style)
             try:
                 from . import autodirector as AD
                 AD.unify_color(p, info, 0.6)
@@ -858,7 +858,7 @@ class MoreActions:
                     self.ai_autofix_toggle()
                 except Exception:
                     pass
-            self.say(f"歌詞 MV 做好了：{n}/{len(lines)} 句字幕逐字對好、照片都有 AI 3D 動態和柔光轉場。每一段都還能改。", "ok")
+            self.say(f"歌詞 MV 做好了（{p.note}）：{n}/{len(lines)} 句字幕逐字對好。想換別的感覺：在影片精靈改「風格」再做一次。", "ok")
 
         self.jobs.run("歌詞 MV", job, on_done=done)
         self.say("歌詞 MV：AI 先聽歌對歌詞，再排照片（要幾分鐘）")

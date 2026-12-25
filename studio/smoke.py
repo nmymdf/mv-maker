@@ -10296,6 +10296,67 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v59c")
 
+    def s_v59d():
+        """v5.9：歌詞 MV 風格（用到的字、轉場、光效、濾鏡都存在；每種都做得出來、同一軌不重疊；看歌詞自動挑；影片精靈選單）、快取有記憶體上限。"""
+        bad = []
+        try:
+            import numpy as _np5d
+            from . import lyricmv as _lm5, elements as _el5, fx as _fx5, textanim as _ta5
+            from .text import TEXT_STYLES as _ts5
+            from .engine import Engine as _En5d
+            ls_ = ["風輕輕吹過海面", "我們一起往前走", "想念在每個夜裡", "我們一起往前走"]
+            sy_ = [{"t0": 6 + i_ * 5.0, "t1": 9.0 + i_ * 5.0, "chars": [[6 + i_ * 5 + k_ * .4, 6.4 + i_ * 5 + k_ * .4] for k_ in range(len(l_))]}
+                   for i_, l_ in enumerate(ls_)]
+            ph_ = [os.path.join(demo, f_) for f_ in ("p1.jpg", "p2.jpg", "p3.jpg")]
+            sg_ = os.path.join(demo, "song.mp3")
+            for n_, s_ in _lm5.MV_STYLES.items():
+                miss_ = [x_ for x_ in (s_["lyric"], s_["chorus"], s_["title"]) if x_ not in _ts5]
+                miss_ += [x_ for x_ in s_["trans"] if x_ not in _fx5.TRANSITIONS]
+                miss_ += [x_[0] for x_ in list(s_["light"]) + [s_["link"], s_["air"]] if x_[0] not in _el5.ELEMENTS]
+                miss_ += [s_["filter"][0]] if s_["filter"][0] not in _fx5.FILTERS else []
+                miss_ += [s_["frame"]] if s_["frame"] and s_["frame"] not in _el5.ELEMENTS else []
+                miss_ += [s_["title_in"]] if s_["title_in"] not in _ta5.CHAR_IN else []
+                if miss_:
+                    bad.append(f"{n_} missing {miss_}")
+                    continue
+                p_ = _lm5.build(ph_, sg_, ls_, sy_, 30.0, "16:9", "測試", style=n_)
+                for t_ in p_.tracks:
+                    q_ = p_.track_clips(t_.id)
+                    if t_.id != p_.main_track().id and any(b_.start < a_.end - 0.02 for a_, b_ in zip(q_, q_[1:])):
+                        bad.append(f"{n_} overlap {t_.name}")
+                e_ = _En5d(p_, 320, 180)
+                try:
+                    if float(_np5d.asarray(e_.frame(12.0)).mean()) < 4:
+                        bad.append(f"{n_} black")
+                finally:
+                    e_.close()
+            for want_, tx_ in (("禪意金光", ["應無所住而生其心", "如來說法", "菩薩慈悲"]), ("浪漫花瓣", ["想你的夜", "牽手擁抱", "永遠相愛"]),
+                               ("復古底片", ["小時候阿嬤的家", "那年的時光"]), ("禪意金光", ["啦啦啦"])):
+                if _lm5.pick_style(tx_) != want_:
+                    bad.append(f"pick {want_} -> {_lm5.pick_style(tx_)}")
+            from .memcache import ByteDict as _BD5, budget_mb as _bm5
+            d_ = _BD5(0.1)
+            for i_ in range(60):
+                d_[i_] = _np5d.zeros((1000, 1500, 3), _np5d.uint8)
+            if d_.size > _bm5() * 1024 * 1024 * 0.1 + 4_500_000 or 59 not in d_ or 0 in d_:
+                bad.append(f"memcache {d_.size}")
+            fm_ = w.wizard_panel.form if hasattr(w, "wizard_panel") else None
+            if fm_ is not None:
+                old_ = dict(fm_.form)
+                fm_.form["kind"] = "歌詞 MV"
+                r_ = next((i_ for i_ in range(fm_.rowCount()) if fm_.item(i_, 0) and fm_.item(i_, 0).text() == "風格"), None)
+                if r_ is not None and "霓虹都市" not in fm_.options_for(r_, fm_.col_at(r_, 1)):
+                    bad.append("wizard style options")
+                fm_.form.clear()
+                fm_.form.update(old_)
+            else:
+                report.append("v59d note: no wizard panel")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        report.append(f"v59d bad={bad}")
+        if bad:
+            report.append("FAIL v59d")
+
     def s_v58():
         """v5.8：歌詞 MV 可以放影片、匯出後自動寫 YouTube 說明（章節、歌詞、出處、標籤）和封面。"""
         bad, res = [], []
@@ -10361,7 +10422,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

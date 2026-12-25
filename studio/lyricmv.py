@@ -15,6 +15,46 @@ SOFT_TRANS = ["光暈過渡", "煙霧溶解", "漏光過渡", "亮度溶解", "�
 SEG_MIN, SEG_GOAL = 6.0, 10.0          # 每張照片最少幾秒、照片很多時大約幾秒換一張
 
 
+# v5.9：歌詞 MV 的風格。lyric / chorus / title 字的樣式，hl 唱到的顏色，light (亮的照片, 暗的照片兩種) 光效, link 換照片時的光, air 整支淡淡飄的
+def _S(lyric, chorus, title, hl, trans, light, link, air, filt=("無", 0.0), frame="", title_in="逐字模糊聚焦", words=""):
+    return dict(lyric=lyric, chorus=chorus, title=title, hl=hl, trans=trans, light=light, link=link, air=air, filter=filt,
+                frame=frame, title_in=title_in, words=words.split())
+
+
+STYLE_AUTO = "自動（看歌詞）"
+MV_STYLES = {
+    "禪意金光": _S("禪意淡墨", "金字宋體", "金字宋體", "#FFD27A", SOFT_TRANS,
+               (("太陽光束", 0.4), ("散景光斑暖", 0.28), ("金粉", 0.3)), ("漏光金色", 0.45), ("灰塵粒子", 0.4),
+               words="佛 禪 經 菩薩 如來 般若 慈悲 因果 修行 放下 念 菩提 蓮 眾生 空 覺 初心 當下 此刻 觀音 阿彌陀 功德"),
+    "清新民謠": _S("經典白字", "薄荷漸層", "薄荷漸層", "#8CF0B4", ["疊影溶解", "亮度溶解", "淡入淡出", "模糊過渡", "雲朵穿越"],
+               (("太陽光束", 0.35), ("泡泡", 0.3), ("羽毛飄落", 0.35)), ("漏光暖橘", 0.25), ("光圈呼吸", 0.0), ("日系清新", 0.35),
+               words="風 山 海 雲 天空 陽光 草 田 旅行 路 走 微笑 自由 花 春 夏 藍天 森林 河 家鄉 故鄉 稻 小鳥"),
+    "浪漫花瓣": _S("電影宋體", "夕陽漸層", "粉圓可愛", "#FF9CC2", ["花瓣飄過", "光暈過渡", "疊影溶解", "散景光斑", "愛心展開"],
+               (("太陽光束", 0.3), ("散景光斑暖", 0.3), ("愛心上升", 0.3)), ("漏光粉紅", 0.4), ("櫻花瓣", 0.4), ("柔光人像", 0.35),
+               words="愛 妳 吻 擁抱 戀 情人 想你 想妳 牽手 婚 心動 溫柔 浪漫 永遠 我們 甜 相遇 陪你 陪妳"),
+    "復古底片": _S("電影字幕", "琴鍵金字", "復古報紙", "#FFC766", ["幻燈機換片", "疊影溶解", "漏光過渡", "亮度溶解"],
+               (("漏光暖橘", 0.35), ("灰塵粒子", 0.45), ("散景光斑暖", 0.25)), ("漏光暖橘", 0.45), ("老電視", 0.0), ("底片", 0.55),
+               words="回憶 從前 小時候 那年 老 舊 歲月 時光 媽媽 爸爸 阿嬤 阿公 童年 照片 當年 青春 江湖 往事 人生 兄弟"),
+    "霓虹都市": _S("經典白字", "霓虹粉", "霓虹藍", "#FF6AD5", ["霓虹掃光", "光速線", "RGB分離", "模糊左滑", "閃白"],
+               (("漏光冷藍", 0.35), ("散景光斑彩色", 0.35), ("音樂等化器", 0.35)), ("漏光彩虹", 0.4), ("幾何漂浮", 0.22), ("霓虹夜", 0.35),
+               title_in="逐字閃現", words="夜 街 霓虹 舞 酒 城市 燈 音樂 節奏 搖 跳 狂 熱 派對 party dance night yeah 舞池 搖滾"),
+    "電影黑邊": _S("銀幕字幕", "電影宋體", "黑金奢華", "#FFE7B0", ["亮度溶解", "黑場過渡", "疊影溶解", "煙霧溶解"],
+               (("光線掃過", 0.25), ("煙霧", 0.25), ("灰塵粒子", 0.45)), ("鏡頭光暈藍", 0.3), ("灰塵粒子", 0.35), ("電影感", 0.5), frame="電影黑邊",
+               words="戰 英雄 命運 遠方 孤單 淚 痛 離開 再見 黑暗 風雨 生死 天地 傳說 夢 等待"),
+}
+
+
+def pick_style(lines) -> str:
+    """看歌詞裡的字挑風格：每一種數有幾句提到它的字，最多的；都沒有就用禪意金光（最耐看）。"""
+    best, n = "禪意金光", 0
+    for name, st in MV_STYLES.items():
+        k = sum(1 for l in lines for w in st["words"] if w in l.lower())
+        k = k / max(8, len(st["words"])) ** 0.5
+        if k > n + 1e-9:
+            best, n = name, k
+    return best
+
+
 def _style(c, name):
     from .text import TEXT_STYLES
     for k, v in TEXT_STYLES.get(name, {}).items():
@@ -51,11 +91,13 @@ def plan_segments(starts, total, n_photos):
 
 
 def build(photos, song, lines, sync, total, ratio="16:9", title="", author="ArchieKUO", info=None,
-          face_box=None, face_crop=None, log=None):
+          face_box=None, face_crop=None, log=None, style=STYLE_AUTO):
     """photos：照片路徑；sync：lyricsync 每句結果（None = 那句沒對上）；total：歌長；
     info：tpl2.smart_analyze 的結果（人臉、亮度、分數）；face_box/face_crop：app_edit 的人臉裁切工具。回傳新專案。"""
     from .engine import media_dims
     info = info or {}
+    look = style if style in MV_STYLES else pick_style(lines)
+    S = MV_STYLES[look]
     p = Project.new(ratio)
     p.name = title or os.path.splitext(os.path.basename(song))[0]
     p.made_by = "影音工坊 歌詞 MV"
@@ -104,6 +146,8 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
             seg_k += 1
             c.photo3d_amount = 0.7
         c.vignette = 0.3
+        if S["filter"][1] > 0:
+            c.filter, c.filter_amount = S["filter"]
         # 直的（比例不合）照片：依人臉裁切
         if face_box and face_crop:
             try:
@@ -120,24 +164,27 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
             except Exception:
                 pass
         if k:
-            c.trans, c.trans_dur = SOFT_TRANS[(k - 1) % len(SOFT_TRANS)], 1.6
+            c.trans, c.trans_dur = S["trans"][(k - 1) % len(S["trans"])], 1.6
             if hasattr(c, "trans_at"):
                 c.trans_at = 0.0
         p.clips.append(c)
         # 光效：亮的畫面配陽光光束，暗的配金粉/散景
         lum = d.get("lum", 0.4)
-        fx = "太陽光束" if lum > 0.5 else ("散景光斑暖" if k % 2 else "金粉")
+        fx, fxa = S["light"][0] if lum > 0.5 else S["light"][1 if k % 2 else 2]
         e = Clip("element", V3, round(a + 0.8, 3), round(max(2.0, b - a - 1.6), 3), elem=fx)
-        e.blend, e.opacity = "濾色", {"散景光斑暖": 0.28, "金粉": 0.3, "太陽光束": 0.4}[fx]
+        e.blend, e.opacity = "濾色", fxa
         e.fade_in, e.fade_out = 1.2, 1.2
         p.clips.append(e)
         if k:
-            lk = Clip("element", V2, round(a + 0.2, 3), 2.4, elem="漏光金色")
-            lk.blend, lk.opacity, lk.fade_in, lk.fade_out = "濾色", 0.45, 0.8, 1.0
+            lk = Clip("element", V2, round(a + 0.2, 3), 2.4, elem=S["link"][0])
+            lk.blend, lk.opacity, lk.fade_in, lk.fade_out = "濾色", S["link"][1], 0.8, 1.0
             p.clips.append(lk)
-    g = Clip("element", V2, 0.0, round(total, 3), elem="灰塵粒子")
-    g.blend, g.opacity = "濾色", 0.4
-    p.clips.append(g)
+    if S["air"][1] > 0:
+        g = Clip("element", p.add_track("video").id, 0.0, round(total, 3), elem=S["air"][0])
+        g.blend, g.opacity = "濾色", S["air"][1]
+        p.clips.append(g)
+    if S["frame"]:
+        p.clips.append(Clip("element", p.add_track("video").id, 0.0, round(total, 3), elem=S["frame"]))
 
     # 字幕：逐字卡拉OK填色；重複的句子（副歌）大一號金字
     from collections import Counter
@@ -154,10 +201,10 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
         key = cnt[txt.strip()] > 1
         show = _wrap(txt, limit)
         c = Clip("text", TX, round(a, 3), round(b - a, 3), text=show, name="字幕")
-        _style(c, "金字宋體" if key else "禪意淡墨")
-        c.font_size = (96 if key else 78) if W >= H else (84 if key else 70)
-        c.y = 0.30 if "\n" in show else 0.36
-        c.text_in, c.text_out, c.hl_color = "卡拉OK填色", "淡出", "#FFD27A"
+        _style(c, S["chorus"] if key else S["lyric"])
+        c.font_size = (104 if key else 88) if W >= H else (90 if key else 76)
+        c.y = (0.30 if "\n" in show else 0.36) - (0.07 if S["frame"] and W >= H else 0.0)      # 有黑邊：字不要壓在黑邊上
+        c.text_in, c.text_out, c.hl_color = "卡拉OK填色", "淡出", S["hl"]
         marks, k2 = [], 0
         for ch, (ca, cb) in zip(txt, r["chars"]):
             k2 += 1
@@ -173,22 +220,23 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
         if t1 - t0 < 2.0:
             return
         c = Clip("text", TX2, round(t0, 3), round(t1 - t0, 3), text=big, name="片名")
-        _style(c, "金字宋體")
-        c.font_size, c.y, c.text_in, c.text_out = (150 if W >= H else 120), -0.08, "逐字模糊聚焦", "淡出"
+        _style(c, S["title"])
+        c.font_size, c.y, c.text_in, c.text_out = (150 if W >= H else 120), -0.08, S["title_in"], "淡出"
         p.clips.append(c)
         if small:
-            s = Clip("text", TX2, round(t0 + 1.0, 3), round(t1 - t0 - 1.0, 3), text=small, name="副標")
-            _style(s, "禪意淡墨")
+            s = Clip("text", p.find_free_track("text", t0 + 1.0, t1 - t0 - 1.5, TX2).id, round(t0 + 1.0, 3), round(t1 - t0 - 1.0, 3), text=small, name="副標")
+            _style(s, S["lyric"])
             s.font_size, s.y, s.text_in, s.text_out = 50, 0.12, "淡入", "淡出"
             p.clips.append(s)
         if author:
-            cr = Clip("text", TX2, round(t0 + 1.5, 3), round(t1 - t0 - 1.5, 3), text=f"作者：{author}", name="作者")
+            cr = Clip("text", p.find_free_track("text", t0 + 1.5, t1 - t0 - 1.5, TX2).id, round(t0 + 1.5, 3), round(t1 - t0 - 1.5, 3), text=f"作者：{author}", name="作者")
             _style(cr, "金色質感")
             cr.font_size, cr.italic, cr.text_in, cr.text_out = 38, True, "淡入", "淡出"
             cr.x, cr.y = (0.34, 0.42) if W >= H else (0.0, 0.42)
             p.clips.append(cr)
 
     name = title or p.name
+    p.note = f"風格：{look}"
     titles(0.8, first - 0.6, name, "")
     titles(last + 0.4, total, name, lines[-1] if lines else "")
 
@@ -197,7 +245,7 @@ def build(photos, song, lines, sync, total, ratio="16:9", title="", author="Arch
     p.clips.append(au)
     p.media = [song] + list(dict.fromkeys(photos))
     if log:
-        log(f"歌詞 MV：{len(segs)} 段照片、{sum(1 for r in sync if r)} 句字幕")
+        log(f"歌詞 MV（{look}）：{len(segs)} 段照片、{sum(1 for r in sync if r)} 句字幕")
     return p
 
 
