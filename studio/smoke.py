@@ -10379,6 +10379,92 @@ def run_smoke(app, w):
         if bad:
             report.append("FAIL v59d")
 
+    def s_v59e():
+        """v5.9：AI 健檢：問題很多的影片找得到、修得好、一次復原；好的影片不亂報；夜景／黑底／正常人臉不當成太暗、黑底不當黑邊。"""
+        bad = []
+        try:
+            import tempfile as _tf5e
+            import shutil as _sh5e
+            import numpy as _np5e
+            from PIL import Image as _I5e
+            from . import checkup as _ck5
+            from .app_edit import EditActions as _E5e, bar_crop as _bc5e
+            from .model import History as _Hi5e
+            from .engine import load_picture as _lp5e
+            dp_ = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "demo_photos")
+            g_ = lambda n_: os.path.join(dp_, n_ + ".jpg")
+            if not os.path.exists(g_("w_beach_3")):
+                report.append("v59e note: 沒有示範照片")
+            else:
+                # 不該動的：夜景、黑底、機窗、膚色深但曝光正常的人臉
+                for n_ in ("c_prague_night", "w_birthday_3", "n_neonlights_2", "p_man_1", "p_woman_park", "w_couple_1", "w_cat_1"):
+                    im_ = _lp5e(g_(n_), 480)[:, :, :3]
+                    if _E5e.light_need(im_, _E5e._face_box(g_(n_))):
+                        bad.append("light fp " + n_)
+                if _bc5e([_lp5e(g_("w_birthday_3"), 480)[:, :, :3]]):
+                    bad.append("bars fp")
+                td_ = _tf5e.mkdtemp(prefix="av_ck_")
+                sv_ = lambda n_, a_: (_I5e.fromarray(a_.astype(_np5e.uint8)).save(os.path.join(td_, n_), quality=95), os.path.join(td_, n_))[1]
+                b_ = _lp5e(g_("w_beach_3"), 960)[:, :, :3].astype(_np5e.float32)
+                tl_ = _lp5e(g_("n_tulips_4"), 960)[:, :, :3].astype(_np5e.float32)
+                dark_ = sv_("dark.jpg", 255 * (b_ / 255) ** 1.3 * 0.28)
+                k_ = int(tl_.shape[0] * 0.14)
+                bars_ = sv_("bars.jpg", _np5e.pad(tl_, ((k_, k_), (0, 0), (0, 0))))
+                sg_ = os.path.join(demo, "song.mp3")
+                p_ = Project.new("16:9")
+                v_ = p_.main_track().id
+                mu_ = next(t_ for t_ in p_.tracks if t_.name == "音樂").id
+                p_.clips = [Clip("photo", v_, 0.0, 3.0, dark_), Clip("photo", v_, 3.0, 3.0, bars_),
+                            Clip("photo", v_, 8.0, 3.0, g_("p_man_1")), Clip("photo", v_, 11.0, 3.0, g_("w_cafe_1")),
+                            Clip("photo", v_, 14.0, 3.0, g_("w_cafe_1")), Clip("audio", mu_, 0.0, 20.0, sg_, src_len=20.0)]
+                fs_ = _ck5.scan(p_)
+                ks_ = {f_.key: f_ for f_ in fs_}
+                for want_ in ("light", "bars", "ratio", "gap", "long", "end", "dup"):
+                    if want_ not in ks_:
+                        bad.append("miss " + want_)
+                if "light" in ks_ and ks_["light"].ids != [p_.clips[0].id]:
+                    bad.append(f"light ids {len(ks_['light'].ids)}")
+                saved_, hist_, sel_ = w.p, w.hist, list(w.sel)
+                w.p, w.hist = p_, _Hi5e()
+                old_ = (w.jobs.run, w.confirm)
+                asked_ = []
+                try:
+                    w.jobs.run = lambda title, job, *a, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
+                    w.confirm = lambda t_: bool(asked_.append(t_)) or True
+                    js_ = p_.to_json()
+                    ids_ = [c_.id for c_ in p_.clips]
+                    w.sel = []
+                    w.ai_checkup()
+                    if not asked_ or "可以自動修好的" not in asked_[0]:
+                        bad.append("no list")
+                    q_ = w.p
+                    if not (q_.clip(ids_[0]).brightness > 0 or q_.clip(ids_[0]).shadows > 0):
+                        bad.append("dark not fixed")
+                    if not q_.clip(ids_[1]).crop_t or q_.clip(ids_[2]).fit != "模糊背景" or _ck5.visual_gaps(q_):
+                        bad.append("bars/ratio/gap not fixed")
+                    ve_ = max(c_.end for c_ in q_.clips if c_.kind == "photo")
+                    ae_ = max(c_.end for c_ in q_.clips if c_.kind == "audio")
+                    if abs(ve_ - ae_) > 1.6:
+                        bad.append(f"music {ae_:.1f} vs {ve_:.1f}")
+                    if ids_[4] not in w.sel:
+                        bad.append("dup not selected")
+                    sk_ = {"fixed": {c_.id for c_ in q_.clips if any(getattr(c_, m_, None) not in (None, ()) for m_, _, _ in w.AUTOFIX_STEPS)}}
+                    left_ = [f_.key for f_ in _ck5.scan(q_, sk_) if f_.fix]
+                    if left_:
+                        bad.append(f"left after fix {left_} v={ve_:.2f} a={ae_:.2f} {[(c_.kind, c_.start, c_.dur, c_.fade_out) for c_ in q_.clips]}")
+                    w.undo()
+                    if w.p.to_dict()["clips"] != Project.from_json(js_).to_dict()["clips"]:
+                        bad.append("one undo")
+                finally:
+                    w.jobs.run, w.confirm = old_
+                    w.p, w.hist, w.sel = saved_, hist_, [x_ for x_ in sel_ if saved_.clip(x_)]
+                _sh5e.rmtree(td_, ignore_errors=True)
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-700:])
+        report.append(f"v59e bad={bad}")
+        if bad:
+            report.append("FAIL v59e")
+
     def s_v58():
         """v5.8：歌詞 MV 可以放影片、匯出後自動寫 YouTube 說明（章節、歌詞、出處、標籤）和封面。"""
         bad, res = [], []
@@ -10444,7 +10530,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

@@ -322,8 +322,22 @@ def bar_crop(frames):
                 else:
                     break
             return k
-        cur = (run(g[:, x] for x in range(W)) / W, run(g[y] for y in range(H)) / H,
-               run(g[:, x] for x in range(W - 1, -1, -1)) / W, run(g[y] for y in range(H - 1, -1, -1)) / H)
+        n_ = [run(g[:, x] for x in range(W)), run(g[y] for y in range(H)),
+              run(g[:, x] for x in range(W - 1, -1, -1)), run(g[y] for y in range(H - 1, -1, -1))]
+        # 真的黑邊：黑邊的線一結束，整條都是畫面；黑色背景（黑底的蛋糕、機窗）只有中間一小塊亮，不能裁
+        edge = []
+        for i_ in range(4):
+            best = 0.0
+            for q_ in (3, max(4, int((W if i_ % 2 == 0 else H) * 0.03))):
+                k_ = n_[i_] + q_
+                ln = (g[:, min(W - 1, k_)], g[min(H - 1, k_)], g[:, max(0, W - 1 - k_)], g[max(0, H - 1 - k_)])[i_]
+                core = ln[n_[1]:len(ln) - n_[3]] if i_ % 2 == 0 else ln[n_[0]:len(ln) - n_[2]]
+                best = max(best, float((core > 26).mean()) if len(core) else 0.0)
+            edge.append(best)
+        for a_, b_ in ((0, 2), (1, 3)):                      # 一對黑邊：至少一邊很清楚、另一邊也不能只有一小塊
+            if max(edge[a_], edge[b_]) < 0.45 or min(edge[a_], edge[b_]) < 0.12:
+                n_[a_] = n_[b_] = 0
+        cur = (n_[0] / W, n_[1] / H, n_[2] / W, n_[3] / H)
         res = cur if res is None else tuple(min(a, b) for a, b in zip(res, cur))
     if res is None:
         return None
@@ -2148,7 +2162,17 @@ class EditActions:
         flat = mag < np.percentile(mag, 60)                  # 只看平坦的地方（天空、牆、皮膚）
         if flat.mean() < 0.05:
             return 0.0
-        return float(np.sqrt(np.pi / 2) * d[flat].mean() / 6.0)
+        out = float(np.sqrt(np.pi / 2) * d[flat].mean() / 6.0)
+        # 雜訊是整張都有；毛、草、布紋只有某些地方有 → 切成小塊，看比較乾淨的那幾塊（避免把細節當雜訊抹掉）
+        bs = max(16, min(d.shape) // 12)
+        cells = [float(d[y:y + bs, x:x + bs].mean()) for y in range(0, d.shape[0] - bs + 1, bs)
+                 for x in range(0, d.shape[1] - bs + 1, bs)]
+        lum = [float(g[y + 1:y + bs + 1, x + 1:x + bs + 1].mean()) for y in range(0, d.shape[0] - bs + 1, bs)
+               for x in range(0, d.shape[1] - bs + 1, bs)]
+        cells = [v for v, l in zip(cells, lum) if 12 < l < 243]     # 全黑、全白的地方雜訊被切掉了，不準
+        if len(cells) >= 12:
+            out = min(out, float(np.sqrt(np.pi / 2) * np.percentile(cells, 10) / 6.0) * 1.2)
+        return out
 
     @classmethod
     def sharpen_plan(cls, ratio, noise):
@@ -2625,6 +2649,106 @@ class EditActions:
             self.say(f"一鍵 AI 修圖：{n} 個片段修好了（{'、'.join(done)}；再按 Alt+Shift+A 全部拿掉，Ctrl+Z 一次復原）", "ok")
         else:
             self.say("選取的照片和影片都很好，不用修", "ok")
+
+    # ---------------------------------------------------------------- v5.9：AI 健檢（看整支影片，找問題，一次修好）
+    def ai_checkup(self):
+        """工具 ▸ AI 健檢：把整支影片看一遍（畫面、聲音、字幕、收尾），列出問題，同意就一次修好（一次復原）。
+        拍糊、重複、救不回來的不會自動刪，只選起來給你看。"""
+        from . import checkup
+        if not self.p.clips:
+            self.say("時間軸上還沒有東西可以檢查", "warn")
+            return
+        cs = self.p.clips
+        skip = {"fixed": {c.id for c in cs if any(getattr(c, m, None) not in (None, ()) for m, _, _ in self.AUTOFIX_STEPS)},
+                "level": {c.id for c in cs if getattr(c, "_level", None)}, "safe": {c.id for c in cs if getattr(c, "_safe", None)}}
+        snap, token = self.p.copy(), self.p.to_json()
+
+        def job(progress, cancelled, log):
+            log("AI 正在把整支影片看一遍…")
+            return checkup.scan(snap, skip, progress, cancelled, log)
+
+        def done_(fs):
+            if self.p.to_json() != token:
+                self.say("檢查的時候影片有改過，請再按一次 AI 健檢", "warn")
+                return
+            if not fs:
+                self.say("AI 健檢：整支影片看完了，沒有找到問題", "ok")
+                return
+            can = [f for f in fs if f.fix]
+            if can and self.confirm(checkup.report(fs) + "\n\n要把可以修的一次修好嗎？（不滿意按 Ctrl+Z 就全部改回）"):
+                names = self.apply_checkup(can)
+                msg = f"AI 健檢：修好 {len(names)} 項"
+            elif can:
+                return
+            else:
+                self.confirm(checkup.report(fs))
+                msg = "AI 健檢：沒有可以自動修的"
+            rest = [i for f in fs if f.key in ("expo", "blur", "dup") for i in f.ids if self.p.clip(i)]
+            if rest:
+                rest = list(dict.fromkeys(rest))
+                self.select(rest)
+                msg += f"。另外 {len(rest)} 個拍糊、重複或救不回來的已經選起來，不要的話按 Shift+Delete"
+            self.say(msg, "ok")
+
+        self.jobs.run("AI 健檢", job, on_done=done_)
+
+    def apply_checkup(self, fs) -> list:
+        """照 AI 健檢的結果修（都用原本各自的功能），合成一次復原。回傳修好的項目。"""
+        n0 = len(self.hist.undo_stack)
+        keep = list(self.sel)
+        self.checkpoint()
+        done = []
+        by = {f.key: f for f in fs}
+
+        def run(key, fn, sel=True):
+            f = by.get(key)
+            if f is None:
+                return
+            ids = [i for i in f.ids if self.p.clip(i)]
+            if sel and not ids:
+                return
+            before = self.p.to_json()
+            self.sel = ids if sel else []
+            try:
+                fn(f)
+            except Exception as ex:
+                print("checkup fix", key, ex)
+            if self.p.to_json() != before:
+                done.append(f.title)
+
+        def ratio(f):
+            for i in f.ids:
+                self.p.clip(i).fit = "模糊背景"
+            self.after_edit()
+
+        def duck(f):
+            for t in f.data.get("tracks", []):
+                if self.p.track(t):
+                    self.p.track(t).duck = True
+            self.after_edit()
+
+        def fast(f):
+            for i, d in f.data.get("durs", {}).items():
+                if self.p.clip(i):
+                    self.p.clip(i).dur = d
+            self.after_edit()
+        run("bars", lambda f: self.apply_bar_crop(f.data.get("crops", {})))
+        run("tilt", lambda f: self.level_horizon_toggle())
+        run("ratio", ratio)
+        run("face", lambda f: self.face_crop_toggle())
+        run("light", lambda f: self.ai_autofix_toggle())
+        run("gap", lambda f: self.close_all_gaps(self.p.main_track().id), sel=False)
+        run("loud", lambda f: self.loudness_match())
+        run("duck", duck, sel=False)
+        run("fast", fast)
+        run("safe", lambda f: self.safe_zone_toggle())
+        run("long", lambda f: self.music_remix_toggle(), sel=False)      # 長度都定了以後才配音樂、收尾
+        run("end", lambda f: self.bookend_fade(), sel=False)
+        self.sel = [i for i in keep if self.p.clip(i)]
+        if len(self.hist.undo_stack) > n0 + 1:
+            del self.hist.undo_stack[n0 + 1:]
+        self.after_edit()
+        return done
 
     # ---------------------------------------------------------------- v3.93：直式照片兩兩並排
     PAIR_TRACK = "直式並排"
@@ -3208,6 +3332,51 @@ class EditActions:
             return None
         return round(dsh, 3), round(dhi, 3), round(dbr, 3)
 
+    @staticmethod
+    def light_keep(img, info, face=None) -> bool:
+        """光線雖然暗，但不該動：夜景燈光、夕陽剪影、黑底的主角（蛋糕、摩天輪）、曝光正常的人臉（膚色深不等於臉太暗）。"""
+        import cv2
+        import numpy as np
+        mean, dark, hot, subj, back = info
+        sm = cv2.resize(img[:, :, :3], (96, 96), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        lum = sm.mean(axis=2)
+        if face:
+            x0, y0, x1, y1 = [int(max(0, min(96, v * 96))) for v in face]
+            y0 += int((y1 - y0) * 0.25)                     # 上面是頭髮，不看
+            f = lum[y0:y1, x0:x1]
+            if f.size >= 9:                                 # 看臉上最亮的地方（額頭、鼻子、臉頰的反光）：有打到光就是曝光正常
+                return float(np.percentile(f, 92)) >= 0.42
+        p99 = float(np.percentile(lum, 99))
+        p90 = float(np.percentile(lum, 90))
+        if p99 >= 0.62 and (mean < 0.36 or dark > 0.3) and not (back > 0.5 and subj < 0.2):
+            return True                                     # 有亮的地方、其他很暗：夜景、黑底、剪影，暗是故意的
+        top = sm[:40].reshape(-1, 3).mean(axis=0)
+        if top[0] - top[2] > 0.12 and back > 0.3:           # 天空偏橘：夕陽剪影
+            return True
+        if back > 0.5 and hot <= 0.08 and (subj >= 0.22 or p90 < 0.62):
+            return True                                     # 沒有人臉：主角本來就是深色的東西（黑狗、葉子），不是逆光
+        return False
+
+    @classmethod
+    def light_need(cls, img, face=None, path=""):
+        """這張畫面要不要補光：回傳 light_plan 的結果，不用補回 None。"""
+        info = cls.light_info(img, face)
+        pl = cls.light_plan(info, bool(face))
+        if not pl:
+            return None
+        if pl[0] > 0 and path:                              # 有下載過「看懂照片」的模型：夜景、星空、夕陽一定不動
+            try:
+                from . import smartfilter
+                if smartfilter.has_model() and smartfilter.classify(path)[0] in ("夜景", "星空", "夕陽", "黑白"):
+                    return None
+            except Exception:
+                pass
+        if pl[0] > 0 and cls.light_keep(img, info, face):
+            return None
+        if pl[0] <= 0 and info[2] < 0.25:                   # 只有一點點白（白牆、白衣服、天空一角）：不用壓
+            return None
+        return pl
+
     def backlight_fix_toggle(self):
         """Ctrl+Shift+A：AI 補光——選取的照片／影片（沒選 = 全部）看光線：逆光人臉變暗、整張太暗、天空過曝，
         自動調「暗部／亮部／亮度」。記在片段上 _light，再按一次拿掉。一次復原。"""
@@ -3250,7 +3419,7 @@ class EditActions:
                     else:
                         img = load_picture(c.path, 200)
                         face = self._face_box(c.path)
-                    cache[key] = self.light_plan(self.light_info(img, face), bool(face))
+                    cache[key] = self.light_need(img, face, c.path if c.kind == "photo" else "")
                 except Exception:
                     cache[key] = None
             pl = cache[key]

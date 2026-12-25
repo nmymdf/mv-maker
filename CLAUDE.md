@@ -480,3 +480,6 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   剪開接續:Clip.part/joint_in/joint_out,model.joint_of,engine._joint_view(兩半還接在一起就用原本那段的時間算運鏡/進出場/場景/字卡/卡拉OK),關鍵影格 "part"(快慢曲線的一段);
   `memcache.py` byte_lru/ByteDict(照記憶體大小淘汰,**快取大圖一律用這個,不要用 lru_cache 數張數**):load_picture/frozen_frame/_grade_cache/_bfill/_pcache/scenes._raw/text._render_cached;
   lyricmv.MV_STYLES 6 種+pick_style(看歌詞);smartfilter.GROUPS/topic(大類+人臉)→ wizard SPLITS「依照片內容（AI）」、app_edit.select_topic;smoke s_v59c/s_v59d。
+  AI 健檢 `checkup.py`(scan 在背景跑專案複本 → Finding(key,title,ids,fix,data);report 清單文字)、app_edit.ai_checkup/apply_checkup(工具選單;用原本各自的 toggle 修、合成一次復原;拍糊/重複/曝光壞掉只選起來不刪);
+  判斷修準:EditActions.light_need(=light_plan+light_keep:夜景/剪影/黑底/臉上有反光就不動;有 CLIP 模型時夜景/星空/夕陽不動)**補光一律用 light_need,不要直接用 light_plan**、
+  noise_level 看最乾淨的 10% 小塊(毛草布紋不算雜訊)、bar_crop 黑邊內側要整條是畫面(黑底主角不算)。180 張示範照片誤判 補光 62→12(有模型 6)、雜訊 23→5、黑邊 5→1;smoke s_v59e。
