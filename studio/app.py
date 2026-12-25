@@ -1015,12 +1015,15 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         setattr(self, attr, not getattr(self, attr))
         self.say(("開啟" if getattr(self, attr) else "關閉") + {"snapping": "拖曳時自動貼齊"}.get(attr, attr))
 
+    def focus_finder(self):
+        self.finder.setFocus(Qt.ShortcutFocusReason)
+
     def _shortcuts(self):
         def sc(key, fn):
             s = QShortcut(QKeySequence(key), self)
             s.setContext(Qt.WindowShortcut)
             s.activated.connect(fn)
-        sc("Ctrl+F", lambda: self.finder.setFocus(Qt.ShortcutFocusReason))      # 想做什麼：打字找功能
+        sc("Ctrl+F", self.focus_finder)      # 想做什麼：打字找功能
         sc("Space", self.toggle_play)
         sc("S", self.split_at_playhead)
         sc("Ctrl+B", self.split_at_playhead)
