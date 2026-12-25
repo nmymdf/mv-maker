@@ -10490,7 +10490,7 @@ def run_smoke(app, w):
             w.refresh_all()
             if w.export_page_open():
                 w.close_export_page()
-            g_.state = {"seen": {}, "learned": []}
+            g_.state, g_.cur, g_.hint = {"seen": {}, "learned": []}, "", ""
             g_.set_on(True)
             # 每個技巧：步驟的功能都存在、條件不會出錯
             keys_ = [t_.key for t_ in _g59.TRICKS]
