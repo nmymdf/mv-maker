@@ -10351,6 +10351,28 @@ def run_smoke(app, w):
                 fm_.form.update(old_)
             else:
                 report.append("v59d note: no wizard panel")
+            # 依照片內容分段、AI 找照片（假的分類；CI 不下載模型）
+            from . import wizard as _wz5, smartfilter as _sf5
+            its_ = [{"path": f"x{i_}.jpg", "time": 1000.0 + i_, "sub": "", "kind": "photo", "place": "", "topic": t_}
+                    for i_, t_ in enumerate(["風景", "美食", "風景", "人物", "美食", "寵物", "人物"])]
+            sg5_ = _wz5.make_segments(its_, _wz5.TOPIC)
+            if [(x_["label"], x_["n"]) for x_ in sg5_] != [("人物", 2), ("風景", 2), ("美食", 2), ("其他", 1)]:
+                bad.append(f"topic segs {[(x_['label'], x_['n']) for x_ in sg5_]}")
+            if {c_ for g_ in _sf5.GROUPS.values() for c_ in g_} != {c_[0] for c_ in _sf5.CATS}:
+                bad.append("groups/cats mismatch")
+            old5_ = (_sf5.topic, w.jobs.run, w.ensure_model, w.p, list(w.sel))
+            try:
+                p5_ = Project.new("16:9")
+                p5_.clips = [Clip("photo", p5_.main_track().id, i_ * 2.0, 2.0, f_) for i_, f_ in enumerate(ph_)]
+                w.p = p5_
+                _sf5.topic = lambda path, t=None, progress=None: "美食" if path == ph_[1] else "風景"
+                w.jobs.run = lambda title, job, *a, on_done=None, **k: on_done(job(lambda *_: None, lambda: False, lambda *_: None))
+                w.ensure_model = lambda name, then, label: then()
+                w.select_topic("美食")
+                if w.sel != [p5_.clips[1].id]:
+                    bad.append(f"select_topic {w.sel}")
+            finally:
+                _sf5.topic, w.jobs.run, w.ensure_model, w.p, w.sel = old5_
         except Exception:
             bad.append("exception " + traceback.format_exc()[-700:])
         report.append(f"v59d bad={bad}")

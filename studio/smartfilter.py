@@ -146,6 +146,42 @@ def classify(path, t=None, progress=None):
     return out
 
 
+# 依內容分段、找照片用的大類（把上面的細類合起來，比較不會分錯）
+GROUPS = {"人物": ["人像", "合照", "孩子"], "風景": ["山景", "海邊", "森林", "花", "秋天", "雪景", "夕陽", "星空", "熱氣球"],
+          "城市與古蹟": ["城市", "夜景", "古蹟"], "美食": ["美食", "甜點", "咖啡"], "寵物": ["寵物"], "其他": ["室內", "黑白"]}
+GROUP_MIN = 0.42
+FACE_MIN = 0.11          # 最大的臉佔畫面高度多少以上算「人物」照
+_TOPIC = {}
+
+
+def _face_h(rgb) -> float:
+    try:
+        from mvmaker.autopick import detect_faces
+        return max([b[3] for b in detect_faces(rgb)], default=0) / max(1, rgb.shape[0])
+    except Exception:
+        return 0.0
+
+
+def topic(path, t=None, progress=None) -> str:
+    """照片／影片屬於哪一大類（同一類的機率加起來，最高的要過 GROUP_MIN，不然算「其他」）。"""
+    try:
+        key = (path, os.path.getmtime(path), t)
+    except OSError:
+        return "其他"
+    if key not in _TOPIC:
+        rgb = media_rgb(path, t)
+        if rgb is None:
+            return "其他"
+        p = dict(classify_rgb(rgb, progress))
+        g = {name: sum(p.get(c, 0.0) for c in cs) for name, cs in GROUPS.items()}
+        best = max(g, key=g.get)
+        out = best if g[best] >= GROUP_MIN else "其他"
+        if out not in ("人物", "寵物") and not (out == "美食" and g[best] > 0.8) and _face_h(rgb) >= FACE_MIN:
+            out = "人物"                   # CLIP 對「人」比較沒把握：畫面裡有明顯的臉就是人物
+        _TOPIC[key] = out
+    return _TOPIC[key]
+
+
 def pick(path, t=None, progress=None):
     """這張照片要用哪個濾鏡：(濾鏡, 強度, 類別)；不夠確定或不適合加濾鏡 → (None, 0, 類別)。"""
     cat, p1, p2 = classify(path, t, progress)

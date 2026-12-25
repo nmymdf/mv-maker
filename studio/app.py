@@ -804,6 +804,12 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
                           ("剪接點對齊拍子", self.snap_cuts_to_beats), ("挑最好的照片", self.pick_best_media), (None, None),
                           ("設定", lambda: self.show_right("settings"))]:
                 m.addSeparator() if t is None else m.addAction(t, fn)
+                if t and t.startswith("AI 智慧濾鏡"):
+                    from .smartfilter import GROUPS
+                    sm = m.addMenu("AI 找照片（照內容選起來）")
+                    for g in GROUPS:
+                        if g != "其他":
+                            sm.addAction(g, lambda g=g: self.select_topic(g))
             b_ = self.b_menu_tools
         else:
             m.addAction("使用說明書　F1", self.show_help)

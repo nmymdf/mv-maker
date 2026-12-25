@@ -741,6 +741,41 @@ class MoreActions:
 
         self.jobs.run("影片精靈：看素材", job, on_done=done)
 
+    def wizard_topics(self):
+        """影片精靈「依照片內容（AI）」：看每張照片是人物、風景、美食…，再分段。"""
+        from . import smartfilter
+        pnl = self.wizard_panel
+        todo = [x for x in pnl.items if "topic" not in x]
+        if not todo:
+            return
+        if not smartfilter.ready():
+            self.say("找不到 AI 看照片的資料，改用其他分段方式", "warn")
+            return
+        paths = [x["path"] for x in todo]
+
+        def job(progress, cancelled, log):
+            log(f"AI 看 {len(paths)} 個照片影片是什麼內容…")
+            out = {}
+            for i, pth in enumerate(paths):
+                if cancelled():
+                    break
+                try:
+                    out[pth] = smartfilter.topic(pth)
+                except Exception:
+                    out[pth] = "其他"
+                progress((i + 1) / len(paths))
+            return out
+
+        def done(res):
+            for x in pnl.items:
+                if x["path"] in (res or {}):
+                    x["topic"] = res[x["path"]]
+            if res and len(res) == len(paths):
+                pnl.resegment()
+                self.say("照內容分好了：" + "、".join(f"{s['label']} {s['n']}" for s in pnl.segs.segs), "ok")
+
+        self.ensure_model("clip", lambda: self.jobs.run("AI 看照片內容", job, on_done=done), "依照片內容分段")
+
     def wizard_make(self):
         from . import wizard as WZ
         from . import autodirector as AD
@@ -1019,7 +1054,7 @@ class MoreActions:
             n_col = AD.unify_color(self.p, smart or {})
             if not wiz or (wiz["chapters"] and wiz["split"] == "依日期和地點"):
                 n_day = AD.day_chapters(self.p, smart or {})
-            elif wiz["chapters"] and wiz["split"] in ("依子資料夾", "依拍攝時間"):
+            elif wiz["chapters"] and wiz["split"] in ("依子資料夾", "依拍攝時間", "依照片內容（AI）"):
                 from .wizard import seg_chapters
                 n_day = seg_chapters(self.p, wiz["seg_of"])
             else:

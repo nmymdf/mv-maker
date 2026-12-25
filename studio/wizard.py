@@ -17,7 +17,8 @@ from mvmaker.ui_table import ExcelTable, Col
 
 PICK = "📁 選資料夾…"
 KINDS = ["旅遊", "家庭聚會", "生日", "婚禮", "孩子成長", "歌詞 MV", "工作專案", "活動紀錄", "其他"]
-SPLITS = ["依日期和地點", "依子資料夾", "依拍攝時間", "不分段"]
+SPLITS = ["依日期和地點", "依子資料夾", "依拍攝時間", "依照片內容（AI）", "不分段"]
+TOPIC = "依照片內容（AI）"
 LENGTHS = ["跟音樂一樣長", "約 30 秒", "約 1 分鐘", "約 3 分鐘", "約 5 分鐘"]
 RATIOS = {"16:9 橫式": "16:9", "9:16 直式": "9:16", "1:1 方形": "1:1"}
 MUSICS = ["自動", "資料夾裡的音樂", "下載資料夾最新的歌", "產生配樂", "不要音樂"]
@@ -139,6 +140,17 @@ def make_segments(items: list[dict], mode: str) -> list[dict]:
             d = _day(its[0]["time"])
             segs.append({"label": os.path.basename(k) if k else "（最外層）", "date": _md(d), "where": _places(its),
                          "items": [x["path"] for x in its]})
+    elif mode == TOPIC:                                       # 風景篇、美食篇、人物篇…（只有一張的併到其他）
+        from .smartfilter import GROUPS
+        by = {}
+        for x in items:
+            by.setdefault(x.get("topic") or "其他", []).append(x)
+        for k in [k for k in by if k != "其他" and len(by[k]) < 2]:
+            by.setdefault("其他", []).extend(by.pop(k))
+        segs = []
+        for k in [g for g in GROUPS if g in by]:
+            its = sorted(by[k], key=lambda x: x["time"])
+            segs.append({"label": k, "date": _md(_day(its[0]["time"])), "where": _places(its), "items": [x["path"] for x in its]})
     elif mode == "依拍攝時間":
         its = sorted(items, key=lambda x: x["time"])
         groups = [[its[0]]]
@@ -425,6 +437,8 @@ class WizardPanel(QWidget):
 
     def resegment(self):
         self.form.refresh()
+        if self.form.form["split"] == TOPIC and any("topic" not in x for x in self.items):
+            self.app.wizard_topics()              # AI 先看每張照片是什麼（做完會再回來分段）
         self.segs.segs = make_segments(self.items, self.form.form["split"])
         self.segs.refresh()
         self._fit_segs()

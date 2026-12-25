@@ -2481,6 +2481,40 @@ class EditActions:
         self.after_edit(audio=False)
         self.say(f"AI 鮮豔：{len(plans)} 個灰灰淡淡的片段顏色變漂亮（再按 Alt+Shift+V 拿掉，Ctrl+Z 復原）", "ok")
 
+    def select_topic(self, name):
+        """工具 ▸ AI 找照片：把時間軸上某一類（人物、風景、美食…）的照片影片都選起來，接著可以刪、換濾鏡、搬位置。"""
+        from . import smartfilter
+        cs = [c for c in self.p.clips if c.kind in ("photo", "video") and c.path and os.path.exists(c.path)
+              and getattr(c, "scene", "無") in ("", "無", None)]
+        if not cs:
+            self.say("時間軸上沒有照片或影片", "warn")
+            return
+        items = [(c.id, c.path, round(c.src_in + min(1.0, c.dur * 0.4), 2) if c.kind == "video" else None) for c in cs]
+
+        def job(progress, cancelled, log):
+            log("AI 看照片內容…")
+            hit = []
+            for i, (cid, path, t) in enumerate(items):
+                if cancelled():
+                    break
+                try:
+                    if smartfilter.topic(path, t) == name:
+                        hit.append(cid)
+                except Exception as ex:
+                    log(f"看不懂 {os.path.basename(path)}：{ex}")
+                progress((i + 1) / len(items))
+            return hit
+
+        def done_(hit):
+            hit = [i for i in hit or [] if self.p.clip(i)]
+            if not hit:
+                self.say(f"時間軸上沒有找到「{name}」的照片", "ok")
+                return
+            self.select(hit)
+            self.say(f"找到 {len(hit)} 個「{name}」，都選起來了", "ok")
+
+        self.ensure_model("clip", lambda: self.jobs.run("AI 找照片", job, on_done=done_), "AI 找照片")
+
     # ---------------------------------------------------------------- v5.9：AI 智慧濾鏡（看懂照片內容挑濾鏡）
     def smart_filter_toggle(self):
         """Alt+Shift+C：AI 智慧濾鏡——AI 先看懂每張照片／影片是什麼（美食、夜景、人像、海邊、雪景、花、寵物、古蹟……），
