@@ -488,6 +488,7 @@ class PropTable(ExcelTable):
             for t in self.targets:
                 for kf in getattr(t, "keyframes", []) or []:
                     kf["ease"] = text
+                    kf.pop("part", None)
             QTimer.singleShot(0, lambda: self.app.after_edit())
             return True
         elif k in ("lut", "sky"):
@@ -556,9 +557,17 @@ class PropTable(ExcelTable):
             if k == "dur" and getattr(t, "kind", "") in ("video", "audio") and t.src_len and not t.freeze:
                 v = min(v, (t.src_len - t.src_in) / max(0.01, t.speed))
             if k == "speed" and getattr(t, "kind", "") in ("video", "audio"):
-                # 改速度：長度跟著變（原始片段長度不變）
-                span = t.src_span()
-                t.dur = round(span / v, 3)
+                # 改速度：長度跟著變（原始片段長度不變），後面緊接的片段跟著移，不會疊在一起
+                from .model import partner_of, retime_clip
+                o = partner_of(self.app.p, t)
+                nd = t.dur * t.speed / max(0.01, v)
+                if o is not None:
+                    o.speed = float(v)
+                retime_clip(self.app.p, t, nd, scale=True)
+            if k == "dur" and hasattr(t, "track"):
+                from .model import retime_clip
+                retime_clip(self.app.p, t, float(v))
+                continue
             if k == "trans" and v not in ("", "無") and cur in ("", "無", None):
                 self.app.new_trans(t, v)
                 continue

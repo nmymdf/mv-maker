@@ -20,7 +20,7 @@ from mvmaker.media import probe
 
 from . import proxy, fx
 from .library import media_kind
-from .model import (Project, Clip, Track, Marker, RATIOS, RESOLUTIONS, split_clip, ripple_delete,
+from .model import (Project, Clip, Track, Marker, RATIOS, RESOLUTIONS, split_clip, ripple_delete, starts_of, follow_links, partner_of, retime_clip,
                     interp_keyframes, new_id, APP_NAME)
 from .text import TEXT_STYLES
 
@@ -315,14 +315,12 @@ class Actions:
             return
         d = b - a
         self.checkpoint()
-        moved = {c.id for c in self.p.clips if c.track == tid and c.start >= b - 1e-6}
+        before = starts_of(self.p)
+        moved = {c.id for c in self.p.clips if c.track == tid and c.start >= b - 0.02}
         for c in self.p.clips:
             if c.id in moved:
                 c.start = round(c.start - d, 3)
-        # 分離出來的聲音跟著走
-        for c in self.p.clips:
-            if c.linked in moved and c.id not in moved:
-                c.start = round(max(0.0, c.start - d), 3)
+        follow_links(self.p, before)                 # 分離出來的聲音跟著走
         self.sel_gap = None
         self.after_edit()
         self.say(f"已接上：後面 {len(moved)} 個片段往前移 {d:.1f} 秒", "ok")
@@ -331,15 +329,13 @@ class Actions:
         """整軌的空白都接起來。"""
         tid = tid or self.sel_track or self.p.main_track().id
         self.checkpoint()
+        before = starts_of(self.p)
         t = 0.0
         for c in self.p.track_clips(tid):
             if c.start > t + 1e-3:
-                d = c.start - t
-                for o in self.p.clips:
-                    if o.linked == c.id:
-                        o.start = round(max(0.0, o.start - d), 3)
                 c.start = round(t, 3)
             t = c.end
+        follow_links(self.p, before)
         self.after_edit()
         self.say("這一軌的空白都接起來了", "ok")
 
@@ -462,10 +458,11 @@ class Actions:
         if not self.clipboard:
             return
         self.checkpoint()
-        new = []
+        new, back = [], {}
         for d in self.clipboard:
             c = Clip(**{k: copy.deepcopy(v) for k, v in d.items() if k in Clip.__dataclass_fields__})
             c.id = new_id()
+            back[d.get("id")] = c
             c.linked = ""
             c.start = self.playhead + d["start"]
             tk = kind_of_clip(c)
@@ -474,6 +471,14 @@ class Actions:
                 c.track = self.p.find_free_track(tk, c.start, c.dur, c.track if tr else None).id
             self.p.clips.append(c)
             new.append(c.id)
+        for d in self.clipboard:                     # 影片和分離的聲音一起貼：新的兩段也連在一起；只貼影片就恢復它自己的聲音
+            c = back.get(d.get("id"))
+            if c is not None and d.get("linked"):
+                o = back.get(d["linked"])
+                if o is not None:
+                    c.linked = o.id
+                elif c.kind == "video":
+                    c.mute = False
         self.select(new)
         self.after_edit()
 
@@ -514,10 +519,21 @@ class Actions:
             return
         self.checkpoint()
         right = split_clip(self.p, c, t) if c.start + 0.05 < t < c.end - 0.05 else None
-        src_t = c.src_in + (t - c.start) * c.speed
+        if right is None:                             # 太靠近片段頭尾剪不開：對齊到頭（整段往後推）或尾
+            t = c.start if t < c.start + c.dur / 2 else c.end
+        if c.speed_curve or c.reverse:
+            from .speed import src_offset
+            k = right if right else c
+            lt = 0.0 if right else t - c.start
+            off = src_offset(k, lt) if k.speed_curve else lt * k.speed
+            src_t = k.src_in + (k.src_span() - off if k.reverse else off)
+        else:
+            src_t = c.src_in + (t - c.start) * c.speed
+        before = starts_of(self.p)
         for o in self.p.clips:
-            if o.track == c.track and o.start >= t - 1e-6 and o.id != c.id:
-                o.start += secs
+            if o.track == c.track and o.start >= t - 0.02:
+                o.start = round(o.start + secs, 3)
+        follow_links(self.p, before)
         fz = Clip("video", c.track, t, secs, c.path, name="定格", src_in=src_t, src_len=c.src_len, freeze=True,
                   x=c.x, y=c.y, scale=c.scale, filter=c.filter, fit=c.fit)
         self.p.clips.append(fz)
@@ -531,10 +547,16 @@ class Actions:
             self.say("先選影片或聲音片段", "warn")
             return
         self.checkpoint()
+        ids = {c.id for c in cs}
         for c in cs:
-            span = c.src_span()
+            o = partner_of(self.p, c)
+            if c.kind == "audio" and o is not None and o.id in ids:
+                continue                              # 影片那一段會一起改
+            nd = c.dur * c.speed / v
+            if o is not None:
+                o.speed = v
             c.speed = v
-            c.dur = round(span / v, 3)
+            retime_clip(self.p, c, nd, scale=True)
         self.after_edit()
         self.say(f"速度改成 {v:g} 倍")
 
@@ -939,7 +961,20 @@ class Actions:
         m.exec(gpos)
 
     def show_keys(self):
-        """快速鍵（和 Filmora 一樣的按法）。用小字表格顯示，不用大視窗。"""
+        """快速鍵（和 Filmora 一樣的按法）。"""
+        self.open_help("快速鍵")
+
+    def show_help(self):
+        """F1：說明視窗（說明書、快速鍵、新功能、顯示卡狀態，可以捲動、搜尋）。"""
+        self.open_help("說明書")
+
+    def open_help(self, page="說明書"):
+        from .helpview import HelpWindow
+        if getattr(self, "_help_win", None) is None:
+            self._help_win = HelpWindow(self)
+        self._help_win.open_page(page)
+
+    def key_rows(self):
         rows = [
             ("播放", "空白鍵 播放/暫停　Ctrl+/ 停止　Home / End 開頭 / 結尾　, / . 上一格 / 下一格"),
             ("", "J 倒退 5 秒　K 暫停　L 播放　Ctrl+↑ / ↓ 選取片段音量大 / 小 10%　N 吸附開 / 關"),
@@ -1004,10 +1039,11 @@ class Actions:
             ("檔案", "Ctrl+N 新專案　Ctrl+O 開啟　Ctrl+S 儲存　Ctrl+Shift+S 另存　Ctrl+E 輸出　F2 改名　F1 說明"),
             ("時間軸", "Ctrl+= / Ctrl+- 放大 / 縮小　Shift+Z 或 Ctrl+0 整條放進畫面　Ctrl+滾輪 縮放"),
         ]
-        QMessageBox.information(self, "快速鍵（和 Filmora 相同）", "\n".join((f"【{a}】" if a else "　　　") + b for a, b in rows))
+        return rows
 
-    def show_help(self):
-        QMessageBox.information(self, "使用說明", "\n".join([
+    def help_text(self):
+        """舊的文字說明＋每一版的新功能（tools/write_latest.py 也從這裡抓「新功能」）。"""
+        return "\n".join([
             "【剪一支影片】",
             "1. 左邊「素材」按「＋ 匯入素材」，把影片、照片、音樂加進來。",
             "2. 雙擊素材（或拖到下面的軌道）就會放到時間軸。",
@@ -1937,8 +1973,7 @@ class Actions:
             "‧ 左邊「文字」→「字幕表」：像 Excel 一樣整批編輯字幕，匯入匯出 SRT、合併、拆開、提早延後、換樣式。",
             "‧ 轉場 72 種、特效 57 種、濾鏡 53 種（有分類）。",
             "",
-            "【顯示卡加速】（有顯示卡就自動使用，不能用時自動改回 CPU）",
-            self.gpu_info_text()]))
+            ])
 
     def confirm(self, text) -> bool:
         mb = QMessageBox(self)

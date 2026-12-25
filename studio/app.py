@@ -25,7 +25,7 @@ from .audiomode import WaveEditor
 from .jobs import JobRunner, np_qimage
 from .library import Library, media_kind
 from .model import (Project, Clip, Track, Marker, History, VERSION, APP_NAME, RATIOS, RESOLUTIONS, split_clip,
-                    ripple_delete, interp_keyframes, new_id)
+                    ripple_delete, interp_keyframes, unstack_audio, new_id)
 from .preview import Canvas, AudioPrep, audio_signature
 from .props import PropTable
 from .timeline import Timeline, kind_track
@@ -806,7 +806,11 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
                 m.addSeparator() if t is None else m.addAction(t, fn)
             b_ = self.b_menu_tools
         else:
-            m.addAction("使用說明與快速鍵　F1", self.show_help)
+            m.addAction("使用說明書　F1", self.show_help)
+            m.addAction("快速鍵　Ctrl+Alt+K", self.show_keys)
+            m.addAction("新功能", lambda: self.open_help("新功能"))
+            m.addAction("顯示卡狀態", lambda: self.open_help("顯示卡"))
+            m.addSeparator()
             m.addAction("★ 更新到新版", self.check_update)
             b_ = self.b_menu_help
         m.exec(b_.mapToGlobal(b_.rect().bottomLeft()))
@@ -1164,6 +1168,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.sel = [cid for cid in self.sel if self.p.clip(cid)]
         if self.magnetic and self.p.mode == "video":
             self.p.pack_track(self.p.main_track().id)
+        unstack_audio(self.p)
         if audio:
             self.audio_sig = ""
         self._check_reverse()

@@ -76,9 +76,13 @@ def split_curve(points, a: float):
     if not points:
         return [], []
     a = max(0.01, min(0.99, a))
-    va = speed_at(points, a)
-    left = [[u / a, v] for u, v in points if u < a] + [[1.0, va]]
-    right = [[0.0, va]] + [[(u - a) / (1 - a), v] for u, v in points if u > a]
+    # 剪開的那一小段多取幾點，兩半的速度變化才會跟原本一樣
+    lo = max([u for u, _ in points if u < a], default=0.0)
+    hi = min([u for u, _ in points if u > a], default=1.0)
+    mids = [lo + (a - lo) * k / 6 for k in range(1, 6)] + [a] + [a + (hi - a) * k / 6 for k in range(1, 6)]
+    pts = sorted([[u, v] for u, v in points if abs(u - a) > 1e-6] + [[u, speed_at(points, u)] for u in mids])
+    left = [[round(u / a, 5), round(v, 5)] for u, v in pts if u <= a + 1e-9]
+    right = [[round((u - a) / (1 - a), 5), round(v, 5)] for u, v in pts if u >= a - 1e-9]
     return left, right
 
 

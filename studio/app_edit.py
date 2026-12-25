@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtWidgets import QMenu
 
-from .model import Clip, Marker, split_clip, ripple_delete
+from .model import Clip, Marker, split_clip, ripple_delete, partner_of, starts_of, follow_links
 
 MARK_COLORS = [("紅", "#E5484D"), ("橘", "#F08C2E"), ("黃", "#E8C547"), ("綠", "#46A758"),
                ("青", "#2EB5C8"), ("藍", "#3E7BEA"), ("紫", "#8E4EC6"), ("灰", "#8B8D98")]
@@ -466,9 +466,11 @@ class EditActions:
                 split_clip(self.p, c, t)
         cs = self._media_clips(paths, t, tr.id)
         total = sum(c.dur for c in cs)
+        before = starts_of(self.p)
         for c in self.p.clips:
-            if c.track == tr.id and c.start >= t - 1e-6:
+            if c.track == tr.id and c.start >= t - 0.02:
                 c.start = round(c.start + total, 3)
+        follow_links(self.p, before)
         for c in cs:
             c.track = tr.id
             self.p.clips.append(c)
@@ -560,14 +562,18 @@ class EditActions:
             r = split_clip(self.p, c, t)
             if not r:
                 continue
-            drop = c.id if side == "start" else r.id
-            self.p.clips = [x for x in self.p.clips if x.id != drop]
+            gone = c if side == "start" else r
+            part = partner_of(self.p, gone)              # 分離的聲音也剪掉同一段
+            drop = {gone.id} | ({part.id} if part and part.kind == "audio" else set())
+            self.p.clips = [x for x in self.p.clips if x.id not in drop]
             if self.ripple and side == "start":
                 # 自動接合：後面的往前補
                 d = t - c.start
+                before = starts_of(self.p)
                 for x in self.p.clips:
-                    if x.track == c.track and x.start >= t - 1e-6:
+                    if x.track == c.track and x.start >= t - 0.02:
                         x.start = round(x.start - d, 3)
+                follow_links(self.p, before)
         self.sel = [x for x in self.sel if self.p.clip(x)]
         self.after_edit()
         self.say("已修剪到播放位置", "ok")
@@ -587,9 +593,11 @@ class EditActions:
             r = split_clip(self.p, c, t)
             if not r:
                 continue
-            drop = c.id if side == "start" else r.id
-            keep = r if side == "start" else c
-            self.p.clips = [x for x in self.p.clips if x.id != drop]
+            gone, keep = (c, r) if side == "start" else (r, c)
+            part = partner_of(self.p, gone)              # 分離的聲音也剪掉同一段
+            drop = {gone.id} | ({part.id} if part and part.kind == "audio" else set())
+            self.p.clips = [x for x in self.p.clips if x.id not in drop]
+            before = starts_of(self.p)
             d = (t - c0) if side == "start" else (e0 - t)
             if side == "start":
                 keep.start = round(c0, 3)
@@ -598,8 +606,9 @@ class EditActions:
             else:
                 edge = e0
             for x in self.p.clips:
-                if x.track == c.track and x.id != keep.id and x.start >= edge - 1e-6:
+                if x.track == c.track and x.id != keep.id and x.start >= edge - 0.02:
                     x.start = round(max(0.0, x.start - d), 3)
+            follow_links(self.p, before)
         self.sel = [x for x in self.sel if self.p.clip(x)]
         if side == "start":
             self.set_playhead(new_t)
@@ -630,12 +639,14 @@ class EditActions:
             self.close_all_gaps(tid)
             return
         self.checkpoint()
+        before = starts_of(self.p)
         for tid in {c.track for c in cs}:
             mine = sorted([c for c in cs if c.track == tid], key=lambda c: c.start)
             t = mine[0].start
             for c in mine:
                 c.start = round(t, 3)
                 t = c.end
+        follow_links(self.p, before)
         self.after_edit()
         self.say("選取片段之間的空白都接起來了", "ok")
 
@@ -783,6 +794,12 @@ class EditActions:
 
     def _set_dur_ripple(self, c, nd, ids):
         """把片段 c 改成 nd 秒，同一軌後面的片段（和它們分離的聲音）跟著移。影片聲音不超過原始檔。回傳有沒有改。"""
+        o = partner_of(self.p, c)
+        if c.kind == "audio" and o is not None and o.id not in ids:
+            c, o = o, c                  # 只選了分離的聲音：影片和聲音要一樣長，從影片那一軌改（後面的片段才會讓開）
+        elif c.kind == "audio" and o is not None:
+            return False                 # 影片和它分離的聲音都選了：改影片那一段時會一起改，不要改兩次（後面會對不上）
+        before = starts_of(self.p)
         old_end, old_dur = c.end, c.dur
         nd = max(0.2, round(nd, 3))
         if c.src_len > 0 and c.kind in ("video", "audio") and c.dur > 0 and nd > old_dur:
@@ -797,16 +814,12 @@ class EditActions:
         # 分離出去的聲音（同時開始、一樣長）一起改
         for x in self.p.clips:
             if x.id != c.id and (x.linked == c.id or c.linked == x.id) and abs(x.start - c.start) < 1e-3 \
-                    and abs(x.dur - old_dur) < 1e-3 and x.id not in ids:
+                    and abs(x.dur - old_dur) < 1e-3:
                 x.dur = nd
-        moved = set()
         for x in self.p.clips:
-            if x.track == c.track and x.id != c.id and x.start >= old_end - 1e-6:
+            if x.track == c.track and x.id != c.id and x.start >= old_end - 0.02:
                 x.start = round(max(0.0, x.start + delta), 3)
-                moved.add(x.id)
-        for x in self.p.clips:
-            if x.linked and x.linked in moved and x.track != c.track:
-                x.start = round(max(0.0, x.start + delta), 3)
+        follow_links(self.p, before)
         return True
 
     def dur_match(self):
@@ -4105,6 +4118,8 @@ class EditActions:
                 c.dur = max(0.1, c.dur + new_start)
                 new_start = 0.0
             c.start = round(new_start, 3)
+            if not self.p.free_at(c.track, c.start, c.dur, {c.id}):       # 對齊後會疊到別的片段：換一條空的軌
+                c.track = self.p.find_free_track(self.p.track(c.track).kind, c.start, c.dur).id
             done += 1
         if not done:
             self.cancel_checkpoint()

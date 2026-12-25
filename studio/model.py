@@ -183,6 +183,10 @@ class Clip:
     scene_text: str = ""              # 場景上的字（用 | 分段）
     scene_beat: float = 0.5           # 一拍幾秒（跟著音樂換張）
     scene_faces: list = field(default_factory=list)   # 每個素材的人臉位置 [x, y]（0~1，裁切時對準）
+    # ---- v5.9 剪開後動作接續：兩半還接在一起時，動態、進出場、場景當成同一段繼續（joint_of 判斷）
+    part: list = field(default_factory=list)          # [從原本那一段的第幾秒開始, 原本那一段多長]
+    joint_in: str = ""                # 前半段的片段 id
+    joint_out: str = ""               # 後半段的片段 id
 
     @property
     def end(self) -> float:
@@ -434,9 +438,12 @@ class History:
         self.redo_stack.clear()
 
     def undo(self, project: Project) -> Project | None:
+        now = project.to_json()
+        while self.undo_stack and self.undo_stack[-1] == now:      # 跟現在一模一樣的復原點（按了但沒改到東西）跳過，不然按 Ctrl+Z 沒反應
+            self.undo_stack.pop()
         if not self.undo_stack:
             return None
-        self.redo_stack.append(project.to_json())
+        self.redo_stack.append(now)
         return Project.from_json(self.undo_stack.pop())
 
     def redo(self, project: Project) -> Project | None:
@@ -447,6 +454,112 @@ class History:
 
 
 # ---------------------------------------------------------------- 編輯動作
+def _line_at(pts, t):
+    """折線（[[時間, 值], …] 已排序）在 t 的值。"""
+    if t <= pts[0][0]:
+        return pts[0][1]
+    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+        if t0 <= t <= t1:
+            return v0 + (v1 - v0) * (t - t0) / max(1e-6, t1 - t0)
+    return pts[-1][1]
+
+
+def _split_keyframes(c: Clip, at: float):
+    """關鍵影格在 at 秒分成左右兩邊：剪開的地方各補一個影格，動作才會接得起來（以前剪開畫面會跳一下）。"""
+    kfs = sorted(c.keyframes, key=lambda k: k["t"])
+    left = [k for k in kfs if k["t"] <= at + 1e-3]
+    right = [dict(k, t=round(k["t"] - at, 3)) for k in kfs if k["t"] > at + 1e-3]
+    if not right or not left:                 # 剪在所有影格的後面 / 前面：那一邊不會動
+        return left, right
+    if at - left[-1]["t"] < 2e-3:
+        return left, [dict(left[-1], t=0.0)] + right
+    mid = {k: round(v, 5) for k, v in interp_keyframes(c, at).items()}
+    a = left[-1]
+    # 一段動作切成兩段：各記住自己是原本快慢曲線的哪一段（part），速度完全接得上
+    nx = next(k["t"] for k in kfs if k["t"] > at + 1e-3)
+    u0, u1 = a.get("part") or (0.0, 1.0)
+    um = u0 + (u1 - u0) * (at - a["t"]) / max(1e-6, nx - a["t"])
+    cut = dict(a, **mid, t=round(at, 3))
+    cut.pop("part", None)
+    left = left[:-1] + [dict(a, part=[u0, round(um, 5)]), cut]
+    return left, [dict(cut, t=0.0, part=[round(um, 5), u1])] + right
+
+
+JOINT_SAME = ("kind", "path", "track", "motion", "photo3d", "text", "scene", "card", "elem", "effect")
+
+
+def joint_of(p: Project, c: Clip):
+    """這一段是剪開來的、而且前半／後半還接在旁邊 → (前面接著, 後面接著)。內容被改成不一樣就算各自獨立。"""
+    def ok(o, end):
+        return o is not None and end and all(getattr(o, k) == getattr(c, k) for k in JOINT_SAME)
+    a = p.clip(c.joint_in) if c.joint_in else None
+    b = p.clip(c.joint_out) if c.joint_out else None
+    return (ok(a, a is not None and abs(a.end - c.start) < 0.02),
+            ok(b, b is not None and abs(b.start - c.end) < 0.02))
+
+
+def partner_of(p: Project, c: Clip) -> Clip | None:
+    """分離出去的聲音（或它的影片）：還跟這一段對齊（同時開始、一樣長）才算。"""
+    o = p.clip(c.linked) if c.linked else None
+    return o if o and o.track != c.track and abs(o.start - c.start) < 0.01 and abs(o.dur - c.dur) < 0.01 else None
+
+
+def starts_of(p: Project) -> dict:
+    return {c.id: c.start for c in p.clips}
+
+
+def follow_links(p: Project, before: dict):
+    """影片被移動之後，分離出去的聲音跟著移一樣多（自己已經移動過的不再動）。before = 移動前的 starts_of(p)。"""
+    for a in p.clips:
+        v = p.clip(a.linked) if a.linked and a.kind == "audio" else None
+        if v is None or v.kind != "video" or v.id not in before or a.id not in before:
+            continue
+        dv, da = v.start - before[v.id], a.start - before[a.id]
+        if abs(dv) > 1e-6 and abs(da) < 1e-6:
+            a.start = round(max(0.0, a.start + dv), 3)
+
+
+def unstack_audio(p: Project) -> int:
+    """跟著影片移動的聲音如果疊到同一軌別的聲音，換到空的音訊軌（不然兩段重疊、下面那段點不到）。回傳換了幾段。"""
+    n = 0
+    for t in [t for t in p.tracks if t.kind == "audio" and not t.locked]:
+        cs = p.track_clips(t.id)
+        end, last = -1.0, None
+        for c in cs:
+            if last is not None and c.start < end - 0.02:
+                mv = c if (c.linked or hasattr(c, "_remix_of")) else (last if last.linked or hasattr(last, "_remix_of") else None)
+                if mv is not None:
+                    mv.track = ""
+                    mv.track = p.find_free_track("audio", mv.start, mv.dur).id
+                    n += 1
+                    if mv is c:
+                        continue
+            end, last = max(end, c.end), c
+    return n
+
+
+def retime_clip(p: Project, c: Clip, nd: float, scale=False):
+    """片段長度改成 nd 秒：後面本來緊接著的片段跟著移（有空白就先用空白），不會疊在一起；分離的聲音一起。
+    scale=True（改速度）：關鍵影格、音量線的時間照比例縮放。"""
+    before, part = starts_of(p), partner_of(p, c)
+    old_end, old_dur = c.end, max(1e-6, c.dur)
+    nd = round(max(0.04, nd), 3)
+    for x in [c] + ([part] if part else []):
+        x.dur = nd
+        if scale:
+            k = nd / old_dur
+            x.keyframes = [dict(q, t=round(q["t"] * k, 3)) for q in x.keyframes]
+            x.vol_points = [[round(q[0] * k, 3), q[1]] for q in x.vol_points]
+            x.part = [round(v * k, 4) for v in x.part]
+    later = [x for x in p.track_clips(c.track) if x.id != c.id and x.start >= old_end - 0.02]
+    if later:
+        gap, delta = later[0].start - old_end, nd - old_dur
+        shift = delta if gap < 0.02 else max(0.0, delta - gap)
+        for x in later:
+            x.start = round(max(0.0, x.start + shift), 3)
+        follow_links(p, before)
+
+
 def split_clip(p: Project, c: Clip, t: float) -> Clip | None:
     """在時間 t 把片段剪成兩段，回傳右邊那段。"""
     if not (c.start + 0.05 < t < c.end - 0.05):
@@ -472,20 +585,32 @@ def split_clip(p: Project, c: Clip, t: float) -> Clip | None:
             c.src_in = c.src_in + right.dur * c.speed
         else:
             right.src_in = c.src_in + left_dur * c.speed
-    if c.vol_points:
-        c.vol_points, right.vol_points = ([p for p in c.vol_points if p[0] <= left_dur],
-                                          [[p[0] - left_dur, p[1]] for p in c.vol_points if p[0] > left_dur])
-    if c.words:
-        c.words, right.words = ([w for w in c.words if w[0] < left_dur], [])
+    if c.vol_points:                         # 剪開的地方補一個點，音量才會接得起來
+        vp = sorted([list(q) for q in c.vol_points])
+        vc = round(_line_at(vp, left_dur), 4)
+        c.vol_points = [q for q in vp if q[0] < left_dur - 1e-3] + [[round(left_dur, 3), vc]]
+        right.vol_points = [[0.0, vc]] + [[round(q[0] - left_dur, 3), q[1]] for q in vp if q[0] > left_dur + 1e-3]
+    if c.words:                              # 逐字時間：右半段前面的字算已經唱過（時間是負的），接著唱下去
+        right.words = [[round(w[0] - left_dur, 3), *w[1:]] for w in c.words]
+    # 兩半接在一起時當成同一段（動態、進出場、場景不會從頭再來）；其中一半刪掉、移走就各自獨立
+    off, full = c.part if c.part else (0.0, total)
+    c.part, right.part = [round(off, 4), round(full, 4)], [round(off + left_dur, 4), round(full, 4)]
+    nxt = p.clip(c.joint_out) if c.joint_out else None
+    if nxt is not None and nxt.joint_in == c.id:
+        nxt.joint_in = right.id
+    c.joint_out, right.joint_in = right.id, c.id
     c.dur = left_dur
     right.trans, right.trans_at = "無", 0.0
     right.fade_in = 0.0
     c.fade_out = 0.0
     # 關鍵影格分到兩邊
     if c.keyframes:
-        kl = [k for k in c.keyframes if k["t"] <= left_dur]
-        kr = [dict(k, t=k["t"] - left_dur) for k in c.keyframes if k["t"] > left_dur]
-        c.keyframes, right.keyframes = kl, kr
+        mid = interp_keyframes(c, left_dur)
+        c.keyframes, right.keyframes = _split_keyframes(c, left_dur)
+        for x in (c, right):                      # 那一邊沒有影格了：停在剪開那一刻的樣子（不然會跳回沒加影格的位置）
+            if not x.keyframes:
+                for k, v in mid.items():
+                    setattr(x, k, v)
     p.clips.append(right)
     if c.linked:
         partner = p.clip(c.linked)
@@ -498,13 +623,17 @@ def split_clip(p: Project, c: Clip, t: float) -> Clip | None:
 
 
 def ripple_delete(p: Project, ids: set[str]):
-    """刪除並把後面的片段往前補。"""
+    """刪除並把後面的片段往前補（分離出去、還對齊著的聲音一起刪、一起往前）。"""
+    ids = set(ids)
+    ids |= {o.id for c in p.clips if c.id in ids and c.kind == "video" and (o := partner_of(p, c))}
+    before = starts_of(p)
     for tid in {c.track for c in p.clips if c.id in ids}:
         removed = sorted([c for c in p.clips if c.id in ids and c.track == tid], key=lambda c: c.start)
         for r in reversed(removed):
             for c in p.clips:
-                if c.track == tid and c.id not in ids and c.start >= r.end - 1e-6:
-                    c.start -= r.dur
+                if c.track == tid and c.id not in ids and c.start >= r.end - 0.02:
+                    c.start = round(max(0.0, c.start - r.dur), 4)
+    follow_links(p, before)
     p.clips = [c for c in p.clips if c.id not in ids]
 
 
@@ -544,7 +673,12 @@ def interp_keyframes(c: Clip, lt: float) -> dict:
     for a, b in zip(kfs, kfs[1:]):
         if a["t"] <= lt <= b["t"]:
             f = (lt - a["t"]) / max(1e-6, b["t"] - a["t"])
-            f = _ease(f, a.get("ease", "慢進慢出"))
+            ez, pt = a.get("ease", "慢進慢出"), a.get("part")
+            if pt:                                       # 剪開來的動作：只走原本曲線的其中一段
+                e0, e1 = _ease(pt[0], ez), _ease(pt[1], ez)
+                f = (_ease(pt[0] + (pt[1] - pt[0]) * f, ez) - e0) / (e1 - e0) if abs(e1 - e0) > 1e-4 else f
+            else:
+                f = _ease(f, ez)
             return {k: a.get(k, base[k]) + (b.get(k, base[k]) - a.get(k, base[k])) * f for k in base}
     return base
 

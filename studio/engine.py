@@ -1,6 +1,7 @@
 """合成引擎：依時間把所有軌道疊成一張畫面。預覽和輸出共用。"""
 from __future__ import annotations
 
+import copy
 import math
 import os
 import time
@@ -15,6 +16,7 @@ from PIL import Image, ImageOps
 
 from mvmaker.media import tool, popen, probe, video_frame
 from . import fx
+from .memcache import ByteDict, byte_lru
 from .model import Clip, Project, interp_keyframes
 from .text import render_text, render_text_anim
 from . import textanim
@@ -27,7 +29,7 @@ except Exception:
 
 
 # ---------------------------------------------------------------- 讀檔
-@lru_cache(maxsize=48)
+@byte_lru(0.30, 48)
 def load_picture(path: str, max_side: int) -> np.ndarray:
     """照片（保留 PNG 透明）。回傳 RGB 或 RGBA。"""
     try:
@@ -45,7 +47,7 @@ def load_picture(path: str, max_side: int) -> np.ndarray:
         return np.zeros((90, 160, 3), np.uint8)
 
 
-@lru_cache(maxsize=64)
+@byte_lru(0.12, 64)
 def frozen_frame(path: str, t: float, max_side: int):
     f = video_frame(path, t, max_side)
     return f if f is not None else np.zeros((90, 160, 3), np.uint8)
@@ -348,7 +350,7 @@ class Engine:
         self.used: set[str] = set()
         self.bg = fx.hex_rgb(project.bg_color)
         self.segmenter = None
-        self._grade_cache: dict = {}
+        self._grade_cache = ByteDict(0.20)     # 調好色的照片：只留最近用的（以前一直累積，照片多的影片匯出會吃光記憶體）
         self.prof: dict | None = None          # v4.15：輸出速度報告 {項目: 秒}（None = 不量）
         self.gl = None                         # v4.16：顯示卡算畫面（glcomp.GLCompositor），enable_gl() 打開
         self.gl_failed = False
@@ -624,6 +626,20 @@ class Engine:
         else:
             fx.composite(canvas, out, None, "一般", a)
 
+    def _joint_view(self, c: Clip, lt: float):
+        """剪開來的片段、兩半還接在一起：回傳（用原本那一段長度的副本, 在原本那一段的第幾秒）。"""
+        from .model import joint_of
+        a, b = joint_of(self.p, c)
+        if not a and not b:
+            return c, lt
+        off, full = c.part
+        v = copy.copy(c)
+        v._full = max(full, off + c.dur)
+        v.dur = v._full if b else off + c.dur       # 後半不在了：在自己的結尾做出場
+        if v.words and off:
+            v.words = [[w[0] + off, *w[1:]] for w in v.words]
+        return v, lt + off
+
     # ---------------------------------------------------- 單一片段
     def clip_layer(self, c: Clip, t: float, gl: bool = False):
         """回傳 (rgb, alpha) 已放到畫布位置；alpha=None 表示整張不透明。
@@ -634,6 +650,9 @@ class Engine:
             lt = 0.0
             raw = max(raw, -self._head_room(c))
         tf = interp_keyframes(c, min(lt, c.dur))
+        c0, vt = c, lt                # vt / c.dur：剪開來的片段用「原本那一段」的時間算動態、進出場、場景
+        if c.part and (c.joint_in or c.joint_out):
+            c, vt = self._joint_view(c, lt)
         opacity = tf["opacity"]
         chars = None
         extra_blur = 0.0
@@ -644,25 +663,25 @@ class Engine:
             from . import elements
             if elements.is_soft(c.elem) and min(W, H) >= 700:
                 # 柔和的光效（漏光、散景、極光…）用一半解析度畫再放大：看不出差別，快約 3 倍
-                src = elements.render(c.elem, lt, c.dur, W // 2, H // 2, c.accent)
+                src = elements.render(c.elem, vt, c.dur, W // 2, H // 2, c.accent)
                 base = W / max(1, W // 2)
             else:
-                src = elements.render(c.elem, lt, c.dur, W, H, c.accent)
+                src = elements.render(c.elem, vt, c.dur, W, H, c.accent)
                 base = 1.0
             if c.anim_in != "無" or c.anim_out != "無":
-                tf, opacity, _, extra_blur = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
+                tf, opacity, _, extra_blur = self._anim(c, vt, tf, opacity, c.anim_in, c.anim_out)
         elif c.kind == "card":
             from . import cards
-            src = cards.render(c.card, lt, c.dur, W, H, c.text, c.accent, "", c.font)
+            src = cards.render(c.card, vt, c.dur, W, H, c.text, c.accent, "", c.font)
             base = 1.0
         elif c.kind == "text" and textanim.is_char(c.text_in, c.text_out, c.text_loop):
-            tf, opacity, _, extra_blur = self._text_anim(c, lt, tf, opacity)
-            src = render_text_anim(c, self.short, lt, c.dur)
+            tf, opacity, _, extra_blur = self._text_anim(c, vt, tf, opacity)
+            src = render_text_anim(c, self.short, vt, c.dur)
             base = 1.0
         elif c.kind == "text":
-            tf, opacity, chars, extra_blur = self._text_anim(c, lt, tf, opacity)
+            tf, opacity, chars, extra_blur = self._text_anim(c, vt, tf, opacity)
             if c.text_in == "逐字跳色":
-                src = render_text(c, self.short, None, hl=self._word_progress(c, lt))
+                src = render_text(c, self.short, None, hl=self._word_progress(c, vt))
             else:
                 src = render_text(c, self.short, chars)
             if c.text_in == "卡拉OK填色":
@@ -670,11 +689,11 @@ class Engine:
                 hi_col = c.hl_color if c.hl_color.upper() != c.color.upper() else "#FFFFFF"
                 hi = render_text(dataclasses.replace(c, color=hi_col, glow=c.glow), self.short)
                 if hi.shape == src.shape:
-                    src = self._karaoke_fill(c, lt, src, hi)
+                    src = self._karaoke_fill(c, vt, src, hi)
             base = 1.0
         elif c.kind in ("photo", "video") and c.scene and c.scene != "無":
             from . import scenes
-            src = scenes.render(self, c, lt)
+            src = scenes.render(self, c, vt)
             base = 1.0
         elif c.kind == "color":
             src = np.empty((32, 32, 3), np.uint8)
@@ -682,15 +701,15 @@ class Engine:
             base = max(W, H) / 32
         else:
             from .signature import freeze_time
-            src, base = self._picture(c, raw if raw < 0 else freeze_time(c, lt))
+            src, base = self._picture(c0, raw if raw < 0 else freeze_time(c0, lt))
         if src is None:
             return None
         if c.kind in ("video", "photo") and c.face_mosaic not in ("", "無") and c.face_track:
-            bx = face_boxes_at(c, lt)
+            bx = face_boxes_at(c0, lt)
             if bx:
                 src = apply_face_mosaic(src, bx, c.face_mosaic)
         if c.kind in ("video", "photo", "color") and (c.anim_in != "無" or c.anim_out != "無"):
-            tf, opacity, _, b2 = self._anim(c, lt, tf, opacity, c.anim_in, c.anim_out)
+            tf, opacity, _, b2 = self._anim(c, vt, tf, opacity, c.anim_in, c.anim_out)
             extra_blur = max(extra_blur, b2)
 
         # ---- 裁切 / 翻轉
@@ -757,7 +776,7 @@ class Engine:
                     from .ai3d import depth_for, photo3d
                     dep = depth_for(source_path(c), rgb)
                     if dep is not None:
-                        rgb = photo3d(rgb, dep, c.photo3d, lt / max(0.05, c.dur), c.photo3d_amount)
+                        rgb = photo3d(rgb, dep, c.photo3d, vt / max(0.05, getattr(c, "_full", c.dur)), c.photo3d_amount)
                 except Exception as ex:
                     from . import ai3d as _a3
                     _a3.LAST_ERROR[0] = f"photo3d: {type(ex).__name__}: {ex}"[:300]
@@ -774,14 +793,14 @@ class Engine:
                         pm = self._segment(rgb, c if c.kind == "video" else None, lt)
                         if c.kind == "photo" and pm is not None:
                             if not hasattr(self, "_pcache"):
-                                self._pcache = {}
+                                self._pcache = ByteDict(0.05)
                             self._pcache[c.id] = (rgb.shape, pm)
                     if pm is not None:
                         rgb = person_fx(rgb, pm, c.person_fx, lt, c.person_color)
                 except Exception:
                     pass
             if c.effect and c.effect != "無":
-                rgb = fx.apply_effect(rgb, c.effect, lt, c.dur)
+                rgb = fx.apply_effect(rgb, c.effect, vt, c.dur)
             if c.chroma:
                 a2 = fx.chroma_alpha(rgb, c.chroma_color, c.chroma_tol)
                 alpha = a2 if alpha is None else np.minimum(alpha, a2)
@@ -805,7 +824,7 @@ class Engine:
 
         # ---- 位置、大小、旋轉、動態
         scale, rot, x, y = tf["scale"], tf["rotation"], tf["x"], tf["y"]
-        mz, mx, my, mr = self._motion(c, lt)
+        mz, mx, my, mr = self._motion(c, vt)
         scale *= mz
         x += mx
         y += my
@@ -890,7 +909,9 @@ class Engine:
     def _blur_fill(self, c: Clip, rgb, copy: bool = True):
         """模糊背景用的底圖：放大蓋滿整個畫面、很大的模糊、稍微變暗。照片算一次記住（回傳複本，可直接畫上去）。"""
         W, H = self.W, self.H
-        cache = self.__dict__.setdefault("_bfill", {})
+        cache = getattr(self, "_bfill", None)
+        if cache is None:
+            cache = self._bfill = ByteDict(0.08)
         key = (rgb.shape, W, H, id(rgb) if c.kind == "video" else 0)
         hit = cache.get(c.id)
         if c.kind == "photo" and hit and hit[0] == key:
@@ -971,7 +992,7 @@ class Engine:
         if not m or m == "無":
             return 1.0, 0.0, 0.0, 0.0
         a = c.motion_amount
-        p = max(0.0, min(1.0, lt / max(0.1, c.dur)))
+        p = max(0.0, min(1.0, lt / max(0.1, getattr(c, "_full", c.dur))))
         p = p * p * (3 - 2 * p) * 0.5 + p * 0.5
         if m == "慢慢放大":
             return 1 + a * p, 0, 0, 0

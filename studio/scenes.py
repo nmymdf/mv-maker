@@ -13,6 +13,8 @@ import random
 import zlib
 from functools import lru_cache
 
+from .memcache import byte_lru
+
 import cv2
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -146,7 +148,7 @@ def _parts(text, default, n=None):
     return ps
 
 
-@lru_cache(maxsize=160)
+@byte_lru(0.20, 160)
 def _raw(path, max_side):
     from mvmaker.core import VIDEO_EXT
     if os.path.splitext(path)[1].lower() in VIDEO_EXT:

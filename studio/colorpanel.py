@@ -668,10 +668,18 @@ class SpeedPanel(QScrollArea):
     def targets(self):
         return [c for cid in self.app.sel if (c := self.app.p.clip(cid)) and c.kind in ("video", "audio")]
 
+    def _ripple(self, c, old):
+        """長度變了：後面緊接的片段跟著移，不會疊在一起。"""
+        from .model import retime_clip
+        nd, c.dur = c.dur, old
+        retime_clip(self.app.p, c, nd, scale=True)
+
     def apply(self, name):
         self.app.checkpoint()
         for c in self.targets():
+            old = c.dur
             SPEED.apply_preset(c, name)
+            self._ripple(c, old)
         self.load(self.app.primary_clip())
         self.app.after_edit(audio=True, refresh_props=False)
 
@@ -682,7 +690,9 @@ class SpeedPanel(QScrollArea):
             span = c.src_span()
             c.speed_curve = [list(p) for p in pts]
             c.curve_name = "自訂" if pts else "無"
+            old = c.dur
             c.dur = round(span / max(0.01, c.speed * (SPEED.curve_avg(pts) if pts else 1.0)), 3)
+            self._ripple(c, old)
         for n, b in self.preset_btns.items():
             b.setChecked(False)
         self._info()

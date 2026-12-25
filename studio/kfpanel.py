@@ -394,6 +394,7 @@ class KeyframePanel(QWidget):
         for i in rows:
             if i < len(kfs):
                 kfs[i]["ease"] = kind
+                kfs[i].pop("part", None)
         self.clip.keyframes = kfs
         self.after_change()
         self.app.say(f"{len(rows)} 個關鍵影格改成「{kind}」", "ok")

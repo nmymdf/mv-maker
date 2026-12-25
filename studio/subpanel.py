@@ -48,6 +48,18 @@ class SubTable(ExcelTable):
         self.checked &= ids
         self.refresh()
 
+    def fit_times(self):
+        """時間欄的寬度依現在的字體大小算（字放大以後不會被切成「00:00…」）。"""
+        fm = self.fontMetrics()
+        w = fm.horizontalAdvance("8" + fmt2(max([c.end for c in self.rows], default=0.0)).replace("1", "8")) + 30
+        for i in (1, 2):
+            if self.columnWidth(i) != w:
+                self.setColumnWidth(i, w)
+
+    def refresh(self, *a, **k):
+        self.fit_times()
+        return super().refresh(*a, **k)
+
     def row_count(self):
         return len(self.rows)
 

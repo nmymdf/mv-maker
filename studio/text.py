@@ -5,6 +5,8 @@ import math
 import os
 from functools import lru_cache
 
+from .memcache import byte_lru
+
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -180,7 +182,7 @@ def render_text(c, canvas_short: int, chars: int | None = None, hl: int | None =
     return _render_cached(key)
 
 
-@lru_cache(maxsize=300)
+@byte_lru(0.10, 300)
 def _render_cached(key) -> np.ndarray:
     (text, font, font_size, color, stroke_color, stroke_w, shadow, box, box_color, box_opacity, bold,
      italic, align, line_space, letter_space, canvas_short, glow, hlk) = key

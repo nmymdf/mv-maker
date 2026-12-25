@@ -27,7 +27,7 @@ _SKIP = {"id", "track", "start", "name", "linked", "group", "color_label", "volu
          "pitch", "denoise", "denoise_ai", "voice", "eq", "vol_points", "trans", "trans_dur", "trans_at", "auto",
          "matte", "words", "blend"}
 _GEO = {"x", "y", "scale", "rotation", "opacity", "keyframes", "anim_in", "anim_out", "text_in", "text_out", "text_loop",
-        "motion", "motion_amount", "motion_blur", "dur"}
+        "motion", "motion_amount", "motion_blur", "dur", "part", "joint_in", "joint_out"}
 _DEF = {f.name: (f.default if f.default is not dataclasses.MISSING else f.default_factory())
         for f in dataclasses.fields(Clip) if f.default is not dataclasses.MISSING or f.default_factory is not dataclasses.MISSING}
 _FIELDS = [f.name for f in dataclasses.fields(Clip)]

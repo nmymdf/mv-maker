@@ -1264,7 +1264,7 @@ class Timeline(QAbstractScrollArea):
             nd = max(0.1, du0 + (dt if side == "right" else -dt))
             others = [o for o in self.p.track_clips(c.track) if o.id != c.id]
             if side == "right":
-                lim = min([o.start for o in others if o.start >= s0 + du0 - 1e-6], default=1e9) - s0
+                lim = min([o.start for o in others if o.start >= s0 + du0 - 0.02], default=1e9) - s0
             else:
                 lim = s0 + du0 - max([o.end for o in others if o.end <= s0 + 1e-6], default=0.0)
             nd = min(nd, lim)
@@ -1295,7 +1295,7 @@ class Timeline(QAbstractScrollArea):
         else:
             ne = s0 + du0 + dt
             ne += self._snap([ne], {c.id})
-            right_limit = min([o.start for o in others if o.start >= s0 + du0 - 1e-6], default=1e9)
+            right_limit = min([o.start for o in others if o.start >= s0 + du0 - 0.02], default=1e9)
             ne = min(ne, right_limit)
             if media and src_len:
                 ne = min(ne, s0 + (src_len - si0) / c.speed)
