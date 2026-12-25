@@ -384,8 +384,14 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             th.addWidget(b)
         self.mode_group.idClicked.connect(lambda i: self.set_mode("video" if i == 0 else "audio"))
         th.addSpacing(10)
-        th.addWidget(tbtn("↶", self.undo, "復原（Ctrl+Z）", obj="big"))
-        th.addWidget(tbtn("↷", self.redo, "重做（Ctrl+Y）", obj="big"))
+        self.top_undo = [tbtn("↶", self.undo, "復原（Ctrl+Z）", obj="big"), tbtn("↷", self.redo, "重做（Ctrl+Y）", obj="big")]
+        for b_ in self.top_undo:
+            th.addWidget(b_)
+        # 小螢幕（1366 寬）：上面一列放不下，視窗右邊會被切掉；時間軸工具列也有復原／重做，這兩顆就收起來
+        scr_ = QApplication.primaryScreen()
+        if scr_ is not None and 1000 <= scr_.availableGeometry().width() < 1450:
+            for b_ in self.top_undo:
+                b_.hide()
         th.addStretch(1)
         self.ratio_group = QButtonGroup(self)
         self.ratio_btns = {}
