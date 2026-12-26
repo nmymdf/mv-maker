@@ -10597,7 +10597,11 @@ def run_smoke(app, w):
             if not w.start_page_open() or not w.start_page.recents or w.start_page.recents[0][2] is not None:
                 bad.append("start page")
             n_ = len(w.p.clips)
-            w.start_way("template")
+            w.start_way("templates")
+            w.start_page_open() and bad.append("templates open")
+            if not w.p.clips:
+                bad.append("templates lost clips")
+            w.start_way("blank")
             if w.start_page_open() or w.p.clips:
                 bad.append("start way")
             f_ = json.loads(w.qs.value("recent"))[0]
@@ -10623,6 +10627,190 @@ def run_smoke(app, w):
         report.append(f"v59f bad={bad}")
         if bad:
             report.append("FAIL v59f")
+
+    def s_v61():
+        """v6.1 首頁：九格示範影片真的在播、離開就停；每一格都真的按下去，看有沒有帶到、做到。"""
+        import copy as _c61, glob as _g61, shutil, tempfile, time as _t61
+        from PySide6.QtGui import QFont, QFontMetrics
+        from PySide6.QtWidgets import QFileDialog as _QF
+        from . import startpage as _sp
+        bad = []
+        saved_, hist_, sel_, tok_ = w.p, _c61.copy(w.hist), list(w.sel), w.proj_token
+        rec_, conf_, ens_, sub_ = w.qs.value("recent", "[]"), w.confirm, w.ensure_model, w.ai_subtitles
+        q1, q2, mdir_ = _QF.getOpenFileNames, _QF.getExistingDirectory, w.qs.value("media_dir", "")
+        made = []
+        try:
+            w.confirm = lambda *a, **k: True
+            here = os.path.join(os.path.dirname(__file__), "..", "data", "demo_photos")
+            if not os.path.isdir(here):
+                from .ai_local import data_file
+                here = data_file("demo_photos")
+            ph = [os.path.abspath(f) for f in sorted(_g61.glob(os.path.join(here, "*.jpg")))[:7]]
+            folder = tempfile.mkdtemp()
+            for f in ph[:4]:
+                shutil.copy(f, folder)
+            w.show_start_page()
+            pg = w.start_page
+            pg.pics.clear()
+            pg.load()
+            seen = {k: set() for k in pg.cards}
+            lit = {k: set() for k in pg.cards}
+            t0 = _t61.time()
+            longest = max(pg.steps[k]["dur"] for k in pg.cards)
+            while _t61.time() - t0 < 40 and not (all(len(lit[k]) == 3 for k in lit) and _t61.time() - t0 > longest):
+                app.processEvents()
+                _t61.sleep(0.01)
+                for k, c in pg.cards.items():
+                    if c.frames:
+                        seen[k].add(round(c.t, 2))
+                        lit[k].add(c.step())
+            for k in seen:
+                if len(seen[k]) < 12:
+                    bad.append(f"not playing {k} {len(seen[k])}")
+                if len(lit[k]) != 3:
+                    bad.append(f"steps {k} {lit[k]}")
+            report.append(f"v61 frames={ {k: len(v) for k, v in seen.items()} } in {_t61.time() - t0:.1f}s")
+            shot("61_home")()
+            if w.p.clips and (not pg.rows or pg.rows[0].img is None):
+                bad.append("recent picture")
+            if w.b_export.isVisible() or w.b_layout.isVisible():
+                bad.append("edit buttons on home")
+            # 版面：不重疊、不超出、字放得下
+            cs = list(pg.cards.values()) + pg.rows
+            for i_, a_ in enumerate(cs):
+                if a_.geometry().right() > pg.body.width():
+                    bad.append("card outside")
+                for b_ in cs[i_ + 1:]:
+                    if a_.geometry().intersects(b_.geometry()):
+                        bad.append("cards overlap")
+            for c in pg.cards.values():
+                f_ = QFont(c.font())
+                f_.setPointSizeF(f_.pointSizeF() * 0.96)
+                f_.setBold(True)
+                if QFontMetrics(f_).horizontalAdvance(" › ".join(c.steps)) + 40 > c.width():
+                    bad.append("step text cut " + c.key)
+            # 我的影片
+            pg.nav["films"].click()
+            app.processEvents()
+            if pg.views.currentIndex() != 1 or len(pg.all_rows) < 1 or pg.reel.on:
+                bad.append("films page")
+            shot("61_films")()
+            pg.nav["home"].click()
+            # 取消選檔：留在首頁、什麼都沒變
+            _QF.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
+            _QF.getExistingDirectory = staticmethod(lambda *a, **k: "")
+            before = w.p
+            for c in pg.cards.values():
+                c.click()
+                if not w.start_page_open() or w.p is not before:
+                    bad.append("cancel " + c.key)
+            _QF.getOpenFileNames = staticmethod(lambda *a, **k: (list(ph), ""))
+            _QF.getExistingDirectory = staticmethod(lambda *a, **k: folder)
+            called = []
+            w.ensure_model = lambda name, then, label: (called.append(name), then())
+            w.ai_subtitles = lambda: called.append("subs")
+
+            def wait(ok, secs=40):
+                e_ = _t61.time() + secs
+                while _t61.time() < e_ and not ok():
+                    app.processEvents()
+                    _t61.sleep(0.02)
+                return ok()
+            for k, c in pg.cards.items():
+                w.show_start_page()
+                app.processEvents()
+                c.click()
+                app.processEvents()
+                made += json.loads(w.qs.value("recent", "[]") or "[]")
+                if w.start_page_open() or not w.b_export.isVisible():
+                    bad.append("not opened " + k)
+                n_ = len([x for x in w.p.clips if x.kind == "photo"])
+                if k in ("photos", "mv"):
+                    f_ = w.wizard_panel.form.form
+                    if w.right_mode != "wizard" or f_["folder"] != folder or (f_["kind"] == "歌詞 MV") != (k == "mv"):
+                        bad.append(f"wizard {k} {f_['kind']}")
+                    if not wait(lambda: not w.jobs.busy()):
+                        bad.append("scan " + k)
+                elif k in ("hot", "vertical", "greet"):
+                    hp_, dv_ = w.demo_view.hot_panel, w.demo_view
+                    if w.center_stack.currentIndex() != 2 or dv_.kind != "hotmy" or sum(1 for x in hp_.slots if x) != len(ph):
+                        bad.append(f"template {k} {dv_.kind} {hp_.slots}")
+                    if (w.p.ratio == "9:16") != (k == "vertical"):
+                        bad.append(f"ratio {k} {w.p.ratio}")
+                    if not wait(lambda: len(dv_.frames) > 3):
+                        bad.append("preview " + k)
+                    if (dv_.frames[0].height() > dv_.frames[0].width()) != (k == "vertical"):
+                        bad.append("preview ratio " + k)
+                    if k == "hot":                       # 換別款：還是看自己的照片
+                        w.show_demo("hot", "九宮格卡點")
+                        if dv_.kind != "hotmy" or not dv_.name.startswith("九宮格卡點"):
+                            bad.append(f"switch template {dv_.kind} {dv_.name}")
+                        wait(lambda: len(dv_.frames) > 12)
+                    shot("61_go_" + k)()
+                elif n_ != len(ph):
+                    bad.append(f"clips {k} {n_}")
+                if k == "photo3d" and ("midas" not in called or not all(x.photo3d != "無" for x in w.p.clips if x.kind == "photo")):
+                    bad.append("photo3d")
+                if k == "subs" and "subs" not in called:
+                    bad.append("subs")
+                if k == "fix":
+                    wait(lambda: not w.jobs.busy())
+                    report.append(f"v61 fix: {w.status.text()[:60]}")
+                if k in ("photo3d", "fix", "edit"):
+                    shot("61_go_" + k)()
+            # 真的按「做成影片」：直式、時間軸有東西、放大的預覽還原
+            w.show_start_page()
+            pg.cards["vertical"].click()
+            v0_ = w._vs_saved
+            w._music_asked = True
+            from PySide6.QtWidgets import QInputDialog as _QI
+            gt_ = _QI.getText
+            _QI.getText = staticmethod(lambda *a, **k: ("測試", True))
+            try:
+                w.demo_view.hot_panel.make()
+                if not wait(lambda: len(w.p.clips) > 5 and not w.jobs.busy(), 90):
+                    bad.append("make film")
+            finally:
+                _QI.getText = gt_
+            if w.p.ratio != "9:16" or w._vs_saved or w.center_stack.currentIndex() != 0:
+                bad.append(f"after make {w.p.ratio} {w._vs_saved} {v0_} {w.center_stack.currentIndex()}")
+            shot("61_made")()
+            w.show_start_page()
+            pg.nav["tpl"].click()
+            if w.start_page_open():
+                bad.append("nav templates")
+            w.show_start_page()
+            pg.nav["tips"].click()
+            if w.start_page_open() or w.library.stack.currentWidget() is not w.guide.card:
+                bad.append("nav tips")
+            app.processEvents()
+            _t61.sleep(0.6)
+            f0 = [c.frames for c in pg.cards.values()]
+            wait(lambda: False, 0.6)
+            if [c.frames for c in pg.cards.values()] != f0:
+                bad.append("still playing after leaving")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-1200:])
+        finally:
+            _QF.getOpenFileNames, _QF.getExistingDirectory = q1, q2
+            w.confirm, w.ensure_model, w.ai_subtitles = conf_, ens_, sub_
+            keep_ = set(json.loads(rec_ or "[]"))
+            for f_ in set(made) - keep_:
+                try:
+                    os.remove(f_)
+                except OSError:
+                    pass
+            w.qs.setValue("recent", rec_)
+            w.qs.setValue("media_dir", mdir_)
+            w.close_demo()
+            w.close_start_page()
+            w.p, w.hist, w.sel, w.proj_token = saved_, hist_, [x_ for x_ in sel_ if saved_.clip(x_)], tok_
+            w.show_right("props")
+            w.library.show_page("素材")
+            w.refresh_all()
+        report.append(f"v61 bad={bad}")
+        if bad:
+            report.append("FAIL v61")
 
     def s_v58():
         """v5.8：歌詞 MV 可以放影片、匯出後自動寫 YouTube 說明（章節、歌詞、出處、標籤）和封面。"""
@@ -10689,7 +10877,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v59f), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v59f), (15929, s_v61), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

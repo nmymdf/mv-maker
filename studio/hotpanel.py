@@ -257,8 +257,10 @@ class HotPanel(QFrame):
             return
         from . import demo
         import zlib
-        key = f"{self.name}|{zlib.crc32(chr(10).join(media).encode('utf-8')) & 0xFFFFFF}"
+        ratio = self.app.p.ratio
+        key = f"{self.name}|{zlib.crc32(chr(10).join(media + [ratio]).encode('utf-8')) & 0xFFFFFF}"
         demo.MY_MEDIA[key] = media
+        demo.MY_RATIO[key] = ratio
         dv = self.app.demo_view
         keep = self.name
         dv.show_demo("hotmy", key)

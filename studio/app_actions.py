@@ -772,7 +772,7 @@ class Actions:
     # ================================================================ 選單
     def _file_menu(self):
         m = QMenu(self)
-        m.addAction("開始畫面", self.show_start_page)
+        m.addAction("回到首頁", self.show_start_page)
         m.addAction("新專案　Ctrl+N", self.new_project)
         m.addAction("開啟專案…　Ctrl+O", self.open_project)
         m.addAction("開啟 Claude 做的專案…", self.open_claude_project)
@@ -1063,6 +1063,13 @@ class Actions:
             "【一鍵做 MV】左邊「一鍵AI」→「一鍵做 MV」，選歌、歌詞、照片資料夾，自動排好。",
             "【只剪音樂】上方按「只剪音樂」，在波形上拖曳選範圍來剪。",
             "【做錯了】按時間軸上面的 ↶ 復原（Ctrl+Z）。專案會自動存檔。",
+            "",
+            "【v6.1 新功能】",
+            "‧ 全新首頁：九種影片各有一段會播放的示範，從放照片、製作過程到完成，看一眼就知道會做出什麼；按下去就帶您開始做。",
+            "‧ 按「照片變立體」「照片一鍵變漂亮」「說話變字幕」：選好檔案，程式直接幫您做，不用再找按鈕。",
+            "‧ 按「套流行範本」「抖音直式短片」「節日祝福影片」：選好照片，馬上看到自己的照片放進範本的樣子，喜歡再做成影片。",
+            "‧ 按「★ 做成影片」做好後，中間直接換成您的影片，不會停在示範畫面；直式影片的範本預覽也直接是直式。",
+            "‧ 首頁左邊固定選單：新影片、我的影片（有縮圖）、全部範本、學技巧、說明書。",
             "",
             "【v6.0 新功能】",
             "‧ 使用指引：最下面一行會提醒「現在這個怎麼用」，也會看你的影片教技巧；按「教我怎麼做」打開步驟卡，",
@@ -2585,6 +2592,8 @@ class Actions:
         if self._eng:
             self._eng.close()
         self.renderer.stop()
+        if self.start_page is not None:
+            self.start_page.shutdown()
         self.meter_timer.stop()
         self.mixer_panel.stop()
         self.timeline.pics.stop()

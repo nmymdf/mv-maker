@@ -109,10 +109,16 @@ class StripWorker(QThread):
                     except Exception:
                         span = 4.0
                     nf = int(max(36, min(120, span * DEMO_FPS)))
+                    dw, dh = DEMO_W, DEMO_H
+                    if kind == "hotmy":                     # 剪同款：照專案的比例（直式就看到直式）
+                        from .demo import MY_RATIO
+                        a_, b_ = (int(x) for x in MY_RATIO.get(name, "16:9").split(":"))
+                        k_ = min(640 / a_, 640 / b_) if b_ > a_ else min(640 / a_, 480 / b_)
+                        dw, dh = int(a_ * k_) // 2 * 2, int(b_ * k_) // 2 * 2
                     for i in range(nf):
                         if did != self._demo_id or self._stop:
                             break
-                        arr = big.frame(kind, name, DEMO_W, DEMO_H, (i + 0.5) / nf)
+                        arr = big.frame(kind, name, dw, dh, (i + 0.5) / nf)
                         self.demo_frame.emit(did, kind, name, i, nf, np_qimage(np.ascontiguousarray(arr)))
                 elif job[0] == "still":
                     _, kind, name = job

@@ -110,13 +110,15 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QListWidget#findlist::item {{ border-radius: 6px; padding: 0; }}
     QListWidget#findlist::item:selected {{ background: {c['panel3']}; border: none; }}
     QLabel#findname {{ font-weight: bold; background: transparent; }}
-    QPushButton#startcard, QPushButton#startgold {{ border-radius: 12px; border: 1px solid {c['border']}; background: {c['panel2']}; padding: 0; min-height: 0; }}
-    QPushButton#startgold {{ border: 2px solid {c['gold']}; }}
-    QPushButton#startcard:hover, QPushButton#startgold:hover {{ background: {c['panel3']}; border-color: {c['gold']}; }}
-    QLabel#startask {{ font-size: 27pt; font-weight: bold; }}
-    QLabel#starttitle {{ font-size: 20pt; font-weight: bold; }}
-    QLabel#starttitlegold {{ font-size: 20pt; font-weight: bold; color: {c['gold']}; }}
-    QLabel#startname {{ font-size: 15pt; font-weight: bold; }}
+    QFrame#homepage {{ background: {c['bg']}; border: none; }}
+    QFrame#homeside {{ background: {c['panel']}; border: none; border-right: 1px solid {c['border']}; }}
+    QPushButton#homenew {{ background: {c['gold']}; color: #1B1508; border: none; border-radius: 9px; font-size: 15pt; font-weight: bold; min-height: 46px; }}
+    QPushButton#homenew:hover {{ background: #F3C862; }}
+    QPushButton#homenav {{ text-align: left; padding: 0 10px 0 48px; min-height: 46px; border: none; border-radius: 9px; background: transparent; color: {c['text2']}; font-size: 14pt; }}
+    QPushButton#homenav:hover {{ background: {c['panel3']}; color: {c['text']}; }}
+    QPushButton#homenav:checked {{ background: {c['panel3']}; color: #20B8A0; font-weight: bold; }}
+    QPushButton#homelink {{ border: none; background: transparent; color: {c['text2']}; padding: 2px 4px; min-height: 0; }}
+    QPushButton#homelink:hover {{ color: {c['gold']}; }}
     QFrame#jobbar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
     QLabel#appTitle {{ font-size: 17pt; font-weight: bold; }}
     QLabel#author {{ color: {c['gold']}; font-style: italic; font-size: 13pt; }}

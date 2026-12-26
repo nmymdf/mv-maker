@@ -24,6 +24,7 @@ from . import theme, fx, proxy
 from .audiomode import WaveEditor
 from .jobs import JobRunner, np_qimage
 from .library import Library, media_kind
+from .app_actions import MEDIA_FILTER
 from .model import (Project, Clip, Track, Marker, History, VERSION, APP_NAME, RATIOS, RESOLUTIONS, split_clip,
                     ripple_delete, interp_keyframes, unstack_audio, new_id)
 from .preview import Canvas, AudioPrep, audio_signature
@@ -706,6 +707,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.main_stack = QStackedWidget()
         self.main_stack.addWidget(self.outer_split)
         self.start_page = None
+        self.hot_mine = None                              # 從首頁選照片套範本的那一支（proj_token）
         self.export_page = None
         bv.addWidget(self.main_stack, 1)
         v.addWidget(body, 1)
@@ -1480,6 +1482,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.pause()
         self.start_page.load()
         self.main_stack.setCurrentWidget(self.start_page)
+        self._home_top(True)
 
     def start_page_open(self) -> bool:
         return self.start_page is not None and self.main_stack.currentWidget() is self.start_page
@@ -1487,6 +1490,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
     def close_start_page(self):
         if self.start_page_open():
             self.main_stack.setCurrentWidget(self.outer_split)
+            self._home_top(False)
             QTimer.singleShot(0, self.timeline.zoom_fit)
 
     def start_continue(self, path):
@@ -1500,19 +1504,122 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.close_start_page()
 
     def start_way(self, k):
-        """四個大按鈕：開一支新的（做到一半的先存好），打開對應的地方。"""
-        if self.p.clips:
-            self.fresh_project()
-        self.close_start_page()
-        if k == "photos":
-            self.wizard_open()
-        elif k == "mv":
-            self.lyric_mv_open()
-        elif k == "template":
-            self.library.show_page("爆款")
+        """首頁的每一格：先選檔案（按取消就留在首頁），再開一支新的（做到一半的先存好），一路帶到做好或可以開始改。"""
+        lib = self.library
+        photo_f = "照片 (*.jpg *.jpeg *.png *.webp *.bmp *.heic *.heif)"
+        if k in ("photos", "mv"):
+            d = QFileDialog.getExistingDirectory(self, "選照片的資料夾" if k == "photos" else "選放了歌、歌詞和照片的資料夾", self._start_dir())
+            if not d:
+                return
+            self.qs.setValue("media_dir", d)
+            self._start_new()
+            self.wizard_open() if k == "photos" else self.lyric_mv_open()
+            self.wizard_panel.set_folder(d)
+            self.say("看一下右邊的設定，不改也可以，再按最下面金色的「★ 做成影片」", "ok")
+            return
+        if k in ("blank", "templates", "tips"):
+            if k == "blank" or not self.p.clips:
+                self._start_new()
+            else:
+                self.close_start_page()
+            if k == "templates":
+                lib.show_page("爆款")
+            elif k == "tips":
+                self.guide.show_all()
+            else:
+                lib.show_page("素材")
+            return
+        title, flt = {"photo3d": ("選要變立體的照片（可以選好幾張）", photo_f), "fix": ("選要修的照片（可以選好幾張）", photo_f),
+                      "subs": ("選一支有人說話的影片", "影片 (*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mts)"),
+                      "edit": ("選照片和影片（可以選好幾個）", MEDIA_FILTER)}.get(k, ("選幾張照片或影片（6 張以上最好看）", MEDIA_FILTER))
+        files, _ = QFileDialog.getOpenFileNames(self, title, self._start_dir(), flt)
+        if not files:
+            return
+        self.qs.setValue("media_dir", os.path.dirname(files[0]))
+        self._start_new()
+        self.add_to_library(files)
+        if k in ("hot", "vertical", "greet"):
+            return self._start_template(k)
+        lib.show_page("素材")
+        self.append_media(files)
+        self.select([])
+        self.set_playhead(0.0)
+        self.timeline.zoom_fit()
+        if k == "photo3d":
+            def go():
+                self.checkpoint()
+                ways = ("3D推近", "3D左右", "3D環繞", "3D上下")
+                for i, c in enumerate(c for c in self.p.clips if c.kind == "photo"):
+                    c.photo3d, c.photo3d_amount = ways[i % len(ways)], 1.4
+                self.after_edit()
+                from .guide import _page
+                _page("效果", "AI 3D 照片")(self)
+                self.say("照片變立體了，按 ▶ 播放看看。想換動法：點一張照片，雙擊左邊別的樣子", "ok")
+            self.ensure_model("midas", go, "AI 3D 照片")
+        elif k == "fix":
+            self.ai_autofix_toggle()
+        elif k == "subs":
+            self.ai_subtitles()
         else:
-            self.library.show_page("素材")
-            self.import_media()
+            self.say("都排上時間軸了：拖著走可以換順序，把左邊的「轉場」拖到兩段中間", "ok")
+
+    def _start_new(self):
+        if self.p.clips or self.p.media:
+            self.fresh_project()
+        if self.p.ratio != "16:9":                           # 上一支是直式，新的一支先回橫式
+            self.p.ratio = "16:9"
+            self.refresh_all()
+        self.close_start_page()
+        self.show_right("props")                             # 上一支開著的精靈、混音台先收起來
+
+    def _start_template(self, k):
+        """範本：開到那一類，用剛選的照片直接預覽第一款（換別款，照片會留著）。"""
+        from . import hot
+        from .guide import _page
+        cat, name = None, "照片牆拉近"
+        if k == "vertical":
+            cat, name = "熱門卡點", "發光卡點"
+            self.p.ratio = "9:16"
+            self.refresh_all()
+        elif k == "greet":
+            import datetime
+            from .autodirector import HOLIDAY_TPL, holiday_of
+            cat, name = "節日祝福", "紅包開好運"
+            try:                                             # 接近哪個節日就先放哪一款
+                t = datetime.datetime.now()
+                for d in range(0, 21):
+                    h = holiday_of(t + datetime.timedelta(days=d))
+                    names = [n for n in HOLIDAY_TPL.get(h, []) if n in hot.HOT] if h else []
+                    if names:
+                        name = names[0]
+                        break
+            except Exception:
+                pass
+        if name not in hot.HOT:
+            name = next(n for n in hot.HOT if cat in (None, hot.HOT[n]["cat"]))
+        ti, ei = self.library.pages["爆款"]
+        self.library._switch(ti)
+        self.library.tab_pages[ti].select(ei, cat)
+        self._vs_saved = self.vsplit.sizes()                 # 時間軸還是空的：預覽先放大（離開示範就還原）
+        tot = sum(self._vs_saved)
+        self.vsplit.setSizes([int(tot * 0.76), tot - int(tot * 0.76)])
+        self.demo_view.hot_panel.slots = []
+        self.demo_view.hot_panel.auto_fill()
+        self.hot_mine = self.proj_token
+        self.show_demo("hot", name)
+        self.say("這是你的照片套進去的樣子。左邊可以換別款，喜歡就按「★ 做成影片」" + ("（做好是手機直式）" if k == "vertical" else ""), "ok")
+
+    def _home_top(self, home: bool):
+        """首頁上面只留選單、搜尋、設定；剪輯用的按鈕先收起來。"""
+        ws = [*self.mode_group.buttons(), *self.ratio_btns.values(), self.b_more_ratio, self.b_layout, self.b_export]
+        if home and not getattr(self, "_home_hidden", None):
+            self._home_hidden = [w for w in ws if not w.isHidden()]
+            for w in self._home_hidden:
+                w.hide()
+        elif not home and getattr(self, "_home_hidden", None):
+            for w in self._home_hidden:
+                w.show()
+            self._home_hidden = None
 
     def close_export_page(self):
         if self.export_page is not None and self.export_page.state == "run":

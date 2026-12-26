@@ -496,6 +496,7 @@ def build(kind: str, name: str):
         from .tpl2 import build_pro
         tname = name.split("|")[0]
         media = list(MY_MEDIA.get(name) or [])
+        p.ratio = MY_RATIO.get(name, "16:9")
         if not media:
             return build("hot", tname)
         smart = None
@@ -540,6 +541,7 @@ def build(kind: str, name: str):
 
 
 # ---------------------------------------------------------------- 算畫面
+MY_RATIO: dict = {}      # 剪同款預覽的比例（直式專案就看到直式）
 MY_MEDIA: dict = {}      # 剪同款預覽用：key → 素材清單
 MY_TITLE = ""
 

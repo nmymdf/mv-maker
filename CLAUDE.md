@@ -488,3 +488,8 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   `finder.py` 最上面「想做什麼」(Ctrl+F):WORDS 平常的說法 → 功能名稱,**加新功能時順便加一行**;點別的地方就放開鍵盤。`startpage.py` 開始畫面(main_stack 一頁,開程式和「檔案 → 開始畫面」);
   換做別支影片前 stash_project() 先存好(影音工坊專案 資料夾+最近的專案)。AI 頁 ai_stack:0 常用、1 全部(show_ai(分類))。b_snap/b_magnet/b_ripple 現在是 QAction(對齊與接合選單)。
   小螢幕(<1540)比例收成一顆「16:9 ▾」(compact_top)。smoke s_v59f。
+- v6.1.0(Archie 12/26:「首頁太空洞」→ 看過會動的示意圖後說「看起來還不錯…真的要能帶你進去做…要是影片動畫」):`startpage.py` 重寫成 Filmora 式首頁:
+  左邊 NavButton 選單(首頁/我的影片/全部範本/學技巧/說明書、＋新影片),中間 CARDS 9 格 FilmCard 播 data/home/*.mp4(tools/make_home.py 產生,steps.json 是三個步驟開始的秒數),
+  Reel 一條背景執行緒輪流算 9 格(先轉成 jpg 放記憶體、縮到剛好大小、busy = 還沒畫完就跳過;看不到首頁就停),字和陰影 _overlay 只畫一次;RecentCard 有縮圖(project_picture)。
+  app.start_way(k):**先選檔案(取消就留在首頁)再開新的**,photos/mv → 精靈已填好資料夾、hot/vertical/greet → _start_template 用自己的照片預覽(hot_mine=proj_token 時換哪一款都看自己的照片,_vs_saved 預覽放大)、
+  photo3d/fix/subs 直接做、edit 排上時間軸;_home_top 首頁藏剪輯按鈕。demo.MY_RATIO 剪同款預覽照專案比例;_pro_film 做好會 close_demo。smoke s_v61(9 格都在播、每格真的按下去、真的做一支直式)。

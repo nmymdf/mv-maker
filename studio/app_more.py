@@ -1076,7 +1076,9 @@ class MoreActions:
                                           (f"加了 {n_day} 個章節標題" if wiz else f"加了 {n_day} 個「第幾天」章節")
                                           if n_day else ""] if x)
             self.sel = []
+            self.close_demo()                                   # 做好了：中間換回自己的影片（以前還停在示範畫面）
             self.after_edit()
+            self.set_playhead(0.0)
             self.timeline.zoom_fit()
             if wiz and wiz.get("fix"):
                 n0 = len(self.hist.undo_stack)
@@ -1135,6 +1137,9 @@ class MoreActions:
             self.pause()
         self.center_stack.setCurrentIndex(2)
         self.demo_view.show_demo(kind, name)
+        hp = self.demo_view.hot_panel
+        if kind == "hot" and self.hot_mine == self.proj_token and any(hp.slots):
+            hp.preview_mine()                            # 從首頁選好照片進來的：換哪一款都直接看自己的照片
 
     def close_demo(self):
         if self.center_stack.currentIndex() == 2:
@@ -1142,6 +1147,9 @@ class MoreActions:
             from .fxgrid import worker
             worker().cancel_demo()
             self.center_stack.setCurrentIndex(1 if self.p.mode == "audio" else 0)
+            if getattr(self, "_vs_saved", None) and self.right_mode not in ("subs", "wizard"):
+                self.vsplit.setSizes(self._vs_saved)      # 從首頁進來時放大的預覽，還原
+                self._vs_saved = None
             self.render_now()
 
     FX_KEYS = {"sig": "sig", "photo3d": "photo3d", "person": "person_fx", "trans": "trans", "filter": "filter", "effect": "effect", "motion": "motion",
