@@ -3,11 +3,85 @@
 **先讀 https://github.com/nmymdf/READFIRST(README.md 與其他檔案):家族 App 的分工與規則。**
 這份只寫這個 App 自己的事。
 
+## ★ 搬家存檔 2026-12-30(接手的人先讀這一段)
+
+### 現在做到哪裡
+| 版本 | 在哪裡 | 狀態 |
+|---|---|---|
+| **v6.1.0** | `main`、`exe` 分支 | 已發布,12/26 已把 zip 傳給 Archie(372,426,822 bytes,SHA256 對過) |
+| **v6.2.0 剪片助手** | **`wip59` 分支,還沒合併到 `main`** | 程式寫完、測試通過;**沒有打包、沒有發布、Archie 還沒試過** |
+
+- 所以 `main` 的程式是 v6.1,但這份說明已經寫到 v6.2。要看或接著改 v6.2,先切到 `wip59`(它包含 `main` 的全部內容)。
+- **推 `main` = 打包 + 發布**。每一次都要 Archie 明白說可以(v6.1 那次的「好」已經用掉了)。只改文件時 commit 加 `[skip ci]`。
+- 開發分過兩個對話,最早是「MP4 生成」,另一個是排程「影音工坊每日自動加強」。12/30 核對過分支:兩邊的程式都已在 `main`,只有 v6.2 還在 `wip59`。
+  - `dev`:只比 `main` 多一行「v5.6.0 已發布」的說明,這次補進本檔。**舊的,不要在上面接著做**。
+  - `gputest`、`fetch-*`:一次性的測試與下載工作,不用合併。`assets*`、`testmedia`:下載結果。
+  - `ffmpeg-bin`、`exe` **不能刪**(打包和一鍵更新要用)。
+- 兩個舊排程(每日自動加強到 12/18、Filmora 介面＋GPU)都已停用,沒有影音工坊的排程在跑。
+
+### v6.2.0 還沒做完的(照這個順序)
+1. **打包進 exe 的 AI 引擎還沒驗證。** `build.yml` 已加「抓引擎」和 `--add-data "llm;llm"`,但這個 workflow 只在推 `main` 時跑,一次都沒跑過。
+   要確認:打包後 `_internal/llm/llama-server.exe` 真的在、`localai.find_engine()` 在 exe 裡找得到、開得起來、關程式後不留下行程。
+   已經確認的只有「用 Python 跑」:`test-ai.yml` 在 Windows + 4B 兩次都成功(引擎 b13810 Vulkan 版,約 31MB,約 3 秒開好,答對,沒有殘留行程)。
+2. **9B 沒有在 Windows、也沒有在有顯示卡的電腦跑過。** 9B 只在雲端 Linux(兩核心 CPU)考過:一題約 11~14 秒,第一次讀功能清單另外約 52 秒。
+   Archie 的 GTX 1050 Ti 只有 4GB,模型放不完,會分給 CPU 一起算;速度要在他的電腦量。太慢就老實告訴他,**不要自己換成 4B**。
+3. **在程式裡下載模型**(5.7GB、續傳、核對 sha256)沒有真的從頭下載過一次。HuggingFace 在雲端遇過 429(太多次要求)。他也可以直接選已經有的檔案。
+4. **雲端說明書還是 v6.1**,要補「剪片助手」「上網前一定先問你」兩章(文字照 `data/manual/manual.md`)。兩份說明書都還缺剪片助手的截圖,`tools/manual_shots.py` 也要加這一張。
+5. v6.2 完整 smoke 只跑過深色 1600×1000(含匯出,沒有錯);淺色 1366×768 只跑過 `s_v62`。`tools/fuzz.py` 亂按測試還沒用 v6.2 跑過。
+6. llama.cpp 是 MIT 授權,程式的說明裡還沒有放授權文字(`tools/get_engine.py` 會把壓縮檔裡的 LICENSE 一起放進 `llm/`,壓縮檔沒有附就沒有)。
+7. 剪片助手沒有語音輸入,只能打字;9B 看圖片沒有測(雲端記憶體不夠),分類照片繼續用 CLIP。
+8. 內建字卡的範例文字(`studio/cards.py` 片尾名單、人名條、地點日期,還有 `library.py`、`smoke.py`、考題)有像真人的名字和住的地區。repo 是公開的,下次改程式時換成虛構的;這次存檔不動程式。
+9. `README.md` 的數量(轉場 30、濾鏡 21…)是很早的版本,發布 v6.2 時一起更新。
+
+### 下一步
+1. 先問 Archie 可不可以把 v6.2 推到 `main` 打包(12/30 問過,他先請我存檔,**還沒有答應**)。
+2. 他答應後:`git merge --ff-only origin/wip59` 進 `main` → 推 → 等 CI(約 50 分鐘)→ 驗證上面第 1 點 → 合併 zip、對 SHA256 → 直接傳到對話。
+3. 補雲端說明書;請他試剪片助手,記下 9B 回答要幾秒、匯出時 AI 有沒有讓位、右下角小卡片會不會太煩。
+4. 還在等他:**說明 → 顯示卡狀態 → 複製這一頁**,貼回來才知道他的電腦實際怎麼分工(很早就請過,還沒收到)。
+5. 沒有趕的新功能;想到的放 `docs/TODO.md`(F11、F79 是隨時可加的)。
+
+### Archie 決定過的事(不要重問)
+**本機 AI(12/30)**
+- 電腦上**只有一個模型**:`Qwen3.5-9B-Q4_K_M.gguf`(5,680,522,464 bytes),放 `%LOCALAPPDATA%\LocalButler\models`,小管家、紫微、影音工坊共用,不重複下載。
+- 小管家和紫微永遠不上網。影音工坊需要上網時,**連線之前先告訴剪片的人**連到哪裡、會不會送出東西,同意才連;預設也不自動看新版。
+- **AI 只提議,他按了才動**。他覺得這點還可以商榷,說「先這樣做」;他沒有再說之前不要改成自動動手。
+- **匯出時 AI 先讓位**,匯出完再回來。
+- AI「要成為助力,不要變成阻力」;新手卡住時要自己出來協助,甚至幫忙做。所有提醒要能一次關掉(使用指引開關)。
+
+**做影片**
+- 他給一個資料夾,Claude 只能在那個路徑裡工作,交出 App 能打開的 `.avproj`,他自己改、自己輸出。**Claude 用的每個技巧,App 裡都要有**。
+- App 自己的自動剪輯(不靠 AI)也要做到一樣好。歌詞一定要對準歌。照片**不能只是一張一張放**,要有運鏡、3D、柔光、轉場。
+- 不付 API 的錢:只用 Claude Pro(交換包、複製貼上)和本機 AI。
+- 只用合法來源;不從 Suno 背後抓 MP3。素材用 CC0、官方 API 或程式自己畫。
+
+**App 的樣子**
+- 照 Filmora(他用得很熟,「經典」版面),工作區要大、字的大小可以調;左右寬度比例照 Filmora。
+- 時間軸上能顯示的都要畫出真正的樣子。素材縮圖每張不同、要好看、滑鼠移上去會動。
+- 要能在**別人的電腦**用:自動看顯示卡(任何廠牌、高低階)和記憶體來分工,盡量用顯示卡。
+- 使用指引要教**剪片技巧和方法**,不是介紹「這裡是素材區」。
+
+### 他不喜歡的、失敗過的
+- 首頁空空的、只有靜止圖片、按了沒帶他進去做 → v6.1 改成九格會動的影片,按下去直接開始做。
+- 範本「陽春」、每款長得像、畫面鈍、按鈕被切、一直捲 → 改版前先看下面版本紀錄怎麼解決的。
+- 讓 AI 直接寫時間軸指令:9B 六題有兩次把照片全部刪掉。→ **AI 只能從功能清單挑**,由程式說明、執行、核對,片段不見自動還原。
+- 讓 AI 自己多加步驟或編數字 → `said()`:話裡沒有的就丟掉。
+- 小模型寫的歌詞、旁白只能當草稿,要感人的用 Claude。改錯字一定逐句給人打勾(規則 + 9B 是 46/50,不是全對)。
+- 功能名稱的片段(「AI」「3D」)拿來比對會聽錯 → 只比對完整名稱和 WORDS 的說法。
+- 剛產生配樂就「剪接點對拍」會失敗 → 要先等拍子分析完。
+- ffmpeg 9 讓 GTX 10 系列不能用顯示卡匯出 → 固定 8.1。
+- 兩個執行緒同時用 OpenCV 偵測器、或同時開 OpenGL,Windows 上程式會直接關掉 → 要上鎖。
+
+### 怎麼測剪片助手
+- 考試:`AV_LLM_EXE=引擎 AV_LLM_MODEL=模型 python tools/eval_assistant.py`。12/30 成績(含程式規則):9B 100/103(舊題 29/29、新題 38/38、沒看過的 33/36)、4B 95/103。
+  不接模型只靠規則是 68/103(22/29、33/38、13/36)。改 WORDS、FNS 或提示詞以後要重考。
+- 改錯字考試 `tools/eval_typos.py`、實際畫面截圖 `tools/shot_assistant.py`(都在 `wip59`)。
+- 環境變數不會留到下一個指令,每次都要一起寫。
+
 ## 這是什麼
 Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時間軸、轉場、濾鏡、特效、文字花字、關鍵影格、變速倒轉定格、
 子母畫面、綠幕/人像去背、只剪音樂模式、本機 AI(人聲分離、語音辨識字幕、歌詞自動對時間、節拍、自動調色、防手震、
 人臉追蹤裁切、靜音/場景偵測、文字轉語音)、Claude(AI 交換包 + API)、一鍵做 MV。比例 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9。
-入口 `main.py` → `studio.app.main`。舊的 MV 製作工具程式碼在 `mvmaker/`(引擎函式仍被共用)。給爸爸自己用。
+入口 `main.py` → `studio.app.main`。舊的 MV 製作工具程式碼在 `mvmaker/`(引擎函式仍被共用)。Archie(舊文件寫的「爸爸」就是他)自己用,也要能在別人的電腦上用。
 
 ## 分工
 - Windows:爸爸與他的 Claude,本 repo `main` 分支。
@@ -445,7 +519,7 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   **換成另一個專案(開新、開檔、整支重做)要呼叫 new_token()**;QueueTable 錯誤跟著那一支走(bad)、最下面空白列選專案就加;app.export_job 一支、export_plan(exp, mode));exportpage.apply_dest 共用;
   「抖音 / Shorts / Reels」按鈕改短成「抖音 / Shorts」(F154);app.OverflowRow 字體變了會重新算(LayoutRequest),工具列字不再被切。
   **OpenCV 偵測器(YuNet、Haar)和 ONNX 模型不能兩個執行緒同時用**(Windows 會記憶體寫壞、App 直接關掉):autopick._DET_LOCK/_Locked、ai_local._Session._lock。smoke s_v55。
-- v5.6.0(dev,F155,Archie 12/22 看過示意圖說可以動手):時間軸畫出真正的樣子 `tlpics.py`(TimelinePics.get(slot,key,fn) + PicWorker 背景執行緒,用真的 Engine 算:job_solo 文字/字卡/貼圖去背裁切、
+- v5.6.0(12/23 發布,F155,Archie 12/22 看過示意圖說可以動手):時間軸畫出真正的樣子 `tlpics.py`(TimelinePics.get(slot,key,fn) + PicWorker 背景執行緒,用真的 Engine 算:job_solo 文字/字卡/貼圖去背裁切、
   job_element、job_frame 效果/濾鏡/範本場景/動態(影片用 _frozen 取一格、_calm 關掉 AI)、job_trans 前後兩段正在換;signature() 內容改了才重算,播放/拖曳/匯出時 sync() 先停);
   timeline._paint_look/_paint_label(tag_of 青綠小標籤)、_paint_trans_box;**轉場位置 Clip.trans_at**(比例:0=下一段開頭(舊專案、範本)、0.5=正中間(手動加的預設)、1=上一段結尾),
   Project.trans_span(c) 算範圍;engine._frame 播前一段時就開始換(early/ta/tb/tp),clip_layer lt<0 用 _head_room(影片剪掉的前面)繼續動;加轉場一律用 app.new_trans(c, name, dur),不要直接設 c.trans;
@@ -493,3 +567,11 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Reel 一條背景執行緒輪流算 9 格(先轉成 jpg 放記憶體、縮到剛好大小、busy = 還沒畫完就跳過;看不到首頁就停),字和陰影 _overlay 只畫一次;RecentCard 有縮圖(project_picture)。
   app.start_way(k):**先選檔案(取消就留在首頁)再開新的**,photos/mv → 精靈已填好資料夾、hot/vertical/greet → _start_template 用自己的照片預覽(hot_mine=proj_token 時換哪一款都看自己的照片,_vs_saved 預覽放大)、
   photo3d/fix/subs 直接做、edit 排上時間軸;_home_top 首頁藏剪輯按鈕。demo.MY_RATIO 剪同款預覽照專案比例;_pro_film 做好會 close_demo。smoke s_v61(9 格都在播、每格真的按下去、真的做一支直式)。
+- v6.2.0(**在 `wip59` 分支,還沒合併到 main、還沒打包**;Archie 12/30:「可以做的全部動手做,local AI 要成為助力」「新手卡住時 AI 也要跳出來協助,甚至幫忙作業」):剪片助手。
+  `assistant.py` FNS 約 70 種工作(Fn:主視窗方法或小動作、on 對什麼做、mark 做過的記號、need、cuts)、quick()(程式先聽:WORDS 說法只對上一個功能才算)、SYSTEM/SCHEMA/parse(本機 AI 只能挑功能;said() 數字和字話裡沒有就丟掉)、
+  blocked/describe(照實說,不用 AI 的句子)、chain(沒音樂先配樂)、Runner(一次復原、片段不見自動還原、對拍前等拍子分析);**加新功能要在 FNS 加一行、WORDS 加說法**,考試 tools/eval_assistant.py(9B 100/103,4B 95/103)。
+  `localai.py` 引擎 llama-server(打包在 _internal/llm,tools/get_engine.py 抓 Vulkan 版;只連 127.0.0.1、每次換鑰匙、--offline、Windows job object 跟著關)、LocalAI(用到才開、10 分鐘沒用就關、匯出 hold/release)、
+  模型**和小管家共用** %LOCALAPPDATA%\\LocalButler\\models(9B 優先,cfg.brain 可自選)、Download(續傳、核對 sha256)。`aipanel.py` 右邊面板(prop_stack index 7、show_right("assistant");開著時 select/refresh_props 不換頁)。
+  `aitext.py` 改錯字(RULES 同音字規則+AI+safe_fix 讀音把關)、翻譯、片名旁白歌詞、explain 錯誤白話。`helper.py` 新手卡住(素材沒排/一直要先選/一直復原/工作失敗/照片排好卻停住)右下角小卡片,跟使用指引同一個開關。
+  `netgate.py` **每個連網的地方連之前都要 check(代號)**(smoke 掃原始碼),設定「上網」三種;auto_check_update 預設不連。`app_help.py` HelpActions。whisper 已下載就 local_files_only。
+  smoke s_v62(AV_LLM_EXE/AV_LLM_MODEL 有設就用真模型);.github/workflows/test-ai.yml 推 wip59 時在 Windows 用 4B 真的測。
