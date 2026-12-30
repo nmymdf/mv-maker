@@ -422,6 +422,8 @@ class Switch(QAbstractButton):
         s = self.sizeHint()
         r = QRectF(0, (self.height() - s.height()) / 2, s.width(), s.height())
         p.setPen(Qt.NoPen)
+        if not self.isEnabled():                             # 不能按：整顆變淡，跟平常的「關」分得出來
+            p.setOpacity(0.35)
         p.setBrush(QColor("#20B8A0") if self.isChecked() else QColor(theme.C["text3"]))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         d = r.height() - 6

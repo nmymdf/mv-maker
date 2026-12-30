@@ -10663,7 +10663,7 @@ def run_smoke(app, w):
             w.ai.ready, w.ai.problem = (lambda: False), (lambda: "還沒有 AI 模型")
             w.open_assistant()
             app.processEvents()
-            if w.right_mode != "assistant" or not p_.isVisible() or not p_.b_setup.isVisible():
+            if w.right_mode != "assistant" or not p_.isVisible() or not p_.bad_new.isVisible() or p_.sw.isEnabled():
                 bad.append("panel")
 
             def say(q, do=True):
@@ -11090,10 +11090,37 @@ def run_smoke(app, w):
                 if w.ai.on() or len(made_) != k_ or p_.job or w.ai.state != "讓位":
                     bad.append("open while exporting")
                 w.ai.release()
-                _LA63.find_model = lambda c="": ""           # 沒有模型：按開關是去裝，不會假裝打開
-                p_.sw.click()
-                if p_.sw.isChecked() or w.cfg.use_brain or "只要一個 AI 模型" not in said() and "找不到" not in said():
-                    bad.append("switch without model")
+                # 找不到模型檔：開關變灰不能按、寫原因、直接選檔案；選好接著問；硬碟接回來自己恢復
+                brain7_ = w.cfg.brain
+                _LA63.find_model = lambda c="": c if c == __file__ else ""
+                for br_, txt_, vis_, hid_, bt_ in (("", "還沒選模型檔", p_.bad_new, p_.bad_lost, "選檔案"), ("E:\\AI\\x.gguf", "找不到模型檔", p_.bad_lost, p_.bad_new, "重新選檔案")):
+                    w.cfg.brain = br_
+                    p_._recheck()
+                    tells_, tell_ = [], p_.tell
+                    p_.tell = lambda *a, **k: (tells_.append(a[0]), tell_(*a, **k))[-1]
+                    p_.opened()
+                    p_.opened()
+                    p_.sw.click()
+                    if p_.sw.isEnabled() or p_.sw.isChecked() or w.cfg.use_brain or p_.sw_lab.text() != "不能開" or p_.state.text() != txt_ or not vis_.isVisibleTo(p_) or hid_.isVisibleTo(p_):
+                        bad.append("switch without model " + p_.state.text())
+                    p_.tell = tell_
+                    if len(tells_) != (1 if br_ else 0):
+                        bad.append(f"model nag {tells_}")
+                    pick_, p_.pick_model = p_.pick_model, lambda: (setattr(w.cfg, "brain", __file__), p_.refresh(), True)[-1]
+                    p_.write("想片名")
+                    if p_.job or txt_ not in said():
+                        bad.append("no model card " + said())
+                    push(bt_)
+                    p_.pick_model = pick_
+                    if "現在是關著的" not in said() or not p_.sw.isEnabled() or p_.sw_lab.text() != "關":
+                        bad.append("after pick " + said())
+                w.cfg.brain = "E:\\AI\\x.gguf"
+                p_._recheck()
+                _LA63.find_model = lambda c="": __file__
+                p_._recheck()
+                if not p_.sw.isEnabled() or p_.bad_lost.isVisibleTo(p_):
+                    bad.append("disk back")
+                w.cfg.brain = brain7_
                 w.p.clips = clips_
                 w.refresh_all()
             finally:
@@ -11118,9 +11145,11 @@ def run_smoke(app, w):
                 if _j63.loads(w.qs.value("settings")).get("brain") != os.path.normpath(far_) or _L63.find_model(w.cfg.brain) != os.path.normpath(far_):
                     bad.append("model place not kept")
                 os.remove(far_)
-                p_.setup_card()
-                if "找不到" not in said() or "別的硬碟" not in said():
-                    bad.append("missing model " + said())
+                fake_, w.ai.problem, eng7_, _L63.find_engine = w.ai.problem, prob_, _L63.find_engine, lambda: "x"
+                p_.refresh()
+                w.ai.problem, _L63.find_engine = fake_, eng7_
+                if p_.state.text() != "找不到模型檔" or "別的硬碟" not in p_.path_lab.text().replace("\u200b", ""):
+                    bad.append("missing model " + p_.state.text() + p_.path_lab.text())
             finally:
                 w.cfg.brain, _FD63.getOpenFileName = brain_, get_
                 w.qs.setValue("settings", w.settings_json())

@@ -146,12 +146,16 @@ class AssistantPanel(QWidget):
         from .guide import Switch
         self.swbox = QFrame()                                # 最上面：「使用本機 AI 模型」開關（平常關著）
         self.swbox.setObjectName("aiswitch")
-        h = QHBoxLayout(self.swbox)
-        h.setContentsMargins(12, 8, 12, 8)
+        bx = QVBoxLayout(self.swbox)
+        bx.setContentsMargins(12, 8, 12, 8)
+        bx.setSpacing(6)
+        h = QHBoxLayout()
         h.setSpacing(8)
+        bx.addLayout(h)
         t = QVBoxLayout()
         t.setSpacing(1)
-        t.addWidget(_lab("使用本機 AI 模型"))
+        self.sw_name = _lab("使用本機 AI 模型")
+        t.addWidget(self.sw_name)
         self.state = _lab("", "muted")
         t.addWidget(self.state)
         h.addLayout(t, 1)
@@ -161,6 +165,22 @@ class AssistantPanel(QWidget):
         self.sw_lab = QLabel("關")
         self.sw_lab.setObjectName("aistep")
         h.addWidget(self.sw_lab)
+        size = next(iter(localai.CATALOG.values()))[1]       # 找不到模型檔：開關變灰，原因和「選檔案」直接放在下面
+        tip = "整台電腦只要一個 AI 模型，小管家也用同一個檔案。選一次就記住"
+        self.bad_new = Row([_btn("選檔案", self.pick_model, gold=True, tip=tip),
+                            _btn(f"下載（{size / 1e9:.1f} GB）", self.download, tip="還沒有這個檔案才要下載；裝好以後不用網路")])
+        self.bad_lost = QWidget()
+        lv = QVBoxLayout(self.bad_lost)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(6)
+        self.path_lab = _lab("", "muted")
+        lv.addWidget(self.path_lab)
+        lv.addWidget(Row([_btn("重新選檔案", self.pick_model, gold=True, tip=tip)]))
+        bx.addWidget(self.bad_new)
+        bx.addWidget(self.bad_lost)
+        self.seen_p, self.told_lost = None, ""
+        self.look = QTimer(self, interval=3000, timeout=self._recheck)      # 硬碟接回來就自己恢復（只看那一個檔案，不翻硬碟）
+        self.look.start()
         v.addWidget(self.swbox)
         self.sc = QScrollArea()
         self.sc.setWidgetResizable(True)
@@ -223,15 +243,15 @@ class AssistantPanel(QWidget):
     def refresh(self):
         ai = self.app.ai
         p = ai.problem()
-        on = not p
+        self.seen_p = p
+        on, off = not p, p == localai.OFF
+        lost = bool(p) and p.startswith("找不到")
         if self.dl:
             t = f"正在下載 AI 模型 {self.dl.percent}%，可以繼續剪片"
         elif p == localai.OFF:
             t = "沒有載入，不占顯示卡"
-        elif p == "還沒有 AI 模型":
-            t = "還沒有 AI 模型，簡單的話我一樣聽得懂"
         elif p:
-            t = p.split("：")[0] + "，簡單的話我一樣聽得懂"
+            t = "找不到模型檔" if lost else "還沒選模型檔" if p == "還沒有 AI 模型" else p
         elif ai.state == "讓位":
             t = "正在匯出影片，先讓出電腦"
         elif ai.state == "準備":
@@ -242,29 +262,36 @@ class AssistantPanel(QWidget):
             t = "正在想…" if ai.state == "想" else "開著，全部在這台電腦裡" if ai.state == "可以" else "開著，要用時才載入"
         self.state.setText(t)
         self.sw.setChecked(on)
-        self.sw_lab.setText("開" if on else "關")
-        if self.swbox.property("on") != on:
-            self.swbox.setProperty("on", on)
-            self.swbox.style().unpolish(self.swbox)
-            self.swbox.style().polish(self.swbox)
-        if getattr(self, "b_setup", None) is None:
-            self.b_setup = _btn("裝本機 AI", self.setup_card)
-            self.layout().insertWidget(1, self.b_setup, 0, Qt.AlignLeft)
-        self.b_setup.setVisible(p == "還沒有 AI 模型" and not self.dl)
+        self.sw_lab.setText("開" if on else "關" if off else "不能開")
+        for w in (self.sw, self.sw_name, self.sw_lab):
+            w.setEnabled(on or off)
+        self.bad_new.setVisible(p == "還沒有 AI 模型" and not self.dl)
+        self.bad_lost.setVisible(lost and not self.dl)
+        if lost:                                             # 零寬空白：很長的路徑也能換行
+            self.path_lab.setText("".join(c + ("\u200b" if c in "\\/_- " else "") for c in self.app.cfg.brain))
+        self.state.setObjectName("muted" if on or off or self.dl else "aiwarn")
+        look = "true" if on else "false" if off else "bad"
+        if self.swbox.property("on") != look:
+            self.swbox.setProperty("on", look)
+            for w in (self.swbox, self.state):
+                w.style().unpolish(w)
+                w.style().polish(w)
         self.b_send.setText("停" if self.job else "問")
 
     def _secs(self):
         n = self.app.ai.boot_secs
         return f"大約要等 {max(1, round(n))} 秒" if n else "大約要等 10 秒"
 
+    def _recheck(self):
+        if self.isVisible() and not self.dl and self.app.ai.problem() != self.seen_p:
+            self.refresh()
+
     def flip(self):
         """自己按開關：開就一直開著，關就馬上把記憶體和顯示卡還出來。"""
         a, on = self.app, self.sw.isChecked()
         self.warmed = False
-        if on and a.ai.problem() not in ("", localai.OFF):   # 還沒有模型：先裝，不能假裝打開了
-            self.refresh()
-            p = a.ai.problem()
-            return self.setup_card() if "模型" in p else self.tell(p + "。")
+        if on and a.ai.problem() not in ("", localai.OFF):   # 檔案剛好不見了：變灰，不能假裝打開了
+            return self.refresh()
         a.set_brain(on)
         if on:
             self.opened()
@@ -272,6 +299,9 @@ class AssistantPanel(QWidget):
     def opened(self):
         """打開這一頁時：開關開著才先把 AI 叫起來，第一句就不用等。"""
         self.refresh()
+        if self.seen_p.startswith("找不到") and self.told_lost != self.app.cfg.brain:      # 只說一次，不一直提醒
+            self.told_lost = self.app.cfg.brain
+            self.tell("AI 模型檔可能搬家了，或那顆硬碟沒有接上。\n硬碟接回去就會自己恢復，不用重選；搬家了才要重選。")
         if not self.warmed and self.app.cfg.use_brain and self.app.ai.ready():
             self.warmed = True
             self.app.ai.ask(S.SYSTEM, "你好", lambda _v: (self.refresh(), self._warm()), lambda _m: None, n=1)
@@ -615,8 +645,28 @@ class AssistantPanel(QWidget):
                        _btn("改請 Claude 幫忙", lambda: self.app.library.show_ai("Claude")), _btn("不用了", no)]))
             self._put(c)
             return False
-        self.tell("這一項要用本機 AI。" + ("" if p == "還沒有 AI 模型" else p + "。"),
-                  [_btn("裝本機 AI", self.setup_card, gold=True), _btn("改請 Claude 幫忙", lambda: self.app.library.show_ai("Claude"))])
+        self.refresh()
+        claude = _btn("改請 Claude 幫忙", lambda: self.app.library.show_ai("Claude"))
+        if p != "還沒有 AI 模型" and not p.startswith("找不到"):
+            self.tell(f"{what}要用本機 AI。{p}。", [claude])
+            return False
+        c = Card()
+        c.add(_lab(f"{what}要用本機 AI，但{'找不到模型檔' if p.startswith('找不到') else '還沒選模型檔'}。", "aistep"))
+        c.add(_lab("選好檔案，就會接著問你要不要打開。", "muted"))
+
+        def pick():
+            if self.job or self.run.running or not self.pick_model():
+                return
+            c.hide()
+            c.deleteLater()
+            if again:
+                again()
+
+        def no():
+            c.clear()
+            c.add(_lab("好，不用。", "muted"))
+        c.add(Row([_btn("重新選檔案" if p.startswith("找不到") else "選檔案", pick, gold=True), claude, _btn("不用了", no)]))
+        self._put(c)
         return False
 
     def write(self, kind, me=True):
@@ -851,16 +901,6 @@ class AssistantPanel(QWidget):
             self.job = a.ai.ask(aitext.EXPLAIN_SYS, f"工作：{title}\n訊息：{msg[-600:]}", done, fail, n=120)
 
     # ------------------------------------------------ 裝模型
-    def setup_card(self):
-        name, size = next(iter(localai.CATALOG.values()))
-        old = self.app.cfg.brain
-        if old and not os.path.isfile(old):                  # 之前選過，檔案搬走了或硬碟沒接：不要叫人重新下載
-            return self.tell(f"之前選的 AI 模型檔現在找不到：\n{old}\n\n是不是搬家了，或那顆硬碟沒有接上？接上以後就會自動恢復；搬家了就再選一次。",
-                             [_btn("重新選檔案", self.pick_model, gold=True), _btn(f"下載（{size / 1e9:.1f} GB）", self.download)])
-        self.tell(f"整台電腦只要一個 AI 模型：{name}（{size / 1e9:.1f} GB）。\n小管家、紫微斗數也用同一個檔案，裝一次大家都能用；放在：\n{localai.shared_dir()}\n\n"
-                  "裝好以後不用網路，你的照片和影片不會離開這台電腦。",
-                  [_btn("我已經有了，選檔案", self.pick_model, gold=True), _btn(f"下載（{size / 1e9:.1f} GB）", self.download)])
-
     def _how(self):
         return "現在可以說長一點的話，或一次說好幾件事。" if self.app.cfg.use_brain else "\n平常關著，不占電腦；要寫東西時按了才問你要不要打開，也可以自己按最上面的開關。"
 
@@ -868,13 +908,15 @@ class AssistantPanel(QWidget):
         old = os.path.dirname(self.app.cfg.brain or "")
         f, _ = QFileDialog.getOpenFileName(self, "選 AI 模型檔", old if os.path.isdir(old) else os.path.expanduser("~"), "AI 模型 (*.gguf)")
         if f and not localai.is_model(f):
-            return self.tell(f"「{os.path.basename(f)}」不是能用的 AI 模型檔，請選 Qwen3.5-9B 的 .gguf 檔。", [_btn("再選一次", self.pick_model)])
+            self.tell(f"「{os.path.basename(f)}」不是能用的 AI 模型檔，請選 Qwen3.5-9B 的 .gguf 檔。", [_btn("再選一次", self.pick_model)])
+            return False
         if f:
             self.app.cfg.brain = os.path.normpath(f)
             self.app.qs.setValue("settings", self.app.settings_json())
             self.tell(f"好，用這一個：{localai.model_name(f)}。" + self._how())
             self.warmed = False
             self.opened()
+        return bool(f)
 
     def download(self):
         a = self.app

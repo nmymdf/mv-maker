@@ -113,7 +113,10 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QFrame#aicard {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QFrame#aiswitch {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QFrame#aiswitch[on="true"] {{ border: 1px solid #20B8A0; }}
+    QFrame#aiswitch[on="bad"] {{ border: 1px dashed {c['border']}; }}
     QFrame#aiswitch QLabel {{ background: transparent; }}
+    QFrame#aiswitch QLabel:disabled {{ color: {c['text3']}; }}
+    QLabel#aiwarn {{ color: {c['gold']}; }}
     QFrame#askme {{ background: #1C4E45; border: none; border-radius: 10px; margin-left: 36px; }}
     QFrame#askme QLabel {{ color: white; }}
     QLabel#aistep {{ font-weight: bold; }}
