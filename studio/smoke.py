@@ -11029,6 +11029,73 @@ def run_smoke(app, w):
                 wait(lambda: box_ and not made_[1].up, 10)
                 if made_[1].up or box_ != ["停止了"] or w.ai.state != "休息":
                     bad.append(f"off while thinking {box_} {w.ai.state}")
+                # 畫面：關著按「想片名」才問 → 打開寫完自動關 → 片名留著；「再想幾個」再打開一次；自己按開關、打開先不關
+                from PySide6.QtWidgets import QPushButton as _PB63
+
+                def push(t_):
+                    wait(lambda: False, 0.3)                 # 剛放上去的卡片要等畫面排好
+                    b_ = [x for x in p_.findChildren(_PB63) if x.text() == t_ and x.isVisibleTo(p_)]
+                    if b_:
+                        b_[-1].click()
+                    else:
+                        bad.append("no button " + t_)
+                    return bool(b_)
+
+                def shut():
+                    return wait(lambda: not made_[-1].up and not w.ai.on() and not p_.sw.isChecked(), 10) or (not made_[-1].up and not p_.sw.isChecked())
+                w.show_right("assistant")
+                clips_, w.p.clips = w.p.clips, [_C63("photo", w.p.main_track().id, 0, 5.0, ph[0], src_len=5.0)]
+                w.refresh_all()
+                n_ = len(made_)
+                p_.opened()
+                if p_.sw.isChecked() or "沒有載入" not in p_.state.text() or len(made_) != n_:
+                    bad.append("switch row off " + p_.state.text())
+                p_.write("想片名")
+                if p_.job or len(made_) != n_ or "現在是關著的" not in said():
+                    bad.append("off should ask first " + said())
+                push("打開，寫完自動關")
+                if not p_.sw.isChecked() or w.cfg.use_brain:
+                    bad.append("once switch look")
+                wait(lambda: not p_.job, 10)
+                shut()
+                if made_[-1].up or p_.sw.isChecked() or len(made_) != n_ + 1:
+                    bad.append("ui once not closed")
+                push("再想幾個")
+                wait(lambda: not p_.job, 10)
+                shut()
+                if len(made_) != n_ + 2 or made_[-1].up or p_.sw.isChecked():
+                    bad.append(f"again {len(made_) - n_}")
+                if push("用這個") and not p_.pending:
+                    bad.append("use title")
+                p_._drop()
+                p_.write("寫歌詞")
+                push("不用了")
+                if p_.job or w.ai.on():
+                    bad.append("no thanks")
+                p_.write("寫旁白")
+                push("打開，先不關")
+                wait(lambda: not p_.job, 10)
+                wait(lambda: False, 2)
+                if not made_[-1].up or not p_.sw.isChecked() or not w.cfg.use_brain:
+                    bad.append("keep open closed itself")
+                p_.sw.click()
+                shut()
+                if made_[-1].up or w.cfg.use_brain or p_.sw_lab.text() != "關":
+                    bad.append("switch click off")
+                w.ai.hold()                                  # 正在匯出時按打開：不會載入，也不會一直開著
+                k_ = len(made_)
+                p_.write("寫歌詞")
+                push("打開，寫完自動關")
+                wait(lambda: not w.ai.on(), 5)
+                if w.ai.on() or len(made_) != k_ or p_.job or w.ai.state != "讓位":
+                    bad.append("open while exporting")
+                w.ai.release()
+                _LA63.find_model = lambda c="": ""           # 沒有模型：按開關是去裝，不會假裝打開
+                p_.sw.click()
+                if p_.sw.isChecked() or w.cfg.use_brain or "只要一個 AI 模型" not in said() and "找不到" not in said():
+                    bad.append("switch without model")
+                w.p.clips = clips_
+                w.refresh_all()
             finally:
                 _LA63.Engine, _LA63.find_engine, _LA63.find_model, _LA63.free_ram = eng_, fe_, fm_, ram_
                 w.ai.engine = None

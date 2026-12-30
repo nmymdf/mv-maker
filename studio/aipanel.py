@@ -143,8 +143,25 @@ class AssistantPanel(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
+        from .guide import Switch
+        self.swbox = QFrame()                                # 最上面：「使用本機 AI 模型」開關（平常關著）
+        self.swbox.setObjectName("aiswitch")
+        h = QHBoxLayout(self.swbox)
+        h.setContentsMargins(12, 8, 12, 8)
+        h.setSpacing(8)
+        t = QVBoxLayout()
+        t.setSpacing(1)
+        t.addWidget(_lab("使用本機 AI 模型"))
         self.state = _lab("", "muted")
-        v.addWidget(self.state)
+        t.addWidget(self.state)
+        h.addLayout(t, 1)
+        self.sw = Switch()
+        self.sw.clicked.connect(self.flip)
+        h.addWidget(self.sw)
+        self.sw_lab = QLabel("關")
+        self.sw_lab.setObjectName("aistep")
+        h.addWidget(self.sw_lab)
+        v.addWidget(self.swbox)
         self.sc = QScrollArea()
         self.sc.setWidgetResizable(True)
         self.sc.setFrameShape(QFrame.NoFrame)
@@ -206,32 +223,63 @@ class AssistantPanel(QWidget):
     def refresh(self):
         ai = self.app.ai
         p = ai.problem()
+        on = not p
         if self.dl:
             t = f"正在下載 AI 模型 {self.dl.percent}%，可以繼續剪片"
+        elif p == localai.OFF:
+            t = "沒有載入，不占顯示卡"
         elif p == "還沒有 AI 模型":
-            t = "簡單的話我現在就聽得懂。裝了本機 AI 會更聰明"
+            t = "還沒有 AI 模型，簡單的話我一樣聽得懂"
         elif p:
-            t = "簡單的話我聽得懂（" + p + "）"
+            t = p.split("：")[0] + "，簡單的話我一樣聽得懂"
+        elif ai.state == "讓位":
+            t = "正在匯出影片，先讓出電腦"
+        elif ai.state == "準備":
+            t = f"正在打開，{self._secs()}"
+        elif ai.once:
+            t = "正在寫，寫完自動關"
         else:
-            t = {"準備": "正在把 AI 叫起來，第一次要等一下", "想": "正在想…", "讓位": "正在匯出影片，AI 先讓出電腦"}.get(ai.state, "不上網，全部在這台電腦裡")
+            t = "正在想…" if ai.state == "想" else "開著，全部在這台電腦裡" if ai.state == "可以" else "開著，要用時才載入"
         self.state.setText(t)
+        self.sw.setChecked(on)
+        self.sw_lab.setText("開" if on else "關")
+        if self.swbox.property("on") != on:
+            self.swbox.setProperty("on", on)
+            self.swbox.style().unpolish(self.swbox)
+            self.swbox.style().polish(self.swbox)
         if getattr(self, "b_setup", None) is None:
             self.b_setup = _btn("裝本機 AI", self.setup_card)
             self.layout().insertWidget(1, self.b_setup, 0, Qt.AlignLeft)
         self.b_setup.setVisible(p == "還沒有 AI 模型" and not self.dl)
         self.b_send.setText("停" if self.job else "問")
 
+    def _secs(self):
+        n = self.app.ai.boot_secs
+        return f"大約要等 {max(1, round(n))} 秒" if n else "大約要等 10 秒"
+
+    def flip(self):
+        """自己按開關：開就一直開著，關就馬上把記憶體和顯示卡還出來。"""
+        a, on = self.app, self.sw.isChecked()
+        self.warmed = False
+        if on and a.ai.problem() not in ("", localai.OFF):   # 還沒有模型：先裝，不能假裝打開了
+            self.refresh()
+            p = a.ai.problem()
+            return self.setup_card() if "模型" in p else self.tell(p + "。")
+        a.set_brain(on)
+        if on:
+            self.opened()
+
     def opened(self):
-        """打開這一頁時：先把 AI 叫起來，第一句就不用等。"""
+        """打開這一頁時：開關開著才先把 AI 叫起來，第一句就不用等。"""
         self.refresh()
-        if not self.warmed and self.app.ai.ready():
+        if not self.warmed and self.app.cfg.use_brain and self.app.ai.ready():
             self.warmed = True
             self.app.ai.ask(S.SYSTEM, "你好", lambda _v: (self.refresh(), self._warm()), lambda _m: None, n=1)
 
     def _warm(self):
         """AI 先讀好這支影片，使用者打第一句話時就不用等它讀。"""
         a = self.app
-        if a.p.clips and a.ai.ready() and self.isVisible():
+        if a.p.clips and a.cfg.use_brain and a.ai.ready() and self.isVisible():
             a.watch.need(lambda v: None if self.job or a.ai.busy() or a.jobs.busy() else a.ai.ask(S.SYSTEM, S.user_text(a, "你好", "", v), lambda _v: None, lambda _m: None, n=1))
 
     # ------------------------------------------------ 聽
@@ -362,14 +410,27 @@ class AssistantPanel(QWidget):
         self.refresh()
 
     def choices(self, q, why=""):
-        """聽不太懂：給最像的幾個自己挑，不要亂做。"""
+        """聽不太懂：給最像的幾個自己挑，不要亂做。開關關著時，多一顆「打開 AI 再聽一次」。"""
         g = S.guess(self.app, q)
+        more = [_btn("打開 AI 再聽一次", lambda: self.listen(q), tip="聽完自動關")] if self.app.ai.problem() == localai.OFF else []
         if g:
             c = self.tell((why + "。\n" if why else "") + "你是說這幾個嗎？按一下我就說明要怎麼做：")
-            c.add(Row([_btn(x.fn.name, lambda x=x: self.propose([x]), tip=x.fn.desc) for x in g]))
+            c.add(Row([_btn(x.fn.name, lambda x=x: self.propose([x]), tip=x.fn.desc) for x in g] + more))
         else:
             self.tell((why + "。" if why else "") + "這句我沒聽懂。換個說法試試，說「看到什麼」最清楚，例如「臉太暗」「換太快」「音樂太大聲」。",
-                      [_btn("看我會做什麼", self.show_all)])
+                      [_btn("看我會做什麼", self.show_all)] + more)
+
+    def listen(self, q):
+        """程式聽不懂的那一句：打開 AI 聽這一次，聽完自動關。"""
+        a = self.app
+        if self.job or self.run.running:
+            return
+
+        def go(v):
+            self._open(True)
+            self.think(q, v)
+            a.ai._once_end()
+        self._look(go) if a.p.clips else go(None)
 
     def show_all(self):
         self.tell("我會做這些：\n" + "\n".join(f"‧ {f.name}：{f.desc.split('（')[0]}" for f in S.FNS))
@@ -521,22 +582,52 @@ class AssistantPanel(QWidget):
         self.run.run(calls, done, step)
 
     # ------------------------------------------------ 文字工作
-    def need_ai(self) -> bool:
+    def _open(self, once):
+        a = self.app
+        if not a.ai.on():
+            a.set_brain(True, once)
+        elif not once and not a.cfg.use_brain:
+            a.set_brain(True)
+
+    def need_ai(self, what="這一項", again=None) -> bool:
+        """要用本機 AI 的工作：可以用就 True；關著就問要不要打開（按了才問，不會自己提醒）。again＝打開以後接著做。"""
         p = self.app.ai.problem()
         if not p:
             return True
+        if p == localai.OFF and again:
+            c = Card()
+            c.add(_lab(f"{what}要用本機 AI，現在是關著的。", "aistep"))
+            c.add(_lab(f"打開{self._secs()}。", "muted"))
+
+            def go(once):
+                if self.job or self.run.running:
+                    return
+                c.hide()
+                c.deleteLater()
+                self._open(once)
+                again()
+                self.app.ai._once_end()                      # 沒有真的用到（例如正在匯出）也要關回去
+
+            def no():
+                c.clear()
+                c.add(_lab("好，不用。", "muted"))
+            c.add(Row([_btn("打開，寫完自動關", lambda: go(True), gold=True), _btn("打開，先不關", lambda: go(False)),
+                       _btn("改請 Claude 幫忙", lambda: self.app.library.show_ai("Claude")), _btn("不用了", no)]))
+            self._put(c)
+            return False
         self.tell("這一項要用本機 AI。" + ("" if p == "還沒有 AI 模型" else p + "。"),
                   [_btn("裝本機 AI", self.setup_card, gold=True), _btn("改請 Claude 幫忙", lambda: self.app.library.show_ai("Claude"))])
         return False
 
-    def write(self, kind):
+    def write(self, kind, me=True):
         a = self.app
         if self.job:
             return
         if not S.Facts(a).main:
             return self.tell("時間軸上還沒有照片或影片，我不知道要寫什麼。")
-        self.me(kind)
-        if not self.need_ai():
+        if me:
+            self.me(kind)
+        if not self.need_ai(kind, lambda: self.write(kind, False)):
             return
         prompt, n = aitext.WRITE[kind]
         c = self.tell("我看一下影片裡有什麼…")
@@ -551,13 +642,28 @@ class AssistantPanel(QWidget):
             out = S.tw(out).strip()
             lab.setText(out)
             lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            once = a.ai.once                                 # 這次寫完就關：按「再…」也是打開再寫一次、寫完又關
             bs = [_btn("複製", lambda: (QApplication.clipboard().setText(out), a.say("複製好了", "ok")))]
             lines = [x.strip() for x in out.splitlines() if x.strip()]
             if kind == "想片名":
-                bs = [_btn(x[:16], lambda x=x: self.propose([S.Call(S.FN["加標題"], [], 4.0, x)]), tip="放在片頭") for x in lines[:3]] + bs
+                lab.setText("想了幾個，按「用這個」就放到片頭：")
+                for x in lines[:5]:
+                    r = QWidget()
+                    rh = QHBoxLayout(r)
+                    rh.setContentsMargins(0, 0, 0, 0)
+                    rh.addWidget(_lab(x), 1)
+                    rh.addWidget(_btn("用這個", lambda x=x: self.propose([S.Call(S.FN["加標題"], [], 4.0, x)]), tip="放在片頭"), 0, Qt.AlignTop)
+                    c.add(r)
             elif kind == "寫旁白":
                 bs.append(_btn("當字幕放上去", lambda: self.put_lines(lines)))
-            bs.append(_btn("再寫一次", lambda: self.write(kind)))
+
+            def more():
+                if not self.job and not self.run.running:
+                    if once and a.ai.problem() == localai.OFF:
+                        self._open(True)
+                    self.write(kind)
+                    a.ai._once_end()
+            bs.append(_btn("再想幾個" if kind == "想片名" else "再寫一次", more))
             c.add(Row(bs))
             c.add(_lab("這是草稿，記得自己看過。", "muted"))
 
@@ -586,7 +692,7 @@ class AssistantPanel(QWidget):
         a.after_edit(audio=False)
         a.say(f"{len(lines)} 句旁白放到字幕了（不喜歡按 Ctrl+Z）", "ok")
 
-    def fix_subs(self):
+    def fix_subs(self, me=True):
         """改字幕錯字：先用規則、再用 AI，列出來打勾才改。"""
         a = self.app
         cs = sorted(S.Facts(a).subs or S.Facts(a).titles, key=lambda c: c.start)
@@ -594,7 +700,8 @@ class AssistantPanel(QWidget):
             return self.tell("還沒有字幕可以看。")
         if self.job:
             return
-        self.me("改字幕錯字")
+        if me:
+            self.me("改字幕錯字")
         ids, old = [c.id for c in cs], [c.text for c in cs]
         new = [aitext.rule_fix(t) for t in old]
         c = self.tell("正在看字幕…")
@@ -631,7 +738,18 @@ class AssistantPanel(QWidget):
                 c.add(_lab(f"改好 {k} 句（不喜歡按 Ctrl+Z）。", "aistep"))
             c.add(Row([_btn("改這些", ok, gold=True), _btn("不要", lambda: self._no(c))]))
         if not a.ai.ready():
-            return finish("（裝了本機 AI 可以找得更仔細）")
+            off = a.ai.problem() == localai.OFF
+            finish("（先用規則看過。打開本機 AI 可以找得更仔細）" if off else "（裝了本機 AI 可以找得更仔細）")
+            if off:
+                def again():
+                    if not self.job and not self.run.running:
+                        c.hide()
+                        c.deleteLater()
+                        self._open(True)
+                        self.fix_subs(False)
+                        a.ai._once_end()
+                c.add(Row([_btn("打開 AI 再看一次", again, tip="看完自動關")]))
+            return
 
         def go(k):
             if k >= len(new):
@@ -647,7 +765,7 @@ class AssistantPanel(QWidget):
             self.refresh()
         go(0)
 
-    def translate(self, lang="英文"):
+    def translate(self, lang="英文", me=True):
         a = self.app
         import json
         cs = sorted(S.Facts(a).subs or S.Facts(a).titles, key=lambda c: c.start)
@@ -656,8 +774,9 @@ class AssistantPanel(QWidget):
             return
         if not cs:
             return self.tell("沒有可以翻的字幕（已經是兩行的不會再翻）。")
-        self.me(f"字幕翻{lang}")
-        if not self.need_ai():
+        if me:
+            self.me(f"字幕翻{lang}")
+        if not self.need_ai("翻字幕", lambda: self.translate(lang, False)):
             return
         ids, old, new = [c.id for c in cs], [c.text.strip() for c in cs], []
         c = self.tell("正在翻…")
@@ -742,6 +861,9 @@ class AssistantPanel(QWidget):
                   "裝好以後不用網路，你的照片和影片不會離開這台電腦。",
                   [_btn("我已經有了，選檔案", self.pick_model, gold=True), _btn(f"下載（{size / 1e9:.1f} GB）", self.download)])
 
+    def _how(self):
+        return "現在可以說長一點的話，或一次說好幾件事。" if self.app.cfg.use_brain else "\n平常關著，不占電腦；要寫東西時按了才問你要不要打開，也可以自己按最上面的開關。"
+
     def pick_model(self):
         old = os.path.dirname(self.app.cfg.brain or "")
         f, _ = QFileDialog.getOpenFileName(self, "選 AI 模型檔", old if os.path.isdir(old) else os.path.expanduser("~"), "AI 模型 (*.gguf)")
@@ -750,7 +872,7 @@ class AssistantPanel(QWidget):
         if f:
             self.app.cfg.brain = os.path.normpath(f)
             self.app.qs.setValue("settings", self.app.settings_json())
-            self.tell(f"好，用這一個：{localai.model_name(f)}。")
+            self.tell(f"好，用這一個：{localai.model_name(f)}。" + self._how())
             self.warmed = False
             self.opened()
 
@@ -781,7 +903,7 @@ class AssistantPanel(QWidget):
                 lab.setText(err)
                 c.add(Row([_btn("繼續下載", self.download)]))
             else:
-                lab.setText("AI 裝好了，檔案也核對過是官方的。現在可以說長一點的話，或一次說好幾件事。")
+                lab.setText("AI 裝好了，檔案也核對過是官方的。" + self._how())
                 a.say("本機 AI 裝好了", "ok")
                 self.warmed = False
                 if self.isVisible():

@@ -111,6 +111,9 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QListWidget#findlist::item:selected {{ background: {c['panel3']}; border: none; }}
     QLabel#findname {{ font-weight: bold; background: transparent; }}
     QFrame#aicard {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#aiswitch {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#aiswitch[on="true"] {{ border: 1px solid #20B8A0; }}
+    QFrame#aiswitch QLabel {{ background: transparent; }}
     QFrame#askme {{ background: #1C4E45; border: none; border-radius: 10px; margin-left: 36px; }}
     QFrame#askme QLabel {{ color: white; }}
     QLabel#aistep {{ font-weight: bold; }}

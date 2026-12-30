@@ -282,7 +282,7 @@ class LocalAI(QObject):
             self.cancel()
             if self.cur is None and self.engine:
                 threading.Thread(target=self.engine.close, daemon=True).start()
-            self.state = "休息"
+            self.state = "讓位" if self.held else "休息"
         self.changed.emit()
 
     def _once_end(self):

@@ -119,7 +119,7 @@ class HelpActions:
             kinds[c.kind] = kinds.get(c.kind, 0) + 1
         lines = [f"影音工坊 v{VERSION}　狀況報告　{time.strftime('%Y-%m-%d %H:%M')}", f"電腦：{platform.platform()}　Python {sys.version.split()[0]}",
                  f"影片：{self.p.ratio}，{self.p.duration():.0f} 秒，{', '.join(f'{k} {n}' for k, n in kinds.items())}；主軌 {len(f.main)} 段",
-                 f"本機 AI：{model_name(find_model(self.cfg.brain)) or '沒有'}（{self.ai.state}）"]
+                 f"本機 AI：{model_name(find_model(self.cfg.brain)) or '沒有'}（{'開' if self.ai.on() else '關'}，{self.ai.state}）"]
         if title:
             lines += [f"做到一半失敗的工作：{title}", f"訊息：{hide(msg)[-1500:]}"]
         lines.append(f"最後一行訊息：{hide(self.status.text())}")
