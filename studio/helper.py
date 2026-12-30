@@ -137,9 +137,18 @@ class Helper(QObject):
         if a.p.media and not a.p.clips and idle > 25:
             return "place", f"{len(a.p.media)} 個素材還在左邊，還沒放進影片。要我依拍攝時間幫你排好嗎？", "好，幫我排", _c("排上時間軸", "照拍攝時間排")
         f = S.Facts(a)
-        if len(f.photos) >= 4 and idle > 45 and not f.music and not f.trans and not f.made and not any(c.keyframes for c in f.photos) and self.done < 3:
-            return "finish", "照片都排好了。要我接著幫你配音樂、讓照片慢慢動、加轉場，開頭結尾也慢慢出現嗎？", "好，幫我做", \
-                _c("產生配樂", "照片動起來", "AI 配轉場", "開頭淡入、結尾淡出")
+        v = a.watch.fresh()                                 # 背景已經把整支看過了才說話；沒看完、沒有根據就不打擾
+        if v is None or idle < 45 or self.done >= 3:
+            return None
+        from . import understand as U
+        xs = U.ideas(a, v)
+        must = [x for x in xs if x.level >= U.MUST]
+        if len(f.photos) >= 4 and not f.music and not f.trans and not f.made and not any(c.keyframes for c in f.photos):
+            pick = [x for x in xs if x.fn in ("產生配樂", "照片動起來", "AI 配轉場", "開頭淡入、結尾淡出")]
+            if len(pick) >= 2:
+                return "finish", f"照片都排好了。要我接著幫你做「{'、'.join(x.fn for x in pick)}」嗎？", "好，幫我做", _c(*[x.fn for x in pick])
+        if must:
+            return "better", "整支看過了：" + "；".join(x.why for x in must[:2]) + "。要不要看我建議怎麼改？", "好，看一下", lambda: self._panel(lambda p: p.review())
         return None
 
     def tick(self):

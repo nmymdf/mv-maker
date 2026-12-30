@@ -10664,6 +10664,7 @@ def run_smoke(app, w):
 
             def say(q, do=True):
                 p_.ask(q)
+                wait(lambda: not p_.job)                     # 會先把整支影片看一遍
                 if not p_.pending:
                     bad.append("no proposal: " + q)
                     return []
@@ -10866,6 +10867,135 @@ def run_smoke(app, w):
         report.append(f"v62 bad={bad}")
         if bad:
             report.append("FAIL v62")
+
+    def s_v63():
+        """v6.3 看懂整支影片：先看再動手；已經好的不動；說過不要的不再提；記得想做成什麼；AI 沒有根據的建議不算。"""
+        import copy as _c63, json as _j63, tempfile as _tf63, time as _t63
+        from PIL import Image as _I63
+        from . import assistant as _S, understand as _U
+        from .ai_local import data_file
+        from .model import Clip as _C63, Project as _P63
+        bad = []
+        p_ = w.ai_panel or (w.show_right("assistant"), w.ai_panel)[1]
+        saved_, hist_, sel_, tok_ = w.p, _c63.copy(w.hist), list(w.sel), w.proj_token
+        ask_, ready_, conf_, prob_, on_ = w.ai.ask, w.ai.ready, w.confirm, w.ai.problem, w.cfg.guide
+
+        def wait(ok, secs=60):
+            e_ = _t63.time() + secs
+            while _t63.time() < e_ and not ok():
+                app.processEvents()
+                _t63.sleep(0.01)
+            return ok()
+        still = lambda: not (w.jobs.busy() or p_.run.running or p_.job)
+        said = lambda: p_.list.itemAt(p_.list.count() - 2).widget().v.itemAt(0).widget().text()
+        names = lambda: [c.fn.name for c, _b in p_.pending[1]] if p_.pending else []
+        try:
+            ph = [os.path.abspath(data_file(os.path.join("demo_photos", n + ".jpg"))) for n in ("n_sunsetbeach_1", "f_pizza", "p_family_1", "w_dog_4", "n_snowmountain_3", "w_market_1")]
+            dark = os.path.join(_tf63.mkdtemp(), "阿公.jpg")
+            _I63.open(os.path.abspath(data_file(os.path.join("demo_photos", "p_man_4.jpg")))).convert("RGB").point(lambda x: int((x / 255) ** 1.6 * 78)).save(dark, quality=92)
+            w.confirm = lambda *a, **k: True
+
+            def film(fs, done=False):
+                w.p = _P63.new("16:9")
+                w.new_token()
+                mt = w.p.main_track().id
+                for i, f in enumerate(fs):
+                    c = _C63("photo", mt, i * 5.0, 5.0, f, src_len=5.0)
+                    if done:
+                        c.motion = "慢慢放大"
+                        if i:
+                            c.trans, c.trans_dur = "淡入淡出", 0.6
+                    w.p.clips.append(c)
+                if done:
+                    from . import musicgen
+                    f = os.path.join(os.path.dirname(dark), "歌.wav")
+                    if not os.path.exists(f):
+                        musicgen.write("溫馨木吉他", 40.0, f, 7)
+                    w.p.clips[0].anim_in, w.p.clips[-1].anim_out = "淡入", "淡出"
+                    at = next(t for t in w.p.tracks if t.kind == "audio")
+                    w.p.clips.append(_C63("audio", at.id, 0.0, len(fs) * 5.0, f, src_len=40.0, fade_out=2.0))
+                w.sel = []
+                w.p_rev += 1
+                w.refresh_all()
+                w.open_assistant()
+            w.ai.ready, w.ai.problem = (lambda: False), (lambda: "還沒有 AI 模型")
+            # 已經很好的影片：不找事做、不亂動
+            film(ph, True)
+            j0 = w.p.to_json()
+            p_.ask("你看哪裡可以更好")
+            wait(still)
+            if p_.pending or "很好" not in said():
+                bad.append(f"good film {names()} {said()}")
+            for q_, t_ in (("幫我配轉場", "已經有轉場"), ("配個音樂", "已經有音樂"), ("臉太暗了", "沒有找到太暗")):
+                p_.ask(q_)
+                wait(still)
+                if p_.pending or t_ not in said():
+                    bad.append(f"should not touch: {q_} {names()} {said()}")
+            if w.p.to_json() != j0:
+                bad.append("good film changed")
+            # 只有一張太暗、沒有音樂：說得出是哪一張、只修那一張
+            film(ph[:2] + [dark] + ph[3:])
+            p_.ask("你看哪裡可以更好")
+            wait(still)
+            if not {"AI 補光", "產生配樂"} <= set(names()):
+                bad.append(f"ideas {names()}")
+            else:
+                c_ = next(c for c, _b in p_.pending[1] if c.fn.name == "AI 補光")
+                if [w.p.clip(i).path for i in c_.who] != [dark]:
+                    bad.append("dark who")
+            shot("63_review")()
+            # 說不要 → 記住，不再提；自己又說要 → 可以
+            no_ = names()
+            p_._no(p_.pending[0])
+            if any(x.fn in no_ for x in _U.ideas(w, w.watch.fresh())):
+                bad.append("asked again after no")
+            p_.ask("臉太暗了")
+            wait(still)
+            if names() != ["AI 補光"] or "AI 補光" in w.mind.no:
+                bad.append(f"want again {names()} {w.mind.no}")
+            c_, b_ = p_.pending
+            p_.go([x for x, _ in b_], c_)
+            wait(still)
+            if sum(bool(getattr(c, "_light", None)) for c in w.p.clips) != 1:
+                bad.append("fixed more than needed")
+            # AI 的回覆要有根據；記得想做成什麼（復原、存檔都還在）
+            film(ph, True)
+            box = []
+            w.watch.need(box.append)
+            wait(lambda: box)
+            v_ = box[0]
+            r_ = lambda d, q: _S.reply(w, _j63.dumps(d, ensure_ascii=False), q, v_)
+            if r_({"ask": "請你看", "do": [{"f": "卡點閃光"}, {"f": "拿掉這張", "who": [2]}]}, "弄好一點")[0]:
+                bad.append("no evidence accepted")
+            if r_({"ask": "聊天", "do": [{"f": "一鍵 AI 修圖"}]}, "謝謝你")[0]:
+                bad.append("thanks → edit")
+            r_({"ask": "聊天", "do": [], "no": "好", "goal": "給阿嬤過生日"}, "這是要給阿嬤過生日的")
+            w.checkpoint()
+            w.p.clips[1].dur = 4.0
+            w.after_edit()
+            w.undo()
+            if w.mind.goal != "給阿嬤過生日" or _P63.from_json(w.p.to_json()).goal != "給阿嬤過生日":
+                bad.append(f"goal {w.mind.goal}")
+            r_({"ask": "聊天", "do": [], "goal": "公司尾牙"}, "很好看")
+            if w.mind.goal != "給阿嬤過生日":
+                bad.append("made-up goal")
+            t_ = _S.user_text(w, "你好", "", v_)
+            if "阿嬤過生日" not in t_ or os.path.dirname(ph[0]) in t_ or len(t_) > 1500:
+                bad.append(f"text {len(t_)}")
+            # 看到一半又改了影片：不會用到舊的
+            w.p_rev += 1
+            if w.watch.fresh() is not None:
+                bad.append("stale view")
+        except Exception:
+            bad.append("exception " + traceback.format_exc()[-1500:])
+        finally:
+            w.ai.ask, w.ai.ready, w.ai.problem, w.confirm, w.cfg.guide = ask_, ready_, prob_, conf_, on_
+            w.p, w.hist, w.sel, w.proj_token = saved_, hist_, [x_ for x_ in sel_ if saved_.clip(x_)], tok_
+            w.show_right("props")
+            w.refresh_all()
+        report.append(f"v63 bad={bad}")
+        if bad:
+            report.append("FAIL v63")
 
     def s_v61():
         """v6.1 首頁：九格示範影片真的在播、離開就停；每一格都真的按下去，看有沒有帶到、做到。"""
@@ -11116,7 +11246,7 @@ def run_smoke(app, w):
             (11400, s_edit_test), (12000, s_claude_test),
             (12200, s_color_tab), (12800, shot("14_color")), (13000, s_speed_tab), (13600, shot("15_speed")),
             (13800, s_back_props), (13900, s_lib("貼圖")), (14500, shot("16_stickers")), (14700, s_lib("範本")),
-            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v59f), (15929, s_v61), (15929, s_v62), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
+            (15100, shot("17_templates")), (15300, s_v3_test), (15400, s_ui_buttons), (15500, s_v5_ui), (15550, s_v5_edit), (15600, s_v2_ai), (15800, s_v2_pack), (15900, s_v21_song), (15910, s_v3), (15915, s_v31), (15916, s_v32), (15917, shot("28_hot")), (15918, s_v33), (15919, s_v34), (15920, s_v36), (15921, shot("29_keyframes")), (15922, s_v371), (15923, s_v40), (15924, s_v311), (15925, s_v312), (15926, s_v313), (15927, s_v314), (15928, s_v315), (15929, s_v316), (15929, s_v317), (15929, s_v3172), (15929, s_v3173), (15929, s_v3174), (15929, s_v318), (15929, s_v319), (15929, s_v320), (15929, s_v321), (15929, s_v322), (15929, s_v323), (15929, s_v324), (15929, s_v325), (15929, s_v326), (15929, s_v327), (15929, s_v328), (15929, s_v329), (15929, s_v330), (15929, s_v331), (15929, s_v332), (15929, s_v333), (15929, s_v334), (15929, s_v335), (15929, s_v336), (15929, s_v337), (15929, s_v338), (15929, s_v339), (15929, s_v340), (15929, s_v341), (15929, s_v342), (15929, s_v343), (15929, s_v344), (15929, s_v345), (15929, s_v346), (15929, s_v347), (15929, s_v348), (15929, s_v349), (15929, s_v350), (15929, s_v351), (15929, s_v352), (15929, s_v353), (15929, s_v354), (15929, s_v355), (15929, s_v356), (15929, s_v357), (15929, s_v358), (15929, s_v359), (15929, s_v360), (15929, s_v361), (15929, s_v362), (15929, s_v363), (15929, s_v364), (15929, s_v365), (15929, s_v366), (15929, s_v367), (15929, s_v368), (15929, s_v369), (15929, s_v370), (15929, s_v3_71), (15929, s_v372), (15929, s_v373), (15929, s_v374), (15929, s_v375), (15929, s_v376), (15929, s_v378), (15929, s_v379), (15929, s_v377), (15929, s_v380), (15929, s_v381), (15929, s_v382), (15929, s_v383), (15929, s_v384), (15929, s_v385), (15929, s_v386), (15929, s_v387), (15929, s_v388), (15929, s_v389), (15929, s_v390), (15929, s_v392), (15929, s_v393), (15929, s_v394), (15929, s_v395), (15929, s_v396), (15929, s_v397), (15929, s_v3101), (15929, s_v41), (15929, s_v41b), (15929, s_v42), (15929, s_v43), (15929, s_v44), (15929, s_v45), (15929, s_v46), (15929, s_v47), (15929, s_v48), (15929, s_v49), (15929, s_v410), (15929, s_v411), (15929, s_v412), (15929, s_v413), (15929, s_v414), (15929, s_v415), (15929, s_v416), (15929, s_v417), (15929, s_v418), (15929, s_v419), (15929, s_v420), (15929, s_v421), (15929, s_v52), (15929, s_v53), (15929, s_v54), (15929, s_v55), (15929, s_v56), (15929, s_v57), (15929, s_v58), (15929, s_v59), (15929, s_v59b), (15929, s_v59c), (15929, s_v59d), (15929, s_v59e), (15929, s_v59f), (15929, s_v61), (15929, s_v62), (15929, s_v63), (15929, s_v422), (15929, s_v422b), (15920, s_lib("音樂")), (15950, shot("27_music")), (16000, shot("18_v3_timeline")),
             (16200, s_lib("音效")), (16700, shot("19_sfx")), (16900, s_lib("字卡")), (19000, shot("20_cards")),
             (19200, s_lib("元素")), (21600, shot("21_elements")), (21800, s_lib("範本")), (22300, shot("22_templates")),
             (22500, s_lib("濾鏡")), (23200, shot("23_filters")),

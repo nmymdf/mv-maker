@@ -244,6 +244,7 @@ class Project:
     master_pan: float = 0.0       # v5.5 混音台：總音量的左右
     limiter: bool = True          # v5.5 總音量太大自動壓住，不破音
     note: str = ""                # 專案說明（Claude 做的專案會寫做法、用了哪些素材）
+    goal: str = ""                # v6.3 這支影片想做成什麼（剪片助手聽到的；存在專案檔裡）
     made_by: str = ""             # "Claude" = Claude 在對話裡做的
     chapter_bar: bool = False     # v5.2 匯出時畫章節進度條（只在匯出用的複本打開）
     path: str = ""

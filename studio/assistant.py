@@ -306,6 +306,8 @@ FNS = [
 ]
 FN = {f.name: f for f in FNS}
 
+LOOK = "AI 健檢"                 # 「幫我看看」「哪裡怪」這一類沒有說哪裡的話，都走這裡
+
 # 做好以後順便問一句（那一步常常接著要做的）
 NEXT = {"產生配樂": ("跟音樂快慢", "AI 配轉場"), "排上時間軸": ("一鍵 AI 修圖", "產生配樂"), "照拍攝時間排": ("AI 配轉場",),
         "語音轉字幕": ("改字幕錯字",), "AI 配轉場": ("開頭淡入、結尾淡出",), "一鍵 AI 修圖": ("照片動起來",), "改成直式": ("對準人臉", "直式字躲開按鈕")}
@@ -508,9 +510,22 @@ _NOT = re.compile(r"不要(?:動|改|用|再)|別|為什麼|怎麼會|是什麼|
 _AND = re.compile(r"然後|再(?!按)|接著|順便|還有|跟著.*然後|，.*，|、")
 
 
+_OPEN = re.compile(r"(哪裡|哪些|什麼).{0,4}(可以|要|需要|能).{0,4}(改|更好|加強|調整|注意)|還(有|要|能|可以).{0,3}(什麼|哪裡|哪些).{0,6}(改|做|加強|更好)?|接下來(要|該|可以)?(做什麼|怎麼做|怎麼辦|呢)"
+                   r"|幫我(看看|看一下|檢查)(?!.*(字幕|錯字))|(整支|整個|讓它|影片)?.{0,3}(弄|變|改|做)?.{0,2}(更好看|好看一點|完整一點|好一點)|給.{0,3}(意見|建議)")
+
+
+def is_open(app, q) -> bool:
+    """「幫我看看」「弄好看一點」：沒有說哪裡、也沒有說要什麼 → 先看完整支影片再說。"""
+    q = tw(q)
+    return len(_n(q)) <= 24 and bool(_OPEN.search(q)) and not which(app, q) and not _Q.search(q) \
+        and not re.search(r"這張|那張|這段|那段|第|字|標題|音樂|歌|聲音|臉|顏色|暗|亮|黃|糊|歪|轉場|順序|溫馨|熱鬧|感覺|不要|不用|為什麼|怎麼(做|用|弄)的", q)
+
+
 def quick(app, q) -> list | None:
     """很清楚的話馬上聽懂；沒把握回 None（交給 AI）。"""
     q = tw(q.strip())
+    if is_open(app, q):
+        return [Call(FN[LOOK])]
     t = _Q.search(q)
     who = which(app, q)
     bare = _Q.sub("", q)
@@ -606,20 +621,31 @@ WORDS = {
 
 
 # ================================================================ 問本機 AI
-SYSTEM = ("你是影片剪輯軟體「影音工坊」裡的助手。使用者用平常的話說想做什麼，你挑要用的功能。\n"
-          "規則：只用清單裡的功能，照要做的順序，只挑真的需要的，通常一個就夠，最多四個。\n"
-          "who＝對哪幾張做，填影片清單的編號；說「全部」或沒說是哪一張就不要填。說「這張、這段」就填標了「選到」的。\n"
-          "n＝數字，t＝要寫的字或風格，用得到才填。\n"
-          "清單做不到的、跟剪影片無關的、要動到電腦檔案的（刪檔案、上傳、寄信），do 給空的，no 用一句話老實說做不到。\n功能：\n"
+SYSTEM = ("你是影片剪輯軟體「影音工坊」裡的助手。使用者用平常的話說想做什麼，你先看懂整支影片，再挑要用的功能。\n"
+          "先分清楚他是哪一種（ask）：\n"
+          "指定＝他說了要做什麼、或說了哪裡不好；請你看＝他沒說哪裡，要你看看、弄好一點、問接下來做什麼；問問題＝他想知道一件事；聊天＝道謝、稱讚、說好了不用改。\n"
+          "規則：\n"
+          "1. 只用清單裡的功能，照要做的順序，只挑真的需要的，通常一個就夠，最多四個。\n"
+          "2. 請你看：只從「需要幫忙的地方」挑，先挑最影響這支影片的；那裡寫沒有，do 就給空的，no 說現在這樣很好。不要為了有事做而做。\n"
+          "3. 問問題、聊天：do 給空的，no 用影片資料裡的事實回答一句。資料裡沒有就說不知道。\n"
+          "4. 他說過不要的，除非他自己又說要，不要再提。\n"
+          "5. who＝對哪幾張做，填影片清單的編號；說「太暗的那張、有人說話的那段、海邊那幾張」就從清單找出是哪幾張。說「全部」或沒說是哪一張就不要填。說「這張、這段」就填標了「選到」的。\n"
+          "6. n＝數字，t＝要寫的字或風格，用得到才填。\n"
+          "7. goal＝他這句話說了這支影片要做給誰、做什麼用、想要什麼感覺，才照他的話填；沒說不要填。\n"
+          "8. 清單做不到的、跟剪影片無關的、要動到電腦檔案的（刪檔案、上傳、寄信），do 給空的，no 用一句話老實說做不到。\n功能：\n"
           + "\n".join(f"{f.name}：{f.desc}" for f in FNS)
-          + "\n\n例子：\n阿公的臉黑黑的 → {\"do\":[{\"f\":\"AI 補光\"}]}\n每張停四秒就好 → {\"do\":[{\"f\":\"改成幾秒\",\"n\":4}]}\n"
-            "第二張不好看拿掉 → {\"do\":[{\"f\":\"拿掉這張\",\"who\":[2]}]}\n片頭寫花蓮之旅，再配個音樂 → {\"do\":[{\"f\":\"加標題\",\"t\":\"花蓮之旅\"},{\"f\":\"產生配樂\"}]}\n"
-            "幫我訂高鐵票 → {\"do\":[],\"no\":\"訂票我做不到，我只會剪影片\"}")
+          + "\n\n例子：\n阿公的臉黑黑的 → {\"ask\":\"指定\",\"do\":[{\"f\":\"AI 補光\"}]}\n每張停四秒就好 → {\"ask\":\"指定\",\"do\":[{\"f\":\"改成幾秒\",\"n\":4}]}\n"
+            "第二張不好看拿掉 → {\"ask\":\"指定\",\"do\":[{\"f\":\"拿掉這張\",\"who\":[2]}]}\n"
+            "片頭寫花蓮之旅，再配個音樂 → {\"ask\":\"指定\",\"do\":[{\"f\":\"加標題\",\"t\":\"花蓮之旅\"},{\"f\":\"產生配樂\"}]}\n"
+            "（需要幫忙的地方：沒有）你看還要改什麼 → {\"ask\":\"請你看\",\"do\":[],\"no\":\"整支看過了，現在這樣很好，可以匯出了\"}\n"
+            "這是要放給同學會看的 → {\"ask\":\"聊天\",\"do\":[],\"no\":\"好，我記住了\",\"goal\":\"放給同學會看\"}\n"
+            "幫我訂高鐵票 → {\"ask\":\"指定\",\"do\":[],\"no\":\"訂票我做不到，我只會剪影片\"}")
 SCHEMA = {"type": "object", "properties": {
+    "ask": {"type": "string", "enum": ["指定", "請你看", "問問題", "聊天"]},
     "do": {"type": "array", "maxItems": 4, "items": {"type": "object", "properties": {
         "f": {"type": "string", "enum": [f.name for f in FNS]}, "who": {"type": "array", "maxItems": 12, "items": {"type": "integer"}},
         "n": {"type": "number"}, "t": {"type": "string", "maxLength": 60}}, "required": ["f"], "additionalProperties": False}},
-    "no": {"type": "string", "maxLength": 60}}, "required": ["do"], "additionalProperties": False}
+    "no": {"type": "string", "maxLength": 60}, "goal": {"type": "string", "maxLength": 30}}, "required": ["ask", "do"], "additionalProperties": False}
 
 
 def scene_text(app) -> str:
@@ -635,7 +661,11 @@ def scene_text(app) -> str:
     return "影片：" + head + ("\n" + "\n".join(rows) if rows else "，時間軸是空的" + (f"（左邊有 {len(p.media)} 個素材還沒放）" if p.media else ""))
 
 
-def user_text(app, q, before="") -> str:
+def user_text(app, q, before="", view=None) -> str:
+    """整支影片看過了就給完整的（影片放前面：同一支影片問第二句時，AI 不用重讀，比較快）。"""
+    if view is not None:
+        from .understand import text
+        return text(app, view) + f"\n使用者說：{tw(q)}"
     return scene_text(app) + (f"\n剛才做了：{before}" if before else "") + f"\n使用者說：{tw(q)}"
 
 
@@ -680,6 +710,38 @@ def parse(app, out, q="") -> tuple:
             continue
         calls.append(Call(fn, who, float(n) if n is not None else None, t))
     return calls, "" if calls else (j.get("no") or "").strip()
+
+
+def reply(app, out, q="", view=None) -> tuple:
+    """AI 的回覆，用整支影片的事實再核對一次：(要做的, 要說的話, 是不是請我們看看)。順便記住想做成什麼。"""
+    import json
+    calls, no = parse(app, out, q)
+    try:
+        j = json.loads(out)
+    except ValueError:
+        return calls, no, False
+    ask, goal = j.get("ask", ""), (j.get("goal") or "").strip()
+    g = set(_n(goal))
+    if goal and len(g & set(_n(tw(q)))) >= len(g) * 0.6:       # 他真的有說的才記
+        app.mind.goal = tw(goal)
+    if ask == "聊天":
+        return [], no, False
+    look = ask == "請你看" or bool(calls) and all(c.fn.name == LOOK for c in calls)
+    if look and view is not None:
+        from .understand import ideas
+        ok = {i.fn: i for i in ideas(app, view)}
+        calls = [Call(c.fn, list(ok[c.fn.name].who), c.n, c.t) for c in calls if c.fn.name in ok]      # 沒有根據的不要
+        return calls, no, True
+    return calls, no, look and not calls
+
+
+def aim(app, calls, view) -> list:
+    """沒說哪一張的修圖：直接指到真的有問題的那幾張（不用「全部，只修有需要的」這種說法）。"""
+    if view is None:
+        return calls
+    from .understand import ideas
+    ok = {i.fn: i.who for i in ideas(app, view)}
+    return [Call(c.fn, list(ok[c.fn.name]), c.n, c.t) if not c.who and c.fn.on == "pic" and c.fn.mark and not c.fn.takes and ok.get(c.fn.name) else c for c in calls]
 
 
 # ================================================================ 做

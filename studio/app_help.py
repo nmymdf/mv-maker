@@ -49,6 +49,9 @@ class HelpActions:
         self._asker = _Asker(self)
         netgate.setup(self._asker)
         self.net_changed()
+        from .understand import Mind, Watcher
+        self.mind = Mind(self)
+        self.watch = Watcher(self)
         self.helper = Helper(self)
         self.jobs.started.connect(self._ai_job)
         self.jobs.finished.connect(self._ai_job_end)

@@ -57,9 +57,40 @@ def music_clips(p: Project):
     return [c for c in cs if c.path in songs]
 
 
+_LOOK: dict = {}                 # 看過的畫面記起來：改了時間軸再看一次，只要看新的
+
+
+def look(c) -> dict:
+    """看一個畫面：亮度、顏色、霧、雜點、清楚、歪、黑邊、人臉（只看原本的檔案，同一個檔案只看一次）。"""
+    import cv2
+    import numpy as np
+    from mvmaker.autopick import _dhash
+    from .app_edit import EditActions as E, bar_crop, blur_ratio, tilt_angle
+    key = (c.path, os.path.getmtime(c.path), (round(c.src_in, 1), round(c.src_span(), 1)) if c.kind == "video" else 0)
+    if key in _LOOK:
+        return _LOOK[key]
+    img = _pic(c)[:, :, :3]
+    face = E._face_box(c.path) if c.kind == "photo" else None
+    info = E.light_info(img, face)
+    r = {"expo": E.exposure_bad(info), "light": E.light_need(img, face, c.path if c.kind == "photo" else ""), "color": E.wb_cast(img),
+         "haze": E.haze_plan(E.haze_info(img)), "blur": blur_ratio(img), "noise": E.denoise_plan(E.noise_level(_pic(c, 960))),
+         "tilt": tilt_angle(_pic(c, 720)), "face": face}
+    if c.kind == "video":
+        from .engine import frozen_frame
+        fr = [frozen_frame(c.path, round(c.src_in + c.src_span() * u, 2), 480) for u in (0.2, 0.5, 0.8)]
+    else:
+        fr = [img]
+    r["bars"] = bar_crop(fr)
+    r["hash"] = (_dhash(img), cv2.resize(img, (8, 8), interpolation=cv2.INTER_AREA).astype(np.int16))
+    while len(_LOOK) > 3000:
+        _LOOK.pop(next(iter(_LOOK)))
+    _LOOK[key] = r
+    return r
+
+
 def scan(p: Project, skip: dict | None = None, progress=lambda f: None, cancelled=lambda: False, log=lambda m: None) -> list:
     """skip = {"fixed": 已經用 AI 修過的片段 id, …}（記號不存在專案檔裡，由主視窗給）。"""
-    from .app_edit import EditActions as E, bar_crop, blur_ratio, safe_shift, tilt_angle
+    from .app_edit import EditActions as E, safe_shift
     from .audio import loudness_db
     from .engine import media_dims
     skip = skip or {}
@@ -79,33 +110,14 @@ def scan(p: Project, skip: dict | None = None, progress=lambda f: None, cancelle
     W, H = p.size(360)
     ar = W / max(1, H)
     hit = {k: [] for k in ("light", "color", "haze", "noise", "soft", "tilt", "bars", "face", "ratio", "blur", "expo", "dup")}
-    bars, seen, memo = {}, [], {}
+    bars, seen = {}, []
     main = p.main_track().id
     for i, c in enumerate(sorted(vis, key=lambda c: c.start)):
         if cancelled():
             return []
         progress(0.75 * i / max(1, len(vis)))
-        key = (c.path, round(c.src_in, 1) if c.kind == "video" else 0)
         try:
-            if key not in memo:
-                img = _pic(c)[:, :, :3]
-                face = E._face_box(c.path) if c.kind == "photo" else None
-                info = E.light_info(img, face)
-                r = {"expo": E.exposure_bad(info), "light": E.light_need(img, face, c.path if c.kind == "photo" else ""), "color": E.wb_cast(img),
-                     "haze": E.haze_plan(E.haze_info(img)), "blur": blur_ratio(img), "noise": E.denoise_plan(E.noise_level(_pic(c, 960))),
-                     "tilt": tilt_angle(_pic(c, 720)), "face": face}
-                if c.kind == "video":
-                    from .engine import frozen_frame
-                    fr = [frozen_frame(c.path, round(c.src_in + c.src_span() * u, 2), 480) for u in (0.2, 0.5, 0.8)]
-                else:
-                    fr = [img]
-                r["bars"] = bar_crop(fr)
-                import cv2
-                import numpy as np
-                from mvmaker.autopick import _dhash
-                r["hash"] = (_dhash(img), cv2.resize(img, (8, 8), interpolation=cv2.INTER_AREA).astype(np.int16))
-                memo[key] = r
-            r = memo[key]
+            r = look(c)
         except Exception as ex:
             log(f"看不懂 {os.path.basename(c.path)}：{ex}")
             continue
@@ -143,7 +155,7 @@ def scan(p: Project, skip: dict | None = None, progress=lambda f: None, cancelle
     fixable = list(dict.fromkeys(hit["light"] + hit["color"] + hit["haze"] + hit["noise"]))
     if fixable:
         parts = [f"{t} {n(k)}" for k, t in (("light", "太暗或逆光"), ("color", "顏色偏黃偏藍"), ("haze", "霧霧的"), ("noise", "顆粒多")) if hit[k]]
-        add("light", f"{len(fixable)} 個畫面可以修得更好（{'、'.join(parts)}）", fixable)
+        add("light", f"{len(fixable)} 個畫面可以修得更好（{'、'.join(parts)}）", fixable, by={k: hit[k] for k in ("light", "color", "haze", "noise") if hit[k]})
     if hit["tilt"]:
         add("tilt", f"{n('tilt')} 個畫面拍歪了", hit["tilt"])
     if hit["bars"]:

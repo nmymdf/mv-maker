@@ -80,6 +80,8 @@ def main(out=None):
     w.p = p
     order = [c.id for c in S.Facts(w).main]
     w.sel = [order[6]]
+    from studio.understand import look_all
+    view = look_all(p)                                      # 檔案是假的：只看得到檔名、長度、字幕
     eng = localai.Engine(os.environ["AV_LLM_EXE"], os.environ["AV_LLM_MODEL"]) if os.environ.get("AV_LLM_MODEL") else None
     if eng:
         t = time.time(); eng.start(); print("開 AI", round(time.time() - t, 1), "秒")
@@ -92,7 +94,9 @@ def main(out=None):
                 t = time.time(); calls, no, how, raw = S.quick(w, q), "", "程式", ""
                 if calls is None:
                     if eng:
-                        raw = eng.chat(S.SYSTEM, S.user_text(w, q), S.SCHEMA, 160); calls, no = S.parse(w, raw, q); how = "AI"
+                        raw = eng.chat(S.SYSTEM, S.user_text(w, q, "", view), S.SCHEMA, 200); how = "AI"
+                        calls, no, look = S.reply(w, raw, q, view)
+                        if look and not calls: calls = [S.Call(S.FN[S.LOOK])]      # 請我們看看 = 走「整支看一遍」
                     else:
                         calls, how = [], "-"
                 s, g = time.time() - t, good(calls, want, order)

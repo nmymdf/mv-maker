@@ -2598,6 +2598,7 @@ class Actions:
         self._closing = True
         self.jobs.cancel()
         self.ai.stop()
+        self.watch.stop()
         self.autosave()
         self.pause()
         if self.player:

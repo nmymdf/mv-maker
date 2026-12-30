@@ -137,6 +137,7 @@ class AssistantPanel(QWidget):
         self.run = S.Runner(app)
         self.job = None                 # 正在想的那一件
         self.pending = None             # 還沒回答的提議
+        self.asked_q = ""               # 這個提議是回答哪一句話
         self.before = ""                # 剛才做了什麼（下一句「再亮一點」才聽得懂）
         self.warmed = False
         v = QVBoxLayout(self)
@@ -156,7 +157,7 @@ class AssistantPanel(QWidget):
         self.sc.setWidget(w)
         self.sc.verticalScrollBar().rangeChanged.connect(lambda _a, b: self.sc.verticalScrollBar().setValue(b))
         v.addWidget(self.sc, 1)
-        self.tools = Row([_btn("找問題", app.ai_checkup, tip="AI 健檢：整支看一遍，列出問題"),
+        self.tools = Row([_btn("找問題", lambda: (self._drop(), self.me("找問題"), self.review("找問題")), tip="整支看一遍，只說真的可以更好的地方"),
                           _btn("改錯字", app.ai_fix_subs, tip="字幕的錯字、同音字，列出來打勾才改"), _btn("翻英文", app.ai_translate_subs, tip="字幕變成中英兩行"),
                           _btn("想片名", lambda: self.write("想片名")), _btn("寫旁白", lambda: self.write("寫旁白")), _btn("寫歌詞", lambda: self.write("寫歌詞"))])
         v.addWidget(self.tools)
@@ -225,11 +226,22 @@ class AssistantPanel(QWidget):
         self.refresh()
         if not self.warmed and self.app.ai.ready():
             self.warmed = True
-            self.app.ai.ask(S.SYSTEM, "你好", lambda _v: self.refresh(), lambda _m: None, n=1)
+            self.app.ai.ask(S.SYSTEM, "你好", lambda _v: (self.refresh(), self._warm()), lambda _m: None, n=1)
+
+    def _warm(self):
+        """AI 先讀好這支影片，使用者打第一句話時就不用等它讀。"""
+        a = self.app
+        if a.p.clips and a.ai.ready() and self.isVisible():
+            a.watch.need(lambda v: None if self.job or a.ai.busy() or a.jobs.busy() else a.ai.ask(S.SYSTEM, S.user_text(a, "你好", "", v), lambda _v: None, lambda _m: None, n=1))
 
     # ------------------------------------------------ 聽
     def send(self):
         if self.job:
+            if self.job.get("look"):                         # 還在看影片：不等了
+                self.app.watch.forget()
+                self.job["end"]()
+                self.job = None
+                return self.refresh()
             self.app.ai.cancel(self.job)
             return
         q = self.edit.text().strip()
@@ -244,12 +256,73 @@ class AssistantPanel(QWidget):
         self._drop()
         self.me(q)
         calls = S.quick(a, q)
+        if calls and calls[0].fn.name == S.LOOK:
+            return self.review(q)
         if calls is not None:
-            return self.propose(calls)
+            from .understand import CHECK
+            if a.p.clips and any(c.fn.name in CHECK and not c.who for c in calls):
+                return self._look(lambda _v: self.propose(calls, q=q))     # 先看過整支，才知道真的要動哪幾張、或不用動
+            return self.propose(calls, q=q)
         if not a.ai.ready():
             return self.choices(q)
         if a.jobs.busy() and self.app._ai_held:
             return self.choices(q, "正在匯出影片，AI 先讓出電腦")
+        if a.p.clips and a.watch.fresh() is None:                # 動手以前先看懂整支影片
+            return self._look(lambda v: self.think(q, v))
+        self.think(q, a.watch.fresh())
+
+    def _look(self, then):
+        """把整支影片看一遍再往下做（看過的有記住，通常馬上就好）。"""
+        a = self.app
+        v = a.watch.fresh()
+        if v is not None:
+            return then(v)
+        c = self.tell("我先把整支影片看一遍…")
+        lab = c.v.itemAt(0).widget()
+        tick = QTimer(c, interval=400)
+        tick.timeout.connect(lambda: lab.setText(f"我先把整支影片看一遍… {a.watch.percent}%"))
+        tick.start()
+        me = self.job = {"look": True}
+
+        def got(v):
+            if self.job is not me:
+                return
+            tick.stop()
+            c.hide()
+            c.deleteLater()
+            self.job = None
+            self.refresh()
+            then(v)
+        me["end"] = lambda: (tick.stop(), lab.setText("好，停了。"))
+        a.watch.need(got)
+        self.refresh()
+
+    def review(self, q=""):
+        """「幫我看看哪裡可以更好」：整支看過，只說真的有根據的；沒有就說很好，不找事做。"""
+        a = self.app
+        if self.job or self.run.running:
+            return
+        if not a.p.clips and not a.p.media:
+            return self.tell("還沒有照片或影片。先按左邊「媒體」的「匯入素材」。")
+
+        def got(v):
+            from . import understand as U
+            xs = U.ideas(a, v)
+            rest = [f.title for f in v.finds if f.key in ("gap", "missing", "fast", "blink", "expo")]
+            if rest:                                         # 助手沒有直接的功能、AI 健檢會修或要自己看的
+                self.tell("整支看過了，要先注意：\n" + "\n".join("‧ " + t for t in rest), [_btn("看詳細、能修的一起修", a.ai_checkup)])
+                if not xs:
+                    return
+            if not xs:
+                a.mind.note(q, "看過了，沒有要改的")
+                return self.tell("整支看過了，沒有找到需要改的地方，現在這樣就很好。" + (f"\n（你說過不要「{'、'.join(a.mind.here().no)}」，我就沒有再提。）" if a.mind.here().no else ""), [_btn("去匯出", lambda: self.propose([S.Call(S.FN["匯出"])]))])
+            top = [x for x in xs if x.level >= U.MUST][:4] or xs[:3]
+            self.propose([S.Call(S.FN[x.fn], list(x.who)) for x in top], "整支看過了，這幾個地方可以更好：" if len(top) > 1 else "整支看過了，只有一個地方可以更好：",
+                         why={x.fn: x.why for x in top}, q=q)
+        self._look(got)
+
+    def think(self, q, view):
+        a = self.app
         c = self.tell("我想一下…")
         lab = c.v.itemAt(0).widget()
         n = {"k": 0}
@@ -267,10 +340,14 @@ class AssistantPanel(QWidget):
 
         def done(out):
             end()
-            cs, no = S.parse(a, out, q)
+            cs, no, look = S.reply(a, out, q, view)
             if cs:
-                self.propose(cs)
+                from .understand import ideas
+                self.propose(cs, "整支看過了，這樣會更好：" if look else "", q=q, why={x.fn: x.why for x in ideas(a, view)} if look and view else None)
+            elif look:
+                self.review(q)
             elif no:
+                a.mind.note(q, "聊了一下")
                 self.tell(S.tw(no))
             else:
                 self.choices(q)
@@ -281,7 +358,7 @@ class AssistantPanel(QWidget):
                 self.tell("好，停了。")
             else:
                 self.choices(q, msg)
-        self.job = a.ai.ask(S.SYSTEM, S.user_text(a, q, self.before), done, fail, S.SCHEMA, 160)
+        self.job = a.ai.ask(S.SYSTEM, S.user_text(a, q, self.before, view), done, fail, S.SCHEMA, 160)
         self.refresh()
 
     def choices(self, q, why=""):
@@ -298,9 +375,28 @@ class AssistantPanel(QWidget):
         self.tell("我會做這些：\n" + "\n".join(f"‧ {f.name}：{f.desc.split('（')[0]}" for f in S.FNS))
 
     # ------------------------------------------------ 提議 → 做 → 改回
-    def propose(self, calls, lead=""):
+    def propose(self, calls, lead="", why=None, q="", sure=False):
+        """why = 每一件的理由（程式看到的事實）；sure = 已經說過不需要，他還是要。"""
         a = self.app
         self._drop()
+        reason, v = why or {}, a.watch.fresh()
+        if v is not None and not reason and not sure:            # 他說要做的，其實已經好了：照實說，不亂動
+            from .understand import fine
+            say, keep = [], []
+            for c in calls:
+                t, alt = fine(a, c, v)
+                (say.append((c, t, alt)) if t else keep.append(c))
+            if say and not keep:
+                a.mind.note(q, "看過了，不需要")
+                bs = [_btn("還是要做", lambda: self.propose(calls, q=q, sure=True))] if any(self._can(c) for c, _t, _a in say) else []
+                bs += [_btn("改成「" + alt + "」", lambda alt=alt: self.propose([S.Call(S.FN[alt])], q=q)) for _c, _t, alt in say if alt and not S.blocked(a, S.Call(S.FN[alt]))]
+                return self.tell("\n".join(t + "。" for _c, t, _a in say), bs)
+            calls = keep or calls
+            if say:
+                lead = lead or "；".join(f"{t}，{c.fn.name}就不用做" for c, t, _a in say) + "。其他的我會這樣做："
+        calls = S.aim(a, calls, v)
+        a.mind.want([c.fn.name for c in calls] if not reason else [])
+        self.asked_q = q
         asked = {c.fn.name for c in calls}
         calls = S.chain(a, calls)
         rows, ok = [], []
@@ -330,7 +426,9 @@ class AssistantPanel(QWidget):
             if why:
                 card.add(_lab(f"✕ {c.fn.name}：{why}", "muted"))
                 continue
-            if c.fn.name not in asked:
+            if c.fn.name in reason:
+                who = reason[c.fn.name]
+            elif c.fn.name not in asked:
                 who = "還沒有音樂，先做一首" if c.fn.name == "產生配樂" else "素材還沒放進影片，先排好"
             text = name + (f"\n{who}" if who else "")
             if len(ok) == 1:
@@ -358,7 +456,15 @@ class AssistantPanel(QWidget):
                 pass
             self.pending = None
 
+    def _can(self, c) -> bool:
+        """「還是要做」有沒有用：修圖類的功能只動有問題的，再按也不會變。"""
+        return c.fn.name in ("AI 配轉場", "產生配樂", "開頭淡入、結尾淡出", "語音轉字幕") and not S.blocked(self.app, c)
+
     def _no(self, card, text="好，不做。"):
+        if self.pending and text == "好，不做。":                 # 記住他不要的，之後不再提
+            names = [c.fn.name for c, _b in self.pending[1]]
+            self.app.mind.refuse(names)
+            self.app.mind.note(self.asked_q, "他不要「" + "、".join(names) + "」")
         card.clear()
         card.add(_lab(text, "muted"))
         self.pending = None
@@ -391,6 +497,8 @@ class AssistantPanel(QWidget):
             for n, why in bad:
                 card.add(_lab(f"{n}：{why}", "muted"))
             self.before = "、".join(good)
+            if good:
+                a.mind.note(self.asked_q, "做了" + self.before)
             bs = []
             if changed and good != ["回到上一步"]:
                 rev = a.p_rev
@@ -399,6 +507,8 @@ class AssistantPanel(QWidget):
                     if a.p_rev != rev:
                         return a.say("後來又改過別的了，請按 Ctrl+Z 一步一步改回", "warn")
                     a.undo()
+                    a.mind.refuse(good)
+                    a.mind.note(self.asked_q, "做完他改回來了")
                     card.clear()
                     card.add(_lab("已經改回原來的樣子。", "muted"))
                 bs.append(_btn("改回", undo))
