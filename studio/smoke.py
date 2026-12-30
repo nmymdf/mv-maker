@@ -10847,6 +10847,8 @@ def run_smoke(app, w):
                 bad.append("report privacy")
             # 真的模型（有設定時才測）
             w.ai.ask, w.ai.ready, w.ai.problem = ask_, ready_, prob_
+            use_ = w.cfg.use_brain
+            w.cfg.use_brain = True
             if os.environ.get("AV_LLM_MODEL") and w.ai.ready():
                 got = {}
                 w.ai.ask(_S.SYSTEM, _S.user_text(w, "先照拍的時間排好，再配上轉場"), lambda v: got.update(v=v), lambda m: got.update(v="失敗 " + m), _S.SCHEMA, 160)
@@ -10859,6 +10861,7 @@ def run_smoke(app, w):
                 if w.ai.engine and w.ai.engine.alive():
                     bad.append("engine still running while exporting")
                 w.ai.release()
+            w.cfg.use_brain = use_
         except Exception:
             bad.append("exception " + traceback.format_exc()[-1500:])
         finally:
@@ -10971,6 +10974,66 @@ def run_smoke(app, w):
             r_ = lambda d, q: _S.reply(w, _j63.dumps(d, ensure_ascii=False), q, v_)
             if r_({"ask": "請你看", "do": [{"f": "卡點閃光"}, {"f": "拿掉這張", "who": [2]}]}, "弄好一點")[0]:
                 bad.append("no evidence accepted")
+            # 「使用本機 AI 模型」開關：預設關、關著完全不載入；打開用一次會等下一批、做完自動關；正在想的時候關掉也馬上放掉
+            from . import localai as _LA63
+            from .app import Settings as _St63
+            if _St63().use_brain:
+                bad.append("brain should default off")
+            made_, eng_, fe_, fm_, ram_ = [], _LA63.Engine, _LA63.find_engine, _LA63.find_model, _LA63.free_ram
+
+            class _Eng63:
+                def __init__(self, exe, model):
+                    self.model, self.up = model, False
+                    made_.append(self)
+
+                def start(self, stopped=None, wait=0):
+                    self.up = True
+
+                def alive(self):
+                    return self.up
+
+                def close(self):
+                    self.up = False
+
+                def chat(self, system, user, schema, n, temp, stopped, cb=None):
+                    e_ = _t63.time() + (30 if user == "很久" else 0.05)
+                    while _t63.time() < e_:
+                        if stopped():
+                            raise _LA63.Stopped()
+                        _t63.sleep(0.01)
+                    return "好"
+            use63_, box_ = w.cfg.use_brain, []
+            w.ai.ready, w.ai.problem = ready_, prob_
+            try:
+                _LA63.Engine, _LA63.find_engine, _LA63.find_model, _LA63.free_ram = _Eng63, (lambda: "x"), (lambda c="": __file__), (lambda: 1 << 40)
+                w.set_brain(False)
+                w.ai.ask("s", "u", box_.append, box_.append)
+                if w.ai.ready() or w.ai.problem() != _LA63.OFF or box_ != [_LA63.OFF] or made_:
+                    bad.append(f"off still loads {box_} {len(made_)}")
+                box_.clear()
+                w.set_brain(True, once=True)
+                w.ai.ask("s", "一", lambda v: (box_.append(v), w.ai.ask("s", "二", box_.append, box_.append)), box_.append)
+                wait(lambda: len(box_) == 2, 10)
+                if box_ != ["好", "好"] or len(made_) != 1 or not made_[0].up:
+                    bad.append(f"once batches {box_} {len(made_)}")
+                wait(lambda: not made_[0].up, 10)
+                if made_[0].up or w.ai.on() or w.cfg.use_brain:
+                    bad.append("once did not close")
+                w.set_brain(True)
+                if not _j63.loads(w.qs.value("settings")).get("use_brain"):
+                    bad.append("switch not kept")
+                box_.clear()
+                w.ai.ask("s", "很久", box_.append, box_.append)
+                wait(lambda: len(made_) == 2 and made_[1].up, 10)
+                w.set_brain(False)
+                wait(lambda: box_ and not made_[1].up, 10)
+                if made_[1].up or box_ != ["停止了"] or w.ai.state != "休息":
+                    bad.append(f"off while thinking {box_} {w.ai.state}")
+            finally:
+                _LA63.Engine, _LA63.find_engine, _LA63.find_model, _LA63.free_ram = eng_, fe_, fm_, ram_
+                w.ai.engine = None
+                w.set_brain(use63_)
+                w.ai.ready, w.ai.problem = (lambda: False), (lambda: "還沒有 AI 模型")
             # 模型檔放在別的硬碟：選一次就記住、存檔重讀還在；檔案不見了照實說，不叫人重新下載
             from PySide6.QtWidgets import QFileDialog as _FD63
             from . import localai as _L63

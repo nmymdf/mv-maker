@@ -45,7 +45,7 @@ class HelpActions:
         from .helper import Helper
         from .localai import LocalAI
         self.ai_panel = None
-        self.ai = LocalAI(self, lambda: getattr(self.cfg, "brain", ""))
+        self.ai = LocalAI(self, lambda: getattr(self.cfg, "brain", ""), lambda: self.cfg.use_brain)
         self._asker = _Asker(self)
         netgate.setup(self._asker)
         self.net_changed()
@@ -56,6 +56,13 @@ class HelpActions:
         self.jobs.started.connect(self._ai_job)
         self.jobs.finished.connect(self._ai_job_end)
         self._ai_held = False
+
+    def set_brain(self, on, once=False):
+        """「使用本機 AI 模型」開關。once＝打開來用這一次，做完自動關（不記進設定）。關掉就馬上把記憶體和顯示卡還出來。"""
+        if not (on and once):
+            self.cfg.use_brain = bool(on)
+            self.qs.setValue("settings", self.settings_json())
+        self.ai.switch(on, once)
 
     def net_changed(self):
         netgate.off = getattr(self.cfg, "net", "") == "全部不要上網"

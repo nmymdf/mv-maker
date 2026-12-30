@@ -215,6 +215,7 @@ class Settings:
     model: str = "claude-sonnet-5-5"
     autosave: bool = True
     brain: str = ""                    # 自己選的本機 AI 模型檔；空白 = 共用資料夾裡的那一個
+    use_brain: bool = False            # 使用本機 AI 模型（Archie 12/30：平常關著，有需要的時候再開）
     net: str = "每次先問我"            # 上網：每次先問我／可以自動看有沒有新版／全部不要上網
     guide: bool = True                 # 使用指引（提醒、技巧、步驟卡）全部的開關
 

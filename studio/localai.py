@@ -23,6 +23,7 @@ SHA = {"Qwen3.5-9B-Q4_K_M.gguf": "03b74727a860a56338e042c4420bb3f04b2fec5734175f
        "Qwen3.5-4B-Q4_K_M.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"}
 URL = "https://huggingface.co/unsloth/{0}-GGUF/resolve/main/{0}-Q4_K_M.gguf"
 IDLE_SECS = 600
+OFF = "本機 AI 現在關著"
 
 
 class AIError(RuntimeError):
@@ -243,9 +244,11 @@ class LocalAI(QObject):
     changed = Signal()                          # 狀態變了
     _back = Signal(object, object)              # (fn, 值)：回主執行緒
 
-    def __init__(self, parent=None, chosen=lambda: ""):
+    def __init__(self, parent=None, chosen=lambda: "", want=lambda: True):
         super().__init__(parent)
         self.chosen = chosen
+        self.want = want                        # 設定裡的開關（平常關著）
+        self.once = False                       # 只為這一次打開：做完自動關
         self.engine: Engine | None = None
         self.state = "休息"                     # 休息 / 準備 / 想 / 讓位
         self.held = 0                           # >0：匯出中，AI 先讓位
@@ -267,7 +270,25 @@ class LocalAI(QObject):
             return "這個版本沒有附本機 AI 引擎"
         if not find_model(self.chosen()):
             return f"找不到你選的 AI 模型檔：{self.chosen()}" if self.chosen() else "還沒有 AI 模型"
-        return ""
+        return "" if self.on() else OFF
+
+    def on(self) -> bool:
+        return bool(self.once or self.want())
+
+    def switch(self, on, once=False):
+        """開：用到才載入。關：正在做的停下來，引擎馬上關掉，記憶體和顯示卡都還出來。"""
+        self.once = bool(on and once)
+        if not self.on():
+            self.cancel()
+            if self.cur is None and self.engine:
+                threading.Thread(target=self.engine.close, daemon=True).start()
+            self.state = "休息"
+        self.changed.emit()
+
+    def _once_end(self):
+        """只開這一次：接著還有下一批（翻譯一次翻幾句）就等它，都沒有了才關。"""
+        if self.once:
+            QTimer.singleShot(1500, lambda: self.switch(False) if self.once and not self.busy() else None)
 
     def ready(self) -> bool:
         return not self.problem()
@@ -281,6 +302,9 @@ class LocalAI(QObject):
     def ask(self, system, user, done, fail=None, schema=None, n=300, temp=0.0, on_text=None):
         """回傳工作代號（cancel 用）。done(文字)、fail(訊息)、on_text(到目前的文字) 都在主執行緒呼叫。"""
         j = {"a": (system, user, schema, n, temp), "done": done, "fail": fail or (lambda m: None), "text": on_text, "stop": False}
+        if not self.on():
+            j["fail"](OFF)
+            return None
         if self.held:
             j["fail"]("正在匯出影片，AI 先讓出電腦；匯出好了再問我")
             return None
@@ -319,7 +343,7 @@ class LocalAI(QObject):
                 if self._quit:
                     return
                 j = self.cur = self.queue.pop(0)
-            stopped = lambda: j["stop"] or self._quit or self.held > 0
+            stopped = lambda: j["stop"] or self._quit or self.held > 0 or not self.on()
             try:
                 exe, m = find_engine(), find_model(self.chosen())
                 if self.engine is None or not self.engine.alive() or self.engine.model != m:
@@ -351,8 +375,9 @@ class LocalAI(QObject):
                 self.last = time.time()
                 with self._cv:
                     self.cur = None
-                if self.held and self.engine:
+                if (self.held or not self.on()) and self.engine:
                     self.engine.close()
+                self._back.emit(lambda _v: self._once_end(), None)
                 self._set("讓位" if self.held else "可以" if self.engine and self.engine.alive() else "休息")
 
     def _idle(self):
