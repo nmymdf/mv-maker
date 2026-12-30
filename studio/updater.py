@@ -18,6 +18,8 @@ UA = {"User-Agent": "AVStudio-updater"}
 
 
 def _get(url, rng=None, timeout=60) -> bytes:
+    from . import netgate
+    netgate.check("update")
     h = dict(UA)
     if rng:
         h["Range"] = f"bytes={rng[0]}-{rng[1]}"

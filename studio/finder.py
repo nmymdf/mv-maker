@@ -10,6 +10,8 @@ from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 WORDS = {
+    "剪片助手": "助手 幫忙 不會 AI 問 聊",
+    "改字幕錯字": "錯字 同音字 聽錯", "字幕翻英文": "英文 翻譯 英文字幕",
     "AI 健檢": "檢查 有沒有問題 哪裡不好 怪怪的 不知道 幫我看",
     "一鍵 AI 修圖": "照片不好看 修照片 修圖 變漂亮 太暗 偏黃 霧霧的 全部修",
     "AI 補光": "臉太暗 臉黑 臉黑黑的 太暗 逆光 背光 看不清楚臉 亮一點 變亮 天空太亮",
@@ -154,6 +156,7 @@ def build_index(app) -> list:
         if name not in names:
             names.add(name)
             out.append((name, note, WORDS.get(name, ""), fn))
+    add("剪片助手", "用說的，我來做", app.open_assistant)
     add("AI 健檢", "找出整支影片的問題", app.ai_checkup)
     add("影片精靈", "選資料夾，自動做成影片", app.wizard_open)
     add("歌詞 MV", "選歌、歌詞、照片，字幕跟著唱", app.lyric_mv_open)
@@ -166,6 +169,7 @@ def build_index(app) -> list:
             ("裁切", "裁掉上下左右", app.focus_crop), ("分離音訊", "影片的聲音分開成一段", app.detach_audio),
             ("靜音", "選到的片段關掉聲音", app.mute_selected), ("模糊背景", "照片完整顯示，旁邊模糊", app.blur_fill_toggle),
             ("加標題", "在紅線的位置加字", app.add_text), ("字幕表", "像 Excel 一次改全部", app.open_subs),
+            ("改字幕錯字", "列出來，打勾才改", app.ai_fix_subs), ("字幕翻英文", "變成中英兩行", app.ai_translate_subs),
             ("語音轉字幕", "聽說話自動打字", app.ai_subtitles), ("歌詞對時間", "歌詞自動對準歌聲", app.ai_lyrics),
             ("產生配樂", "選風格，電腦自己做音樂", app.make_music), ("錄旁白", "用麥克風錄音", app.toggle_record),
             ("混音台", "每一軌的音量", lambda: app.show_right("mixer")), ("音量統一", "先選兩段以上有聲音的", app.loudness_match),
@@ -281,7 +285,13 @@ class Finder(QLineEdit):
         f = self._pop()
         self.list.clear()
         rh = int(self.fontMetrics().height() * 1.9)
-        rows = self.hits or [("沒有找到，換個說法試試", "例如：太暗、字幕、音樂太長", "", None)]
+        if q:                                               # 最後一列：整句交給助手（找不到時按 Enter 就是它）
+            me = [("問剪片助手", f"「{q if len(q) <= 14 else q[:13] + '…'}」", "", lambda q=q: self.app.open_assistant(q))]
+            from . import assistant as S
+            c = S.quick(self.app, q)
+            top = bool(c) and c[0].fn.name not in [h[0] for h in self.hits]      # 助手聽得懂、清單裡卻沒有那個功能 → 助手排第一
+            self.hits = me + self.hits[:5] if top else self.hits[:5] + me
+        rows = self.hits
         for name, note, _w, fn in rows:
             it = QListWidgetItem()
             it.setSizeHint(QSize(10, rh))

@@ -142,6 +142,7 @@ def _settings_rows():
             ("ui_scale", "時間軸高度", "combo", ["小", "標準", "大", "特大"]),
             ("preview_q", "預覽畫質", "combo", ["流暢", "標準", "清晰"]),
             ("§", "AI"), ("whisper", "語音辨識", "combo", list(WHISPER_MODELS)),
+            ("net", "上網", "combo", ["每次先問我", "可以自動看有沒有新版", "全部不要上網"]),
             ("api_key", "Claude 金鑰", "text"), ("model", "Claude 模型", "text"),
             ("§", "其他"), ("autosave", "自動存檔", "bool"), ("guide", "使用指引（提醒和技巧）", "bool")]
 

@@ -76,6 +76,8 @@ def model_path(name: str, progress=None) -> str:
             return p
     out = os.path.join(models_dir(), fn)
     tmp = out + ".part"
+    from . import netgate
+    netgate.check("model")
     req = urllib.request.Request(url, headers={"User-Agent": "AVStudio"})
     with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length") or approx)
@@ -526,26 +528,42 @@ WHISPER_MODELS = {"快速（base）": "base", "標準（small）": "small", "準
 _WHISPER = {}
 
 
+def _whisper_here(size, root) -> bool:
+    """這個大小的模型電腦裡已經有了嗎（有就完全不連網）。"""
+    if os.path.isdir(size):
+        return True
+    try:
+        from faster_whisper.utils import download_model
+        download_model(size, cache_dir=root, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
 def whisper_model(size="small", log=None):
     if size in _WHISPER:
         return _WHISPER[size]
     from faster_whisper import WhisperModel
     root = os.path.join(models_dir(), "whisper")
     os.makedirs(root, exist_ok=True)
+    here = _whisper_here(size, root)
+    if not here:
+        from . import netgate
+        netgate.check("whisper")
     if log:
-        log(f"載入語音辨識模型（{size}）…第一次使用會先下載，請稍候")
+        log(f"載入語音辨識模型（{size}）…" + ("" if here else "正在下載，請稍候"))
     from . import gpu
     dev, ct, note = gpu.whisper_device()
     m = None
     if dev == "cuda":
         try:
-            m = WhisperModel(size, device="cuda", compute_type=ct, download_root=root)
+            m = WhisperModel(size, device="cuda", compute_type=ct, download_root=root, local_files_only=here)
             LAST_DEVICE["whisper"] = note
         except Exception as ex:
             gpu.set_cuda_failed(str(ex))
             m = None
     if m is None:
-        m = WhisperModel(size, device="cpu", compute_type="int8", download_root=root,
+        m = WhisperModel(size, device="cpu", compute_type="int8", download_root=root, local_files_only=here,
                          cpu_threads=max(1, (os.cpu_count() or 2) - 1))
         LAST_DEVICE["whisper"] = "CPU"
     if log:
@@ -1017,6 +1035,14 @@ def tts(text: str, voice: str, rate: int = 0, out_dir: str | None = None) -> str
     out = proxy.key_path(key, ".mp3")
     if os.path.exists(out):
         return out
+    if vid != "sapi":
+        from . import netgate
+        try:
+            netgate.check("tts")                             # 會把這段文字送出去：先問
+        except netgate.Refused:
+            if os.name != "nt":
+                raise
+            vid = "sapi"                                     # 不要上網：改用 Windows 內建的聲音
     if vid != "sapi":
         try:
             import asyncio

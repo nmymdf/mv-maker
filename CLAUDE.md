@@ -493,3 +493,11 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   Reel 一條背景執行緒輪流算 9 格(先轉成 jpg 放記憶體、縮到剛好大小、busy = 還沒畫完就跳過;看不到首頁就停),字和陰影 _overlay 只畫一次;RecentCard 有縮圖(project_picture)。
   app.start_way(k):**先選檔案(取消就留在首頁)再開新的**,photos/mv → 精靈已填好資料夾、hot/vertical/greet → _start_template 用自己的照片預覽(hot_mine=proj_token 時換哪一款都看自己的照片,_vs_saved 預覽放大)、
   photo3d/fix/subs 直接做、edit 排上時間軸;_home_top 首頁藏剪輯按鈕。demo.MY_RATIO 剪同款預覽照專案比例;_pro_film 做好會 close_demo。smoke s_v61(9 格都在播、每格真的按下去、真的做一支直式)。
+- v6.2.0(Archie 12/30:「可以做的全部動手做,local AI 要成為助力」「新手卡住時 AI 也要跳出來協助,甚至幫忙作業」):剪片助手。
+  `assistant.py` FNS 約 70 種工作(Fn:主視窗方法或小動作、on 對什麼做、mark 做過的記號、need、cuts)、quick()(程式先聽:WORDS 說法只對上一個功能才算)、SYSTEM/SCHEMA/parse(本機 AI 只能挑功能;said() 數字和字話裡沒有就丟掉)、
+  blocked/describe(照實說,不用 AI 的句子)、chain(沒音樂先配樂)、Runner(一次復原、片段不見自動還原、對拍前等拍子分析);**加新功能要在 FNS 加一行、WORDS 加說法**,考試 tools/eval_assistant.py(9B 100/103,4B 95/103)。
+  `localai.py` 引擎 llama-server(打包在 _internal/llm,tools/get_engine.py 抓 Vulkan 版;只連 127.0.0.1、每次換鑰匙、--offline、Windows job object 跟著關)、LocalAI(用到才開、10 分鐘沒用就關、匯出 hold/release)、
+  模型**和小管家共用** %LOCALAPPDATA%\\LocalButler\\models(9B 優先,cfg.brain 可自選)、Download(續傳、核對 sha256)。`aipanel.py` 右邊面板(prop_stack index 7、show_right("assistant");開著時 select/refresh_props 不換頁)。
+  `aitext.py` 改錯字(RULES 同音字規則+AI+safe_fix 讀音把關)、翻譯、片名旁白歌詞、explain 錯誤白話。`helper.py` 新手卡住(素材沒排/一直要先選/一直復原/工作失敗/照片排好卻停住)右下角小卡片,跟使用指引同一個開關。
+  `netgate.py` **每個連網的地方連之前都要 check(代號)**(smoke 掃原始碼),設定「上網」三種;auto_check_update 預設不連。`app_help.py` HelpActions。whisper 已下載就 local_files_only。
+  smoke s_v62(AV_LLM_EXE/AV_LLM_MODEL 有設就用真模型);.github/workflows/test-ai.yml 推 wip59 時在 Windows 用 4B 真的測。

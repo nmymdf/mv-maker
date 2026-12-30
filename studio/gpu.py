@@ -333,6 +333,8 @@ def download_cuda(progress=None, cancelled=lambda: False, log=None):
 
 
 def _get(url, start=None, end=None):
+    from . import netgate
+    netgate.check("cuda")
     h = {"User-Agent": "AVStudio"}
     if start is not None:
         h["Range"] = f"bytes={start}-{end}"

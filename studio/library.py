@@ -682,12 +682,12 @@ class Library(QWidget):
         a = self.app
         wiz = CardButton("影片精靈", "wand", a.wizard_open, "選一個資料夾，自動分段、挑好照片、配音樂，做成影片", gold=True)
         many = lambda *fs: [f() for f in fs]
-        common = [wiz,
+        common = [CardButton("剪片助手", "mic", a.open_assistant, "用平常的話說想做什麼，例如「阿嬤的臉太暗」，我先說要怎麼做，你同意才動手", gold=True), wiz,
                   CardButton("一鍵 AI 修圖", "sun", a.ai_autofix_toggle, "太暗、偏黃、霧霧的才會修；沒選 = 全部；再按一次改回"),
                   CardButton("歌詞對時間", "clock", a.ai_lyrics, "歌詞自動對準歌聲"),
                   CardButton("語音轉字幕", "mic", a.ai_subtitles, "影片裡說的話，自動打成字幕"),
                   CardButton("精華短片", "star", a.ai_highlight_reel, "長影片自動剪成 15 秒～3 分鐘"),
-                  CardButton("去除雜音", "noise", lambda: a.set_on_selected("denoise_ai", True), "先選說話的影片：去掉背景噪音，只留人聲")]
+                  ]
         probs = [CardButton("太暗、逆光", "sun", a.backlight_fix_toggle, "AI 補光；沒選 = 全部；再按一次改回"),
                  CardButton("顏色怪怪的", "contrast", a.white_balance_toggle, "AI 白平衡：偏黃、偏藍、偏綠調回自然；再按一次改回"),
                  CardButton("糊糊的", "target", a.ai_sharpen_toggle, "AI 清晰；沒選 = 全部；再按一次改回"),

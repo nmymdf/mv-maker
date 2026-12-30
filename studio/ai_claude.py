@@ -310,6 +310,8 @@ def call_api(p: Project, task: str, request: str, api_key: str, model: str = "cl
              progress=None, cancelled=lambda: False, log=None, focus: dict | None = None) -> dict:
     if not api_key:
         raise RuntimeError("還沒有填 Claude API 金鑰（設定 → AI）")
+    from . import netgate
+    netgate.check("claude")
     if log:
         log("整理素材縮圖…")
     sheets = contact_sheets(p, 40)

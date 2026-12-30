@@ -260,7 +260,7 @@ class MoreActions:
         box.setWindowTitle("語音辨識用顯示卡加速")
         box.setText(f"偵測到 NVIDIA 顯示卡（{ad['name'] if ad else 'NVIDIA'}）。\n\n"
                     f"語音辨識可以改用顯示卡，大約快 3 倍，但要先下載 NVIDIA 的加速檔（約 {gpu.CUDA_SIZE_MB // 100 / 10:.1f} GB），"
-                    "只要下載一次。\n\n下載完會自動繼續；如果顯示卡不能用，會自動改回 CPU。")
+                    "只要下載一次。\n會連到 PyPI（NVIDIA 官方套件），不會送出你的任何資料。\n\n下載完會自動繼續；如果顯示卡不能用，會自動改回 CPU。")
         b_yes = box.addButton("下載並使用顯示卡", QMessageBox.AcceptRole)
         b_cpu = box.addButton("這次先用 CPU", QMessageBox.RejectRole)
         b_never = box.addButton("不要再問", QMessageBox.DestructiveRole)
@@ -272,6 +272,8 @@ class MoreActions:
         if box.clickedButton() is not b_yes:
             self._cuda_skip = True
             return False
+        from . import netgate
+        netgate.grant("cuda")                                # 上面那一格已經說清楚要下載什麼、也同意了
 
         def done(_r):
             self.say("顯示卡加速檔下載完成", "ok")
@@ -494,6 +496,8 @@ class MoreActions:
     def auto_check_update(self):
         """開程式 8 秒後在背景看有沒有新版（一天最多一次）；有的話只在下面狀態列說一聲。"""
         import time as _t
+        if self.cfg.net != "可以自動看有沒有新版":            # Archie 12/30：要上網一定先告訴剪片的人
+            return
         last = float(self.qs.value("update_checked", 0) or 0)
         if _t.time() - last < 20 * 3600:
             return
@@ -513,6 +517,11 @@ class MoreActions:
     def check_update(self):
         from . import updater
         from .model import VERSION
+        from . import netgate
+        try:
+            netgate.check("update")
+        except netgate.Refused as ex:
+            return self.say(str(ex), "warn")
         inst = updater.install_dir()
 
         def job(progress, cancelled, log):
@@ -1197,7 +1206,11 @@ class MoreActions:
         if has_model(name):
             then()
             return
-        if not self.confirm(f"{label}要先下載 AI 模型（只要下載一次）。要現在下載嗎？"):
+        from . import netgate
+        try:
+            netgate.check("model", label)                    # 要上網：說清楚連到哪、會不會送出東西，同意才下載
+        except netgate.Refused as ex:
+            self.say(f"{label}：{ex}", "warn")
             return
 
         def job(progress, cancelled, log):

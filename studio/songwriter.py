@@ -120,6 +120,8 @@ def write_song(form: dict, api_key: str, model: str, log=None) -> dict:
     req_text = (f"主題：{form.get('topic') or '（自由發揮）'}\n曲風：{form.get('style')}\n語言：{form.get('lang')}\n"
                 f"人聲：{form.get('singer')}\n長度：{form.get('length')}\n其他要求：{form.get('extra') or '無'}")
     body = {"model": model, "max_tokens": 4000, "system": SYSTEM, "messages": [{"role": "user", "content": req_text}]}
+    from . import netgate
+    netgate.check("claude_song")
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=json.dumps(body).encode("utf-8"),
                                  headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
                                           "content-type": "application/json"})

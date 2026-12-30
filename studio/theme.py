@@ -110,6 +110,12 @@ def _stylesheet(tmpdir: str, dark: bool) -> str:
     QListWidget#findlist::item {{ border-radius: 6px; padding: 0; }}
     QListWidget#findlist::item:selected {{ background: {c['panel3']}; border: none; }}
     QLabel#findname {{ font-weight: bold; background: transparent; }}
+    QFrame#aicard {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+    QFrame#askme {{ background: #1C4E45; border: none; border-radius: 10px; margin-left: 36px; }}
+    QFrame#askme QLabel {{ color: white; }}
+    QLabel#aistep {{ font-weight: bold; }}
+    QFrame#aicard QCheckBox {{ spacing: 10px; }}
+    QFrame#helptip {{ background: {c['panel2']}; border: 2px solid {c['gold']}; border-radius: 12px; }}
     QFrame#homepage {{ background: {c['bg']}; border: none; }}
     QFrame#homeside {{ background: {c['panel']}; border: none; border-right: 1px solid {c['border']}; }}
     QPushButton#homenew {{ background: {c['gold']}; color: #1B1508; border: none; border-radius: 9px; font-size: 15pt; font-weight: bold; min-height: 46px; }}

@@ -52,6 +52,11 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: python tools/get_fonts.py
+      - name: Get local AI engine (llama.cpp, MIT)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONIOENCODING: utf-8
+        run: python tools/get_engine.py llm
       - name: Make demo files
         env:
           PYTHONIOENCODING: utf-8
@@ -92,7 +97,7 @@ jobs:
           VER=$(grep -oP '^VERSION = "\K[^"]+' studio/model.py)
           echo "VER=$VER" >> $GITHUB_ENV
           pyinstaller --noconfirm --windowed --name AVStudio --icon icon.ico \
-            --add-data "ffmpeg;ffmpeg" --add-data "icon.ico;." --add-data "data;data" \
+            --add-data "ffmpeg;ffmpeg" --add-data "icon.ico;." --add-data "data;data" --add-data "llm;llm" \
             --collect-submodules studio --collect-submodules mvmaker \
             --collect-data faster_whisper --collect-binaries ctranslate2 --collect-binaries onnxruntime --collect-data opencc \
             --collect-all glcontext --collect-all pypinyin --hidden-import moderngl --hidden-import edge_tts --hidden-import PySide6.QtMultimediaWidgets main.py

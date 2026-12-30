@@ -25,6 +25,7 @@ from .audiomode import WaveEditor
 from .jobs import JobRunner, np_qimage
 from .library import Library, media_kind
 from .app_actions import MEDIA_FILTER
+from .app_help import HelpActions
 from .model import (Project, Clip, Track, Marker, History, VERSION, APP_NAME, RATIOS, RESOLUTIONS, split_clip,
                     ripple_delete, interp_keyframes, unstack_audio, new_id)
 from .preview import Canvas, AudioPrep, audio_signature
@@ -213,6 +214,8 @@ class Settings:
     api_key: str = ""
     model: str = "claude-sonnet-5-5"
     autosave: bool = True
+    brain: str = ""                    # 自己選的本機 AI 模型檔；空白 = 共用資料夾裡的那一個
+    net: str = "每次先問我"            # 上網：每次先問我／可以自動看有沒有新版／全部不要上網
     guide: bool = True                 # 使用指引（提醒、技巧、步驟卡）全部的開關
 
 
@@ -278,7 +281,7 @@ class CurrentStack(QStackedWidget):
         return w.minimumSizeHint() if w else super().minimumSizeHint()
 
 
-class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMainWindow):
+class MainWindow(HelpActions, TransActions, EditActions, MoreActions, AIActions, Actions, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{VERSION}")
@@ -326,6 +329,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.jobs = JobRunner(self)
         from .guide import Guide
         self.guide = Guide(self)
+        self.init_ai()
         self._build()
         self._apply_density()
         self._shortcuts()
@@ -588,6 +592,9 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.master_env = None                            # 預覽混音檔的音量（音量表用）
         self.mixer_panel = MixerPanel(self)
         self.prop_stack.addWidget(self.mixer_panel)       # 第 7 頁（index 6）：混音台
+        from .aipanel import AssistantPanel
+        self.ai_panel = AssistantPanel(self)
+        self.prop_stack.addWidget(self.ai_panel)          # 第 8 頁（index 7）：剪片助手
         self.prop_tab = 0
         rl.addWidget(self.prop_stack, 1)
         self.right_hint = QLabel("")
@@ -826,7 +833,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
                 m.addSeparator() if t is None else m.addAction(t, fn)
             b_ = self.b_menu_edit
         elif which == "工具":
-            for t, fn in [("影片精靈（選資料夾做成影片）", self.wizard_open), ("AI 健檢（找出整支影片的問題，一次修好）", self.ai_checkup),
+            for t, fn in [("剪片助手（用說的，我來做）", self.open_assistant), ("影片精靈（選資料夾做成影片）", self.wizard_open), ("AI 健檢（找出整支影片的問題，一次修好）", self.ai_checkup),
                           ("一鍵 AI 修圖　Alt+Shift+A", self.ai_autofix_toggle),
                           ("AI 智慧濾鏡　Alt+Shift+C", self.smart_filter_toggle), (None, None), ("字幕表（整批編輯字幕）", self.open_subs), ("產生配樂", self.make_music),
                           ("剪接點對齊拍子", self.snap_cuts_to_beats), ("挑最好的照片", self.pick_best_media), (None, None),
@@ -1198,6 +1205,7 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
         self.guide.said(kind)
+        self.helper.on_say(msg, kind)
 
     def checkpoint(self):
         self.hist.push(self.p)
@@ -1272,7 +1280,9 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.sel_gap = None
         self.sel_trans = ""
         self.timeline.viewport().update()
-        if self.right_mode != "props":
+        if self.right_mode == "assistant":
+            pass
+        elif self.right_mode != "props":
             self.show_right("props")
         else:
             self.refresh_props()
@@ -1424,6 +1434,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
     def refresh_props(self):
         if self.right_mode == "mixer":           # 混音台開著（復原、換專案）：重新列軌道
             self.mixer_panel.load()
+            return
+        if self.right_mode == "assistant":       # 助手開著：點時間軸是為了說「這張…」，不要換成屬性
             return
         for w_ in (self.trans_info, self.trans_pic, self.trans_wrap):
             w_.hide()
@@ -1758,6 +1770,14 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
             self.prop_stack.setCurrentIndex(6)
             self.right_hint.setText("")
             self.mixer_panel.load()
+        elif mode == "assistant":
+            self.right.show()
+            self.kf_wrap.hide()
+            self._update_tabs(None)
+            self.right_title.setText("剪片助手")
+            self.prop_stack.setCurrentIndex(7)
+            self.right_hint.setText("")
+            self.ai_panel.opened()
         elif mode == "settings":
             self.kf_wrap.hide()
             self._update_tabs(None)
@@ -1773,6 +1793,8 @@ class MainWindow(TransActions, EditActions, MoreActions, AIActions, Actions, QMa
         self.qs.setValue("settings", self.settings_json())
         if key == "guide":
             self.guide.set_on(self.cfg.guide)
+        if key == "net":
+            self.net_changed()
         if key == "theme":
             apply_theme(QApplication.instance(), self.cfg.theme == "深色", FONT_SCALE.get(self.cfg.font_size, 1.0))
             self.timeline.viewport().update()

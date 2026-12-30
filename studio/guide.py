@@ -393,6 +393,7 @@ HINTS = {
     "subs": "點格子直接打字，按 Enter 跳下一句；最下面空白列可以加新的一句",
     "mixer": "直的拉桿是音量，拉到最下面就是沒聲音",
     "wizard": "由上往下一格一格選，最後按「★ 做成影片」",
+    "assistant": "用平常的話說就可以；按「好，做」才會動手，不喜歡按「改回」",
     "settings": "點那一格就可以改，改完馬上生效",
     "export": "放 YouTube 選橫的，放抖音選直的；選好按右下角「匯出」",
     "audiomode": "在波形上拖出一段範圍，再按下面的按鈕剪掉或留下",
@@ -706,7 +707,7 @@ class Guide(QObject):
             k = "tab" + self.sig["tab"]
             return k if k in HINTS else ("drop" if a.p.media and not a.p.clips else "")
         if what == "right":
-            return a.right_mode if a.right_mode in ("subs", "mixer", "wizard", "settings") else ""
+            return a.right_mode if a.right_mode in ("subs", "mixer", "wizard", "settings", "assistant") else ""
         if what == "sel":
             if getattr(a, "sel_trans", ""):
                 return "trans"
