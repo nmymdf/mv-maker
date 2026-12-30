@@ -734,12 +734,19 @@ class AssistantPanel(QWidget):
     # ------------------------------------------------ 裝模型
     def setup_card(self):
         name, size = next(iter(localai.CATALOG.values()))
+        old = self.app.cfg.brain
+        if old and not os.path.isfile(old):                  # 之前選過，檔案搬走了或硬碟沒接：不要叫人重新下載
+            return self.tell(f"之前選的 AI 模型檔現在找不到：\n{old}\n\n是不是搬家了，或那顆硬碟沒有接上？接上以後就會自動恢復；搬家了就再選一次。",
+                             [_btn("重新選檔案", self.pick_model, gold=True), _btn(f"下載（{size / 1e9:.1f} GB）", self.download)])
         self.tell(f"整台電腦只要一個 AI 模型：{name}（{size / 1e9:.1f} GB）。\n小管家、紫微斗數也用同一個檔案，裝一次大家都能用；放在：\n{localai.shared_dir()}\n\n"
                   "裝好以後不用網路，你的照片和影片不會離開這台電腦。",
                   [_btn("我已經有了，選檔案", self.pick_model, gold=True), _btn(f"下載（{size / 1e9:.1f} GB）", self.download)])
 
     def pick_model(self):
-        f, _ = QFileDialog.getOpenFileName(self, "選 AI 模型檔", os.path.expanduser("~"), "AI 模型 (*.gguf)")
+        old = os.path.dirname(self.app.cfg.brain or "")
+        f, _ = QFileDialog.getOpenFileName(self, "選 AI 模型檔", old if os.path.isdir(old) else os.path.expanduser("~"), "AI 模型 (*.gguf)")
+        if f and not localai.is_model(f):
+            return self.tell(f"「{os.path.basename(f)}」不是能用的 AI 模型檔，請選 Qwen3.5-9B 的 .gguf 檔。", [_btn("再選一次", self.pick_model)])
         if f:
             self.app.cfg.brain = os.path.normpath(f)
             self.app.qs.setValue("settings", self.app.settings_json())

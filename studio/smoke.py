@@ -10971,6 +10971,51 @@ def run_smoke(app, w):
             r_ = lambda d, q: _S.reply(w, _j63.dumps(d, ensure_ascii=False), q, v_)
             if r_({"ask": "請你看", "do": [{"f": "卡點閃光"}, {"f": "拿掉這張", "who": [2]}]}, "弄好一點")[0]:
                 bad.append("no evidence accepted")
+            # 模型檔放在別的硬碟：選一次就記住、存檔重讀還在；檔案不見了照實說，不叫人重新下載
+            from PySide6.QtWidgets import QFileDialog as _FD63
+            from . import localai as _L63
+            brain_, get_, env63_ = w.cfg.brain, _FD63.getOpenFileName, os.environ.pop("AV_LLM_MODEL", None)
+            far_ = os.path.join(_tf63.mkdtemp(), "別的硬碟", "Qwen3.5-9B-Q4_K_M.gguf")
+            os.makedirs(os.path.dirname(far_))
+            try:
+                for head_, ok_ in ((b"abcd", False), (b"GGUF", True)):
+                    open(far_, "wb").write(head_ + bytes(64))
+                    w.cfg.brain = ""
+                    _FD63.getOpenFileName = staticmethod(lambda *a, **k: (far_, ""))
+                    p_.pick_model()
+                    if (w.cfg.brain == os.path.normpath(far_)) != ok_:
+                        bad.append(f"pick model {ok_}")
+                if _j63.loads(w.qs.value("settings")).get("brain") != os.path.normpath(far_) or _L63.find_model(w.cfg.brain) != os.path.normpath(far_):
+                    bad.append("model place not kept")
+                os.remove(far_)
+                p_.setup_card()
+                if "找不到" not in said() or "別的硬碟" not in said():
+                    bad.append("missing model " + said())
+            finally:
+                w.cfg.brain, _FD63.getOpenFileName = brain_, get_
+                w.qs.setValue("settings", w.settings_json())
+                if env63_ is not None:
+                    os.environ["AV_LLM_MODEL"] = env63_
+            # 照片「完整顯示」（旁邊留黑）又有轉場：顯示卡和一般算法要一樣（v6.1 黑邊會出現灰色殘影）
+            from .engine import Engine as _E63
+            old_gl = os.environ.get("AV_GL")
+            os.environ["AV_GL"] = "1"
+            try:
+                for tn_ in ("淡入淡出", "左滑入", "向左推", "直向百葉窗"):
+                    q63 = _P63.new("16:9")
+                    m63 = q63.main_track().id
+                    q63.clips += [_C63("photo", m63, 0, 5.0, ph[0], src_len=5.0), _C63("photo", m63, 5.0, 5.0, dark, src_len=5.0, trans=tn_, trans_dur=1.0)]
+                    for c_ in q63.clips:
+                        c_.fit, c_.scale = "完整顯示", 0.8
+                    ea_, eb_ = _E63(q63, 480, 270, 30), _E63(q63, 480, 270, 30)
+                    if eb_.enable_gl():
+                        d_ = max(float(abs(ea_.frame(t).astype(int) - eb_.frame(t).astype(int)).mean()) for t in (5.2, 5.5, 5.8))
+                        if d_ > 2.5 or eb_.gl_failed:
+                            bad.append(f"gl letterbox {tn_} {d_:.1f}")
+                    ea_.close()
+                    eb_.close()
+            finally:
+                os.environ.pop("AV_GL", None) if old_gl is None else os.environ.__setitem__("AV_GL", old_gl)
             # 背景工作在問上網、主視窗同時也要用：不可以互等到凍住；縮圖缺模型不跳出來問
             import threading as _th63
             from . import netgate as _N63

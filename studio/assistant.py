@@ -748,10 +748,13 @@ def purpose(q) -> str:
     return next((m[1] for r in _FOR if (m := re.search(r, q))), "")
 
 
-def _fill_who(app, q, calls) -> list:
+def _fill_who(app, q, calls, view=None) -> list:
     """話裡明明說了哪一張，AI 忘了填（只有一件事的時候才補，免得補錯）。"""
     if len(calls) == 1 and not calls[0].who and (calls[0].fn.on in ("pic", "photo", "video") or calls[0].fn.name == "加標題"):
-        return [Call(calls[0].fn, which(app, tw(q)), calls[0].n, calls[0].t)]
+        who = which(app, tw(q))
+        if not who and view is not None and re.search(r"(說話|講話|訪問)的?(那|這)一?(段|支|個)", tw(q)):
+            who = [i for i, r in view.rows.items() if r.get("talk", 0) > 0.1]
+        return [Call(calls[0].fn, who, calls[0].n, calls[0].t)]
     return calls
 
 
@@ -793,7 +796,7 @@ def reply(app, out, q="", view=None) -> tuple:
         return calls, no, True
     if ask == "問問題" and (no or not calls):
         return [], no, False
-    return _fill_who(app, q, only_asked(q, calls)), no, look and not calls
+    return _fill_who(app, q, only_asked(q, calls), view), no, look and not calls
 
 
 def aim(app, calls, view) -> list:

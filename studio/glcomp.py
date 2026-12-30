@@ -30,6 +30,7 @@ uniform vec2 src_size;
 uniform mat3 minv;          // 畫布像素 → 來源像素
 uniform float opacity;
 uniform int clamp_edge;     // 1 = 邊緣延伸（蓋滿畫面時），0 = 外面透明
+uniform int zero_out;       // 1 = 畫到轉場的圖層：照片外面填黑（跟 CPU 一樣；填邊緣顏色的話，轉場混合時黑邊會出現殘影）
 uniform int bmode;          // 0 一般、1 濾色/加亮（先乘透明度）、2 正片疊底
 uniform int grade;          // v4.18：1 = 在顯示卡上調色（亮度/對比/色溫…查表、飽和、暗角）
 uniform sampler2D lut;      // 256×1 查表（跟 fx._lut 一樣）
@@ -90,6 +91,7 @@ void main() {
         }
         c.rgb = g;
     }
+    if (zero_out == 1) c.rgb *= inside;
     float a = c.a * inside * opacity;
     if (xmode > 0) {
         vec3 b = texelFetch(basetex, ivec2(gl_FragCoord.xy), 0).rgb;
@@ -604,6 +606,7 @@ class GLCompositor:
         self.prog["minv"].write(Minv.T.astype(np.float32).tobytes())      # GLSL 是直行優先
         self.prog["opacity"].value = float(max(0.0, min(1.0, L.opacity)))
         self.prog["clamp_edge"].value = 1 if L.clamp else 0
+        self.prog["zero_out"].value = 1 if target is not None and not over and not L.clamp else 0
         bm, bs, bd = BLENDS.get(L.mode, BLENDS["一般"])
         self.prog["bmode"].value = bm if target is None else 0
         xm = XBLENDS.get(L.mode, 0) if target is None else 0

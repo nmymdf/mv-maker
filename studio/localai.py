@@ -55,6 +55,15 @@ def find_model(chosen="") -> str:
     return min(good, key=lambda f: (rank.get(os.path.basename(f), 9), -os.path.getsize(f)), default="")
 
 
+def is_model(path) -> bool:
+    """選到的是不是能用的模型檔（看檔頭，不是只看副檔名）。"""
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == b"GGUF" and "mmproj" not in os.path.basename(path).lower()
+    except OSError:
+        return False
+
+
 def model_name(path) -> str:
     b = os.path.basename(path or "")
     return CATALOG.get(b, (os.path.splitext(b)[0],))[0]
@@ -257,7 +266,7 @@ class LocalAI(QObject):
         if not find_engine():
             return "這個版本沒有附本機 AI 引擎"
         if not find_model(self.chosen()):
-            return "還沒有 AI 模型"
+            return f"找不到你選的 AI 模型檔：{self.chosen()}" if self.chosen() else "還沒有 AI 模型"
         return ""
 
     def ready(self) -> bool:
