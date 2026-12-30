@@ -625,8 +625,8 @@ SYSTEM = ("你是影片剪輯軟體「影音工坊」裡的助手。使用者用
           "先分清楚他是哪一種（ask）：\n"
           "指定＝他說了要做什麼、或說了哪裡不好；請你看＝他沒說哪裡，要你看看、弄好一點、問接下來做什麼；問問題＝他想知道一件事；聊天＝道謝、稱讚、說好了不用改。\n"
           "規則：\n"
-          "1. 只用清單裡的功能，照要做的順序，只挑真的需要的，通常一個就夠，最多四個。\n"
-          "2. 請你看：只從「需要幫忙的地方」挑，先挑最影響這支影片的；那裡寫沒有，do 就給空的，no 說現在這樣很好。不要為了有事做而做。\n"
+          "1. 只用清單裡的功能，照要做的順序，只做他這句話說的，通常一個就夠；他沒提到的不要順手加。他一次說好幾件事才填好幾個，最多四個。\n"
+          "2. 請你看：do 給空的，程式會把整支影片量過再告訴他；no 照「現況」說一句。不要為了有事做而做。\n"
           "3. 問問題、聊天：do 給空的，no 用影片資料裡的事實回答一句。資料裡沒有就說不知道。\n"
           "4. 他說過不要的，除非他自己又說要，不要再提。\n"
           "5. who＝對哪幾張做，填影片清單的編號；說「太暗的那張、有人說話的那段、海邊那幾張」就從清單找出是哪幾張。說「全部」或沒說是哪一張就不要填。說「這張、這段」就填標了「選到」的。\n"
@@ -637,7 +637,7 @@ SYSTEM = ("你是影片剪輯軟體「影音工坊」裡的助手。使用者用
           + "\n\n例子：\n阿公的臉黑黑的 → {\"ask\":\"指定\",\"do\":[{\"f\":\"AI 補光\"}]}\n每張停四秒就好 → {\"ask\":\"指定\",\"do\":[{\"f\":\"改成幾秒\",\"n\":4}]}\n"
             "第二張不好看拿掉 → {\"ask\":\"指定\",\"do\":[{\"f\":\"拿掉這張\",\"who\":[2]}]}\n"
             "片頭寫花蓮之旅，再配個音樂 → {\"ask\":\"指定\",\"do\":[{\"f\":\"加標題\",\"t\":\"花蓮之旅\"},{\"f\":\"產生配樂\"}]}\n"
-            "（需要幫忙的地方：沒有）你看還要改什麼 → {\"ask\":\"請你看\",\"do\":[],\"no\":\"整支看過了，現在這樣很好，可以匯出了\"}\n"
+            "（現況：沒有毛病）你看還要改什麼 → {\"ask\":\"請你看\",\"do\":[],\"no\":\"整支看過了，現在這樣很好，可以匯出了\"}\n"
             "這是要放給同學會看的 → {\"ask\":\"聊天\",\"do\":[],\"no\":\"好，我記住了\",\"goal\":\"放給同學會看\"}\n"
             "幫我訂高鐵票 → {\"ask\":\"指定\",\"do\":[],\"no\":\"訂票我做不到，我只會剪影片\"}")
 SCHEMA = {"type": "object", "properties": {
@@ -729,6 +729,13 @@ def only_asked(q, calls) -> list:
     return hit if want and hit and len(hit) < len(calls) and not _AND.search(tw(q)) else calls
 
 
+def _fill_who(app, q, calls) -> list:
+    """話裡明明說了哪一張，AI 忘了填（只有一件事的時候才補，免得補錯）。"""
+    if len(calls) == 1 and not calls[0].who and (calls[0].fn.on in ("pic", "photo", "video") or calls[0].fn.name == "加標題"):
+        return [Call(calls[0].fn, which(app, tw(q)), calls[0].n, calls[0].t)]
+    return calls
+
+
 def reply(app, out, q="", view=None) -> tuple:
     """AI 的回覆，用整支影片的事實再核對一次：(要做的, 要說的話, 是不是請我們看看)。順便記住想做成什麼。"""
     import json
@@ -754,7 +761,7 @@ def reply(app, out, q="", view=None) -> tuple:
         return only_asked(q, calls), no, True
     if ask == "問問題" and (no or not calls):
         return [], no, False
-    return (calls if goal else only_asked(q, calls)), no, look and not calls
+    return _fill_who(app, q, only_asked(q, calls)), no, look and not calls
 
 
 def aim(app, calls, view) -> list:

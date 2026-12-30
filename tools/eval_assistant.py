@@ -1,6 +1,6 @@
 """考剪片助手（真的主視窗＋先程式聽、再問本機 AI）。
 用法：AV_LLM_EXE=llama-server AV_LLM_MODEL=模型.gguf python tools/eval_assistant.py [結果.json]；沒設 AV_LLM_MODEL 就只考程式聽得懂的。"""
-import json, os, sys, time
+import json, re, os, sys, time
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen"); os.environ["AV_SMOKE"] = "1"
@@ -91,6 +91,7 @@ def main(out=None):
         for part, items in (("A 舊題", A), ("B 新題", B), ("C 沒看過的", C)):
             ok = fast = 0
             for q, want in items:
+                if not re.search(os.environ.get("AV_ONLY_Q", ""), q): continue
                 t = time.time(); calls, no, how, raw = S.quick(w, q), "", "程式", ""
                 if calls is None:
                     if eng:
@@ -102,7 +103,7 @@ def main(out=None):
                 s, g = time.time() - t, good(calls, want, order)
                 ok += g; fast += how == "程式"
                 R.append(dict(part=part, q=q, ok=g, how=how, got=key(calls, order), want=want, no=no, s=round(s, 1), raw=raw))
-                if not g: print("✗", how, q, key(calls, order), no, "｜要", want, round(s, 1))
+                if not g: print("✗", how, q, key(calls, order), no, "｜要", want, round(s, 1), raw)
             print(part, ok, "/", len(items), "程式直接聽懂", fast, "平均 AI 秒數", round(sum(r["s"] for r in R if r["how"] == "AI" and r["part"] == part) / max(1, sum(r["how"] == "AI" for r in R if r["part"] == part)), 1), flush=True)
     finally:
         if eng: eng.close()

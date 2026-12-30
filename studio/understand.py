@@ -380,8 +380,8 @@ def text(app, v: View) -> str:
     if big:
         L.append(f"（共 {len(f.main)} 段，其他的沒有問題，沒有列出來）")
     x = ideas(app, v)
-    L.append("需要幫忙的地方：" + ("" if x else "沒有，現在這樣很好" + ("（他說過不要的不算）" if m.no else "")))
-    L += [f"‧ {i.fn}：{i.why}" for i in x[:8]]
+    # 只給事實、不給功能名稱：把建議的功能列給它看，它會不管人家說什麼都順手加上去（12/30 考過）
+    L.append("現況：" + ("；".join(i.why for i in x[:8]) if x else "沒有毛病，現在這樣很好" + ("（他說過不要的不算）" if m.no else "")))
     return "\n".join(L)
 
 
