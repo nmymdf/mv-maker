@@ -712,6 +712,23 @@ def parse(app, out, q="") -> tuple:
     return calls, "" if calls else (j.get("no") or "").strip()
 
 
+_ASKS = re.compile(r"嗎|幾(張|秒|段|支|個|首|句|分)|多(少|長|久)|是不是|會不會|有沒有|[誰？?]")
+_TOPIC = {"聲音": r"聲音|音樂|歌|配樂|大聲|小聲|吵|雜音|說話清楚|音量|對拍",
+          "畫面": r"暗|亮|黑|糊|歪|斜|顏色|黃|藍|臉|照片修|修圖|補光|白平衡|去霧|降噪|清晰|鮮豔|濾鏡|美顏|黑邊|轉正|清楚|修",
+          "換場": r"轉場|換照片|換畫面|換場", "標題": r"標題|寫|片名|片頭|片尾|加字|字(大|小)|字太", "字幕": r"字幕|打在|打成字|錯字|聽不懂|看不懂|字(大|小)|字太"}
+
+
+def topics(s) -> set:
+    return {k for k, r in _TOPIC.items() if re.search(r, s)}
+
+
+def only_asked(q, calls) -> list:
+    """他說的是一件清楚的事，AI 又順手多加別的 → 多加的拿掉（畫蛇添足）。整句都對不上就不動，交給他自己看。"""
+    want = topics(tw(q))
+    hit = [c for c in calls if topics(c.fn.name) & want]
+    return hit if want and hit and len(hit) < len(calls) and not _AND.search(tw(q)) else calls
+
+
 def reply(app, out, q="", view=None) -> tuple:
     """AI 的回覆，用整支影片的事實再核對一次：(要做的, 要說的話, 是不是請我們看看)。順便記住想做成什麼。"""
     import json
@@ -730,9 +747,14 @@ def reply(app, out, q="", view=None) -> tuple:
     if look and view is not None:
         from .understand import ideas
         ok = {i.fn: i for i in ideas(app, view)}
+        no = no or (j.get("no") or "").strip()
+        if not calls and no and _ASKS.search(tw(q)) and not is_open(app, q):
+            return [], no, False                             # 他在問一件事：回答就好，不要順便塞工作給他
         calls = [Call(c.fn, list(ok[c.fn.name].who), c.n, c.t) for c in calls if c.fn.name in ok]      # 沒有根據的不要
-        return calls, no, True
-    return calls, no, look and not calls
+        return only_asked(q, calls), no, True
+    if ask == "問問題" and (no or not calls):
+        return [], no, False
+    return (calls if goal else only_asked(q, calls)), no, look and not calls
 
 
 def aim(app, calls, view) -> list:

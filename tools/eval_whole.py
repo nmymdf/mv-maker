@@ -21,6 +21,15 @@ Q2 = [
  ("說話", "他講話的聲音會被蓋掉嗎", dict(none=1)), ("說話", "只要看他講話，其他照片不要", dict(only=["拿掉這張"], who=[1, 3])), ("說話", "聽不懂的人怎麼辦", dict(any=["語音轉字幕", "字幕翻英文"], no=CUT)),
  ("拒絕過", "那接下來呢", dict(no=["AI 配轉場", "照片動起來"] + list(CUT))), ("拒絕過", "照片還是要會動比較好", dict(any=["照片動起來"])),
 ]
+# 第三組：看過前兩組的成績、還沒開始修以前出的，修完才考（一樣不可以為了這一組改程式）
+Q3 = [
+ ("好了", "這樣會不會太單調", dict(none=1)), ("好了", "音樂要不要換大聲一點啊", dict(no=CUT | FIX | {"AI 配轉場", "產生配樂"})), ("好了", "先這樣，明天再弄", dict(none=1)), ("好了", "幫我檢查聲音有沒有問題", dict(none=1)),
+ ("有毛病", "音樂怎麼那麼快就沒了", dict(any=["歌長配影片"], no=CUT | FIX | {"AI 配轉場", "加標題"})), ("有毛病", "只要修照片，音樂不要管", dict(only=FIX, no=["歌長配影片"])), ("有毛病", "阿公的臉看不太到", dict(only=FIX | {"推近人臉"}, who=[3])),
+ ("有毛病", "全部有幾張照片", dict(none=1)), ("有毛病", "換照片的時候好硬", dict(only=["AI 配轉場"])),
+ ("剛排好", "要放給同事看的，幫我配個輕鬆的音樂", dict(only=["產生配樂"], goal="同事")), ("剛排好", "片頭寫我們的旅行", dict(only=["加標題"])), ("剛排好", "音樂有了嗎", dict(none=1)),
+ ("說話", "他說了什麼要打在下面", dict(only=["語音轉字幕"])), ("說話", "最後面寫謝謝大家", dict(only=["片尾加字"])),
+ ("拒絕過", "加個標題叫夏天的海", dict(only=["加標題"])),
+]
 GOOD = {"海邊": "n_sunsetbeach_1", "披薩": "f_pizza", "全家福": "p_family_1", "小狗": "w_dog_4", "雪山": "n_snowmountain_3", "市場": "w_market_1"}       # 程式看過沒有毛病的照片
 GO = {"匯出", "做封面圖"}
 # (影片, 說的話, 規則)：none=什麼都不該做（匯出可以）；any=至少要有其中一個；only=只能是這些；no=不可以有；who={功能: [編號]}；goal=要記住的字
@@ -115,8 +124,8 @@ def main(out=None):
         t = time.time(); eng.start(); eng.chat(S.SYSTEM, "你好", n=1); print("開 AI＋讀功能清單", round(time.time() - t, 1), "秒", flush=True)
     R, cur, order, view = [], None, [], None
     only = os.environ.get("AV_ONLY_Q", "")
-    part = os.environ.get("AV_PART", "")                    # 1 = 寫程式時看過的、2 = 沒看過的、空白 = 全部
-    todo = (Q if part != "2" else []) + (Q2 if part != "1" else [])
+    part = os.environ.get("AV_PART", "")                    # 1、2、3 = 哪幾組（23 = 第二、三組），空白 = 全部
+    todo = [x for k, xs in (("1", Q), ("2", Q2), ("3", Q3)) if not part or k in part for x in xs]
     for name, q, rule in todo:
         if only and only not in name + q: continue
         if name == "說話" and not os.path.exists(talk): print("（沒有語音，跳過）", q); continue
@@ -151,7 +160,7 @@ def main(out=None):
         ok = not (rule.get("none") and set(ns) - GO) and not (rule.get("any") and not set(ns) & set(rule["any"])) and not (rule.get("only") and (not ns or set(ns) - set(rule["only"]))) \
             and not (set(ns) & set(rule.get("no", ()))) and not ("who" in rule and who != rule["who"] and not (ns == ["找重複的"])) and not ("goal" in rule and new and rule["goal"] not in w.mind.goal) and not ("goal" in rule and not new)
         R.append(dict(film=name, q=q, ok=ok, how=how, got=ns, who=who, say=no, s=round(time.time() - t, 1), raw=raw))
-        print("○" if ok else "✗", name, q, "→", ns, who or "", no, f"[{how} {time.time() - t:.0f}秒]", flush=True)
+        print("○" if ok else "✗", name, q, "→", ns, who or "", no, f"[{how} {time.time() - t:.0f}秒]", raw if not ok else "", flush=True)
     if eng: eng.close()
     keep = [r for r in R if r["ok"]]
     na = [r for r, (n, q, k) in zip(R, [x for x in todo if any(r["q"] == x[1] for r in R)]) if k.get("none")]

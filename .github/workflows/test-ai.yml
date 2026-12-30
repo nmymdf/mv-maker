@@ -50,7 +50,7 @@ jobs:
           python -c "import sys; sys.path.insert(0,'.'); from studio import smartfilter; print(smartfilter.model_path())" || true
           case ${{ matrix.what }} in
             whole1) AV_PART=1 python tools/eval_whole.py out.json;;
-            whole2) AV_PART=2 python tools/eval_whole.py out.json;;
+            whole2) AV_PART=23 python tools/eval_whole.py out.json;;
             old) python tools/eval_assistant.py out.json;;
             before) git worktree add -q ../before 9dea080 && AV_ROOT="$(cygpath -w "$PWD/../before")" python tools/eval_whole.py out.json;;
           esac

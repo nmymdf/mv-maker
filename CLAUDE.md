@@ -575,3 +575,11 @@ Windows 多軌剪輯軟體「影音工坊」(參考 Filmora / 剪映):多軌時�
   `aitext.py` 改錯字(RULES 同音字規則+AI+safe_fix 讀音把關)、翻譯、片名旁白歌詞、explain 錯誤白話。`helper.py` 新手卡住(素材沒排/一直要先選/一直復原/工作失敗/照片排好卻停住)右下角小卡片,跟使用指引同一個開關。
   `netgate.py` **每個連網的地方連之前都要 check(代號)**(smoke 掃原始碼),設定「上網」三種;auto_check_update 預設不連。`app_help.py` HelpActions。whisper 已下載就 local_files_only。
   smoke s_v62(AV_LLM_EXE/AV_LLM_MODEL 有設就用真模型);.github/workflows/test-ai.yml 推 wip59 時在 Windows 用 4B 真的測。
+- 看懂整支影片(開發中,在 `claude/project-thread-71vbwz` 分支,接在 v6.2 後面;Archie 12/30:「全面性的了解,而不是片面的去處理」「很多會本末倒置、畫蛇添足」):
+  `understand.py`:Watcher(背景看片,改過、手停下來才看;播放/匯出不看;`need(fn)` 等看完)、look_all → View(每段內容/人臉/日期地點/有沒有人說話/毛病、副歌、拍子、像哪一種影片)、
+  Mind(app.mind:goal 想做成什麼 → 存在 Project.goal、no 說過不要的、log 最近幾句)、ideas() **有根據的建議(理由是程式量到的)**、fine() 已經好了就照實說不動、text() 給 9B 看的整支影片。
+  assistant.reply() 用 View 核對 AI 的回覆:「請你看」只能從 ideas 挑、「聊天」不動手、goal 他真的說過才記;is_open() 沒說哪裡的話直接走 aipanel.review();aim() 沒說哪一張的修圖直接指到有問題的那幾張。
+  **加新功能時:會不會「其實不用做」?會的話在 fine() 和 CHECK 加一行;要主動建議的在 ideas() 加一行。** checkup.look() 有快取,同一個檔案只看一次。
+  考試 `tools/eval_whole.py`(真的照片、聲音;Q 寫程式時看過、Q2 沒看過,不可以為了 Q2 改程式);test-ai.yml 改成在 Windows 用 9B 分五份同時考。smoke s_v63。
+- 上網的界線(Archie 12/30):**可以下載,不可以把素材、影音、個人資料傳出去**。12/30 看過程式碼,會送出內容的只有三個,都會先問:① 直接請 Claude(要自己填 API 金鑰):送縮圖、檔名、時間軸、字幕、要求;
+  ② 請 Claude 寫歌(同一把金鑰):送主題和曲風;③ 線上語音(edge-tts):送要唸的那段文字,不同意就改用 Windows 內建聲音。交換包、狀況報告只存在電腦或剪貼簿,他自己貼出去才會離開。要不要拿掉①②③等 Archie 決定。

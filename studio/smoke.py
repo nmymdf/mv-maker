@@ -10969,6 +10969,13 @@ def run_smoke(app, w):
                 bad.append("no evidence accepted")
             if r_({"ask": "聊天", "do": [{"f": "一鍵 AI 修圖"}]}, "謝謝你")[0]:
                 bad.append("thanks → edit")
+            for q_, d_, x_ in (("後面怎麼沒聲音了", ["AI 補光", "歌長配影片"], ["歌長配影片"]), ("第二張上面寫開場", ["加標題", "語音轉字幕"], ["加標題"]),
+                              ("轉場跟音樂都要", ["AI 配轉場", "產生配樂"], ["AI 配轉場", "產生配樂"]), ("給人看的，要完整", ["產生配樂", "AI 配轉場"], ["產生配樂", "AI 配轉場"])):
+                g_ = [c.fn.name for c in r_({"ask": "指定", "do": [{"f": n, "t": "開場"} if n == "加標題" else {"f": n} for n in d_]}, q_)[0]]
+                if g_ != x_:
+                    bad.append(f"extra work: {q_} {g_}")     # 沒請它做的不要順手多做
+            if r_({"ask": "請你看", "do": [], "no": "沒有太暗的"}, "這幾張有哪張太暗嗎") != ([], "沒有太暗的", False):
+                bad.append("question → work")
             r_({"ask": "聊天", "do": [], "no": "好", "goal": "給阿嬤過生日"}, "這是要給阿嬤過生日的")
             w.checkpoint()
             w.p.clips[1].dur = 4.0

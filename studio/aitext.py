@@ -125,36 +125,19 @@ def material(app) -> str:
     """給 AI 的資料：檔名、拍攝日期、城市、畫面內容分類、字幕（不含照片本身和完整路徑）。"""
     import os
     from .guide import Facts
+    from .understand import about
     f = Facts(app)
     rows = []
-    try:
-        from . import places
-        from .tpl2 import exif_time
-        from .smartfilter import topic
-        from .ai_local import has_model
-    except Exception:
-        places = None
-    import datetime
     for i, c in enumerate(f.main[:24], 1):
         nm = os.path.splitext(os.path.basename(c.path or ""))[0]
-        bits = [nm if re.search(r"[\u4e00-\u9fff]", nm) else ""]
-        if c.kind == "photo" and c.path and os.path.exists(c.path) and places:
-            try:
-                t = exif_time(c.path)
-                bits.append(datetime.datetime.fromtimestamp(t).strftime("%-m 月 %-d 日") if t and os.name != "nt" else
-                            (lambda d: f"{d.month} 月 {d.day} 日")(datetime.datetime.fromtimestamp(t)) if t else "")
-            except Exception:
-                pass
-            for fn in (lambda: places.place_of(c.path), lambda: topic(c.path) if has_model("clip") else ""):
-                try:
-                    bits.append(fn() or "")
-                except Exception:
-                    pass
-        s = "、".join(b for b in bits if b)
+        r = about(c.path, c.kind) if c.kind in ("photo", "video") and c.path else {}
+        d = r.get("date")
+        s = "、".join(b for b in (nm if re.search(r"[\u4e00-\u9fff]", nm) else "", f"{d.month} 月 {d.day} 日" if d else "", r.get("place", ""), r.get("what", "")) if b)
         rows.append(f"{i} {s or ('影片' if c.kind == 'video' else '照片')}")
     subs = " / ".join(c.text.replace("\n", " ") for c in f.subs[:20])
     titles = " / ".join(c.text.replace("\n", " ") for c in f.titles[:4])
-    return (f"專案名稱：{app.p.name}\n" if app.p.name not in ("", "未命名專案") else "") + "畫面依序：\n" + "\n".join(rows) \
+    goal = app.mind.goal
+    return (f"這支影片想做成：{goal}\n" if goal else "") + (f"專案名稱：{app.p.name}\n" if app.p.name not in ("", "未命名專案") else "") + "畫面依序：\n" + "\n".join(rows) \
         + (f"\n標題：{titles}" if titles else "") + (f"\n字幕：{subs}" if subs else "")
 
 
