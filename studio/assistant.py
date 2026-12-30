@@ -672,6 +672,8 @@ def user_text(app, q, before="", view=None) -> str:
 def said(q, fn, n, t) -> bool:
     """AI 填的數字和字，話裡真的有嗎（多加的不算）。"""
     q = tw(q)
+    if fn.name == "改成幾秒":                                # 「第一張」的一不是秒數
+        return bool(re.search(rf"{_NUM}\s*秒|(每張|都|各|改成|改)\D{{0,3}}{_NUM}", q))
     if fn.takes == "n":
         return bool(re.search(rf"{_NUM}\s*(秒|倍|個|張|位)|第\s*{_NUM}|一半|加倍", q))
     if fn.name in ("加標題", "片尾加字"):
@@ -697,7 +699,10 @@ def parse(app, out, q="") -> tuple:
             who = []
         n, t = d.get("n"), (d.get("t") or "").strip()
         if q and not said(q, fn, n, t):
-            continue
+            old = [c.dur for c in Facts(app).main if c.id in who]
+            if fn.name != "改成幾秒" or n is None or not old or n == max(old):
+                continue
+            fn, n = FN["放久一點" if n > max(old) else "縮短一點"], None      # 他沒說幾秒，AI 自己編了一個：只取長一點、短一點的意思
         if fn.name == "變速" and n is not None and not 0.1 <= n <= 8:
             continue
         if not who and (fn.on in ("pic", "photo", "video") or fn.name == "加標題") and len(j["do"]) == 1:
@@ -724,9 +729,23 @@ def topics(s) -> set:
 
 def only_asked(q, calls) -> list:
     """他說的是一件清楚的事，AI 又順手多加別的 → 多加的拿掉（畫蛇添足）。整句都對不上就不動，交給他自己看。"""
-    want = topics(tw(q))
+    q = tw(q)
+    want = topics(q)
     hit = [c for c in calls if topics(c.fn.name) & want]
+    if len(calls) > 1 and not (_AND.search(q) or re.search(r"[，,、；]|又|另外|(跟|和).*都(要|加|弄|來)", q)):
+        return (hit or calls)[:1]                            # 一句話只說一件事，就只做最貼切的那一件
     return hit if want and hit and len(hit) < len(calls) and not _AND.search(tw(q)) else calls
+
+
+_FOR = (r"(?:要|是|想)?(?:要)?((?:放給|送給|做給|給)[^，。,.\s]{1,12}?)(?:看|用|的|$)", r"(?:這|影片|支)[^，。,.]{0,3}?是([^，。,.\s]{2,12}?)要(?:放|用|播|看)的")
+
+
+def purpose(q) -> str:
+    """「這是要給阿嬤八十歲生日看的」「這支是公司尾牙要放的」→ 這支影片要做給誰、做什麼用（AI 忘了記的時候用）。"""
+    q = tw(q)
+    if not re.search(r"^(這|要|我要|影片|整支)", q) or re.search(r"傳|寄|嗎|？", q):
+        return ""
+    return next((m[1] for r in _FOR if (m := re.search(r, q))), "")
 
 
 def _fill_who(app, q, calls) -> list:
@@ -746,10 +765,19 @@ def reply(app, out, q="", view=None) -> tuple:
         return calls, no, False
     ask, goal = j.get("ask", ""), (j.get("goal") or "").strip()
     g = set(_n(goal))
+    if not goal:
+        goal = purpose(q)
+        g = set(_n(goal))
     if goal and len(g & set(_n(tw(q)))) >= len(g) * 0.6:       # 他真的有說的才記
         app.mind.goal = tw(goal)
+    say = (j.get("no") or "").strip()
+    page = [f for f in FNS if f.go and f"「{f.name}」" in say]
+    if ask in ("聊天", "問問題") and not calls and len(page) == 1 and re.search(r"怎麼|哪裡|如何", tw(q)):
+        return [Call(page[0])], say, False                   # 問「怎麼存」：直接帶他去那一頁
     if ask == "聊天":
         return [], no, False
+    if ask == "指定" and calls and all(c.fn.name == LOOK for c in calls) and re.search(r"無法|做不到|沒有這|沒有此|不能", say):
+        return [], say, False                                # 做不到就老實說，不要拿別的事來代替
     look = ask == "請你看" or bool(calls) and all(c.fn.name == LOOK for c in calls)
     if look and view is not None:
         from .understand import ideas
@@ -758,7 +786,11 @@ def reply(app, out, q="", view=None) -> tuple:
         if not calls and no and _ASKS.search(tw(q)) and not is_open(app, q):
             return [], no, False                             # 他在問一件事：回答就好，不要順便塞工作給他
         calls = [Call(c.fn, list(ok[c.fn.name].who), c.n, c.t) for c in calls if c.fn.name in ok]      # 沒有根據的不要
-        return only_asked(q, calls), no, True
+        calls = only_asked(q, calls)
+        want = topics(tw(q))
+        if not calls and want and not is_open(app, q):       # 他問的是聲音（或畫面…），就只說那一方面的
+            calls = [Call(FN[i.fn], list(i.who)) for i in ok.values() if topics(i.fn) & want]
+        return calls, no, True
     if ask == "問問題" and (no or not calls):
         return [], no, False
     return _fill_who(app, q, only_asked(q, calls)), no, look and not calls

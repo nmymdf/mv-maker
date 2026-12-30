@@ -560,6 +560,7 @@ class Renderer:
         if it is None:
             p, t0, t1 = build(kind, name)
             eng = Engine(p, W, H, 30, preview=True)
+            eng.may_ask = False
             it = (eng, t0, t1)
             self._items[key] = it
             while len(self._items) > self.max_items:

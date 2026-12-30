@@ -139,6 +139,7 @@ def job_solo(c: Clip, ratio: str, bg: str, h: int):
     c.track = q.tracks[0].id
     q.clips = [c]
     e = Engine(q, W, H, 30, preview=True)
+    e.may_ask = False
     try:
         lay = e.clip_layer(c, min(c.dur * 0.5, max(0.0, c.dur - 0.05)))
     finally:
@@ -196,6 +197,7 @@ def job_frame(c: Clip, lt: float, under: Clip | None, under_lt: float, ratio: st
         u.anim_in = u.anim_out = u.motion = "無"
         q.clips.append(u)
     e = Engine(q, W, H, 30, preview=True)
+    e.may_ask = False
     try:
         return np_qimage(_shrink(e.frame(min(lt, c.dur - 0.02)), h))
     finally:
@@ -218,6 +220,7 @@ def job_trans(a: Clip | None, b: Clip, name: str, f: float, ratio: str, bg: str,
         a.anim_in = a.anim_out = "無"
         q.clips.append(a)
     e = Engine(q, W, H, 30, preview=True)
+    e.may_ask = False
     try:
         return np_qimage(_shrink(e.frame(2.0 + min(0.98, max(0.02, f))), h))
     finally:

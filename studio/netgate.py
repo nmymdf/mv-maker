@@ -25,6 +25,10 @@ class Refused(RuntimeError):
     pass
 
 
+class Busy(Refused):
+    """上一個「可以上網嗎」還沒回答，這次先不連（主視窗不可以停下來等，會整個卡死）。"""
+
+
 _ok: dict = {}
 _ask = None                     # fn(代號, 補充說明) -> bool；主視窗設定，任何執行緒都可以呼叫
 _told = None                    # fn(代號)：正在連網時在畫面上說一聲
@@ -53,11 +57,17 @@ def check(key, extra=""):
         raise Refused("設定裡選了「全部不要上網」，所以沒有連網。要用這個功能，請到「設定 → 上網」改成「每次先問我」")
     if _ask is None:
         return
-    with _lock:
-        if _ok.get(key, 0) < time.time():
-            if not _ask(key, extra):
-                raise Refused("你選了不要上網，所以沒有做這一步")
-            if ITEMS[key][3]:
-                grant(key)
+    if _ok.get(key, 0) < time.time():
+        # 背景工作握著鎖等主視窗回答；主視窗再來等這個鎖，兩邊互等就凍住了 → 主視窗拿不到就先不連
+        if not _lock.acquire(blocking=threading.current_thread() is not threading.main_thread()):
+            raise Busy("上一個要不要上網的問題還沒回答，先回答那一個再試一次")
+        try:
+            if _ok.get(key, 0) < time.time():
+                if not _ask(key, extra):
+                    raise Refused("你選了不要上網，所以沒有做這一步")
+                if ITEMS[key][3]:
+                    grant(key)
+        finally:
+            _lock.release()
     if _told:
         _told(key)

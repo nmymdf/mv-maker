@@ -342,6 +342,9 @@ def prof_label(c: Clip) -> str:
     return c.kind
 
 
+_SEG_NO = [0.0]
+
+
 class Engine:
     def __init__(self, project: Project, W: int, H: int, fps: int = 30, preview: bool = False):
         self.p, self.W, self.H, self.fps, self.preview = project, W, H, fps, preview
@@ -350,6 +353,7 @@ class Engine:
         self.used: set[str] = set()
         self.bg = fx.hex_rgb(project.bg_color)
         self.segmenter = None
+        self.may_ask = True                    # 縮圖、示範畫面設 False：缺去背模型就畫沒去背的，不要跳出來問上網
         self._grade_cache = ByteDict(0.20)     # 調好色的照片：只留最近用的（以前一直累積，照片多的影片匯出會吃光記憶體）
         self.prof: dict | None = None          # v4.15：輸出速度報告 {項目: 秒}（None = 不量）
         self.gl = None                         # v4.16：顯示卡算畫面（glcomp.GLCompositor），enable_gl() 打開
@@ -1143,9 +1147,17 @@ class Engine:
             except Exception:
                 pass
         if self.segmenter is None:
+            from . import netgate
+            from .ai_local import PersonSegmenter, has_model
+            if not has_model("u2netp") and (not self.may_ask or time.time() < _SEG_NO[0]):
+                return None
             try:
-                from .ai_local import PersonSegmenter
                 self.segmenter = PersonSegmenter()
+            except netgate.Busy:
+                return None
+            except netgate.Refused:
+                _SEG_NO[0] = time.time() + 600         # 說了不要：十分鐘內畫面重畫不再問
+                return None
             except Exception:
                 self.segmenter = False
         if not self.segmenter:

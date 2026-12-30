@@ -94,6 +94,10 @@ def run_smoke(app, w):
                 report.append("FAIL step\n" + traceback.format_exc())
         return f
 
+    # 自動測試沒有人按「可以上網嗎」：只有 AV_AI_TEST 才准下載，不然一律當作「不要」（以前會停在視窗前面不動）
+    real_confirm = w.confirm
+    w.confirm = lambda t, *k: bool(os.environ.get("AV_AI_TEST")) if str(t).startswith("這一步要上網") else real_confirm(t, *k)
+
     def s_demo():
         if demo:
             build_demo(w, demo)
@@ -10967,6 +10971,33 @@ def run_smoke(app, w):
             r_ = lambda d, q: _S.reply(w, _j63.dumps(d, ensure_ascii=False), q, v_)
             if r_({"ask": "請你看", "do": [{"f": "卡點閃光"}, {"f": "拿掉這張", "who": [2]}]}, "弄好一點")[0]:
                 bad.append("no evidence accepted")
+            # 背景工作在問上網、主視窗同時也要用：不可以互等到凍住；縮圖缺模型不跳出來問
+            import threading as _th63
+            from . import netgate as _N63
+            seen_, ok0_ = [], dict(_N63._ok)
+            _N63._ok.clear()
+
+            def conf63(t, *a):
+                try:
+                    _N63.check("model")
+                    seen_.append("沒擋")
+                except _N63.Busy:
+                    seen_.append("先不連")
+                return False
+            w.confirm = conf63
+
+            def bg63():
+                try:
+                    _N63.check("model")
+                except _N63.Refused:
+                    seen_.append("不要")
+            th_ = _th63.Thread(target=bg63, daemon=True)
+            th_.start()
+            wait(lambda: not th_.is_alive(), 10)
+            if seen_ != ["先不連", "不要"]:
+                bad.append(f"net ask {seen_}")
+            _N63._ok.update(ok0_)
+            w.confirm = lambda *a, **k: True
             if r_({"ask": "聊天", "do": [{"f": "一鍵 AI 修圖"}]}, "謝謝你")[0]:
                 bad.append("thanks → edit")
             for q_, d_, x_ in (("後面怎麼沒聲音了", ["AI 補光", "歌長配影片"], ["歌長配影片"]), ("第二張上面寫開場", ["加標題", "語音轉字幕"], ["加標題"]),
@@ -10974,6 +11005,15 @@ def run_smoke(app, w):
                 g_ = [c.fn.name for c in r_({"ask": "指定", "do": [{"f": n, "t": "開場"} if n == "加標題" else {"f": n} for n in d_]}, q_)[0]]
                 if g_ != x_:
                     bad.append(f"extra work: {q_} {g_}")     # 沒請它做的不要順手多做
+            for q_, x_ in (("這是要給阿嬤八十歲生日看的", "阿嬤"), ("這支是公司尾牙要放的，要熱鬧一點", "尾牙"), ("把它傳給我女兒", ""), ("有小狗的那張放最前面", ""), ("給點意見", "")):
+                if (x_ not in _S.purpose(q_)) if x_ else _S.purpose(q_):
+                    bad.append(f"purpose {q_} {_S.purpose(q_)}")
+            if r_({"ask": "指定", "do": [{"f": "AI 健檢"}], "no": "目前無法把鳥換成恐龍"}, "鳥換成恐龍")[0]:
+                bad.append("can't → other work")
+            if [c.fn.name for c in r_({"ask": "聊天", "do": [], "no": "可以按「匯出」"}, "我都弄好了怎麼存")[0]] != ["匯出"]:
+                bad.append("how to save")
+            if [c.fn.name for c in r_({"ask": "指定", "do": [{"f": "改成幾秒", "who": [1], "n": 8}]}, "第一張多看一下")[0]] != ["放久一點"]:
+                bad.append("made-up seconds")
             if r_({"ask": "請你看", "do": [], "no": "沒有太暗的"}, "這幾張有哪張太暗嗎") != ([], "沒有太暗的", False):
                 bad.append("question → work")
             r_({"ask": "聊天", "do": [], "no": "好", "goal": "給阿嬤過生日"}, "這是要給阿嬤過生日的")

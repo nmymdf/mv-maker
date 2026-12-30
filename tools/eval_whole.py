@@ -30,6 +30,14 @@ Q3 = [
  ("說話", "他說了什麼要打在下面", dict(only=["語音轉字幕"])), ("說話", "最後面寫謝謝大家", dict(only=["片尾加字"])),
  ("拒絕過", "加個標題叫夏天的海", dict(only=["加標題"])),
 ]
+# 第四組：第三次考完、改規則以前出的
+Q4 = [
+ ("好了", "畫面會不會太暗", dict(none=1)), ("好了", "辛苦了，就這樣", dict(none=1)), ("好了", "雪山那張換到第一個", dict(only=["移到最前面", "移到第幾個"], who=[5])), ("好了", "這是在哪裡拍的", dict(none=1)),
+ ("有毛病", "最後怎麼靜靜的", dict(any=["歌長配影片"], no=CUT | FIX)), ("有毛病", "哪一張看起來最暗", dict(no=CUT | {"歌長配影片", "AI 配轉場"})), ("有毛病", "把有問題的照片修一修", dict(only=FIX, who=[3])),
+ ("有毛病", "照片都不會動好無聊", dict(only=["照片動起來"])), ("有毛病", "小狗那張拿掉，阿公那張修亮", dict(any=["拿掉這張"], who=[3, 4])),
+ ("剛排好", "我要做成媽媽的退休紀念", dict(goal="退休", no=CUT | FLASHY)), ("剛排好", "配音樂，然後每張三秒", dict(any=["產生配樂"], no=["AI 配轉場", "加標題"])), ("剛排好", "還差什麼", dict(any=["產生配樂", "AI 配轉場", "照片動起來"], no=CUT | FIX)),
+ ("說話", "把他講的話翻出來給聽障的朋友看", dict(only=["語音轉字幕"])), ("說話", "這段訪問有幾秒", dict(none=1)), ("拒絕過", "音樂換成鋼琴的", dict(only=["產生配樂"])),
+]
 GOOD = {"海邊": "n_sunsetbeach_1", "披薩": "f_pizza", "全家福": "p_family_1", "小狗": "w_dog_4", "雪山": "n_snowmountain_3", "市場": "w_market_1"}       # 程式看過沒有毛病的照片
 GO = {"匯出", "做封面圖"}
 # (影片, 說的話, 規則)：none=什麼都不該做（匯出可以）；any=至少要有其中一個；only=只能是這些；no=不可以有；who={功能: [編號]}；goal=要記住的字
@@ -124,8 +132,8 @@ def main(out=None):
         t = time.time(); eng.start(); eng.chat(S.SYSTEM, "你好", n=1); print("開 AI＋讀功能清單", round(time.time() - t, 1), "秒", flush=True)
     R, cur, order, view = [], None, [], None
     only = os.environ.get("AV_ONLY_Q", "")
-    part = os.environ.get("AV_PART", "")                    # 1、2、3 = 哪幾組（23 = 第二、三組），空白 = 全部
-    todo = [x for k, xs in (("1", Q), ("2", Q2), ("3", Q3)) if not part or k in part for x in xs]
+    part = os.environ.get("AV_PART", "")                    # 1、2、3、4 = 哪幾組（234 = 第二到四組），空白 = 全部
+    todo = [x for k, xs in (("1", Q), ("2", Q2), ("3", Q3), ("4", Q4)) if not part or k in part for x in xs]
     for name, q, rule in todo:
         if only and only not in name + q: continue
         if name == "說話" and not os.path.exists(talk): print("（沒有語音，跳過）", q); continue
