@@ -280,7 +280,7 @@ class AssistantPanel(QWidget):
 
     def _secs(self):
         n = self.app.ai.boot_secs
-        return f"大約要等 {max(1, round(n))} 秒" if n else "大約要等 10 秒"
+        return f"大約要等 {max(1, round(n))} 秒" if n else "大約要等 20 秒"
 
     def _recheck(self):
         if self.isVisible() and not self.dl and self.app.ai.problem() != self.seen_p:
@@ -908,7 +908,7 @@ class AssistantPanel(QWidget):
         old = os.path.dirname(self.app.cfg.brain or "")
         f, _ = QFileDialog.getOpenFileName(self, "選 AI 模型檔", old if os.path.isdir(old) else os.path.expanduser("~"), "AI 模型 (*.gguf)")
         if f and not localai.is_model(f):
-            self.tell(f"「{os.path.basename(f)}」不是能用的 AI 模型檔，請選 Qwen3.5-9B 的 .gguf 檔。", [_btn("再選一次", self.pick_model)])
+            self.tell(f"「{os.path.basename(f)}」不是能用的 AI 模型檔，請選 gemma-4-26B_q4_0-it.gguf。", [_btn("再選一次", self.pick_model)])
             return False
         if f:
             self.app.cfg.brain = os.path.normpath(f)

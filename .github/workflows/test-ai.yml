@@ -1,17 +1,17 @@
-name: test-ai        # 只測本機 AI 在 Windows 上開不開得起來、9B 考得如何；不打包、不發布
+name: test-ai        # 只測本機 AI 在 Windows 上開不開得起來、26B 考得如何；不打包、不發布
 on:
   push:
     branches: [wip59, claude/project-thread-71vbwz]
     paths: ["studio/**", "tools/**", ".github/workflows/test-ai.yml"]
-env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: "1" }
+env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: "1", AV_LLM_ARGS: "--no-repack", AV_LLM_NEED: "8000000000" }        # 測試機只有 16 GB 記憶體
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        what: [smoke, whole1, whole2, old, before]
+        what: [smoke, whole1, whole2, old]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -20,38 +20,33 @@ jobs:
       - run: pip install pyside6 "opencv-python-headless<5" numpy pillow pillow-heif faster-whisper "ctranslate2==4.9.1" onnxruntime edge-tts opencc-python-reimplemented moderngl pypinyin
       - run: python tools/get_engine.py llm
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/cache@v4
-        id: m
-        with: { path: model, key: qwen35-9b-q4km }
-      - if: steps.m.outputs.cache-hit != 'true'
-        shell: bash
+      - shell: bash        # 14.4 GB 超過快取上限（10 GB），每次直接抓官方檔
         run: |
-          mkdir -p model && curl -sSfL --retry 8 --retry-delay 30 --retry-all-errors -o model/Qwen3.5-9B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf
-          echo "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8  model/Qwen3.5-9B-Q4_K_M.gguf" | sha256sum -c
+          df -h; mkdir -p model && curl -sSfL --retry 8 --retry-delay 30 --retry-all-errors -C - -o model/gemma-4-26B_q4_0-it.gguf https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/gemma-4-26B_q4_0-it.gguf
+          echo "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d  model/gemma-4-26B_q4_0-it.gguf" | sha256sum -c
       - name: Get ffmpeg
         shell: bash
         run: |
           git fetch -q --depth 1 origin ffmpeg-bin && mkdir -p ffmpeg && git archive FETCH_HEAD | tar -x -C ffmpeg
           for f in ffmpeg/*.part00; do [ -e "$f" ] && cat "${f%.part00}".part* > "${f%.part00}" && rm "${f%.part00}".part*; done; ls ffmpeg | head
-      - name: Smoke with the real 9B
+      - name: Smoke with the real 26B
         if: matrix.what == 'smoke'
         shell: bash
         env: { AV_SMOKE: "1", AV_DEMO: demo, AV_SHOTS: shots, AV_THEME: dark, AV_ONLY: "s_v62,s_v63", AV_STEP_LIMIT: "1500", AV_TOTAL_LIMIT: "2400" }
         run: |
           python tools/make_demo.py demo ffmpeg/ffmpeg.exe
-          export AV_LLM_MODEL="$(cygpath -w "$PWD/model/Qwen3.5-9B-Q4_K_M.gguf")"
+          export AV_LLM_MODEL="$(cygpath -w "$PWD/model/gemma-4-26B_q4_0-it.gguf")"
           python main.py; cat shots/report_*.txt; ! grep -h FAIL shots/report_*.txt; grep -q "real ai {" shots/report_*.txt
           ! tasklist | grep -i llama-server
-      - name: Exam with the real 9B
+      - name: Exam with the real 26B
         if: matrix.what != 'smoke'
         shell: bash
         run: |
-          export AV_LLM_MODEL="$(cygpath -w "$PWD/model/Qwen3.5-9B-Q4_K_M.gguf")" AV_LLM_EXE="$(cygpath -w "$PWD/llm/llama-server.exe")" AV_FFMPEG="$PWD/ffmpeg/ffmpeg.exe"
+          export AV_LLM_MODEL="$(cygpath -w "$PWD/model/gemma-4-26B_q4_0-it.gguf")" AV_LLM_EXE="$(cygpath -w "$PWD/llm/llama-server.exe")" AV_FFMPEG="$PWD/ffmpeg/ffmpeg.exe"
           python -c "import sys; sys.path.insert(0,'.'); from studio import smartfilter; print(smartfilter.model_path())" || true
           case ${{ matrix.what }} in
             whole1) AV_PART=1 python tools/eval_whole.py out.json;;
             whole2) AV_PART=234 python tools/eval_whole.py out.json;;
             old) python tools/eval_assistant.py out.json;;
-            before) git worktree add -q ../before 9dea080 && AV_ROOT="$(cygpath -w "$PWD/../before")" python tools/eval_whole.py out.json;;
           esac
           test -s out.json

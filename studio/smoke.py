@@ -11132,7 +11132,7 @@ def run_smoke(app, w):
             from PySide6.QtWidgets import QFileDialog as _FD63
             from . import localai as _L63
             brain_, get_, env63_ = w.cfg.brain, _FD63.getOpenFileName, os.environ.pop("AV_LLM_MODEL", None)
-            far_ = os.path.join(_tf63.mkdtemp(), "別的硬碟", "Qwen3.5-9B-Q4_K_M.gguf")
+            far_ = os.path.join(_tf63.mkdtemp(), "別的硬碟", "gemma-4-26B_q4_0-it.gguf")
             os.makedirs(os.path.dirname(far_))
             try:
                 for head_, ok_ in ((b"abcd", False), (b"GGUF", True)):

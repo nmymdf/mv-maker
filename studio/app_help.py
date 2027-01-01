@@ -40,6 +40,10 @@ class _Asker(QObject):
         return box["ok"]
 
 
+# 這些工作自己也要載入模型、吃顯示卡：剪片助手沒在想就先關掉讓出來（下次問再開）
+HEAVY = ("字幕", "歌詞", "伴奏", "畫質增強", "慢動作", "MV", "成片", "專業範本", "防手震", "去背")
+
+
 class HelpActions:
     def init_ai(self):
         from .helper import Helper
@@ -73,6 +77,8 @@ class HelpActions:
         if title.startswith("輸出") and not self._ai_held:
             self._ai_held = True
             self.ai.hold()
+        elif any(k in title for k in HEAVY):
+            self.ai.rest()
 
     def _ai_job_end(self, ok, msg):
         self.helper.on_job_end(ok, msg)

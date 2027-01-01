@@ -17,11 +17,12 @@ import time
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
-# 檔名 → (顯示名稱, 位元組)。Archie 12/30：整台電腦只用一個，選 9B
-CATALOG = {"Qwen3.5-9B-Q4_K_M.gguf": ("Qwen3.5 9B", 5_680_522_464), "Qwen3.5-4B-Q4_K_M.gguf": ("Qwen3.5 4B", 2_740_937_888)}
-SHA = {"Qwen3.5-9B-Q4_K_M.gguf": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
-       "Qwen3.5-4B-Q4_K_M.gguf": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"}
-URL = "https://huggingface.co/unsloth/{0}-GGUF/resolve/main/{0}-Q4_K_M.gguf"
+# 檔名 → (顯示名稱, 位元組)。Archie 2027-01-01：三個程式都換成 Gemma 4 26B（Google 官方 QAT q4_0，Apache 2.0），整台電腦只用這一個
+CATALOG = {"gemma-4-26B_q4_0-it.gguf": ("Gemma 4 26B", 14_439_363_584)}
+SHA = {"gemma-4-26B_q4_0-it.gguf": "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d"}
+URL = "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/{0}"
+NEED = {"gemma-4-26B_q4_0-it.gguf": 13_300_000_000}         # 打開前至少要空著的記憶體（Archie 的 i7-8700 + GTX 1050 Ti 實測）
+LOW_RAM = 1_500_000_000                                     # 剪片時只剩這麼少：AI 沒在想就先關掉，把記憶體還給剪片
 IDLE_SECS = 600
 OFF = "本機 AI 現在關著"
 
@@ -51,9 +52,13 @@ def find_model(chosen="") -> str:
               if f.lower().endswith(".gguf") and "mmproj" not in f.lower()]
     except OSError:
         return ""
-    good = [f for f in fs if os.path.basename(f) not in CATALOG or os.path.getsize(f) == CATALOG[os.path.basename(f)][1]]
-    rank = {n: i for i, n in enumerate(CATALOG)}
-    return min(good, key=lambda f: (rank.get(os.path.basename(f), 9), -os.path.getsize(f)), default="")
+    # 只自動用說好的那一個；資料夾裡別的模型（例如以前的千問）不碰，要用得自己選
+    return next((f for f in fs if os.path.basename(f) in CATALOG and os.path.getsize(f) == CATALOG[os.path.basename(f)][1]), "")
+
+
+def need_ram(path) -> int:
+    """打開這個模型以前，電腦至少要空著多少記憶體。"""
+    return int(os.environ.get("AV_LLM_NEED") or 0) or NEED.get(os.path.basename(path)) or int(os.path.getsize(path) * 1.05) + (1 << 30)
 
 
 def is_model(path) -> bool:
@@ -144,6 +149,8 @@ class Engine:
     def start(self, stopped=lambda: False, wait=240):
         err = ""
         for extra in ([], ["--device", "none"]):             # 顯示卡開不起來就只用處理器再試一次
+            if stopped():
+                raise Stopped("停止了")
             s = socket.create_server(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
             s.close()
@@ -151,7 +158,7 @@ class Engine:
             env = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY") and not k.startswith(("HF_", "LLAMA_ARG"))}
             env["LLAMA_API_KEY"] = self.key                  # 不放在命令列，別的程式看不到
             cmd = [self.exe, "-m", self.model, "--host", "127.0.0.1", "--port", str(self.port), "-c", "6144", "--parallel", "1", "--jinja",
-                   "--offline", "--no-webui", "--cache-ram", "0", "--fit-target", "900", *extra]       # 顯示卡留 900MB 給預覽
+                   "--offline", "--no-webui", "--cache-ram", "0", "--fit-target", "900", *os.environ.get("AV_LLM_ARGS", "").split(), *extra]       # 顯示卡留 900MB 給預覽
             self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                                          creationflags=(0x08000000 | 0x00004000) if os.name == "nt" else 0)     # 不開黑視窗、優先順序低一級：預覽不卡
             _tie(self.proc)
@@ -280,8 +287,7 @@ class LocalAI(QObject):
         self.once = bool(on and once)
         if not self.on():
             self.cancel()
-            if self.cur is None and self.engine:
-                threading.Thread(target=self.engine.close, daemon=True).start()
+            self._kill()
             self.state = "讓位" if self.held else "休息"
         self.changed.emit()
 
@@ -349,9 +355,9 @@ class LocalAI(QObject):
                 if self.engine is None or not self.engine.alive() or self.engine.model != m:
                     if self.engine:
                         self.engine.close()
-                    need = int(os.path.getsize(m) * 1.05) + (1 << 30)
-                    if free_ram() < need * (0.6 if os.name == "nt" else 0.35):
-                        raise AIError("電腦現在的記憶體不夠，先關掉一些程式再問我")
+                    need, free = need_ram(m), free_ram()
+                    if free < need:
+                        raise AIError(f"電腦的記憶體不夠：本機 AI 要空出 {need / 1e9:.1f} GB，現在只剩 {free / 1e9:.1f} GB。先關掉一些程式再問我")
                     self._set("準備")
                     t = time.time()
                     self.engine = Engine(exe, m)
@@ -370,7 +376,7 @@ class LocalAI(QObject):
                 else:
                     self._back.emit(j["fail"], "停止了")
             except Exception as ex:
-                self._back.emit(j["fail"], str(ex) or type(ex).__name__)
+                self._back.emit(j["fail"], "正在匯出影片，AI 先讓出電腦；匯出好了再問我" if self.held else "停止了" if stopped() else str(ex) or type(ex).__name__)
             finally:
                 self.last = time.time()
                 with self._cv:
@@ -384,14 +390,26 @@ class LocalAI(QObject):
         if self.engine and self.engine.alive() and not self.busy() and time.time() - self.last > IDLE_SECS:
             self.engine.close()
             self._set("休息")
+        elif free_ram() < LOW_RAM:
+            self.rest()
 
     # ---- 讓位、關閉
     def hold(self):
         """匯出開始：馬上關掉引擎，記憶體和顯示卡都還給匯出。"""
         self.held += 1
-        if self.cur is None and self.engine:
-            threading.Thread(target=self.engine.close, daemon=True).start()
+        self._kill()
         self._set("讓位")
+
+    def _kill(self):
+        """馬上關掉引擎，正在想也一樣（作業系統會一次收回它的記憶體和顯示卡）。"""
+        if self.engine:
+            threading.Thread(target=self.engine.close, daemon=True).start()
+
+    def rest(self):
+        """別的工作要用很多記憶體或顯示卡（聽歌詞、去背…）：AI 沒在想就先關掉，下次問再開。"""
+        if self.engine and self.engine.alive() and not self.busy():
+            self._kill()
+            self._set("休息")
 
     def release(self):
         self.held = max(0, self.held - 1)
@@ -439,7 +457,7 @@ class Download(QThread):
             tries = 0
             while have < size:
                 try:
-                    req = urllib.request.Request(URL.format(self.name.removesuffix("-Q4_K_M.gguf")), headers={"User-Agent": "AVStudio", "Range": f"bytes={have}-"})
+                    req = urllib.request.Request(URL.format(self.name), headers={"User-Agent": "AVStudio", "Range": f"bytes={have}-"})
                     with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if r.status == 206 else "wb") as f:
                         if r.status != 206:
                             have = 0
