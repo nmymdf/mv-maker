@@ -16,15 +16,15 @@
 ## 結構
 ```json
 {
-  "name": "桂林之旅", "aspect": "16:9", "width": 1920, "height": 1080, "fps": 30,
+  "name": "花蓮之旅", "aspect": "16:9", "width": 1920, "height": 1080, "fps": 30,
   "made_by": "Claude", "note": "範本「拍立得回憶」，副歌放笑臉照片",
-  "media": ["./照片/a.jpg", "./歌/桂林好風光.mp3"],
+  "media": ["./照片/a.jpg", "./歌/花蓮好風光.mp3"],
   "tracks": [{"id": "v1", "kind": "video", "name": "影片 1"}, {"id": "a1", "kind": "audio", "name": "音樂"}],
   "clips": [
     {"kind": "photo", "track": "v1", "start": 0.0, "dur": 3.2, "path": "./照片/a.jpg",
      "trans": "撕紙", "trans_dur": 0.6, "sig": "拍立得掉落", "sig_text": "那年夏天",
      "keyframes": [{"t": 0, "scale": 1.0}, {"t": 3.2, "scale": 1.08}]},
-    {"kind": "audio", "track": "a1", "start": 0.0, "dur": 180.0, "path": "./歌/桂林好風光.mp3", "volume": 1.0}
+    {"kind": "audio", "track": "a1", "start": 0.0, "dur": 180.0, "path": "./歌/花蓮好風光.mp3", "volume": 1.0}
   ]
 }
 ```

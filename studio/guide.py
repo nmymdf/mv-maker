@@ -232,7 +232,7 @@ TRICKS = [
     T("order", "挑照片", "照拍照的時間排", "照片可以照拍照時間排，像在說故事",
       "旅行、聚會照時間走，看的人最容易懂。", lambda f: len(f.photos) >= 8 and not f.made,
       [S("照拍攝時間排好", "讀照片裡記的時間，早的在前面", "sort_by_time", sel="main"),
-       S("加上日期和地點", "照片上面出現小字，例如「12 月 10 日 · 桂林」", "date_place_toggle", done=_auto("日期地點")),
+       S("加上日期和地點", "照片上面出現小字，例如「12 月 10 日 · 花蓮」", "date_place_toggle", done=_auto("日期地點")),
        S("每天一個小標題", "自動加片頭、第幾天和片尾", "travel_titles_toggle", done=_auto("旅行字卡"))], 2),
     # ------------------------------------------------ 畫面
     T("motion", "讓畫面更好看", "讓照片動起來", "照片都不動，加一點慢慢的運鏡會更好看",
@@ -310,7 +310,7 @@ TRICKS = [
     # ------------------------------------------------ 文字
     T("title", "文字", "好標題的三個重點", "還沒有標題，加一個會更完整",
       "字少、字大、停久一點。", lambda f: len(f.pics) >= 3 and not f.texts and not f.cards,
-      [S("開頭加一個標題", "6 個字左右最剛好，例如「桂林的早晨」", _title_at_start, done=lambda a: bool(Facts(a).texts)),
+      [S("開頭加一個標題", "6 個字左右最剛好，例如「花蓮的早晨」", _title_at_start, done=lambda a: bool(Facts(a).texts)),
        S("換一個好看的樣子", "「文字樣式」裡雙擊，選著標題時會直接換", _page("標題", "文字樣式"), go=True),
        S("最後說聲謝謝", "結尾留一句話，影片才有收尾", _go_end,
          done=lambda a: any("謝謝" in c.text for c in Facts(a).texts))]),

@@ -36,7 +36,7 @@ def page(img,on):
         cs+=f'<div class="c {"big" if k=="photos" else ""}"><img src="{img(k)}"><div class="sh"></div><div class="t">{t}</div>'+(f'<div class="d">{d}</div><div class="go">開始做</div>' if d else '')+f'<div class="s">{steps}</div></div>'
     side='<div class="new">＋ 新影片</div>'+''.join(f'<div class="{"on" if i==0 else ""}"><svg viewBox="0 0 24 24">{ic[a]}</svg>{b}</div>' for i,(a,b) in enumerate([('home','首頁'),('film','我的影片'),('tpl','全部範本'),('bulb','學技巧'),('book','說明書')]))
     P='/home/claude/mv-maker/data/demo_photos/'
-    rec=''.join(f'<div class="r"><img src="{P}{a}.jpg"><div>{b}<br><small>{c}</small></div></div>' for a,b,c in [("l_lake_sunrise","見如來","12/22・6 分 33 秒"),("n_skyline_1","桂林旅行","12/18・3 分 20 秒"),("p_kids_1","家庭聚會","12/10・2 分 5 秒")])+'<div class="r" style="justify-content:center"><div>開啟其他專案…</div></div>'
+    rec=''.join(f'<div class="r"><img src="{P}{a}.jpg"><div>{b}<br><small>{c}</small></div></div>' for a,b,c in [("l_lake_sunrise","見如來","12/22・6 分 33 秒"),("n_skyline_1","花蓮旅行","12/18・3 分 20 秒"),("p_kids_1","家庭聚會","12/10・2 分 5 秒")])+'<div class="r" style="justify-content:center"><div>開啟其他專案…</div></div>'
     return f'''<meta charset=utf-8><style>{CSS}</style><div class=top><b>影音工坊</b><span>檔案</span><span>編輯</span><span>工具</span><span>檢視</span><span>說明</span><div class=find>想做什麼？例如：臉太暗</div><span class=btn>設定</span><i style="color:#e8b44a">作者：ArchieKUO　v6.1</i></div>
 <div class=side>{side}</div><div class=main><div class=grid>{cs}</div><div class=h>繼續上次的<span>看全部 ›</span></div><div class=rec>{rec}</div></div>
 <div class=bar><b style="color:#e8b44a">提醒</b>滑鼠移到格子上看示範，按一下就開始做<span style="flex:1"></span>使用指引<span class=sw></span>開</div>'''

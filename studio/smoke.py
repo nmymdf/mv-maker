@@ -30,7 +30,7 @@ def build_demo(w, demo):
                         {"t": 6, "x": -0.3, "y": -0.28, "scale": 0.35, "rotation": 15, "opacity": 1}]),
         Clip("text", tx.id, 0.5, 5, text="回到此刻\n聽心如初", y=0.3, text_in="打字機", font_size=80,
              color="grad:#FFF3B0:#C8901C", stroke_color="#4A3000", stroke_w=0.05, bold=True, text_style="金色質感"),
-        Clip("text", tx.id, 6, 5, text="Lucy 一家回台", y=0.36, text_in="彈出", box=True, box_color="#C0392B",
+        Clip("text", tx.id, 6, 5, text="星星一家去旅行", y=0.36, text_in="彈出", box=True, box_color="#C0392B",
              box_opacity=0.92, font_size=64, text_style="新聞標題"),
         Clip("audio", mu.id, 0, 18, j("song.mp3"), name="song.mp3", src_len=probe(j("song.mp3"))["duration"], fade_out=2),
     ]
@@ -10115,8 +10115,8 @@ def run_smoke(app, w):
                 if cp_.clip(cs_[0].id).speed != 1 or cp_.clip(cs_[1].id) is None or cp_.clip(cs_[2].id).filter != "復古" \
                         or not any("範圍外" in m_ for m_ in ms_):
                     bad.append(f"apply focus {ms_}")
-                sg_ = _ac59.song_of({"ops": [], "song": {"title": "桂林遊", "style": "folk", "lyrics": "[Verse 1]\n山水好\n"}})
-                if not sg_ or sg_["title"] != "桂林遊":
+                sg_ = _ac59.song_of({"ops": [], "song": {"title": "花蓮遊", "style": "folk", "lyrics": "[Verse 1]\n山水好\n"}})
+                if not sg_ or sg_["title"] != "花蓮遊":
                     bad.append("song_of json")
                 sg2_ = _ac59.song_of({"message": "歌名：小河\n風格：ballad\n歌詞：\n[Verse 1]\n小河彎彎\n流過家門"})
                 if not sg2_ or sg2_["title"] != "小河":
@@ -10135,12 +10135,12 @@ def run_smoke(app, w):
                     _QMB59.information = staticmethod(lambda *a_, **k_: None)
                     _sw59.save_song = lambda s_: saved_songs_.append(s_)
                     with open(rp_, "w", encoding="utf-8") as f_:
-                        _js59.dump({"ops": [], "song": {"title": "桂林遊", "style": "folk", "lyrics": "[Verse 1]\n山水好"}}, f_, ensure_ascii=False)
+                        _js59.dump({"ops": [], "song": {"title": "花蓮遊", "style": "folk", "lyrics": "[Verse 1]\n山水好"}}, f_, ensure_ascii=False)
                     w.claude_import()
-                    if not saved_songs_ or saved_songs_[0]["title"] != "桂林遊":
+                    if not saved_songs_ or saved_songs_[0]["title"] != "花蓮遊":
                         bad.append("import song")
                     sp_ = getattr(w.library, "song_panel", None)
-                    if sp_ is not None and "桂林遊" not in sp_.out.toPlainText():
+                    if sp_ is not None and "花蓮遊" not in sp_.out.toPlainText():
                         bad.append("song panel")
                     w.sel = [cs_[2].id] if hasattr(w, "sel") else []
                     w.playhead = 7.0
@@ -11446,7 +11446,7 @@ def run_smoke(app, w):
             vids = [m for m in w.p.media if m.lower().endswith((".mp4", ".mov"))][:1]
             song = next((m for m in w.p.media if m.lower().endswith((".mp3", ".wav", ".m4a"))), None)
             with open(_os58.path.join(d58, "出處紀錄.csv"), "w", encoding="utf-8-sig") as f:
-                f.write("檔名,標題,來源,授權,攝影／出處,出處網址\na.jpg,A,Unsplash,免費可用,王小明,https://x\nb.jpg,B,Unsplash,免費可用,Lee,https://y\n")
+                f.write("檔名,標題,來源,授權,攝影／出處,出處網址\na.jpg,A,Unsplash,免費可用,小明,https://x\nb.jpg,B,Unsplash,免費可用,Lee,https://y\n")
             if ph and song:
                 lines = [f"第{i + 1}句歌詞，在這裡" for i in range(24)] + ["副歌重複的句子"] * 3
                 sync, t = [], 4.0
@@ -11467,7 +11467,7 @@ def run_smoke(app, w):
                 res.append(f"chap={len(chap)}")
                 if len(chap) < 3 or chap[0][0] != 0 or any(b0[0] - a0[0] < 10 for a0, b0 in zip(chap, chap[1:])):
                     bad.append(f"chapters {chap[:4]}")
-                for need in ("【標題】", "測試之歌", "歌詞：", "第1句歌詞", "王小明", "Unsplash", "#測試之歌", "00:00"):
+                for need in ("【標題】", "測試之歌", "歌詞：", "第1句歌詞", "小明", "Unsplash", "#測試之歌", "00:00"):
                     if need not in txt:
                         bad.append("text " + need)
                 vp = _os58.path.join(d58, "測試之歌.mp4")

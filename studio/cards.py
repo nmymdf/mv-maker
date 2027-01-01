@@ -514,7 +514,7 @@ def _電影主標題(k):
     k.embers(30, (255, 190, 110), 0.7 * a * k.pin(0.5, 1))
 
 
-@card("電影片頭", "主演\n郭爸爸\nArchie KUO", dur=4.0)
+@card("電影片頭", "主演\n陽光爸爸\nSUNNY DAD", dur=4.0)
 def _主演字卡(k):
     a = k.pout(0.6)
     side = k.W * 0.12
@@ -607,7 +607,7 @@ def _credit_lines(k, start=0):
     return out
 
 
-CREDITS_SAMPLE = "演職員表\n導演：ArchieKUO\n剪輯：影音工坊\n攝影：全家人\n音樂：Suno\n\n主演\n爸爸：Archie\n媽媽：Lucy 的媽媽\n女兒：Lucy\n\n特別感謝\n所有陪我們走過的人\n\n謝謝觀看"
+CREDITS_SAMPLE = "演職員表\n導演：ArchieKUO\n剪輯：影音工坊\n攝影：全家人\n音樂：Suno\n\n主演\n爸爸：大樹\n媽媽：小花\n女兒：星星\n\n特別感謝\n所有陪我們走過的人\n\n謝謝觀看"
 
 
 @card("電影片尾", CREDITS_SAMPLE, dur=12.0)
@@ -660,7 +660,7 @@ def _片尾畫面縮小名單(k):
 CARDS["片尾畫面縮小名單"]["shrink"] = _shrink_left
 
 
-@card("電影片尾", "演職員表\n導演：ArchieKUO\n剪輯：影音工坊\n攝影：全家人\n音樂：Suno\n爸爸：Archie\n媽媽：媽媽\n女兒：Lucy\n孫子：小寶", dur=6.0)
+@card("電影片尾", "演職員表\n導演：ArchieKUO\n剪輯：影音工坊\n攝影：全家人\n音樂：Suno\n爸爸：大樹\n媽媽：小花\n女兒：星星\n孫子：小寶", dur=6.0)
 def _兩欄名單(k):
     k.fill((5, 5, 8), k.pin(0, 0.5) * k.pout(0.5))
     a = k.pin(0.3, 0.8) * k.pout(0.6)
@@ -720,7 +720,7 @@ def _lt_pos(k):
     return (k.W * 0.07, k.H * 0.78)
 
 
-@card("人名條", "郭爸爸\n攝影師 / 一家之主", accent="#E8B84A")
+@card("人名條", "陽光爸爸\n攝影師 / 一家之主", accent="#E8B84A")
 def _簡約線條(k):
     x, y = _lt_pos(k)
     p = k.pin(0, 0.6, _out_cubic)
@@ -732,7 +732,7 @@ def _簡約線條(k):
     k.hline(x + 24 * k.u, x + 24 * k.u + w * k.pin(0.2, 0.6), y + 6 * k.u, k.acc, 2 * k.u, a * 0.8)
 
 
-@card("人名條", "Lucy\n台北 · 設計師", accent="#2D7FF9")
+@card("人名條", "星星\n海邊小鎮 · 設計師", accent="#2D7FF9")
 def _色塊滑入(k):
     x, y = _lt_pos(k)
     a = k.pout(0.5)
@@ -775,7 +775,7 @@ def _新聞跑馬燈(k):
     k.text(k.line(0), tag / 2, y, 38, alpha=a)
 
 
-@card("人名條", "旅行達人\n@archie_travel", accent="#F7B500")
+@card("人名條", "旅行達人\n@happy_travel", accent="#F7B500")
 def _斜角色塊(k):
     x, y = _lt_pos(k)
     a = k.pout(0.5)
@@ -789,7 +789,7 @@ def _斜角色塊(k):
     k.text(k.line(1), x + 5 * k.u, y + 30 * k.u, 30, kind="sans", anchor="lm", alpha=k.pin(0.35, 0.3) * a)
 
 
-@card("人名條", "李老師\n國小美術老師", accent="#8E6CEF")
+@card("人名條", "彩虹老師\n國小美術老師", accent="#8E6CEF")
 def _漸層條(k):
     x, y = _lt_pos(k)
     a = k.pout(0.5)
@@ -804,7 +804,7 @@ def _漸層條(k):
     k.text(k.line(1), x, y + 30 * k.u, 30, (240, 240, 240), kind="sans", anchor="lm", alpha=k.pin(0.3, 0.4) * a)
 
 
-@card("人名條", "王小明\n攝影 / 剪輯", accent="#FFFFFF")
+@card("人名條", "小明\n攝影 / 剪輯", accent="#FFFFFF")
 def _透明玻璃(k):
     x, y = _lt_pos(k)
     a = k.pin(0, 0.4) * k.pout(0.5)
@@ -827,7 +827,7 @@ def _綜藝標籤(k):
            stroke=8, stroke_col=k.acc, shadow=6)
 
 
-@card("人名條", "Archie KUO\n@archiekuo", accent="#00C2FF")
+@card("人名條", "Sunny Day\n@sunny_day", accent="#00C2FF")
 def _社群帳號條(k):
     x, y = _lt_pos(k)
     a = k.pout(0.5)
@@ -840,7 +840,7 @@ def _社群帳號條(k):
     k.text(k.line(0), x + 10 * k.u, y - 75 * k.u, 36, anchor="lm", alpha=k.pin(0.4, 0.4) * a, shadow=5)
 
 
-@card("人名條", "郭爸爸\n退休工程師", accent="#E8B84A")
+@card("人名條", "陽光爸爸\n週末大廚", accent="#E8B84A")
 def _框線標籤(k):
     x, y = _lt_pos(k)
     a = k.pout(0.5)
@@ -919,7 +919,7 @@ def _旅行路線(k):
     k.text(k.line(1), x1, y + 50 * k.u, 44, alpha=a * k.pin(1.6, 0.4), shadow=5)
 
 
-@card("地點日期", "晴 26°C\n新店", accent="#FFB703")
+@card("地點日期", "晴 26°C\n花蓮", accent="#FFB703")
 def _天氣卡(k):
     a = k.pout(0.5)
     p = k.pin(0, 0.5, _back)

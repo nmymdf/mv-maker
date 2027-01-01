@@ -1,6 +1,6 @@
 """下載 llama.cpp 官方 Windows 版引擎（只在打包時用）。固定版本寫在 engine_version.txt；空白＝抓最新並印出來。
 Vulkan 版一份就能用 NVIDIA（含 GTX 10 系列）、AMD、Intel，沒有顯示卡時也能只用處理器。"""
-import hashlib, io, json, os, sys, urllib.request, zipfile
+import hashlib, io, json, os, shutil, sys, urllib.request, zipfile
 from pathlib import Path
 here = Path(__file__).parent; pin = (here / "engine_version.txt").read_text().strip() if (here / "engine_version.txt").exists() else ""
 def get(u):
@@ -20,6 +20,8 @@ out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(io.BytesIO(data)) as z:
     for i in z.infolist():
         n = os.path.basename(i.filename)
-        if n.lower().endswith(".dll") or n.lower() in ("llama-server.exe", "license", "license.txt"):
+        if n.lower().endswith(".dll") or n.lower() == "llama-server.exe" or n.upper().startswith("LICENSE"):
             (out / n).write_bytes(z.read(i))
-assert (out / "llama-server.exe").exists(); (out / "版本.txt").write_text(f"{rel['tag_name']} {a['name']} {sha}", encoding="utf-8")
+for f in sorted((here.parent / "data" / "licenses" / "llama.cpp").glob("LICENSE*")):   # 官方壓縮檔沒有附 llama.cpp 自己的授權文字，這裡補上
+    shutil.copy(f, out / f.name)
+assert (out / "llama-server.exe").exists() and (out / "LICENSE-llama.cpp.txt").exists(); (out / "版本.txt").write_text(f"{rel['tag_name']} {a['name']} {sha}", encoding="utf-8")

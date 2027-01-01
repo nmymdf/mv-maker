@@ -20,7 +20,7 @@ def main(demo, out, still=None):
     ph = lambda n: os.path.abspath(os.path.join(ROOT, "data", "demo_photos", n + ".jpg"))
     tmp, rec = tempfile.mkdtemp(), []
     old = w.qs.value("recent", "[]")
-    for nm, pic, d in (("桂林旅行", "l_alpine", 312), ("家庭聚會", "f_dish", 185), ("花蓮三日", "w_beach_3", 246)):
+    for nm, pic, d in (("山上旅行", "l_alpine", 312), ("家庭聚會", "f_dish", 185), ("花蓮三日", "w_beach_3", 246)):
         p = Project.new("16:9"); p.name = nm
         p.clips = [Clip("photo", p.main_track().id, 0.0, float(d), ph(pic))]
         q = os.path.join(tmp, nm + ".avproj"); open(q, "w", encoding="utf-8").write(p.to_json()); rec.append(q)

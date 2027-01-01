@@ -9,6 +9,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["AV_SMOKE"] = "1"
 
 
+def assistant_shot(w, wait, shot):
+    """剪片助手：拍照用的假引擎（不載入模型），讓開關顯示「關」；句子由程式自己聽懂。"""
+    from studio import localai as L
+    old = L.find_engine, L.find_model, L.free_ram
+    L.find_engine, L.find_model, L.free_ram = (lambda: "x"), (lambda c="": "x"), (lambda: 1 << 40)
+    w.set_brain(False)
+    w.open_assistant()
+    w.ai_panel.ask("照片都死死的不會動")
+    shot("assistant", 3)
+    L.find_engine, L.find_model, L.free_ram = old
+
+
 def main(demo, out):
     os.makedirs(out, exist_ok=True)
     from PySide6.QtWidgets import QApplication
@@ -86,6 +98,8 @@ def main(demo, out):
     shot("subs")
     w.show_right("mixer")
     shot("mixer")
+    w.show_right("props")
+    assistant_shot(w, wait, shot)
     w.show_right("props")
     w.show_right("export")
     shot("export", 5)

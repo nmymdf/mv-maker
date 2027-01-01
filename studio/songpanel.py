@@ -190,7 +190,7 @@ class SongPanel(QWidget):
     def write(self):
         form = dict(self.form.form)
         if not form.get("topic"):
-            self.app.say("先在「主題」那一格寫這首歌要講什麼（例如：家人一起去桂林旅行）。", "warn")
+            self.app.say("先在「主題」那一格寫這首歌要講什麼（例如：家人一起去花蓮旅行）。", "warn")
             self.form.setCurrentCell(0, 1)
             self.form.setFocus()
             return
@@ -207,7 +207,7 @@ class SongPanel(QWidget):
     def copy_request(self):
         form = dict(self.form.form)
         if not form.get("topic"):
-            self.app.say("先在「主題」那一格寫這首歌要講什麼（例如：家人一起去桂林旅行）。", "warn")
+            self.app.say("先在「主題」那一格寫這首歌要講什麼（例如：家人一起去花蓮旅行）。", "warn")
             self.form.setCurrentCell(0, 1)
             self.form.setFocus()
             return

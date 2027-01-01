@@ -791,11 +791,11 @@ class Library(QWidget):
         self.claude_task.wheelEvent = lambda e: e.ignore()
         v.addWidget(self.claude_task)
         self.claude_req = QPlainTextEdit()
-        self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「Lucy 一家回台」")
+        self.claude_req.setPlaceholderText("想怎麼剪？例如：副歌的照片換快一點、片頭加「星星一家去旅行」")
         self.claude_req.setFixedHeight(64)
         v.addWidget(self.claude_req)
         _hints = {"改這一段": "先在時間軸選要改的片段，再寫想怎麼改，例如：這段換快一點、換成淡入淡出",
-                  "依影片寫歌詞（Suno）": "想要什麼樣的歌？例如：溫馨民謠、男女對唱、講一家人去桂林（可以不寫）",
+                  "依影片寫歌詞（Suno）": "想要什麼樣的歌？例如：溫馨民謠、男女對唱、講一家人去花蓮（可以不寫）",
                   "寫故事旁白": "故事想要什麼感覺？例如：用孫子的口吻寫給阿公阿嬤（可以不寫）"}
         _def = self.claude_req.placeholderText()
         self.claude_task.currentTextChanged.connect(lambda t: self.claude_req.setPlaceholderText(_hints.get(t, _def)))

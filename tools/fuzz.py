@@ -1,5 +1,6 @@
 """亂按測試：用真的主視窗隨機呼叫快速鍵 / 功能幾百次，每一步檢查專案有沒有壞掉。
 用法：QT_QPA_PLATFORM=offscreen AV_SMOKE=1 python tools/fuzz.py 範例資料夾 [亂數種子] [步數]
+AV_FUZZ_AI=1：只亂按剪片助手（隨機一到兩件工作，走助手真正的執行流程，不載入模型）。
 檢查：例外、時間/長度不合理、編號重複、同一軌重疊、來源超出範圍、存檔再讀不一樣、按一次復原要回到原樣、任一時間都畫得出來。"""
 import json
 import math
@@ -80,6 +81,35 @@ def strip(js):
     return d
 
 
+def ask_helper(w, app, R):
+    """剪片助手隨機做一到兩件事；回傳前等它做完。"""
+    import time
+    from studio import assistant as S
+    slow = {"防手震", "語音轉字幕", "歌詞對時間", "AI 智慧濾鏡", "改字幕錯字", "字幕翻英文"}      # 要下載模型或算很久，另外測
+    fns = [f for f in S.FNS if f.name not in {"回到上一步", S.LOOK} | slow and not f.go]
+    calls = []
+    for f in R.sample(fns, R.choice([1, 1, 2])):
+        pool = [c.id for c in S.pool(w, f)] if f.on != "none" else [c.id for c in w.p.clips]
+        who = R.sample(pool, min(len(pool), R.randint(1, 3))) if pool and (f.need == "one" or R.random() < 0.5) else []
+        calls.append(S.Call(f, who, R.choice([None, 0.5, 1, 2, 3, 4, 10, 30]) if "n" in f.takes else None, R.choice(["測試", "謝謝大家"]) if "t" in f.takes else ""))
+    AI_LOG[:] = [(c.fn.name, len(c.who), c.n) for c in calls]
+    got = []
+    w.ai_panel.run.run(calls, lambda *a: got.append(a))
+    end = time.time() + 20
+    while not got and time.time() < end:
+        app.processEvents()
+        time.sleep(0.005)
+    if not got:
+        raise RuntimeError(f"助手 20 秒沒有做完 {AI_LOG}")
+    for n, why in got[0][1]:
+        if "Error" in why or "object" in why or "argument" in why:
+            raise RuntimeError(f"助手做「{n}」出錯：{why}")
+    AI_DONE.append(len(got[0][0]))
+
+
+AI_LOG, AI_DONE = [], []
+
+
 def main():
     demo = sys.argv[1]
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
@@ -152,6 +182,8 @@ def main():
     ops += [(f"速度 {v}", lambda v=v: w.set_speed(v)) for v in (0.5, 1.5, 3.0)]
     ops += [("右邊欄位改長度", lambda: w.sel and (w.props.load(w.primary_clip()), w.props._save_value("dur", "2.5")))] if hasattr(w.props, "_save_value") else []
     del SCENES
+    if os.environ.get("AV_FUZZ_AI"):
+        ops = [("剪片助手", lambda: ask_helper(w, app, R))]
     found = {}
     log = []
     good = w.p.to_json()
@@ -217,13 +249,13 @@ def main():
                 key = name + "｜" + re.sub(r"[\d.]+", "#", b)[:90]
                 if key not in found:
                     found[key] = (i, sel, b)
-                    print(f"#{i} {name} 選取={sel[:6]}\n    {b[:900]}", flush=True)
+                    print(f"#{i} {name} {AI_LOG or ''} 選取={sel[:6]}\n    {b[:900]}", flush=True)
             if any("例外" not in b for b in bad):
                 w.p = Project.from_json(good)
                 w.refresh_all()
         if not problems(w.p, set()):
             good = w.p.to_json()
-    print(f"種子 {seed}：{steps} 步，找到 {len(found)} 種問題")
+    print(f"種子 {seed}：{steps} 步，找到 {len(found)} 種問題" + (f"（助手真的做了 {sum(AI_DONE)} 件）" if AI_DONE else ""))
     for k, (i, sel, b) in found.items():
         print(f"--- #{i} {k.split('｜')[0]} 選取={sel}\n    {b}")
     os._exit(0)
